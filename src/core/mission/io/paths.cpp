@@ -1,0 +1,164 @@
+// =====================================================================================
+// core/mission/io/paths.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   File lookup for mission files (see paths.hpp).
+//
+// Flow inside resolve_file_cai():
+//   step 1: path text checks ("\", absolute, "..")
+//   step 2: objects: X-Plane library first
+//   step 3: search the folders in order
+// =====================================================================================
+
+#include "core/mission/io/paths.hpp"
+
+#include <system_error>
+#include <vector>
+
+#include "core/util/utf8_path.hpp"
+
+namespace mx::mission::io
+{
+namespace
+{
+
+// The fixed type folder for each kind of file.
+const char* type_folder_cai(file_kind kind)
+{
+  switch (kind)
+  {
+    case file_kind::sound:  return "sound";
+    case file_kind::object: return "obj";
+    case file_kind::image:  return "images";
+    case file_kind::script: return "scripts";
+    case file_kind::text:   return "text";
+  }
+  return "";
+}
+
+// Name of a kind, for messages.
+const char* kind_name_cai(file_kind kind)
+{
+  switch (kind)
+  {
+    case file_kind::sound:  return "sound";
+    case file_kind::object: return "3D object";
+    case file_kind::image:  return "image";
+    case file_kind::script: return "script";
+    case file_kind::text:   return "text";
+  }
+  return "";
+}
+
+// True when a file exists (never throws).
+bool exists_cai(const std::filesystem::path& p)
+{
+  std::error_code ec;
+  return std::filesystem::is_regular_file(p, ec);
+}
+
+// True when the path text has a ".." part.
+bool has_parent_step_cai(const std::filesystem::path& p)
+{
+  for (const auto& part : p)
+    if (part == "..")
+      return true;
+  return false;
+}
+
+// True when the path text is absolute on any platform ("/x", "C:/x", "C:\x").
+bool looks_absolute_cai(const std::string& text, const std::filesystem::path& p)
+{
+  if (p.is_absolute() || (!text.empty() && (text[0] == '/' || text[0] == '\\')))
+    return true;
+  return text.size() >= 2 && text[1] == ':';  // drive letter, also when checked on Linux/macOS
+}
+
+} // namespace
+
+
+// Works out the mission folder and root. See paths.hpp.
+mission_folders folders_for_file_cai(const std::filesystem::path& mission_file)
+{
+  mission_folders f;
+  f.mission_dir = mission_file.parent_path();
+  f.root_dir    = f.mission_dir;
+
+  const auto parent = f.mission_dir.parent_path();
+  if (!parent.empty() && parent.filename() == "generated")
+    f.root_dir = parent.parent_path();
+  return f;
+}
+
+// Finds one file. See paths.hpp.
+resolved_file resolve_file_cai(const mission_folders& folders,
+                               file_kind kind,
+                               const std::string& path_text,
+                               const object_finder_cai* finder,
+                               const std::string& json_path,
+                               load_report& report)
+{
+  resolved_file out;
+  const std::string what = kind_name_cai(kind);
+
+  if (path_text.empty())
+  {
+    report.add_error(json_path, what + " path is empty");
+    return out;
+  }
+
+  // step 1: path text checks
+  if (path_text.find('\\') != std::string::npos)
+    report.add_warning(json_path, "use '/' in paths, not '\\': " + path_text);
+
+  const std::filesystem::path rel      = mx::util::from_utf8_cai(path_text);
+  const bool                  absolute = looks_absolute_cai(path_text, rel);
+  const bool                  parent   = has_parent_step_cai(rel);
+
+  if (kind == file_kind::script && (absolute || parent))
+  {
+    report.add_error(json_path, "scripts must stay inside the scripts/ folder: " + path_text);
+    return out;
+  }
+  if (absolute)
+    report.add_warning(json_path, what + " uses an absolute path; the mission will not work on other computers: " + path_text);
+  else if (parent && kind != file_kind::object)
+    report.add_warning(json_path, what + " points outside the mission folder: " + path_text);
+
+  // step 2: 3D objects: the X-Plane library (virtual path) first
+  if (kind == file_kind::object && !absolute && finder != nullptr && finder->find_virtual_cai(path_text))
+  {
+    out.how = found_as::virtual_path;
+    return out;
+  }
+
+  // step 3: physical search, in order
+  std::vector<std::filesystem::path> tries;
+  if (absolute)
+  {
+    tries.push_back(rel);
+  }
+  else
+  {
+    const char* folder = type_folder_cai(kind);
+    tries.push_back(folders.mission_dir / folder / rel);
+    if (folders.root_dir != folders.mission_dir)
+      tries.push_back(folders.root_dir / folder / rel);
+    if (kind == file_kind::object)
+      tries.push_back(folders.mission_dir / rel);
+  }
+
+  for (const auto& t : tries)
+  {
+    if (exists_cai(t))
+    {
+      out.how  = found_as::physical_path;
+      out.file = t.lexically_normal();
+      return out;
+    }
+  }
+  return out;
+}
+
+} // namespace mx::mission::io

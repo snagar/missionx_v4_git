@@ -1,0 +1,294 @@
+{
+  "//": "Example for format v0: task dependencies, camera subject, any_of success, a hidden leg and a time limit.",
+  "format": 20261209,
+  "mission": {
+    "id": "rescue_hidden_leg",
+    "title": "Accident on the ridge",
+    "written_by": "Snagar.Dev",
+    "plane_type": "helicopter",
+    "start_time": {
+      "day_of_year": 160,
+      "hour": 14,
+      "minute": 30
+    }
+  },
+  "start": {
+    "icao": "KCHA",
+    "name": "Lovell Field",
+    "lat": 35.0333023,
+    "lon": -85.2061691,
+    "elev_ft": 683,
+    "heading_deg": 18,
+    "cold_and_dark": true
+  },
+  "briefer": {
+    "text": [
+      "A hiker fell near the ridge north-east of the airport.",
+      "Fly to the site, land, and reach the casualties on foot.",
+      "You will get the extraction point after the pick-up."
+    ]
+  },
+  "variables": {
+    "//": "Mission variables. Actions can change them; conditions can read them.",
+    "casualties_picked": 0
+  },
+  "flight_plan": {
+    "gps": {
+      "add_waypoints": true,
+      "auto_load_to_fms": false
+    },
+    "legs": [
+      {
+        "id": "accident_site",
+        "title": "Accident site",
+        "target": {
+          "name": "Ridge accident",
+          "lat": 35.1012,
+          "lon": -85.1034,
+          "elev_ft": 1950
+        },
+        "markers": [
+          {
+            "object": "marker",
+            "at": "target",
+            "above_ground_ft": 40
+          },
+          {
+            "object": "marker",
+            "ring": {
+              "radius_m": 500,
+              "count": 24,
+              "above_ground_ft": 20
+            }
+          }
+        ],
+        "//instances": "Placed only while this leg is active. Both tents use the same object file.",
+        "instances": [
+          {
+            "id": "tent_1",
+            "object": "tent",
+            "at": {
+              "lat": 35.1015,
+              "lon": -85.1029
+            },
+            "heading_deg": 90
+          },
+          {
+            "id": "tent_2",
+            "object": "tent",
+            "at": {
+              "lat": 35.1016,
+              "lon": -85.1031
+            },
+            "heading_deg": 120
+          }
+        ],
+        "time_limit_sec": 2700,
+        "on_start": [
+          {
+            "action": "play_message",
+            "message": "go_to_site"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "reach_site",
+            "//": "Hover inside 40 m or land inside 500 m. Defaults shown; they can be left out.",
+            "type": "land_hover",
+            "hover": {
+              "radius_m": 40,
+              "agl_ft": {
+                "min": 0,
+                "max": 30
+              },
+              "hold_sec": 10
+            },
+            "land": {
+              "radius_m": 500,
+              "hold_sec": 5
+            },
+            "markers": true
+          },
+          {
+            "id": "reach_casualty_a",
+            "//": "Not checked until the helicopter has landed. Checks the camera position: the pilot walks out.",
+            "type": "location",
+            "subject": "camera",
+            "depends_on": [
+              "reach_site"
+            ],
+            "area": {
+              "shape": "circle",
+              "center": {
+                "lat": 35.1015,
+                "lon": -85.1029
+              },
+              "radius_m": 8
+            }
+          },
+          {
+            "id": "reach_casualty_b",
+            "type": "location",
+            "subject": "camera",
+            "depends_on": [
+              "reach_site"
+            ],
+            "area": {
+              "shape": "circle",
+              "center": {
+                "lat": 35.1008,
+                "lon": -85.104
+              },
+              "radius_m": 8
+            }
+          }
+        ],
+        "//success": "Reach the site (hover or land), then reach at least one of the two casualties.",
+        "success": {
+          "all_of": [
+            "reach_site",
+            {
+              "any_of": [
+                "reach_casualty_a",
+                "reach_casualty_b"
+              ]
+            }
+          ]
+        },
+        "on_success": [
+          {
+            "action": "set_variable",
+            "name": "casualties_picked",
+            "value": 1
+          },
+          {
+            "action": "play_message",
+            "message": "casualty_found"
+          },
+          {
+            "action": "reveal_leg",
+            "leg": "hospital"
+          },
+          {
+            "action": "start_leg",
+            "leg": "hospital"
+          }
+        ],
+        "on_fail": [
+          {
+            "action": "play_message",
+            "message": "too_late"
+          },
+          {
+            "action": "end_mission",
+            "result": "fail"
+          }
+        ]
+      },
+      {
+        "id": "hospital",
+        "title": "Erlanger hospital helipad",
+        "//": "Hidden: not shown in the briefer and not added to the GPS until revealed.",
+        "hidden": true,
+        "target": {
+          "name": "Erlanger helipad",
+          "lat": 35.0476,
+          "lon": -85.2905,
+          "elev_ft": 760
+        },
+        "markers": [
+          {
+            "object": "land_hover_marker",
+            "at": "target",
+            "above_ground_ft": 0
+          }
+        ],
+        "tasks": [
+          {
+            "id": "land_on_helipad",
+            "type": "location",
+            "subject": "plane",
+            "area": {
+              "shape": "circle",
+              "radius_m": 15
+            },
+            "on_ground": true,
+            "hold_sec": 5,
+            "mandatory": true
+          }
+        ],
+        "on_success": [
+          {
+            "action": "play_message",
+            "message": "delivered"
+          },
+          {
+            "action": "end_mission",
+            "result": "success"
+          }
+        ]
+      }
+    ]
+  },
+  "messages": {
+    "go_to_site": {
+      "text": "Fly to the ridge. Look for the marker ring.",
+      "sound": "leg01/go_to_site.mp3"
+    },
+    "casualty_found": {
+      "text": "Casualty secured. Extraction point uploaded to your GPS: Erlanger hospital.",
+      "on_end": [
+        {
+          "action": "play_message",
+          "message": "hospital_hint"
+        }
+      ]
+    },
+    "hospital_hint": {
+      "label": "radio",
+      "label_color": "yellow",
+      "text": "Erlanger helipad is clear, winds calm."
+    },
+    "too_late": {
+      "text": "Too much time has passed. The ground team took over."
+    },
+    "delivered": {
+      "text": "Patient delivered. Good job."
+    }
+  },
+  "objects": {
+    "marker": {
+      "file": "marker_five_parts_02.obj"
+    },
+    "land_hover_marker": {
+      "file": "land_hover01.obj"
+    },
+    "tent": {
+      "file": "opensceneryx/objects/tents/1.obj"
+    },
+    "ambulance": {
+      "file": "vehicles/ambulance.obj"
+    }
+  },
+  "instances": [
+    {
+      "id": "ambulance",
+      "//": "Mission-wide: stays for the whole mission.",
+      "object": "ambulance",
+      "at": {
+        "lat": 35.0478,
+        "lon": -85.2902
+      },
+      "heading_deg": 45
+    }
+  ],
+  "end_mission": {
+    "success": {
+      "image": "success.png",
+      "text": "Rescue complete."
+    },
+    "fail": {
+      "text": "Mission failed."
+    }
+  }
+}

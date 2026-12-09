@@ -1,0 +1,1574 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://snagar.dev/missionx/mission.schema.json",
+  "title": "Mission-X mission file",
+  "description": "Format 20261209. Keys starting with '//' are comments and are ignored.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 20261209,
+      "description": "Format date: YYYYMMDD."
+    },
+    "mission": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "written_by": {
+          "type": "string"
+        },
+        "plane_type": {
+          "type": "string"
+        },
+        "difficulty": {
+          "type": "string"
+        },
+        "estimate_time": {
+          "type": "string"
+        },
+        "image": {
+          "$ref": "#/definitions/path"
+        },
+        "based_on": {
+          "type": "string"
+        },
+        "start_time": {
+          "type": "object",
+          "properties": {
+            "day_of_year": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 366
+            },
+            "hour": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "minute": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 59
+            }
+          },
+          "required": [
+            "day_of_year",
+            "hour",
+            "minute"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "weather_notes": {
+          "type": "string"
+        },
+        "scenery_notes": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "start": {
+      "type": "object",
+      "properties": {
+        "icao": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "lat": {
+          "$ref": "#/definitions/lat"
+        },
+        "lon": {
+          "$ref": "#/definitions/lon"
+        },
+        "elev_ft": {
+          "type": "number"
+        },
+        "heading_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360
+        },
+        "cold_and_dark": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "briefer": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "$ref": "#/definitions/text"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "variables": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(//.*|[a-z0-9_]+)$"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "string",
+          "boolean"
+        ]
+      }
+    },
+    "scoring": {
+      "type": "object",
+      "properties": {
+        "pitch_deg": {
+          "$ref": "#/definitions/score"
+        },
+        "roll_deg": {
+          "$ref": "#/definitions/score"
+        },
+        "g_force": {
+          "$ref": "#/definitions/score"
+        },
+        "center_line_m": {
+          "$ref": "#/definitions/score"
+        }
+      },
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "flight_plan": {
+      "type": "object",
+      "properties": {
+        "gps": {
+          "type": "object",
+          "properties": {
+            "add_waypoints": {
+              "type": "boolean"
+            },
+            "auto_load_to_fms": {
+              "type": "boolean"
+            }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "legs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/leg"
+          }
+        }
+      },
+      "required": [
+        "legs"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "triggers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/trigger"
+      }
+    },
+    "messages": {
+      "type": "object",
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        },
+        "^[a-z0-9_]+$": {
+          "$ref": "#/definitions/message"
+        }
+      },
+      "additionalProperties": false
+    },
+    "objects": {
+      "type": "object",
+      "description": "3D objects. Lookup: X-Plane library (virtual path) first, then physical paths.",
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        },
+        "^[a-z0-9_]+$": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "instances": {
+      "$ref": "#/definitions/instances"
+    },
+    "end_mission": {
+      "type": "object",
+      "properties": {
+        "success": {
+          "type": "object",
+          "properties": {
+            "image": {
+              "$ref": "#/definitions/path"
+            },
+            "text": {
+              "$ref": "#/definitions/text"
+            }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "fail": {
+          "type": "object",
+          "properties": {
+            "image": {
+              "$ref": "#/definitions/path"
+            },
+            "text": {
+              "$ref": "#/definitions/text"
+            }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "mission",
+    "start",
+    "flight_plan"
+  ],
+  "patternProperties": {
+    "^//": {
+      "description": "Comment key. Ignored by the plugin."
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$",
+      "description": "Id: lowercase letters, digits and _ only."
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "File path relative to the type folder (sound/, obj/, images/, scripts/, text/). Use '/' only. Subfolders allowed."
+    },
+    "text": {
+      "description": "One string, or an array of lines, or a file in text/.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "file": {
+              "$ref": "#/definitions/path"
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "lat": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "lon": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "lat": {
+          "$ref": "#/definitions/lat"
+        },
+        "lon": {
+          "$ref": "#/definitions/lon"
+        },
+        "elev_ft": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "offset": {
+      "description": "Moves a position by a bearing and a distance.",
+      "type": "object",
+      "properties": {
+        "bearing_deg": {
+          "type": "number"
+        },
+        "bearing_from": {
+          "enum": [
+            "north",
+            "plane_heading"
+          ],
+          "description": "Default: north."
+        },
+        "distance_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "plus_wing_span": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Adds wing spans to the distance (1 = one wing span)."
+        }
+      },
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "center": {
+      "description": "A position: a point, a leg target, a task's area center, or a trigger's area center. Left out in a task: the leg's own target.",
+      "type": "object",
+      "if": {
+        "required": [
+          "lat"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "$ref": "#/definitions/lat"
+          },
+          "lon": {
+            "$ref": "#/definitions/lon"
+          },
+          "elev_ft": {
+            "type": "number"
+          },
+          "offset": {
+            "$ref": "#/definitions/offset"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "patternProperties": {
+          "^//": {
+            "description": "Comment key. Ignored by the plugin."
+          }
+        },
+        "additionalProperties": false
+      },
+      "else": {
+        "if": {
+          "required": [
+            "leg_target"
+          ]
+        },
+        "then": {
+          "type": "object",
+          "properties": {
+            "leg_target": {
+              "$ref": "#/definitions/id"
+            },
+            "offset": {
+              "$ref": "#/definitions/offset"
+            }
+          },
+          "required": [
+            "leg_target"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "else": {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "task"
+                ]
+              },
+              {
+                "required": [
+                  "leg"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "leg": {
+                "$ref": "#/definitions/id"
+              },
+              "task": {
+                "$ref": "#/definitions/id"
+              },
+              "offset": {
+                "$ref": "#/definitions/offset"
+              }
+            },
+            "required": [
+              "leg",
+              "task"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          },
+          "else": {
+            "if": {
+              "required": [
+                "trigger"
+              ]
+            },
+            "then": {
+              "type": "object",
+              "properties": {
+                "trigger": {
+                  "$ref": "#/definitions/id"
+                },
+                "offset": {
+                  "$ref": "#/definitions/offset"
+                }
+              },
+              "required": [
+                "trigger"
+              ],
+              "patternProperties": {
+                "^//": {
+                  "description": "Comment key. Ignored by the plugin."
+                }
+              },
+              "additionalProperties": false
+            },
+            "else": {
+              "description": "Use lat/lon, leg_target, leg + task, or trigger.",
+              "required": [
+                "lat",
+                "lon"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "range": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "area": {
+      "type": "object",
+      "required": [
+        "shape"
+      ],
+      "properties": {
+        "shape": {
+          "enum": [
+            "circle",
+            "polygon"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "shape": {
+                "const": "circle"
+              }
+            }
+          },
+          "then": {
+            "description": "A circle. Exactly one of radius_m / radius_nm (checked by the loader).",
+            "type": "object",
+            "properties": {
+              "shape": {
+                "const": "circle"
+              },
+              "center": {
+                "$ref": "#/definitions/center"
+              },
+              "radius_m": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "radius_nm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "agl_ft": {
+                "$ref": "#/definitions/range"
+              },
+              "elev_ft": {
+                "$ref": "#/definitions/range"
+              }
+            },
+            "required": [
+              "shape"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "shape": {
+                "const": "polygon"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "shape": {
+                "const": "polygon"
+              },
+              "points": {
+                "type": "array",
+                "minItems": 3,
+                "items": {
+                  "$ref": "#/definitions/point"
+                }
+              },
+              "agl_ft": {
+                "$ref": "#/definitions/range"
+              },
+              "elev_ft": {
+                "$ref": "#/definitions/range"
+              }
+            },
+            "required": [
+              "shape",
+              "points"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "target": {
+      "description": "Where the leg goes. Fixed in format 20261209; resolved at runtime later.",
+      "type": "object",
+      "properties": {
+        "icao": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ramp": {
+          "type": "string"
+        },
+        "lat": {
+          "$ref": "#/definitions/lat"
+        },
+        "lon": {
+          "$ref": "#/definitions/lon"
+        },
+        "elev_ft": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "position": {
+      "description": "A position for at: like center, plus the plane's position.",
+      "if": {
+        "required": [
+          "plane"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "plane": {
+            "const": true,
+            "description": "The plane's position when the item is created."
+          },
+          "offset": {
+            "$ref": "#/definitions/offset"
+          }
+        },
+        "required": [
+          "plane"
+        ],
+        "patternProperties": {
+          "^//": {
+            "description": "Comment key. Ignored by the plugin."
+          }
+        },
+        "additionalProperties": false
+      },
+      "else": {
+        "$ref": "#/definitions/center"
+      }
+    },
+    "marker": {
+      "if": {
+        "required": [
+          "ring"
+        ]
+      },
+      "then": {
+        "description": "A ring of markers around a center (default: the leg target).",
+        "type": "object",
+        "properties": {
+          "object": {
+            "$ref": "#/definitions/id"
+          },
+          "center": {
+            "$ref": "#/definitions/center"
+          },
+          "ring": {
+            "type": "object",
+            "properties": {
+              "radius_m": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 4,
+                "maximum": 72
+              },
+              "above_ground_ft": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "radius_m",
+              "count"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "object",
+          "ring"
+        ],
+        "patternProperties": {
+          "^//": {
+            "description": "Comment key. Ignored by the plugin."
+          }
+        },
+        "additionalProperties": false
+      },
+      "else": {
+        "description": "A single marker.",
+        "type": "object",
+        "properties": {
+          "object": {
+            "$ref": "#/definitions/id"
+          },
+          "at": {
+            "description": "\"target\" (the leg target, inside a leg only) or a position.",
+            "if": {
+              "type": "string"
+            },
+            "then": {
+              "const": "target"
+            },
+            "else": {
+              "$ref": "#/definitions/position"
+            }
+          },
+          "above_ground_ft": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "object",
+          "at"
+        ],
+        "patternProperties": {
+          "^//": {
+            "description": "Comment key. Ignored by the plugin."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "instance": {
+      "description": "A 3D object placed in the world. Many instances can use the same object file.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "object": {
+          "$ref": "#/definitions/id"
+        },
+        "at": {
+          "description": "\"target\" (the leg target, inside a leg only) or a position.",
+          "if": {
+            "type": "string"
+          },
+          "then": {
+            "const": "target"
+          },
+          "else": {
+            "$ref": "#/definitions/position"
+          }
+        },
+        "heading_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360
+        },
+        "heading_from": {
+          "enum": [
+            "north",
+            "plane_heading"
+          ],
+          "description": "What heading_deg is measured from. Default: north."
+        },
+        "pitch_deg": {
+          "type": "number"
+        },
+        "roll_deg": {
+          "type": "number"
+        },
+        "above_ground_ft": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "object",
+        "at"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "instances": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/instance"
+      }
+    },
+    "markers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/marker"
+      },
+      "description": "Visual hints. The user can hide all markers with one button."
+    },
+    "subject": {
+      "enum": [
+        "plane",
+        "camera"
+      ],
+      "description": "Whose position is checked."
+    },
+    "task_location": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "mandatory": {
+          "type": "boolean"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/id"
+          },
+          "uniqueItems": true
+        },
+        "type": {
+          "const": "location"
+        },
+        "subject": {
+          "$ref": "#/definitions/subject"
+        },
+        "area": {
+          "$ref": "#/definitions/area"
+        },
+        "on_ground": {
+          "type": "boolean"
+        },
+        "hold_sec": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "area"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "task_land_hover": {
+      "description": "Succeeds on hover inside the small area (default 40 m) or landing inside the big one (default 500 m).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "mandatory": {
+          "type": "boolean"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/id"
+          },
+          "uniqueItems": true
+        },
+        "type": {
+          "const": "land_hover"
+        },
+        "hover": {
+          "type": "object",
+          "properties": {
+            "radius_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "agl_ft": {
+              "$ref": "#/definitions/range"
+            },
+            "hold_sec": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "land": {
+          "type": "object",
+          "properties": {
+            "radius_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "hold_sec": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "markers": {
+          "type": "boolean",
+          "description": "Add a ring at the landing radius and a center marker."
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "task": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "location",
+            "land_hover"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "location"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/task_location"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "land_hover"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/task_land_hover"
+          }
+        }
+      ]
+    },
+    "success": {
+      "description": "A task id, or a group. Left out: all mandatory tasks.",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/id"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "all_of": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/success"
+              }
+            }
+          },
+          "required": [
+            "all_of"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any_of": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/success"
+              }
+            }
+          },
+          "required": [
+            "any_of"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/definitions/success"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "action": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "play_message",
+            "start_leg",
+            "reveal_leg",
+            "set_variable",
+            "end_mission"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "play_message"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "play_message"
+              },
+              "message": {
+                "$ref": "#/definitions/id"
+              }
+            },
+            "required": [
+              "action",
+              "message"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "start_leg"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "start_leg"
+              },
+              "leg": {
+                "$ref": "#/definitions/id"
+              }
+            },
+            "required": [
+              "action",
+              "leg"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "reveal_leg"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "reveal_leg"
+              },
+              "leg": {
+                "$ref": "#/definitions/id"
+              }
+            },
+            "required": [
+              "action",
+              "leg"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "set_variable"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "set_variable"
+              },
+              "name": {
+                "$ref": "#/definitions/id"
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "string",
+                  "boolean"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "name",
+              "value"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "end_mission"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "const": "end_mission"
+              },
+              "result": {
+                "enum": [
+                  "success",
+                  "fail"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "result"
+            ],
+            "patternProperties": {
+              "^//": {
+                "description": "Comment key. Ignored by the plugin."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/action"
+      }
+    },
+    "leg": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "$ref": "#/definitions/text"
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Not shown and not in the GPS until revealed."
+        },
+        "target": {
+          "$ref": "#/definitions/target"
+        },
+        "markers": {
+          "$ref": "#/definitions/markers"
+        },
+        "instances": {
+          "$ref": "#/definitions/instances"
+        },
+        "time_limit_sec": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tasks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/task"
+          }
+        },
+        "success": {
+          "$ref": "#/definitions/success"
+        },
+        "on_start": {
+          "$ref": "#/definitions/actions"
+        },
+        "on_success": {
+          "$ref": "#/definitions/actions"
+        },
+        "on_fail": {
+          "$ref": "#/definitions/actions"
+        }
+      },
+      "required": [
+        "id",
+        "target",
+        "tasks"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "when": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "location"
+            },
+            "subject": {
+              "$ref": "#/definitions/subject"
+            },
+            "area": {
+              "$ref": "#/definitions/area"
+            },
+            "on_ground": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "area"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "active_in_legs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/id"
+          }
+        },
+        "repeat": {
+          "type": "boolean"
+        },
+        "actions": {
+          "$ref": "#/definitions/actions"
+        }
+      },
+      "required": [
+        "id",
+        "when",
+        "actions"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "$ref": "#/definitions/text"
+        },
+        "sound": {
+          "$ref": "#/definitions/path"
+        },
+        "label": {
+          "type": "string"
+        },
+        "label_color": {
+          "type": "string"
+        },
+        "on_end": {
+          "$ref": "#/definitions/actions"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    },
+    "score": {
+      "type": "object",
+      "properties": {
+        "best": {
+          "type": "object",
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "weight": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "min",
+            "max",
+            "weight"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "good": {
+          "type": "object",
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "weight": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "min",
+            "max",
+            "weight"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "average": {
+          "type": "object",
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "weight": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "min",
+            "max",
+            "weight"
+          ],
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {
+        "^//": {
+          "description": "Comment key. Ignored by the plugin."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
