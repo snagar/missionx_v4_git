@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-#  missionx - Mission-X X-Plane plugin (Dear ImGui via ImgWindow)
+#  missionx_v4 - Mission-X v4 X-Plane plugin (Dear ImGui via ImgWindow)
 #  Developer: Snagar.Dev
 #
 #  Layout:
@@ -24,9 +24,10 @@
 #  Build (Linux, Windows, macOS - the same commands):
 #     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 #     cmake --build build --config Release -j
-#  Result: <out>/missionx_v4/<lin_x64|win_x64|mac_x64>/missionx.xpl
+#  Result: <out>/missionx_v4/<lin_x64|win_x64|mac_x64>/missionx_v4.xpl
 #          <out>/missionx_v4/schema/mission.schema.json
-#          (folder name: MX_PLUGIN_FOLDER, default missionx_v4, so Mission-X v3 in "missionx" is not touched)
+#          X-Plane loads <folder>/<platform>/<folder>.xpl, so the folder and the .xpl both use the
+#          project name. "missionx_v4" keeps Mission-X v3 (folder "missionx") untouched.
 #          <out>/tools/missionx_tests, <out>/tools/missionx_test_app
 #          <out> = the build folder (Makefiles / Ninja), or build/<config> (Visual Studio / Xcode)
 #  Tests:    <out>/tools/missionx_tests      (or: ctest --test-dir build -C Release)
@@ -43,9 +44,9 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "macOS: oldest supported mac
 cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# The project name is the plugin id (folder and .xpl name).
-project(missionx
-    DESCRIPTION "Mission-X - X-Plane plugin"
+# The project name is the plugin id: the folder name AND the .xpl name (X-Plane needs both to match).
+project(missionx_v4
+    DESCRIPTION "Mission-X v4 - X-Plane plugin"
     LANGUAGES C CXX)
 
 if(WIN32)
@@ -81,10 +82,7 @@ set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
-option(MX_BUILD_PLUGIN   "Build the X-Plane plugin (missionx.xpl)"            ON)
-
-# The plugin's folder under Resources/plugins/. Not "missionx", so Mission-X v3 is not overwritten.
-set(MX_PLUGIN_FOLDER "missionx_v4" CACHE STRING "Plugin folder name under Resources/plugins/")
+option(MX_BUILD_PLUGIN   "Build the X-Plane plugin (missionx_v4.xpl)"            ON)
 option(MX_BUILD_TESTS    "Build the automatic tests (tools/missionx_tests)"    ON)
 option(MX_BUILD_TEST_APP "Build the GUI test program (tools/missionx_test_app)" ON)
 
@@ -225,6 +223,7 @@ add_custom_command(OUTPUT "${MX_SCHEMA_CPP}"
     VERBATIM)
 
 # --- The core: no UI and no X-Plane; shared by the plugin and the test programs --------
+# core/sim/xplane/ calls XPLM, so it is built into the plugin target, not into mx_core.
 add_library(mx_core STATIC
     src/core/mission/types.hpp
     src/core/mission/defaults.hpp
@@ -242,6 +241,12 @@ add_library(mx_core STATIC
     src/core/mission/io/checks.cpp
     src/core/mission/io/checks.hpp
     src/core/util/utf8_path.hpp
+    src/core/sim/sim_interface.hpp
+    src/core/sim/fake/fake_sim.hpp
+    src/core/designer/item_ref.cpp
+    src/core/designer/item_ref.hpp
+    src/core/designer/document.cpp
+    src/core/designer/document.hpp
     "${MX_SCHEMA_CPP}")
 target_include_directories(mx_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${MX_GEN_DIR}")
 target_link_libraries(mx_core PUBLIC mx_json mx_fmt mx_loguru PRIVATE mx_json_schema mx_sqlite mx_curl)
@@ -260,7 +265,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -361,7 +366,9 @@ if(MX_BUILD_PLUGIN)
     endif()
 
     add_library(${PROJECT_NAME} MODULE
-        src/plugin/plugin.cpp)
+        src/plugin/plugin.cpp
+        src/core/sim/xplane/xplane_sim.cpp
+        src/core/sim/xplane/xplane_sim.hpp)
     target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(${PROJECT_NAME} PRIVATE mx_core mx_imgwindow mx_fonts)
     mx_set_warnings(${PROJECT_NAME})
@@ -381,11 +388,11 @@ if(MX_BUILD_PLUGIN)
         PREFIX ""
         SUFFIX ".xpl"
         OUTPUT_NAME "${PROJECT_NAME}"
-        LIBRARY_OUTPUT_DIRECTORY "${MX_OUT_DIR}/${MX_PLUGIN_FOLDER}/${MX_PLATFORM_DIR}")
-    install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION "${MX_PLUGIN_FOLDER}/${MX_PLATFORM_DIR}")
+        LIBRARY_OUTPUT_DIRECTORY "${MX_OUT_DIR}/${PROJECT_NAME}/${MX_PLATFORM_DIR}")
+    install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION "${PROJECT_NAME}/${MX_PLATFORM_DIR}")
 
     # --- schema/ next to the plugin (the external schema, read first) ----------------
-    set(_mx_schema_out "${MX_OUT_DIR}/${MX_PLUGIN_FOLDER}/schema/mission.schema.json")
+    set(_mx_schema_out "${MX_OUT_DIR}/${PROJECT_NAME}/schema/mission.schema.json")
     add_custom_command(OUTPUT "${_mx_schema_out}"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MX_SCHEMA_FILE}" "${_mx_schema_out}"
         DEPENDS "${MX_SCHEMA_FILE}"
@@ -393,10 +400,10 @@ if(MX_BUILD_PLUGIN)
         VERBATIM)
     add_custom_target(${PROJECT_NAME}_schema ALL DEPENDS "${_mx_schema_out}")
     add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_schema)
-    install(FILES "${MX_SCHEMA_FILE}" DESTINATION "${MX_PLUGIN_FOLDER}/schema")
+    install(FILES "${MX_SCHEMA_FILE}" DESTINATION "${PROJECT_NAME}/schema")
 
     # --- Deploy into local X-Plane installations (after every build) ----------------
-    # Copies the plugin and schema/ to <XP root>/Resources/plugins/<MX_PLUGIN_FOLDER>/ for each root in
+    # Copies the plugin and schema/ to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
     # MX_DEPLOY_XP_ROOTS that exists. -DMX_DEPLOY=OFF to disable.
     option(MX_DEPLOY "Copy the plugin into local X-Plane installations after each build" ON)
     if(WIN32)
@@ -438,7 +445,7 @@ endforeach()
             COMMAND "${CMAKE_COMMAND}"
                 "-DXP_ROOTS=${_mx_roots_arg}"
                 "-DPLUGIN_FILE=$<TARGET_FILE:${PROJECT_NAME}>"
-                "-DPLUGIN_NAME=${MX_PLUGIN_FOLDER}"
+                "-DPLUGIN_NAME=${PROJECT_NAME}"
                 "-DPLATFORM_DIR=${MX_PLATFORM_DIR}"
                 "-DSCHEMA_FILE=${MX_SCHEMA_FILE}"
                 -P "${_mx_deploy_script}"

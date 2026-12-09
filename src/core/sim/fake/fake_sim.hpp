@@ -1,0 +1,58 @@
+#pragma once
+// =====================================================================================
+// core/sim/fake/fake_sim.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   A sim without X-Plane, for tests and the test app. Every value is plain data that
+//   the test (or a "fake sim" panel in the test app) sets directly. It also acts as the
+//   X-Plane library for 3D objects: a set of virtual paths that "exist".
+//
+// Functions:
+//   plane_cai() / camera_cai() / wing_span_m_cai() / is_live_cai() - see sim_interface.
+//   find_virtual_cai() - true for paths added to m_virtual_paths.
+//
+// Flow:
+//   test / test app -> set m_plane, m_camera, ... -> code under test reads them
+// =====================================================================================
+
+#include <set>
+#include <string>
+
+#include "core/mission/io/paths.hpp"
+#include "core/sim/sim_interface.hpp"
+
+namespace mx::sim
+{
+
+// fake_sim_cai
+// Role: a sim made of plain values (see the file comment).
+class fake_sim_cai : public sim_interface_cai, public mx::mission::io::object_finder_cai
+{
+public:
+  // The plane right now (m_plane).
+  plane_state plane_cai() const override { return m_plane; }
+
+  // The camera right now (m_camera).
+  camera_state camera_cai() const override { return m_camera; }
+
+  // The wing span (m_wing_span_m).
+  double wing_span_m_cai() const override { return m_wing_span_m; }
+
+  // Always false: this is not X-Plane.
+  bool is_live_cai() const override { return false; }
+
+  // True for a path in m_virtual_paths.
+  bool find_virtual_cai(const std::string& virtual_path) const override
+  {
+    return m_virtual_paths.count(virtual_path) != 0;
+  }
+
+  // The values, set directly by tests and the test app.
+  plane_state           m_plane{ 35.0333, -85.2062, 208.2, 0.0, 18.0, 0.0, true };  // KCHA
+  camera_state          m_camera{ 35.0334, -85.2061, 210.0, 1.8, 18.0 };
+  double                m_wing_span_m{ 11.0 };                                         // C172
+  std::set<std::string> m_virtual_paths;
+};
+
+} // namespace mx::sim

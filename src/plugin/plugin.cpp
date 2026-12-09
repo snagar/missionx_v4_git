@@ -62,7 +62,7 @@ std::filesystem::path plugin_folder_cai()
   char path[2048] = {};
   XPLMGetPluginInfo(XPLMGetMyID(), nullptr, path, nullptr, nullptr);
 
-  // path is ".../<plugin folder>/<platform>/missionx.xpl": go up two levels.
+  // path is ".../missionx_v4/<platform>/missionx_v4.xpl": go up two levels.
   return mx::util::from_utf8_cai(path).parent_path().parent_path();
 }
 

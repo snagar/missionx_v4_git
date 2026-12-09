@@ -68,6 +68,7 @@ src/
     mission/        mission model + types.hpp
     mission/io/     JSON read/write, schema checks, legacy XML import
     engine/         triggers, tasks, timers, mission flow
+    designer/       Designer editing session: document, undo/redo, selection (no UI)
     script/         Lua binding and sandbox
     gen/            mission generator, OSM, Overpass
     sound/          sound interface + backends (miniaudio, X-Plane)
@@ -121,6 +122,7 @@ Rules:
 | `core/mission` | `mx::mission` |
 | `core/mission/io` | `mx::mission::io` |
 | `core/engine` | `mx::engine` |
+| `core/designer` | `mx::designer` |
 | `core/script` | `mx::script` |
 | `core/gen` | `mx::gen` |
 | `core/sound` | `mx::sound` |

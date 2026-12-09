@@ -1,0 +1,71 @@
+#pragma once
+// =====================================================================================
+// core/sim/xplane/xplane_sim.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The X-Plane implementation of the sim interface and of the 3D object library
+//   lookup. This folder is the ONLY place in Mission-X that calls XPLM.
+//   Main thread only.
+//
+// Functions:
+//   plane_cai()        - reads the plane datarefs.
+//   camera_cai()       - reads the camera, converts it to lat/lon, probes the terrain.
+//   wing_span_m_cai()  - reads the wing span dataref.
+//   is_live_cai()      - always true.
+//   find_virtual_cai() - XPLMLookupObjects: is this a virtual path in the library?
+//
+// Flow:
+//   plugin start -> xplane_sim_cai (looks up the datarefs once) -> Designer / engine
+//   -> plugin stop -> destroyed (frees the terrain probe)
+//
+// Note:
+//   The datarefs are looked up with a small private helper for now. The general
+//   DataRef layer (rewritten from the developer's own dataref reader class) will
+//   replace it.
+// =====================================================================================
+
+#include <memory>
+#include <string>
+
+#include "core/mission/io/paths.hpp"
+#include "core/sim/sim_interface.hpp"
+
+namespace mx::sim
+{
+
+// xplane_sim_cai
+// Role: the real sim (see the file comment).
+class xplane_sim_cai : public sim_interface_cai, public mx::mission::io::object_finder_cai
+{
+public:
+  // Looks up the datarefs and creates the terrain probe.
+  xplane_sim_cai();
+
+  // Frees the terrain probe.
+  ~xplane_sim_cai() override;
+
+  xplane_sim_cai(const xplane_sim_cai&)            = delete;
+  xplane_sim_cai& operator=(const xplane_sim_cai&) = delete;
+
+  // Reads the plane datarefs.
+  plane_state plane_cai() const override;
+
+  // Reads the camera, converts it to lat/lon, and probes the terrain under it.
+  camera_state camera_cai() const override;
+
+  // Reads the wing span.
+  double wing_span_m_cai() const override;
+
+  // Always true.
+  bool is_live_cai() const override { return true; }
+
+  // True when the path is a virtual path in X-Plane's library.
+  bool find_virtual_cai(const std::string& virtual_path) const override;
+
+private:
+  struct impl;                     // dataref handles and the probe; keeps XPLM out of this header
+  std::unique_ptr<impl> m_impl;
+};
+
+} // namespace mx::sim
