@@ -59,6 +59,7 @@ src/
     settings/       settings screen
     pro/            Pro activation screen
     designer/       Designer screen (Pro feature)
+    ui_check/       developer screen: every shared UI part once (not for users)
     common/         shared widgets, popups, fonts, theme
   core/
     sim/            DataRef, registry, SimState, commands (the interface)
@@ -231,6 +232,7 @@ int retry_count{ 3 }; // (4.0.2)
 - Build with **no warnings**: `-Wall -Wextra -Wpedantic -Wshadow` on GCC/Clang, `/W4` on MSVC.
 - Third-party code in `libs/` is excluded from warnings: it is added as SYSTEM includes, and MSVC uses `/external:W0`.
 - No `-fpermissive`.
+- The plugin log is `<plugin folder>/missionx_v4.log`; the two previous logs are kept as `.log.1` and `.log.2`. Warnings and errors are also mirrored to X-Plane's `Log.txt`.
 - Every log line starts with its area, so logs are easy to search. Example: `mission load: ...`, `overpass: ...`, `activation: ...`.
 - Text is UTF-8 everywhere. MSVC builds with `/utf-8`. Do not define `_MBCS`. File paths use `std::filesystem::path` (wide APIs on Windows).
 
@@ -272,10 +274,9 @@ int retry_count{ 3 }; // (4.0.2)
 
 ## 11. Settings
 
-- Settings are stored as **JSON**.
+- Settings are stored as **JSON** in `<X-Plane>/Output/preferences/missionx_v4.json` (survives a plugin reinstall). Keys an older plugin does not know are kept.
 - New settings go in `core/settings/settings.h`, are read and written in `core/settings/settings.cpp`, and get a control on the Settings screen with a sensible default.
 - The type of control follows the setting: checkbox for on/off, slider or number box for numbers, list for choices.
-- Details still to be decided (TBD).
 
 ---
 
@@ -496,7 +497,6 @@ Every result has a **severity** (`error` or `warning`), a JSON path and a text. 
 ## 17. Open items
 
 - Version scheme (section 14).
-- Settings details (section 11).
 - Final screen list (section 3), to be decided in the UI/UX discussion.
 - Default sound backend (section 11.4), after testing.
 - Standalone Designer map (OSM or other tiles), later.

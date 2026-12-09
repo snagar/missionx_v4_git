@@ -15,6 +15,7 @@ It works together with `CODING_STANDARD.md`.
   - **scrolling** when its content does not fit.
 - Windows that are meant to be open together (for example, the Designer outline and inspector) must fit side by side inside 1280×720.
 - Sizes are written in points (ImGui units), not in screen pixels, so they follow X-Plane's UI scale.
+- Default and minimum sizes are given for normal text and multiplied by `theme::layout_scale_cai()` for larger text.
 
 ---
 
@@ -41,9 +42,22 @@ It works together with `CODING_STANDARD.md`.
 - **Unsaved changes** are shown in the title bar (for example, a `*` after the name).
 - **Closing with unsaved changes** asks first, using the shared "are you sure" popup.
 - **Icons:** Font Awesome 5, always with a text label or a tooltip on desktop. In VR, important buttons have a text label.
+- **Text sizes:** body text 13 px. Help markers, tooltips and messages 15 px (body + 2, `theme::help_font_size_cai()`). Badges 90% of the body size.
+- **Larger text** (a setting): everything + 2 px (body 15, help 17). Default and minimum window sizes grow by the same ratio, and open windows grow or shrink when the setting changes. Windows still stay within 1280×720.
+- **Text on yellow** (warnings) is dark (`theme::k_text_on_warn`), not white.
 - **Text:** UTF-8 everywhere. Fonts must cover the characters we support.
 - **No right-to-left support.** Text is always drawn left to right.
 - **No FreeType for now.** ImGui's built-in font rasterizer is used. FreeType is added only if needed.
+
+---
+
+## 3.1 Units and fields
+
+- The Designer can show lengths in **metric** (m) or **imperial** (ft), with one toggle. The file always keeps its own unit (`radius_m`, `elev_ft`, ...); fields convert when they show and when they write.
+- Next to a length, the other unit is shown as a small grey hint (`40 m  = 131 ft`).
+- Nautical miles stay nautical miles in both systems.
+- An edit is kept when the field is left (Enter, Tab or a click elsewhere): one undo step per edit, not per key press.
+- Optional true/false keys use a three-way choice, for example **Any** (key left out) / **On the ground** / **In the air**.
 
 ---
 
@@ -52,8 +66,11 @@ It works together with `CODING_STANDARD.md`.
 - When the same UI pattern appears in a second screen, it moves to `ui/common/` as a generic function.
 - Each new shared part is listed in the delivery report, for approval.
 - Known shared parts so far:
-  1. `ui_confirm_popup_cai(...)`: "are you sure" popup for quit, cancel and confirm.
-  2. Minimize-to-header handling for every window.
+  1. `ui_confirm_popup_cai(...)`: "are you sure" popup for quit, cancel and confirm (comes with the Designer).
+  2. Minimize-to-header handling for every window (`xp_window_cai` in X-Plane, ImGui's collapse in the test app).
+  3. Ported from Shared Cockpit: help markers, separator with help, badges, chips, coloured / icon buttons, status strip, text shortened in the middle, message popup, Donate button, clipboard, open link.
+  4. Fields: lengths with units, numbers, texts, optional true/false.
+  5. Fonts: Noto Sans Regular / Bold / Bold Italic with the icons merged in, and Font Awesome on its own; fallback: X-Plane's DejaVu Sans.
 
 ---
 
@@ -105,4 +122,3 @@ The Designer screen builds missions inside the X-Plane world. The world (3D view
 ## 7. Open items
 
 - The user screen list and layout.
-- Font choice for wide character coverage (suggested: Noto Sans).

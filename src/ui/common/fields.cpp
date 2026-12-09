@@ -1,0 +1,211 @@
+// =====================================================================================
+// ui/common/fields.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Committed input fields and length units (see fields.hpp).
+//
+// How an edit is kept until it is finished:
+//   While a field is active, its text lives in a buffer keyed by the field's ImGui id.
+//   When the field is not active, the buffer is filled from the value again, so undo /
+//   redo and changes from other places always show.
+// =====================================================================================
+
+#include "ui/common/fields.hpp"
+
+#include <charconv>
+#include <cmath>
+#include <map>
+
+#include <fmt/format.h>
+#include <imgui.h>
+#include <imgui_internal.h>   // GetActiveID: refresh a field only while it is not being edited
+#include <misc/cpp/imgui_stdlib.h>
+
+#include "ui/common/theme.hpp"
+
+namespace mx::ui
+{
+namespace
+{
+
+constexpr double k_m_per_ft = 0.3048;
+constexpr double k_m_per_nm = 1852.0;
+
+// The edit buffers of the active fields (one per field id).
+std::map<ImGuiID, std::string>& buffers_cai()
+{
+  static std::map<ImGuiID, std::string> buffers;
+  return buffers;
+}
+
+// A number as short text: "40", "2686.5", "0.25".
+std::string number_text_cai(double v)
+{
+  if (std::fabs(v - std::round(v)) < 1e-9)
+    return fmt::format("{}", static_cast<long long>(std::llround(v)));
+  return fmt::format("{:.6g}", v);
+}
+
+// Reads a number from text. Empty or not a number gives nullopt.
+std::optional<double> parse_number_cai(const std::string& text)
+{
+  std::string t;
+  for (char c : text)
+    if (c != ' ')
+      t += (c == ',' ? '.' : c);   // accept a decimal comma too
+  if (t.empty())
+    return std::nullopt;
+  double v = 0.0;
+  const auto res = std::from_chars(t.data(), t.data() + t.size(), v);
+  if (res.ec != std::errc() || res.ptr != t.data() + t.size())
+    return std::nullopt;
+  return v;
+}
+
+// Draws a text input whose buffer is refreshed from "shown" while it is not active.
+// Returns true when the edit is finished, with the edited text in "out".
+bool committed_input_cai(const char* id, const std::string& shown, float width, std::string& out)
+{
+  const ImGuiID key = ImGui::GetID(id);
+  auto&         buf = buffers_cai()[key];
+  if (ImGui::GetActiveID() != key)
+    buf = shown;
+
+  ImGui::SetNextItemWidth(width);
+  ImGui::InputText(id, &buf);
+  if (ImGui::IsItemDeactivatedAfterEdit())
+  {
+    out = buf;
+    return true;
+  }
+  return false;
+}
+
+// The small hint after a length: the value in the other unit ("= 2686 ft").
+void length_hint_cai(double file_value, length_unit file_unit, length_unit shown)
+{
+  if (file_unit == length_unit::nm || shown == length_unit::nm)
+    return;
+  const length_unit other = shown == length_unit::m ? length_unit::ft : length_unit::m;
+  ImGui::SameLine();
+  ImGui::TextColored(theme::k_text_dim, "= %s %s", number_text_cai(convert_length_cai(file_value, file_unit, other)).c_str(),
+                     unit_name_cai(other));
+}
+
+} // namespace
+
+
+// Converts "v" from one unit to another.
+double convert_length_cai(double v, length_unit from, length_unit to)
+{
+  if (from == to)
+    return v;
+  const double meters = from == length_unit::m ? v : from == length_unit::ft ? v * k_m_per_ft : v * k_m_per_nm;
+  return to == length_unit::m ? meters : to == length_unit::ft ? meters / k_m_per_ft : meters / k_m_per_nm;
+}
+
+// The unit a length is shown in.
+length_unit shown_unit_cai(length_unit file_unit, mx::settings::unit_system system)
+{
+  if (file_unit == length_unit::nm)
+    return length_unit::nm;
+  return system == mx::settings::unit_system::imperial ? length_unit::ft : length_unit::m;
+}
+
+// "m", "ft", "nm".
+const char* unit_name_cai(length_unit u)
+{
+  switch (u)
+  {
+    case length_unit::m:  return "m";
+    case length_unit::ft: return "ft";
+    case length_unit::nm: return "nm";
+  }
+  return "";
+}
+
+// An optional length. See fields.hpp.
+bool ui_length_field_cai(const char* id, std::optional<double>& value, length_unit file_unit,
+                         mx::settings::unit_system system, float width)
+{
+  // step 1: show it in the designer's unit
+  const length_unit shown = shown_unit_cai(file_unit, system);
+  const std::string text  = value ? number_text_cai(convert_length_cai(*value, file_unit, shown)) : std::string{};
+
+  ImGui::PushID(id);
+  std::string edited;
+  const bool  done = committed_input_cai("##v", text, width, edited);
+  ImGui::SameLine();
+  ImGui::TextUnformatted(unit_name_cai(shown));
+  if (value)
+    length_hint_cai(*value, file_unit, shown);
+  ImGui::PopID();
+
+  // step 2: write it back in the file's unit (empty = not set)
+  if (!done)
+    return false;
+  const auto parsed = parse_number_cai(edited);
+  if (!parsed && !edited.empty())
+    return false;   // not a number: keep the old value
+  value = parsed ? std::optional<double>(convert_length_cai(*parsed, shown, file_unit)) : std::nullopt;
+  return true;
+}
+
+// A required length. See fields.hpp.
+bool ui_length_field_cai(const char* id, double& value, length_unit file_unit, mx::settings::unit_system system, float width)
+{
+  std::optional<double> v = value;
+  if (!ui_length_field_cai(id, v, file_unit, system, width) || !v)
+    return false;
+  value = *v;
+  return true;
+}
+
+// An optional plain number. See fields.hpp.
+bool ui_number_field_cai(const char* id, std::optional<double>& value, const char* unit_label, float width)
+{
+  ImGui::PushID(id);
+  std::string edited;
+  const bool  done = committed_input_cai("##v", value ? number_text_cai(*value) : std::string{}, width, edited);
+  if (unit_label != nullptr && unit_label[0] != '\0')
+  {
+    ImGui::SameLine();
+    ImGui::TextUnformatted(unit_label);
+  }
+  ImGui::PopID();
+
+  if (!done)
+    return false;
+  const auto parsed = parse_number_cai(edited);
+  if (!parsed && !edited.empty())
+    return false;
+  value = parsed;
+  return true;
+}
+
+// A text. See fields.hpp.
+bool ui_text_field_cai(const char* id, std::string& value, float width)
+{
+  std::string edited;
+  if (!committed_input_cai(id, value, width, edited) || edited == value)
+    return false;
+  value = edited;
+  return true;
+}
+
+// A three-way choice for an optional bool. See fields.hpp.
+bool ui_optional_bool_cai(const char* id, std::optional<bool>& value, const char* when_empty,
+                          const char* when_true, const char* when_false, float width)
+{
+  const char* labels[] = { when_empty, when_true, when_false };
+  int         current  = !value ? 0 : (*value ? 1 : 2);
+
+  ImGui::SetNextItemWidth(width);
+  if (!ImGui::Combo(id, &current, labels, 3))
+    return false;
+  value = current == 0 ? std::nullopt : std::optional<bool>(current == 1);
+  return true;
+}
+
+} // namespace mx::ui

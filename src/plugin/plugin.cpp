@@ -3,21 +3,23 @@
 // Developer: Snagar.Dev
 //
 // Role:
-//   The plugin shell: the five X-Plane entry points. For now it only proves the build
-//   and the core library work inside X-Plane: on start it loads the mission schema
-//   (the file next to the plugin first, the built-in copy second) and logs the result.
+//   The plugin shell: the five X-Plane entry points, and plugin_app_cai, the one object
+//   that owns everything the plugin runs (log, settings, schema, sim, fonts, windows,
+//   menu, commands). The entry points only create, enable, disable and destroy it.
 //
-// Functions:
-//   XPluginStart()          - names the plugin, finds its folder, loads the schema.
-//   XPluginStop()           - frees everything.
-//   XPluginEnable()         - nothing yet.
-//   XPluginDisable()        - nothing yet.
-//   XPluginReceiveMessage() - nothing yet.
+// Functions (plugin_app_cai):
+//   start_cai()   - XPluginStart: log, settings, schema.
+//   enable_cai()  - XPluginEnable: sim, fonts, windows, menu, command, flight loop.
+//   disable_cai() - XPluginDisable: the reverse of enable_cai(), saves the settings.
+//   stop_cai()    - XPluginStop: closes the log.
+//   toggle_ui_check_cai() - shows / hides the UI check window (menu and command).
 //
 // Flow:
-//   X-Plane loads the .xpl -> XPluginStart -> XPluginEnable -> ... -> XPluginDisable
-//   -> XPluginStop
-//   Rule: no exception may leave any of these functions (CODING_STANDARD 8).
+//   X-Plane loads the .xpl -> XPluginStart -> start_cai() -> XPluginEnable -> enable_cai()
+//   -> (flight loop every second: log mirror flush) -> XPluginDisable -> disable_cai()
+//   -> XPluginStop -> stop_cai()
+//   Rule: no exception may leave any entry point or callback (CODING_STANDARD 8).
+//   Names of menus and commands start with "missionx_v4/", so they never clash with v3.
 // =====================================================================================
 
 #include <cstring>
@@ -25,29 +27,27 @@
 #include <memory>
 #include <string>
 
+#include <XPLMMenus.h>
 #include <XPLMPlugin.h>
+#include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
 
+#include "core/log/log.hpp"
 #include "core/mission/io/schema_check.hpp"
+#include "core/settings/settings.hpp"
 #include "core/sha.hpp"
+#include "core/sim/xplane/xplane_sim.hpp"
 #include "core/util/utf8_path.hpp"
+#include "ui/common/xp_window.hpp"
+#include "ui/ui_check/ui_check_panel.hpp"
 
 namespace
 {
 
+constexpr const char* k_plugin_id   = "missionx_v4";
 constexpr const char* k_plugin_name = "Mission-X v4";
 constexpr const char* k_plugin_sig  = "snagar.dev.missionx";
 constexpr const char* k_plugin_desc = "Mission-X: missions and flight plans for X-Plane.";
-
-// The schema checker, created in XPluginStart and freed in XPluginStop.
-std::unique_ptr<mx::mission::io::schema_checker_cai> g_schema_checker;
-
-// Writes one line to X-Plane's Log.txt, with the plugin name in front.
-void log_line_cai(const std::string& text)
-{
-  const std::string line = std::string("Mission-X: ") + text + "\n";
-  XPLMDebugString(line.c_str());
-}
 
 // Copies a string into an X-Plane output buffer (X-Plane gives 256 bytes).
 void copy_out_cai(char* out, const char* text)
@@ -56,79 +56,248 @@ void copy_out_cai(char* out, const char* text)
   out[255] = '\0';
 }
 
-// The plugin's own folder: <X-Plane>/Resources/plugins/missionx_v4/ (any folder name works).
-std::filesystem::path plugin_folder_cai()
+// The log mirror: X-Plane's Log.txt.
+void xplane_log_sink_cai(const char* line)
 {
-  char path[2048] = {};
-  XPLMGetPluginInfo(XPLMGetMyID(), nullptr, path, nullptr, nullptr);
-
-  // path is ".../missionx_v4/<platform>/missionx_v4.xpl": go up two levels.
-  return mx::util::from_utf8_cai(path).parent_path().parent_path();
+  XPLMDebugString(line);
 }
+
+// plugin_app_cai
+// Role: owns everything the plugin runs (see the file comment).
+class plugin_app_cai
+{
+public:
+  // XPluginStart: log, settings, schema.
+  bool start_cai()
+  {
+    // step 1: the plugin's folder: .../missionx_v4/<platform>/missionx_v4.xpl -> up two levels
+    char path[2048] = {};
+    XPLMGetPluginInfo(XPLMGetMyID(), nullptr, path, nullptr, nullptr);
+    m_plugin_dir = mx::util::from_utf8_cai(path).parent_path().parent_path();
+
+    // step 2: the log: <plugin folder>/missionx_v4.log (+ .1, .2), warnings mirrored to Log.txt
+    mx::log::set_mirror_sink_cai(xplane_log_sink_cai, true);
+    mx::log::set_mirror_level_cai(mx::log::level::warning);
+    mx::log::set_level_cai(mx::log::default_level_cai());
+    mx::log::init_cai(k_plugin_id, m_plugin_dir);
+    mx::log::mirror_cai(std::string("start: build ") + MX_GIT_SHA + ", log " + mx::util::to_utf8_cai(mx::log::log_file_path_cai()));
+    LOG_INFO("start: build {}, folder {}", MX_GIT_SHA, mx::util::to_utf8_cai(m_plugin_dir));
+
+    // step 3: the settings: <X-Plane>/Output/preferences/missionx_v4.json
+    char prefs[2048] = {};
+    XPLMGetPrefsPath(prefs);   // a file in the preferences folder
+    const auto  settings_file = mx::util::from_utf8_cai(prefs).parent_path() / (std::string(k_plugin_id) + ".json");
+    std::string error;
+    if (!m_settings.load_cai(settings_file, error))
+      LOG_WARN("{}", error);
+    mx::log::set_mirror_to_xplane_cai(m_settings.log_to_xplane);
+    LOG_INFO("settings: {}", mx::util::to_utf8_cai(settings_file));
+
+    // step 4: the schema (the file next to the plugin first, the built-in copy second)
+    mx::mission::io::load_report report;
+    m_schema.load_cai(m_plugin_dir / "schema" / "mission.schema.json", report);
+    LOG_INFO("schema: {}", m_schema.source_cai());
+    for (const auto& r : report.results)
+      LOG_WARN("schema: {}", r.text);
+    return true;
+  }
+
+  // XPluginEnable: sim, fonts, windows, menu, command, flight loop.
+  bool enable_cai()
+  {
+    // step 1: the sim
+    m_sim = std::make_unique<mx::sim::xplane_sim_cai>();
+
+    // step 2: fonts (Noto Sans next to the plugin, DejaVu Sans from X-Plane as the fallback)
+    char sys[2048] = {};
+    XPLMGetSystemPath(sys);
+    const auto xplane_fonts = mx::util::from_utf8_cai(sys) / "Resources" / "fonts";
+    LOG_INFO("fonts: {}", mx::ui::initialize_xp_fonts_cai(m_plugin_dir / "fonts", xplane_fonts));
+
+    // step 3: windows (created hidden; shown when they were open last time)
+    m_ui_check_panel  = std::make_unique<mx::ui::ui_check_panel_cai>(m_settings);
+    m_ui_check_window = std::make_unique<mx::ui::xp_window_cai>(*m_ui_check_panel, m_settings);
+    if (m_settings.window_cai("ui_check").open)
+      m_ui_check_window->show_cai();
+    else
+      m_ui_check_window->hide_cai();
+
+    // step 4: the command and the menu
+    m_cmd_ui_check = XPLMCreateCommand("missionx_v4/ui_check", "Mission-X v4: show or hide the UI check window");
+    XPLMRegisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
+
+    const int item = XPLMAppendMenuItem(XPLMFindPluginsMenu(), k_plugin_name, nullptr, 0);
+    m_menu         = XPLMCreateMenu(k_plugin_name, XPLMFindPluginsMenu(), item, nullptr, nullptr);
+    XPLMAppendMenuItemWithCommand(m_menu, "UI check", m_cmd_ui_check);
+
+    // step 5: the flight loop: once a second (log lines from other threads)
+    XPLMRegisterFlightLoopCallback(flight_loop_cai, 1.0f, this);
+    LOG_INFO("enable: done");
+    return true;
+  }
+
+  // XPluginDisable: the reverse of enable_cai(), and saves the settings.
+  void disable_cai()
+  {
+    XPLMUnregisterFlightLoopCallback(flight_loop_cai, this);
+    if (m_cmd_ui_check != nullptr)
+      XPLMUnregisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
+    if (m_menu != nullptr)
+      XPLMDestroyMenu(m_menu);
+    m_menu = nullptr;
+
+    // Windows first, then the font atlas they use.
+    m_ui_check_window.reset();
+    m_ui_check_panel.reset();
+    mx::ui::shutdown_xp_fonts_cai();
+    m_sim.reset();
+
+    save_settings_cai();
+    mx::log::flush_mirror_cai();
+    LOG_INFO("disable: done");
+  }
+
+  // XPluginStop: closes the log.
+  void stop_cai()
+  {
+    LOG_INFO("stop: done");
+    mx::log::shutdown_cai();
+  }
+
+  // Shows / hides the UI check window.
+  void toggle_ui_check_cai()
+  {
+    if (!m_ui_check_window)
+      return;
+    if (m_ui_check_window->GetVisible())
+      m_ui_check_window->hide_cai();
+    else
+      m_ui_check_window->show_cai();
+    save_settings_cai();
+  }
+
+private:
+  // Saves the settings and logs a problem.
+  void save_settings_cai()
+  {
+    std::string error;
+    if (!m_settings.save_cai(error))
+      LOG_WARN("{}", error);
+  }
+
+  // X-Plane command handler: runs on "begin" only.
+  static int command_cai(XPLMCommandRef cmd, XPLMCommandPhase phase, void* ref)
+  {
+    try
+    {
+      auto* app = static_cast<plugin_app_cai*>(ref);
+      if (phase == xplm_CommandBegin && cmd == app->m_cmd_ui_check)
+        app->toggle_ui_check_cai();
+    }
+    catch (const std::exception& ex)
+    {
+      LOG_ERROR("command: {}", ex.what());
+    }
+    return 0;   // handled
+  }
+
+  // X-Plane flight loop: writes log lines other threads left for Log.txt.
+  static float flight_loop_cai(float, float, int, void*)
+  {
+    try
+    {
+      mx::log::flush_mirror_cai();
+    }
+    catch (...)
+    {
+    }
+    return 1.0f;
+  }
+
+  std::filesystem::path                       m_plugin_dir;
+  mx::settings::settings_data                 m_settings;
+  mx::mission::io::schema_checker_cai         m_schema;
+  std::unique_ptr<mx::sim::xplane_sim_cai>    m_sim;
+  std::unique_ptr<mx::ui::ui_check_panel_cai> m_ui_check_panel;
+  std::unique_ptr<mx::ui::xp_window_cai>      m_ui_check_window;
+  XPLMCommandRef                              m_cmd_ui_check{ nullptr };
+  XPLMMenuID                                  m_menu{ nullptr };
+};
+
+// The plugin's one object, created in XPluginStart and destroyed in XPluginStop.
+std::unique_ptr<plugin_app_cai> g_app;
 
 } // namespace
 
 
-// Names the plugin, finds its folder and loads the mission schema.
+// Names the plugin and starts it.
 PLUGIN_API int XPluginStart(char* out_name, char* out_sig, char* out_desc)
 {
   try
   {
-    // step 1: tell X-Plane who we are
     copy_out_cai(out_name, k_plugin_name);
     copy_out_cai(out_sig, k_plugin_sig);
     copy_out_cai(out_desc, k_plugin_desc);
+    XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);   // UTF-8 paths on all platforms
 
-    // step 2: UTF-8 paths on all platforms
-    XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);
-
-    // step 3: load the schema (external file first, built-in copy second)
-    const auto folder = plugin_folder_cai();
-    log_line_cai(std::string("start: build ") + MX_GIT_SHA + ", folder " + mx::util::to_utf8_cai(folder));
-
-    g_schema_checker = std::make_unique<mx::mission::io::schema_checker_cai>();
-    mx::mission::io::load_report report;
-    g_schema_checker->load_cai(folder / "schema" / "mission.schema.json", report);
-    log_line_cai("schema: " + g_schema_checker->source_cai());
-    for (const auto& r : report.results)
-      log_line_cai(std::string("schema: ") + (r.level == mx::mission::io::severity::error ? "error: " : "warning: ") + r.text);
-
-    return 1;
+    g_app = std::make_unique<plugin_app_cai>();
+    return g_app->start_cai() ? 1 : 0;
   }
   catch (const std::exception& ex)
   {
-    log_line_cai(std::string("start: failed: ") + ex.what());
+    XPLMDebugString((std::string("missionx_v4: start: failed: ") + ex.what() + "\n").c_str());
     return 0;
   }
   catch (...)
   {
-    log_line_cai("start: failed with an unknown error");
+    XPLMDebugString("missionx_v4: start: failed with an unknown error\n");
     return 0;
   }
 }
 
-// Frees everything.
+// Stops the plugin.
 PLUGIN_API void XPluginStop(void)
 {
   try
   {
-    g_schema_checker.reset();
-    log_line_cai("stop: done");
+    if (g_app)
+      g_app->stop_cai();
+    g_app.reset();
   }
   catch (...)
   {
   }
 }
 
-// Nothing to enable yet.
+// Enables the plugin.
 PLUGIN_API int XPluginEnable(void)
 {
-  return 1;
+  try
+  {
+    return g_app && g_app->enable_cai() ? 1 : 0;
+  }
+  catch (const std::exception& ex)
+  {
+    LOG_ERROR("enable: failed: {}", ex.what());
+    return 0;
+  }
+  catch (...)
+  {
+    return 0;
+  }
 }
 
-// Nothing to disable yet.
+// Disables the plugin.
 PLUGIN_API void XPluginDisable(void)
 {
+  try
+  {
+    if (g_app)
+      g_app->disable_cai();
+  }
+  catch (...)
+  {
+  }
 }
 
 // No messages handled yet.

@@ -1,0 +1,546 @@
+// =====================================================================================
+// ui/common/widgets.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Reusable ImGui widgets and popups (see widgets.hpp). Ported from Shared Cockpit.
+// =====================================================================================
+
+#include "ui/common/widgets.hpp"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+
+#include <IconsFontAwesome5.h>
+#include <fmt/format.h>
+#include <imgui_internal.h>   // PushItemFlag: a (?) marker works in a disabled block
+
+#include "ui/common/clipboard.hpp"
+#include "ui/common/links.hpp"
+
+namespace mx::ui
+{
+
+namespace {
+
+const ImVec2 k_popup_button(150.0f, 36.0f);
+
+// `base_color` made lighter (factor > 1) or darker (factor < 1).
+ImVec4 shade_cai(const ImVec4& base_color, float factor)
+{
+    return ImVec4(std::min(base_color.x * factor, 1.0f), std::min(base_color.y * factor, 1.0f),
+                  std::min(base_color.z * factor, 1.0f), base_color.w);
+}
+
+} // namespace
+
+// Sets the body text size of the current ImGui context.
+void theme::apply_text_size_cai(bool large_text)
+{
+    ImGui::GetStyle().FontSizeBase = body_font_size_cai(large_text);
+}
+
+// Applies the plugin's light style and colours to the current ImGui context.
+void theme::apply_base_style_cai(bool large_text)
+{
+    ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::StyleColorsLight(&style);
+    style.WindowPadding    = ImVec2(14.0f, 12.0f);
+    style.ItemSpacing      = ImVec2(8.0f, 7.0f);
+    style.FramePadding     = ImVec2(8.0f, 5.0f);
+    style.FrameRounding    = 3.0f;
+    style.PopupRounding    = 4.0f;
+    style.ChildRounding    = 3.0f;
+    style.WindowBorderSize = 0.0f;
+    style.ChildBorderSize  = 1.0f;
+    style.PopupBorderSize  = 2.0f;
+    style.ScrollbarSize    = 12.0f;
+    style.FontSizeBase     = body_font_size_cai(large_text);
+
+    ImVec4* colors = style.Colors;
+    colors[ImGuiCol_WindowBg]          = k_panel_bg;
+    colors[ImGuiCol_ChildBg]           = ImVec4(0, 0, 0, 0);
+    colors[ImGuiCol_PopupBg]           = k_popup_bg;
+    colors[ImGuiCol_Text]              = k_text;
+    colors[ImGuiCol_TextDisabled]      = k_text_dim;
+    colors[ImGuiCol_Button]            = k_button;
+    colors[ImGuiCol_ButtonHovered]     = k_button_hover;
+    colors[ImGuiCol_ButtonActive]      = k_button_active;
+    colors[ImGuiCol_FrameBg]           = k_input_bg;
+    colors[ImGuiCol_FrameBgHovered]    = ImVec4(1, 1, 1, 1);
+    colors[ImGuiCol_FrameBgActive]     = ImVec4(1, 1, 1, 1);
+    colors[ImGuiCol_Header]            = k_button_hover;
+    colors[ImGuiCol_HeaderHovered]     = k_button_hover;
+    colors[ImGuiCol_HeaderActive]      = k_button;
+    colors[ImGuiCol_CheckMark]         = k_button;
+    colors[ImGuiCol_Separator]         = k_panel_bg_dark;
+    colors[ImGuiCol_Border]            = k_button_off;
+    colors[ImGuiCol_ModalWindowDimBg]  = ImVec4(0, 0, 0, 0);   // ImgWindow draws the dimming itself
+    colors[ImGuiCol_TitleBg]           = k_button;
+    colors[ImGuiCol_TitleBgActive]     = k_button;
+    colors[ImGuiCol_TitleBgCollapsed]  = k_button;
+}
+
+// A tooltip with the help font size, wrapped.
+void ui_tooltip_cai(const char* text)
+{
+    ImGui::BeginTooltip();
+    ImGui::PushFont(nullptr, theme::help_font_size_cai());
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    ImGui::EndTooltip();
+}
+
+// Disabled "(?)" marker; hovering it shows `desc`.
+void ui_help_marker_cai(const char* desc)
+{
+    const float wrap = std::max(ImGui::GetFontSize() * 10.0f,
+                                std::min(ImGui::GetFontSize() * 35.0f,
+                                         ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x * 4.0f));
+    ImGui::PushID(desc);
+    // Help stays readable in a read-only (disabled) block.
+    const bool disabled = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+    if (disabled) {
+        ImGui::PushItemFlag(ImGuiItemFlags_Disabled, false);
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
+    }
+    ImGui::TextDisabled("(?)");
+    // Hover shows it; a click keeps it open (VR pointers do not hover well).
+    if (ImGui::IsItemClicked())
+        ImGui::OpenPopup("##help");
+    if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("##help")) {
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::k_help_text);
+        ImGui::BeginTooltip();
+        ImGui::PushFont(nullptr, theme::help_font_size_cai());
+        ImGui::PushTextWrapPos(wrap);
+        ImGui::TextUnformatted(desc);
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ImGui::EndTooltip();
+        ImGui::PopStyleColor();
+    }
+    if (ImGui::BeginPopup("##help")) {
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::k_help_text);
+        ImGui::PushFont(nullptr, theme::help_font_size_cai());
+        ImGui::PushTextWrapPos(wrap);
+        ImGui::TextUnformatted(desc);
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ImGui::PopStyleColor();
+        ImGui::EndPopup();
+    }
+    if (disabled) {
+        ImGui::PopStyleVar();
+        ImGui::PopItemFlag();
+    }
+    ImGui::PopID();
+}
+
+// A SeparatorText with a (?) after its title: the line starts after the marker.
+void ui_separator_help_cai(const char* title, const char* help, bool bold)
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImU32 line_color = ImGui::GetColorU32(ImGuiCol_Separator);
+    const float line_y = ImGui::GetCursorScreenPos().y + ImGui::GetTextLineHeight() * 0.5f;
+    const float left = ImGui::GetCursorScreenPos().x;
+    const float lead = style.SeparatorTextPadding.x;          // the short line before the title, like SeparatorText
+    draw->AddLine(ImVec2(left, line_y), ImVec2(left + lead - 6.0f, line_y), line_color, style.SeparatorTextBorderSize);
+    ImGui::SetCursorScreenPos(ImVec2(left + lead, ImGui::GetCursorScreenPos().y));
+    ImGui::TextUnformatted(title);
+    if (bold) {                                   // no bold font loaded: the title again, 1 px to the right
+        const ImVec2 at = ImGui::GetItemRectMin();
+        draw->AddText(ImVec2(at.x + 1.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), title);
+        ImGui::SameLine(0.0f, 7.0f);
+    } else {
+        ImGui::SameLine(0.0f, 6.0f);
+    }
+    ui_help_marker_cai(help);
+    const float from = ImGui::GetItemRectMax().x + 6.0f;
+    const float to = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+    if (to > from)
+        draw->AddLine(ImVec2(from, line_y), ImVec2(to, line_y), line_color, style.SeparatorTextBorderSize);
+}
+
+// A small square icon button, vertically centred on the row.
+bool ui_icon_button_cai(const char* id, const char* icon, const ImVec4& color, bool lit, bool enabled)
+{
+    const float side = ImGui::GetFontSize() + 8.0f;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float row_h = ImGui::GetFrameHeight();
+    if (row_h > side)
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + (row_h - side) * 0.5f));
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImGui::BeginDisabled(!enabled);
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(side, side));
+    ImGui::EndDisabled();
+    const bool hovered = enabled && ImGui::IsItemHovered();
+    const bool held = enabled && ImGui::IsItemActive();
+    ImVec4 bg = enabled ? color : theme::k_button_off;
+    bg.w = held ? 1.0f : lit ? 1.0f : 0.0f;         // filled only while pressed, or lit
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    if (bg.w > 0.0f)
+        draw->AddRectFilled(pos, ImVec2(pos.x + side, pos.y + side), ImGui::GetColorU32(bg), 4.0f);
+    if (hovered && !held)                           // pointed at: an outline only (never looks "on")
+        draw->AddRect(pos, ImVec2(pos.x + side, pos.y + side), ImGui::GetColorU32(color), 4.0f, 0, 1.5f);
+    const ImVec2 icon_size = ImGui::CalcTextSize(icon);
+    const ImVec4& icon_color = !enabled ? theme::k_text_dim : bg.w > 0.0f ? theme::k_text_on_color : theme::k_text;
+    draw->AddText(ImVec2(pos.x + (side - icon_size.x) * 0.5f, pos.y + (side - icon_size.y) * 0.5f),
+                  ImGui::GetColorU32(icon_color), icon);
+    return pressed;
+}
+
+// A small badge: the text on a rounded patch, vertically centred on the text line.
+void ui_badge_cai(const char* text, const ImVec4& color, const ImVec4& text_color)
+{
+    const float scale = theme::k_badge_font_scale;
+    ImFont* font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize() * scale;
+    const ImVec2 text_size = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+    const ImVec2 pad(4.0f, 1.0f);
+    const ImVec2 box(text_size.x + pad.x * 2.0f, text_size.y + pad.y * 2.0f);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float line_h = ImGui::GetTextLineHeight();
+    const ImVec2 min(at.x, at.y + (line_h - box.y) * 0.5f);
+    ImGui::Dummy(ImVec2(box.x, line_h));
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(min, ImVec2(min.x + box.x, min.y + box.y), ImGui::GetColorU32(color), box.y * 0.5f);
+    draw->AddText(font, size, ImVec2(min.x + pad.x, min.y + pad.y), ImGui::GetColorU32(text_color), text);
+}
+
+// Cut to fit, with "..." (whole UTF-8 characters).
+std::string ui_fit_text_cai(const std::string& text, float width)
+{
+    if (ImGui::CalcTextSize(text.c_str()).x <= width)
+        return text;
+    const float dots = ImGui::CalcTextSize("...").x;
+    std::string out = text;
+    while (!out.empty()) {
+        do
+            out.pop_back();
+        while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80);   // a whole character
+        if (!out.empty() && (static_cast<unsigned char>(out.back()) & 0x80))
+            out.pop_back();                     // a lead byte left alone
+        if (ImGui::CalcTextSize(out.c_str()).x + dots <= width)
+            break;
+    }
+    return out + "...";
+}
+
+// An on / off icon button: the state is a badge, not a colour. On: the icon with a green tick;
+// off: the icon dimmed with a red cross. Pointed at: an outline. True when switched.
+bool ui_icon_toggle_cai(const char* id, const char* icon, bool& on)
+{
+    const float side = ImGui::GetFontSize() + 8.0f;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float row_h = ImGui::GetFrameHeight();
+    if (row_h > side)
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + (row_h - side) * 0.5f));
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(side, side));
+    if (pressed)
+        on = !on;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 end(pos.x + side, pos.y + side);
+    if (ImGui::IsItemActive())
+        draw->AddRectFilled(pos, end, ImGui::GetColorU32(theme::k_button_off), 4.0f);
+    else if (ImGui::IsItemHovered())
+        draw->AddRect(pos, end, ImGui::GetColorU32(theme::k_button), 4.0f, 0, 1.5f);
+    const ImVec2 icon_size = ImGui::CalcTextSize(icon);
+    draw->AddText(ImVec2(pos.x + (side - icon_size.x) * 0.5f - 2.0f, pos.y + (side - icon_size.y) * 0.5f - 1.0f),
+                  ImGui::GetColorU32(on ? theme::k_text : theme::k_text_dim), icon);
+    // The badge, lower right, on a round patch so it reads over the icon.
+    const float badge = ImGui::GetFontSize() * 0.55f;
+    const ImVec2 centre(end.x - badge * 0.55f, end.y - badge * 0.55f);
+    draw->AddCircleFilled(centre, badge * 0.62f, ImGui::GetColorU32(ImGuiCol_WindowBg));
+    const char* mark = on ? ICON_FA_CHECK : ICON_FA_TIMES;
+    ImFont* font = ImGui::GetFont();
+    const ImVec2 mark_size = font->CalcTextSizeA(badge, FLT_MAX, 0.0f, mark);
+    draw->AddText(font, badge, ImVec2(centre.x - mark_size.x * 0.5f, centre.y - mark_size.y * 0.5f),
+                  ImGui::GetColorU32(on ? theme::k_saved_text : theme::k_error_text), mark);
+    return pressed;
+}
+
+// Button with its own background colour; grey and not clickable when disabled.
+bool ui_color_button_cai(const char* label, const ImVec2& size, const ImVec4& color, bool enabled)
+{
+    ImGui::BeginDisabled(!enabled);
+    ImGui::PushStyleColor(ImGuiCol_Button,        enabled ? color : theme::k_button_off);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, enabled ? shade_cai(color, 1.12f) : theme::k_button_off);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  enabled ? shade_cai(color, 0.85f) : theme::k_button_off);
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_on_color);
+    const bool pressed = ImGui::Button(label, size);
+    ImGui::PopStyleColor(4);
+    ImGui::EndDisabled();
+    return pressed && enabled;
+}
+
+// The standard blue button.
+bool ui_button_cai(const char* label, const ImVec2& size, bool enabled)
+{
+    return ui_color_button_cai(label, size, theme::k_button, enabled);
+}
+
+// The Donate button: gold, a red heart; opens the Ko-fi / PayPal choice; a note for 3 s after.
+void ui_donate_button_cai(const char* id, const ImVec2& size, bool small)
+{
+    static const ImVec4 k_gold      = {0.988f, 0.792f, 0.243f, 1.0f};
+    static const ImVec4 k_gold_hover = {1.000f, 0.851f, 0.400f, 1.0f};
+    static const ImVec4 k_gold_down  = {0.910f, 0.700f, 0.160f, 1.0f};
+    static const ImVec4 k_ink       = {0.090f, 0.150f, 0.330f, 1.0f};
+    ImGui::PushID(id);
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    const ImGuiID note_id = ImGui::GetID("##donateNote");
+    ImGui::PushStyleColor(ImGuiCol_Button, k_gold);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, k_gold_hover);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, k_gold_down);
+    ImGui::PushStyleColor(ImGuiCol_Text, k_ink);
+    if (small)
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 1.0f));
+    const bool clicked = ImGui::Button(ICON_FA_HEART "  Donate##donate", size);
+    // The heart in red, over the button's ink one.
+    {
+        const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+        const ImVec2 text_size = ImGui::CalcTextSize(ICON_FA_HEART "  Donate");
+        const ImVec2 at(min.x + std::max(ImGui::GetStyle().FramePadding.x, (max.x - min.x - text_size.x) * 0.5f),
+                        min.y + (max.y - min.y - text_size.y) * 0.5f);
+        ImGui::GetWindowDrawList()->AddText(at, IM_COL32(214, 40, 57, 255), ICON_FA_HEART);
+    }
+    if (small)
+        ImGui::PopStyleVar();
+    ImGui::PopStyleColor(4);
+    if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("##donateChoice"))
+        ui_tooltip_cai("Mission-X is free. If you enjoy it, a donation helps.\n"
+                          "Pick Ko-fi or PayPal; it opens in your web browser (on the desktop, outside VR).");
+    if (clicked)
+        ImGui::OpenPopup("##donateChoice");
+    // The choice: Ko-fi or PayPal, under the button.
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 2.0f), ImGuiCond_Appearing);
+    if (ImGui::BeginPopup("##donateChoice")) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImVec4(0.839f, 0.157f, 0.224f, 1.0f), ICON_FA_HEART);
+        ImGui::SameLine();
+        ImGui::TextUnformatted("Thank you! Donate with:");
+        const float side = ImGui::GetFrameHeight();
+        ImGui::SameLine(std::max(ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 16.0f,
+                                 ImGui::GetWindowContentRegionMax().x - side));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
+        if (ui_button_cai(ICON_FA_TIMES "##donateHide", ImVec2(side, side)))
+            ImGui::CloseCurrentPopup();
+        ImGui::PopStyleVar();
+        ImGui::Separator();
+        std::string url;
+        if (ui_button_cai(ICON_FA_COFFEE "  Ko-fi", ImVec2(130.0f, 36.0f)))
+            url = std::string(k_donate_kofi);
+        if (ImGui::IsItemHovered())
+            ui_tooltip_cai(k_donate_kofi.data());
+        ImGui::SameLine();
+        if (ui_button_cai(ICON_FA_CREDIT_CARD "  PayPal", ImVec2(130.0f, 36.0f)))
+            url = std::string(k_donate_paypal);
+        if (ImGui::IsItemHovered())
+            ui_tooltip_cai("PayPal donation page (card or PayPal account)");
+
+        if (!url.empty()) {
+            const bool opened = open_url_cai(url);
+            const bool copied = !opened && copy_cai(url);
+            storage->SetFloat(note_id, static_cast<float>(ImGui::GetTime()));
+            storage->SetInt(note_id + 1, opened ? 1 : copied ? 2 : 3);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    const float at = storage->GetFloat(note_id, -100.0f);
+    if (ImGui::GetTime() - at < 3.0) {
+        const int what = storage->GetInt(note_id + 1, 0);
+        const char* note = what == 1 ? "Opened in your browser - thank you!"
+                         : what == 2 ? "No browser here: the link is copied"
+                                     : "Could not open the browser";
+        ui_tooltip_cai(note);
+    }
+    ImGui::PopID();
+}
+
+// Coloured strip with wrapped text (status line).
+void ui_status_strip_cai(const std::string& text, const ImVec4& bg, const ImVec4& text_color, float width, float height)
+{
+    const ImVec2 pos   = ImGui::GetCursorScreenPos();
+    const float  w     = width > 0.0f ? width : ImGui::GetContentRegionAvail().x;
+    const float  padX  = ImGui::GetStyle().FramePadding.x;
+    const float  wrap  = w - 2.0f * padX;
+    const ImVec2 tsize = ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap);
+    const float  h     = height > 0.0f ? height : tsize.y + 2.0f * (ImGui::GetStyle().FramePadding.y + 2.0f);
+    ImGui::GetWindowDrawList()->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), ImGui::GetColorU32(bg),
+                                              ImGui::GetStyle().FrameRounding);
+    ImGui::SetCursorScreenPos(ImVec2(pos.x + padX, pos.y + (h - tsize.y) * 0.5f));
+    ImGui::PushStyleColor(ImGuiCol_Text, text_color);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    ImGui::SetCursorScreenPos(pos);
+    ImGui::Dummy(ImVec2(w, h));
+}
+
+// Text centred in the remaining width.
+void ui_centered_text_cai(const char* text)
+{
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float text_w = ImGui::CalcTextSize(text).x;
+    if (avail > text_w)
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - text_w) * 0.5f);
+    ImGui::TextUnformatted(text);
+}
+
+// `text` shortened in the middle to fit `max_width`.
+std::string ellipsis_middle_cai(const std::string& text, float max_width)
+{
+    std::string shown = text;
+    if (ImGui::CalcTextSize(text.c_str()).x > max_width && text.size() > 4) {
+        std::size_t keep = text.size();
+        while (keep > 2) {
+            --keep;
+            const std::size_t head = (keep * 2) / 3;
+            const std::size_t tail = keep - head;
+            shown = text.substr(0, head) + "..." + text.substr(text.size() - tail);
+            if (ImGui::CalcTextSize(shown.c_str()).x <= max_width)
+                break;
+        }
+    }
+    return shown;
+}
+
+// One line of text no wider than `max_width`.
+void ui_text_ellipsis_cai(const std::string& text, float max_width, const ImVec4* color)
+{
+    const std::string shown = ellipsis_middle_cai(text, max_width);
+    if (color)
+        ImGui::TextColored(*color, "%s", shown.c_str());
+    else
+        ImGui::TextUnformatted(shown.c_str());
+}
+
+// Text wrapped at the window edge, optionally coloured.
+void ui_wrapped_text_cai(const std::string& text, const ImVec4* color)
+{
+    if (color)
+        ImGui::PushStyleColor(ImGuiCol_Text, *color);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopTextWrapPos();
+    if (color)
+        ImGui::PopStyleColor();
+}
+
+// A numbered step title with its badge and a separator.
+void ui_step_title_cai(int number, const char* title, bool done, bool current, const char* help)
+{
+    const float  radius = ImGui::GetTextLineHeight() * 0.62f;
+    const ImVec2 at     = ImGui::GetCursorScreenPos();
+    const ImVec2 center(at.x + radius, at.y + ImGui::GetTextLineHeight() * 0.5f);
+    const ImVec4& badge = done ? theme::k_saved : current ? theme::k_button : theme::k_text_dim;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddCircleFilled(center, radius, ImGui::ColorConvertFloat4ToU32(badge));
+    const std::string mark = done ? std::string(ICON_FA_CHECK) : std::to_string(number);
+    const ImVec2 mark_size = ImGui::CalcTextSize(mark.c_str());
+    draw->AddText(ImVec2(center.x - mark_size.x * 0.5f, center.y - mark_size.y * 0.5f),
+                  ImGui::ColorConvertFloat4ToU32(theme::k_text_on_color), mark.c_str());
+    ImGui::Dummy(ImVec2(radius * 2.0f, ImGui::GetTextLineHeight()));
+    ImGui::SameLine();
+    ImGui::TextColored(current ? theme::k_button_active : done ? theme::k_text : theme::k_text_dim, "%s", title);
+    if (help) {
+        ImGui::SameLine();
+        ui_help_marker_cai(help);
+    }
+    ImGui::Separator();
+}
+
+// Width that makes `count` items fill the rest of the line.
+float ui_fill_width_cai(int count, float reserve)
+{
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    return (ImGui::GetContentRegionAvail().x - reserve - spacing * static_cast<float>(count - 1)) /
+           static_cast<float>(count);
+}
+
+// Width of a chip with `text`.
+float chip_width_cai(const char* text)
+{
+    return ImGui::CalcTextSize(text).x + 14.0f;
+}
+
+// A small rounded label with a coloured background.
+void ui_chip_cai(const char* text, const ImVec4& bg)
+{
+    const ImVec2 size(chip_width_cai(text), ImGui::GetTextLineHeight() + 2.0f);
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), ImGui::ColorConvertFloat4ToU32(bg), size.y * 0.5f);
+    draw->AddText(ImVec2(pos.x + 7.0f, pos.y + 1.0f), ImGui::ColorConvertFloat4ToU32(theme::k_text_on_color), text);
+    ImGui::Dummy(size);
+}
+
+// Three-state checkbox drawn by hand: blue tick = all, orange dash = some, white = none.
+bool ui_tristate_box_cai(const char* id, tri_state state, bool locked)
+{
+    const float  side = ImGui::GetFrameHeight() - 4.0f;
+    const ImVec2 pos  = ImGui::GetCursorScreenPos();
+    ImGui::BeginDisabled(locked);
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(side, side));
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::EndDisabled();
+
+    const ImVec4 fill = locked ? theme::k_popup_bg
+                      : state == tri_state::all  ? theme::k_button
+                      : state == tri_state::some ? theme::k_changed
+                                                : (hovered ? ImVec4(1, 1, 1, 1) : theme::k_input_bg);
+    const ImVec4 edge = locked ? theme::k_button_off
+                      : state == tri_state::none ? theme::k_text_dim
+                                                : (state == tri_state::all ? theme::k_button_active : theme::k_changed_text);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 end(pos.x + side, pos.y + side);
+    draw->AddRectFilled(pos, end, ImGui::ColorConvertFloat4ToU32(fill), 3.0f);
+    draw->AddRect(pos, end, ImGui::ColorConvertFloat4ToU32(edge), 3.0f);
+    const ImU32 white = ImGui::ColorConvertFloat4ToU32(theme::k_text_on_color);
+    if (locked) {                                   // not available: a grey slash
+        draw->AddLine(ImVec2(pos.x + side * 0.25f, pos.y + side * 0.75f), ImVec2(pos.x + side * 0.75f, pos.y + side * 0.25f),
+                      ImGui::ColorConvertFloat4ToU32(theme::k_button_off), 2.0f);
+    } else if (state == tri_state::all) {
+        const float s = side;
+        draw->AddLine(ImVec2(pos.x + s * 0.22f, pos.y + s * 0.52f), ImVec2(pos.x + s * 0.42f, pos.y + s * 0.72f), white, 2.2f);
+        draw->AddLine(ImVec2(pos.x + s * 0.42f, pos.y + s * 0.72f), ImVec2(pos.x + s * 0.78f, pos.y + s * 0.28f), white, 2.2f);
+    } else if (state == tri_state::some) {
+        draw->AddLine(ImVec2(pos.x + side * 0.25f, pos.y + side * 0.5f), ImVec2(pos.x + side * 0.75f, pos.y + side * 0.5f),
+                      white, 2.4f);
+    }
+    return pressed && !locked;
+}
+
+// Positions and sizes the next popup inside the current window.
+void ui_popup_center_next_cai()
+{
+    const ImVec2 center(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() * 0.5f,
+                        ImGui::GetWindowPos().y + ImGui::GetWindowHeight() * 0.5f);
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetWindowWidth() * 0.6f, 0.0f),
+                                        ImVec2(ImGui::GetWindowWidth() - 30.0f, ImGui::GetWindowHeight() - 30.0f));
+}
+
+// A message with a single Close button.
+void ui_popup_message_cai(const char* id, const std::string& message, const char* close_label)
+{
+    ui_popup_center_next_cai();
+    if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::PushFont(nullptr, theme::help_font_size_cai());
+        ui_wrapped_text_cai(message);
+        ImGui::PopFont();
+        ImGui::Spacing();
+        if (ui_button_cai(close_label, k_popup_button))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+} // namespace mx::ui

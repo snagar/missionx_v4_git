@@ -26,6 +26,7 @@
 #     cmake --build build --config Release -j
 #  Result: <out>/missionx_v4/<lin_x64|win_x64|mac_x64>/missionx_v4.xpl
 #          <out>/missionx_v4/schema/mission.schema.json
+#          <out>/missionx_v4/fonts/NotoSans-*.ttf
 #          X-Plane loads <folder>/<platform>/<folder>.xpl, so the folder and the .xpl both use the
 #          project name. "missionx_v4" keeps Mission-X v3 (folder "missionx") untouched.
 #          <out>/tools/missionx_tests, <out>/tools/missionx_test_app
@@ -247,10 +248,18 @@ add_library(mx_core STATIC
     src/core/designer/item_ref.hpp
     src/core/designer/document.cpp
     src/core/designer/document.hpp
+    src/core/log/log.cpp
+    src/core/log/log.hpp
+    src/core/settings/settings.cpp
+    src/core/settings/settings.hpp
     "${MX_SCHEMA_CPP}")
 target_include_directories(mx_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${MX_GEN_DIR}")
 target_link_libraries(mx_core PUBLIC mx_json mx_fmt mx_loguru PRIVATE mx_json_schema mx_sqlite mx_curl)
 mx_set_warnings(mx_core)
+if(MSVC)
+    # The LOG_* macros use __VA_OPT__: every target that logs needs the standard preprocessor.
+    target_compile_options(mx_core PUBLIC /Zc:preprocessor)
+endif()
 
 # --- Automatic tests (doctest) -----------------------------------------------------------
 if(MX_BUILD_TESTS)
@@ -304,6 +313,42 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
 
     add_library(mx_fonts INTERFACE)
     target_include_directories(mx_fonts SYSTEM INTERFACE "${FONTS_DIR}")
+
+    # --- Shared UI parts (ui/common) and developer screens: plain ImGui, no X-Plane -----
+    # Used by the plugin and the test app. ui/common/xp_window.cpp (ImgWindow) is plugin only.
+    add_library(mx_ui STATIC
+        src/ui/common/theme.hpp
+        src/ui/common/panel.hpp
+        src/ui/common/test_host.hpp
+        src/ui/common/widgets.cpp
+        src/ui/common/widgets.hpp
+        src/ui/common/fields.cpp
+        src/ui/common/fields.hpp
+        src/ui/common/fonts.cpp
+        src/ui/common/fonts.hpp
+        src/ui/common/clipboard.cpp
+        src/ui/common/clipboard.hpp
+        src/ui/common/links.cpp
+        src/ui/common/links.hpp
+        src/ui/ui_check/ui_check_panel.cpp
+        src/ui/ui_check/ui_check_panel.hpp)
+    target_link_libraries(mx_ui PUBLIC mx_core mx_imgui mx_fonts)
+    mx_set_warnings(mx_ui)
+    if(WIN32)
+        target_link_libraries(mx_ui PRIVATE shell32)   # links.cpp: ShellExecute (Donate opens the browser)
+    endif()
+
+    # The fonts shipped next to the plugin (Noto Sans; Font Awesome is built in).
+    set(MX_FONT_FILES
+        "${FONTS_DIR}/NotoSans-Regular.ttf"
+        "${FONTS_DIR}/NotoSans-Bold.ttf"
+        "${FONTS_DIR}/NotoSans-BoldItalic.ttf")
+    foreach(_font IN LISTS MX_FONT_FILES)
+        if(NOT EXISTS "${_font}")
+            message(WARNING "Font not found: ${_font} (the plugin falls back to X-Plane's DejaVu Sans)")
+            list(REMOVE_ITEM MX_FONT_FILES "${_font}")
+        endif()
+    endforeach()
 endif()
 
 # --- X-Plane SDK, ImgWindow and the plugin --------------------------------------------
@@ -368,9 +413,11 @@ if(MX_BUILD_PLUGIN)
     add_library(${PROJECT_NAME} MODULE
         src/plugin/plugin.cpp
         src/core/sim/xplane/xplane_sim.cpp
-        src/core/sim/xplane/xplane_sim.hpp)
+        src/core/sim/xplane/xplane_sim.hpp
+        src/ui/common/xp_window.cpp
+        src/ui/common/xp_window.hpp)
     target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_link_libraries(${PROJECT_NAME} PRIVATE mx_core mx_imgwindow mx_fonts)
+    target_link_libraries(${PROJECT_NAME} PRIVATE mx_core mx_ui mx_imgwindow mx_fonts)
     mx_set_warnings(${PROJECT_NAME})
 
     if(MX_PLATFORM_DIR STREQUAL "lin_x64")
@@ -402,8 +449,24 @@ if(MX_BUILD_PLUGIN)
     add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_schema)
     install(FILES "${MX_SCHEMA_FILE}" DESTINATION "${PROJECT_NAME}/schema")
 
+    # --- fonts/ next to the plugin ----------------------------------------------------
+    set(_mx_fonts_out "")
+    foreach(_font IN LISTS MX_FONT_FILES)
+        get_filename_component(_font_name "${_font}" NAME)
+        set(_out "${MX_OUT_DIR}/${PROJECT_NAME}/fonts/${_font_name}")
+        add_custom_command(OUTPUT "${_out}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_font}" "${_out}"
+            DEPENDS "${_font}"
+            COMMENT "Copying ${_font_name} next to the plugin"
+            VERBATIM)
+        list(APPEND _mx_fonts_out "${_out}")
+    endforeach()
+    add_custom_target(${PROJECT_NAME}_fonts ALL DEPENDS ${_mx_fonts_out})
+    add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_fonts)
+    install(FILES ${MX_FONT_FILES} DESTINATION "${PROJECT_NAME}/fonts")
+
     # --- Deploy into local X-Plane installations (after every build) ----------------
-    # Copies the plugin and schema/ to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
+    # Copies the plugin, schema/ and fonts/ to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
     # MX_DEPLOY_XP_ROOTS that exists. -DMX_DEPLOY=OFF to disable.
     option(MX_DEPLOY "Copy the plugin into local X-Plane installations after each build" ON)
     if(WIN32)
@@ -436,11 +499,17 @@ foreach(_root IN LISTS XP_ROOTS)
         configure_file("${PLUGIN_FILE}" "${_dest}/${_name}.tmp" COPYONLY)
         file(RENAME "${_dest}/${_name}.tmp" "${_dest}/${_name}")
         configure_file("${SCHEMA_FILE}" "${_plugins}/${PLUGIN_NAME}/schema/mission.schema.json" COPYONLY)
+        string(REPLACE "|" ";" _fonts "${FONT_FILES}")
+        foreach(_font IN LISTS _fonts)
+            get_filename_component(_font_name "${_font}" NAME)
+            configure_file("${_font}" "${_plugins}/${PLUGIN_NAME}/fonts/${_font_name}" COPYONLY)
+        endforeach()
         message(STATUS "${PLUGIN_NAME}: deployed to ${_dest}")
     endif()
 endforeach()
 ]=])
         string(REPLACE ";" "|" _mx_roots_arg "${MX_DEPLOY_XP_ROOTS}")
+        string(REPLACE ";" "|" _mx_fonts_arg "${MX_FONT_FILES}")
         add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
             COMMAND "${CMAKE_COMMAND}"
                 "-DXP_ROOTS=${_mx_roots_arg}"
@@ -448,6 +517,7 @@ endforeach()
                 "-DPLUGIN_NAME=${PROJECT_NAME}"
                 "-DPLATFORM_DIR=${MX_PLATFORM_DIR}"
                 "-DSCHEMA_FILE=${MX_SCHEMA_FILE}"
+                "-DFONT_FILES=${_mx_fonts_arg}"
                 -P "${_mx_deploy_script}"
             COMMENT "Deploying ${PROJECT_NAME} to local X-Plane installations"
             VERBATIM)
@@ -477,7 +547,7 @@ if(MX_BUILD_TEST_APP)
 
     add_executable(missionx_test_app tools/test_app/main.cpp)
     target_compile_definitions(missionx_test_app PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(missionx_test_app PRIVATE mx_core mx_imgui_backend mx_fonts)
+    target_link_libraries(missionx_test_app PRIVATE mx_core mx_ui mx_imgui_backend mx_fonts)
     mx_set_warnings(missionx_test_app)
     set_target_properties(missionx_test_app PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
 endif()

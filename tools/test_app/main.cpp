@@ -4,17 +4,17 @@
 //
 // Role:
 //   The standalone GUI test program (missionx_test_app): ImGui in a GLFW window, with
-//   no X-Plane. For now it loads one mission file and shows the load report, as a first
-//   check that core/ and ImGui work together outside X-Plane. Screens from ui/ will be
-//   hosted here later.
+//   no X-Plane. It hosts the same screens as the plugin (through ui/common/test_host),
+//   with the fake sim. For now: the UI check screen and a mission load report.
 //
 // Functions:
-//   main()             - creates the window and runs the frame loop.
-//   ui_report_cai()    - draws the load report as a table.
+//   main()                  - creates the window and runs the frame loop.
+//   report_panel_cai        - a panel that shows the load report of one mission file.
 //
 // Flow:
-//   main -> glfw + ImGui setup -> load schema + mission -> loop { ui_report_cai() }
+//   main -> glfw + ImGui setup -> fonts -> settings -> loop { host each panel }
 //   Run: missionx_test_app [mission.json]   (default: examples/random.json)
+//   Settings: missionx_test_app.json in the current folder (window positions, units).
 // =====================================================================================
 
 #include <cstdio>
@@ -26,38 +26,69 @@
 #include <imgui_impl_opengl3.h>
 
 #include "core/mission/io/mission_io.hpp"
+#include "core/settings/settings.hpp"
 #include "core/util/utf8_path.hpp"
+#include "ui/common/clipboard.hpp"
+#include "ui/common/fonts.hpp"
+#include "ui/common/test_host.hpp"
+#include "ui/common/theme.hpp"
+#include "ui/common/widgets.hpp"
+#include "ui/ui_check/ui_check_panel.hpp"
 
 namespace
 {
 
-// Draws the load report as a table: severity, JSON path, text.
-void ui_report_cai(const std::string& file, const mx::mission::io::load_result& res)
+// report_panel_cai
+// Role: shows the load report of one mission file as a table.
+class report_panel_cai : public mx::ui::panel_cai
 {
-  ImGui::Text("File: %s", file.c_str());
-  ImGui::Text("Errors: %zu   Warnings: %zu", res.report.error_count(), res.report.warning_count());
-  ImGui::Text("Legs: %zu", res.data.flight_plan.legs.size());
-  ImGui::Separator();
-
-  if (ImGui::BeginTable("report", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable))
+public:
+  // Keeps the file name, the schema source and the load result to show.
+  report_panel_cai(std::string file, std::string schema, mx::mission::io::load_result result)
+    : m_file(std::move(file)), m_schema(std::move(schema)), m_result(std::move(result))
   {
-    ImGui::TableSetupColumn("Level", ImGuiTableColumnFlags_WidthFixed, 70.0f);
-    ImGui::TableSetupColumn("Path", ImGuiTableColumnFlags_WidthFixed, 280.0f);
-    ImGui::TableSetupColumn("Text");
-    ImGui::TableHeadersRow();
-    for (const auto& r : res.report.results)
-    {
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::TextUnformatted(r.level == mx::mission::io::severity::error ? "error" : "warning");
-      ImGui::TableNextColumn();
-      ImGui::TextUnformatted(r.path.c_str());
-      ImGui::TableNextColumn();
-      ImGui::TextWrapped("%s", r.text.c_str());
-    }
-    ImGui::EndTable();
   }
-}
+
+  const char* id_cai() const override { return "test_report"; }
+  std::string title_cai() const override { return "Mission load report"; }
+  ImVec2      default_size_cai() const override { return ImVec2(700.0f, 320.0f); }
+
+  // Draws the report.
+  void ui_draw_cai() override
+  {
+    ImGui::Text("Schema: %s", m_schema.c_str());
+    ImGui::Text("File: %s", m_file.c_str());
+    mx::ui::ui_badge_cai(std::to_string(m_result.report.error_count()).append(" errors").c_str(), mx::ui::theme::k_error);
+    ImGui::SameLine();
+    mx::ui::ui_badge_cai(std::to_string(m_result.report.warning_count()).append(" warnings").c_str(), mx::ui::theme::k_warn_yellow, mx::ui::theme::k_text_on_warn);
+    ImGui::SameLine();
+    ImGui::Text("Legs: %zu", m_result.data.flight_plan.legs.size());
+
+    if (ImGui::BeginTable("report", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY))
+    {
+      ImGui::TableSetupColumn("Level", ImGuiTableColumnFlags_WidthFixed, 70.0f);
+      ImGui::TableSetupColumn("Path", ImGuiTableColumnFlags_WidthFixed, 260.0f);
+      ImGui::TableSetupColumn("Text");
+      ImGui::TableHeadersRow();
+      for (const auto& r : m_result.report.results)
+      {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(r.level == mx::mission::io::severity::error ? "error" : "warning");
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(r.path.c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextWrapped("%s", r.text.c_str());
+      }
+      ImGui::EndTable();
+    }
+  }
+
+private:
+  std::string                  m_file;
+  std::string                  m_schema;
+  mx::mission::io::load_result m_result;
+};
 
 } // namespace
 
@@ -65,15 +96,20 @@ void ui_report_cai(const std::string& file, const mx::mission::io::load_result& 
 // Creates the window and runs the frame loop.
 int main(int argc, char** argv)
 {
-  // step 1: load the schema and the mission
+  // step 1: the schema and the mission
   const std::string file = argc > 1 ? argv[1] : std::string(MX_SOURCE_DIR) + "/examples/random.json";
-
   mx::mission::io::schema_checker_cai checker;
   mx::mission::io::load_report        schema_report;
   checker.load_cai(mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/schema/mission.schema.json"), schema_report);
-  const auto result = mx::mission::io::load_mission_cai(mx::util::from_utf8_cai(file), checker);
+  report_panel_cai report(file, checker.source_cai(), mx::mission::io::load_mission_cai(mx::util::from_utf8_cai(file), checker));
 
-  // step 2: window and OpenGL 3.3 context
+  // step 2: the settings (window positions and units, like in X-Plane)
+  mx::settings::settings_data settings;
+  std::string                 error;
+  if (!settings.load_cai("missionx_test_app.json", error))
+    std::fprintf(stderr, "test app: %s\n", error.c_str());
+
+  // step 3: window and OpenGL 3.3 context
   if (!glfwInit())
   {
     std::fprintf(stderr, "test app: glfwInit failed\n");
@@ -95,14 +131,21 @@ int main(int argc, char** argv)
   glfwMakeContextCurrent(window);
   glfwSwapInterval(1);
 
-  // step 3: ImGui
+  // step 4: ImGui, the Mission-X style, fonts, clipboard
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
-  ImGui::StyleColorsDark();
+  ImGui::GetIO().IniFilename = nullptr;
+  mx::ui::theme::apply_base_style_cai(settings.large_text);
+  const std::string fonts = mx::ui::fonts::load_fonts_cai(*ImGui::GetIO().Fonts,
+                                                          mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/libs/fonts"), {});
+  std::printf("test app: fonts: %s\n", fonts.c_str());
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init("#version 330");
+  mx::ui::install_clipboard_cai();
 
-  // step 4: frame loop
+  mx::ui::ui_check_panel_cai ui_check(settings);
+
+  // step 5: frame loop
   while (!glfwWindowShouldClose(window))
   {
     glfwPollEvents();
@@ -110,25 +153,24 @@ int main(int argc, char** argv)
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
-    ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
-    ImGui::Begin("Mission load report", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
-    ImGui::Text("Schema: %s", checker.source_cai().c_str());
-    ui_report_cai(file, result);
-    ImGui::End();
+    mx::ui::theme::apply_text_size_cai(settings.large_text);
+    mx::ui::ui_host_panel_cai(ui_check, settings.window_cai(ui_check.id_cai()), settings.large_text);
+    mx::ui::ui_host_panel_cai(report, settings.window_cai(report.id_cai()), settings.large_text);
 
     ImGui::Render();
     int width  = 0;
     int height = 0;
     glfwGetFramebufferSize(window, &width, &height);
     glViewport(0, 0, width, height);
-    glClearColor(0.1f, 0.1f, 0.12f, 1.0f);
+    glClearColor(0.32f, 0.34f, 0.40f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     glfwSwapBuffers(window);
   }
 
-  // step 5: clean up
+  // step 6: save the settings, clean up
+  if (!settings.save_cai(error))
+    std::fprintf(stderr, "test app: %s\n", error.c_str());
   ImGui_ImplOpenGL3_Shutdown();
   ImGui_ImplGlfw_Shutdown();
   ImGui::DestroyContext();

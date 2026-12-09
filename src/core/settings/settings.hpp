@@ -1,0 +1,80 @@
+#pragma once
+// =====================================================================================
+// core/settings/settings.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The plugin's settings, stored as JSON in X-Plane's preferences folder
+//   (<X-Plane>/Output/preferences/missionx_v4.json), so they survive a plugin
+//   reinstall. Unknown keys are kept as they are, so a newer file is never damaged by
+//   an older plugin.
+//
+// Functions:
+//   load_cai()    - reads the file (a missing file is fine: defaults are used).
+//   save_cai()    - writes the file safely (temp file, then rename).
+//   add_recent_cai() - puts a mission file first in the recent list.
+//   window_cai()  - the remembered geometry of one window (created when missing).
+//
+// Flow:
+//   plugin start -> load_cai() -> screens read / change values -> save_cai()
+//   (on change, and at plugin stop)
+// =====================================================================================
+
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace mx::settings
+{
+
+inline constexpr std::size_t k_recent_limit = 10;
+
+// How numbers are shown in the Designer. The file always keeps its own unit.
+enum class unit_system { metric, imperial };
+
+// window_geometry
+// Role: where a window was, how big it was, and whether it was minimized.
+//       Sizes are in X-Plane's window coordinates (points). 0 size = not set yet.
+struct window_geometry
+{
+  int  left{ 0 };
+  int  top{ 0 };
+  int  width{ 0 };
+  int  height{ 0 };
+  bool minimized{ false };
+  bool open{ false };
+};
+
+// settings_data
+// Role: all settings (see the file comment).
+struct settings_data
+{
+  bool                                   designer_mode{ false };
+  unit_system                            units{ unit_system::metric };
+  std::string                            missions_folder;   // empty = <X-Plane>/Custom Scenery/missionx_v4
+  std::string                            last_mission;      // UTF-8 path
+  std::vector<std::string>               recent_missions;   // newest first
+  std::map<std::string, window_geometry> windows;           // window id -> geometry
+  bool                                   log_to_xplane{ true };
+  bool                                   large_text{ false };     // text +2 px (UI_GUIDELINES 3)
+
+  // Reads the file. A missing file is fine (defaults). False + "error" on a broken file.
+  bool load_cai(const std::filesystem::path& file, std::string& error);
+
+  // Writes the file to where it was loaded from. False + "error" when it cannot.
+  bool save_cai(std::string& error) const;
+
+  // Puts a mission file first in the recent list (at most k_recent_limit).
+  void add_recent_cai(const std::string& mission_file);
+
+  // The remembered geometry of a window (created with zeros when missing).
+  window_geometry& window_cai(const std::string& id) { return windows[id]; }
+
+  std::filesystem::path  file;    // where load_cai() read from
+  nlohmann::ordered_json extra;   // keys this version does not know, kept as they are
+};
+
+} // namespace mx::settings

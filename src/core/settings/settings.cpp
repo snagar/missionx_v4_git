@@ -1,0 +1,206 @@
+// =====================================================================================
+// core/settings/settings.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Reads and writes the settings JSON (see settings.hpp).
+// =====================================================================================
+
+#include "core/settings/settings.hpp"
+
+#include <fstream>
+#include <sstream>
+#include <system_error>
+
+#include "core/util/utf8_path.hpp"
+
+namespace mx::settings
+{
+namespace
+{
+
+using json = nlohmann::ordered_json;
+
+// The keys this version knows (everything else is kept in "extra").
+const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text" };
+
+// True when "key" is one this version reads.
+bool is_known_cai(const std::string& key)
+{
+  for (const char* k : k_known_keys)
+    if (key == k)
+      return true;
+  return false;
+}
+
+// Reads a value of type T when the key is there with the right type.
+template <class T>
+void read_if_cai(const json& j, const char* key, T& out)
+{
+  auto it = j.find(key);
+  if (it == j.end())
+    return;
+  if constexpr (std::is_same_v<T, bool>)
+  {
+    if (it->is_boolean())
+      out = it->get<bool>();
+  }
+  else if constexpr (std::is_same_v<T, int>)
+  {
+    if (it->is_number_integer())
+      out = it->get<int>();
+  }
+  else if constexpr (std::is_same_v<T, std::string>)
+  {
+    if (it->is_string())
+      out = it->get<std::string>();
+  }
+}
+
+} // namespace
+
+
+// Reads the file. See settings.hpp.
+bool settings_data::load_cai(const std::filesystem::path& from, std::string& error)
+{
+  file = from;
+
+  std::error_code ec;
+  if (!std::filesystem::exists(from, ec))
+    return true;   // first start: defaults
+
+  try
+  {
+    // step 1: read and parse
+    std::ifstream      in(from, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    const json root = json::parse(ss.str(), nullptr, true, true);
+    if (!root.is_object())
+    {
+      error = "settings: the file is not a JSON object";
+      return false;
+    }
+
+    // step 2: the known keys
+    read_if_cai(root, "designer_mode", designer_mode);
+    std::string units_text;
+    read_if_cai(root, "units", units_text);
+    units = units_text == "imperial" ? unit_system::imperial : unit_system::metric;
+    read_if_cai(root, "missions_folder", missions_folder);
+    read_if_cai(root, "last_mission", last_mission);
+    read_if_cai(root, "log_to_xplane", log_to_xplane);
+    read_if_cai(root, "large_text", large_text);
+
+    recent_missions.clear();
+    if (auto it = root.find("recent_missions"); it != root.end() && it->is_array())
+      for (const auto& r : *it)
+        if (r.is_string() && recent_missions.size() < k_recent_limit)
+          recent_missions.push_back(r.get<std::string>());
+
+    windows.clear();
+    if (auto it = root.find("windows"); it != root.end() && it->is_object())
+    {
+      for (const auto& item : it->items())
+      {
+        if (!item.value().is_object())
+          continue;
+        window_geometry g;
+        read_if_cai(item.value(), "left", g.left);
+        read_if_cai(item.value(), "top", g.top);
+        read_if_cai(item.value(), "width", g.width);
+        read_if_cai(item.value(), "height", g.height);
+        read_if_cai(item.value(), "minimized", g.minimized);
+        read_if_cai(item.value(), "open", g.open);
+        windows[item.key()] = g;
+      }
+    }
+
+    // step 3: keep what this version does not know
+    extra = json::object();
+    for (const auto& item : root.items())
+      if (!is_known_cai(item.key()))
+        extra[item.key()] = item.value();
+    return true;
+  }
+  catch (const std::exception& ex)
+  {
+    error = std::string("settings: cannot read ") + mx::util::to_utf8_cai(from) + ": " + ex.what();
+    return false;
+  }
+}
+
+// Writes the file. See settings.hpp.
+bool settings_data::save_cai(std::string& error) const
+{
+  if (file.empty())
+  {
+    error = "settings: no file to save to";
+    return false;
+  }
+
+  try
+  {
+    // step 1: build the JSON
+    json root = json::object();
+    root["designer_mode"]   = designer_mode;
+    root["units"]           = units == unit_system::imperial ? "imperial" : "metric";
+    root["missions_folder"] = missions_folder;
+    root["last_mission"]    = last_mission;
+    root["recent_missions"] = recent_missions;
+    json win = json::object();
+    for (const auto& [id, g] : windows)
+      win[id] = { { "left", g.left }, { "top", g.top },           { "width", g.width },
+                  { "height", g.height }, { "minimized", g.minimized }, { "open", g.open } };
+    root["windows"]       = win;
+    root["log_to_xplane"] = log_to_xplane;
+    root["large_text"]    = large_text;
+    for (const auto& item : extra.items())
+      root[item.key()] = item.value();
+
+    // step 2: temp file, then rename
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::filesystem::path tmp = file;
+    tmp += ".tmp";
+    {
+      std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+      if (!out)
+      {
+        error = "settings: cannot write " + mx::util::to_utf8_cai(tmp);
+        return false;
+      }
+      out << root.dump(2, ' ', false, json::error_handler_t::replace) << "\n";
+    }
+    std::filesystem::rename(tmp, file, ec);
+    if (ec)
+    {
+      std::filesystem::remove(file, ec);
+      std::filesystem::rename(tmp, file, ec);
+      if (ec)
+      {
+        error = "settings: cannot replace " + mx::util::to_utf8_cai(file) + ": " + ec.message();
+        return false;
+      }
+    }
+    return true;
+  }
+  catch (const std::exception& ex)
+  {
+    error = std::string("settings: cannot save: ") + ex.what();
+    return false;
+  }
+}
+
+// Puts a mission file first in the recent list. See settings.hpp.
+void settings_data::add_recent_cai(const std::string& mission_file)
+{
+  std::erase(recent_missions, mission_file);
+  recent_missions.insert(recent_missions.begin(), mission_file);
+  if (recent_missions.size() > k_recent_limit)
+    recent_missions.resize(k_recent_limit);
+  last_mission = mission_file;
+}
+
+} // namespace mx::settings
