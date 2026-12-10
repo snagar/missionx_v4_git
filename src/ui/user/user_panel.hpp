@@ -1,0 +1,98 @@
+#pragma once
+// =====================================================================================
+// ui/user/user_panel.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The pilot's window "Mission-X" (UI_GUIDELINES 6; works in VR: big buttons, every
+//   piece of information visible without hovering). Free feature.
+//
+// Pages:
+//   missions  - the missions in the missions folder; pick one
+//   briefing  - title, facts, start, the briefer text, problems (errors block the start),
+//               [Move the plane to the start] [Start the mission]
+//   flying    - the leg now, [Stop]; tasks and messages are in the Mission window
+//   end       - success / fail, the end screen text, the score, [Back to the missions]
+//   settings  - units, larger text, sound, missions folder, log
+//
+// Functions:
+//   ui_draw_cai()   - the page.
+//   on_sound_changed - called after a sound setting changed (the plugin makes a new backend).
+// =====================================================================================
+
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/designer/mission_list.hpp"
+#include "core/engine/flight_session.hpp"
+#include "core/mission/io/mission_io.hpp"
+#include "core/settings/settings.hpp"
+#include "ui/common/panel.hpp"
+
+namespace mx::ui
+{
+
+// user_panel_cai
+// Role: the pilot's window (see the file comment).
+class user_panel_cai : public panel_cai
+{
+public:
+  user_panel_cai(mx::settings::settings_data& settings, mx::engine::flight_session_cai& flight, mx::sim::sim_interface_cai& sim,
+                 const mx::mission::io::schema_checker_cai& checker, const mx::mission::io::object_finder_cai* finder,
+                 std::filesystem::path default_missions_folder);
+
+  const char* id_cai() const override { return "user"; }
+  std::string title_cai() const override { return "Mission-X"; }
+  ImVec2      default_size_cai() const override { return ImVec2(620.0f, 560.0f); }
+  ImVec2      min_size_cai() const override { return ImVec2(420.0f, 320.0f); }
+
+  void ui_draw_cai() override;
+
+  std::function<void()> on_sound_changed;
+
+  // Where checkpoints are, and the datarefs to restore (registry may be nullptr).
+  void set_checkpoints_cai(std::filesystem::path saves_folder, mx::sim::dataref_registry_cai* datarefs)
+  {
+    m_saves_folder = std::move(saves_folder);
+    m_datarefs     = datarefs;
+  }
+
+private:
+  enum class page { missions, briefing, flying, end, settings };
+
+  void ui_missions_cai();
+  void ui_briefing_cai();
+  void ui_flying_cai();
+  void ui_end_cai();
+  void ui_settings_cai();
+
+  std::filesystem::path missions_folder_cai() const;
+  void                  refresh_cai();
+  void                  open_cai(const std::filesystem::path& file);
+  std::string           text_of_cai(const mx::mission::text_block& tb) const;
+
+  mx::settings::settings_data&              m_settings;
+  mx::engine::flight_session_cai&           m_flight;
+  mx::sim::sim_interface_cai&               m_sim;
+  const mx::mission::io::schema_checker_cai& m_checker;
+  const mx::mission::io::object_finder_cai* m_finder;
+  std::filesystem::path                     m_default_folder;
+
+  page                                      m_page{ page::missions };
+  page                                      m_before_settings{ page::missions };
+  bool                                      m_listed{ false };
+  std::vector<mx::designer::mission_entry>  m_list;
+  std::filesystem::path                     m_file;
+  std::optional<mx::mission::io::load_result> m_loaded;
+  std::string                               m_note;          // the result of "Move the plane"
+  std::string                               m_folder_edit;
+  std::filesystem::path                     m_saves_folder;
+  mx::sim::dataref_registry_cai*            m_datarefs{ nullptr };
+  std::vector<mx::engine::checkpoint_entry> m_saves;
+  bool                                      m_saves_listed{ false };
+};
+
+} // namespace mx::ui

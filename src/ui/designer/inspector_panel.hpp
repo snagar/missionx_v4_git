@@ -10,8 +10,10 @@
 //   or the end screens.
 //
 // Layout:
-//   header    the item's kind and id, its problems (click = nothing, copy button)
+//   header    the item's kind and id, its problems (copy button)
 //   form      the fields of that kind (see inspector_parts.hpp for the editors)
+//   bottom    where the plane and the camera are now (for the capture buttons), copy buttons
+//             (was the "Designer tools" window, FIXES D1)
 //
 // Flow of one edit:
 //   step 1: copy the selected item out of the mission
@@ -33,6 +35,9 @@
 namespace mx::ui
 {
 
+// "35.033300, -85.206200" (6 digits is about 0.1 m).
+std::string position_text_cai(double lat, double lon);
+
 // inspector_panel_cai
 // Role: the Designer's inspector window (see the file comment).
 class inspector_panel_cai : public panel_cai
@@ -48,6 +53,9 @@ public:
   void ui_draw_cai() override;
 
 private:
+  // The bottom bar: plane and camera positions.
+  void ui_positions_bar_cai();
+
   // The header: kind, id and the item's problems.
   void ui_header_cai(const char* kind_name, const std::string& id);
 

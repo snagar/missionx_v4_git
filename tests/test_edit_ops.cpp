@@ -189,3 +189,19 @@ TEST_CASE("rename_ops: references follow the new id")
       MESSAGE(r.path << "  " << r.text);
   CHECK_FALSE(back.report.has_errors());
 }
+
+TEST_CASE("mission_list: folder names for Save as")
+{
+  CHECK(mx::designer::folder_name_problem_cai("rescue_1").empty());
+  CHECK_FALSE(mx::designer::folder_name_problem_cai("").empty());
+  CHECK_FALSE(mx::designer::folder_name_problem_cai("Rescue").empty());
+  CHECK_FALSE(mx::designer::folder_name_problem_cai("my mission").empty());
+  for (const char* reserved : { "random", "generated", "saves", "templates", "_recovery", "_x" })
+    CHECK_FALSE(mx::designer::folder_name_problem_cai(reserved).empty());
+
+  const auto dir = ops_temp_cai("folders");
+  fs::create_directories(dir / "b_mission");
+  fs::create_directories(dir / "a_mission");
+  std::ofstream(dir / "file.json") << "{}";
+  CHECK(mx::designer::list_folders_cai(dir) == std::vector<std::string>{ "a_mission", "b_mission" });
+}

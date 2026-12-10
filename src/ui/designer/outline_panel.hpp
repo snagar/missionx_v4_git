@@ -9,7 +9,10 @@
 //   the inspector; each row shows its worst problem (a leg also its tasks').
 //
 // Layout (top to bottom):
-//   toolbar   New, Open, Save, Save as, Undo, Redo
+//   toolbar   New, Open, Save, Save as, Undo, Redo, Reload, Test fly / Stop,
+//             and on the right: Settings (units, text size), Windows (open / close the
+//             Inspector and the other windows). The outline is the Designer's main window:
+//             its popups live here (FIXES D1-D4).
 //   search    filters the tree by id and title
 //   tree      Mission info, Start, Briefer, Variables, Scoring, GPS options, Flight plan (legs > tasks / markers /
 //             instances), Triggers, Messages, 3D objects, Instances, End screens

@@ -169,6 +169,79 @@ void outline_panel_cai::ui_toolbar_cai()
     doc.redo_cai();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(doc.can_redo_cai() ? ("Redo: " + doc.redo_label_cai()).c_str() : "Nothing to redo");
+
+  // Reload (was in the tools window, FIXES D1)
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##reload", ICON_FA_SYNC_ALT, theme::k_button, false, !doc.file_cai().empty()))
+  {
+    if (doc.is_dirty_cai())
+      m_session.request_discard_cai();
+    else
+      m_session.open_cai(doc.file_cai());
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(doc.file_cai().empty() ? "A new mission has no file yet" : "Reload the file (picks up edits made in a text editor)");
+
+  // Test fly / Stop
+  if (auto* flight = m_session.flight_cai())
+  {
+    ImGui::SameLine(0.0f, 16.0f);
+    const bool flying = flight->runner_cai() != nullptr && !flight->runner_cai()->is_finished_cai();
+    if (!flying)
+    {
+      const bool ok = !doc.report_cai().has_errors();
+      if (ui_icon_button_cai("##fly", ICON_FA_PLAY, theme::k_saved, false, ok))
+        m_session.test_fly_cai();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ui_tooltip_cai(ok ? "Test fly: fly this mission now from where the plane is (a copy: no need to save)" : "Test fly: fix the errors first (see Problems)");
+    }
+    else
+    {
+      if (ui_icon_button_cai("##stop", ICON_FA_STOP, theme::k_error))
+        flight->stop_cai();
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Stop the test flight");
+    }
+  }
+
+  // Settings and Windows (right side)
+  const float side = ImGui::GetFontSize() + 8.0f;
+  ImGui::SameLine(ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * 2.0f);
+  if (ui_icon_button_cai("##settings", ICON_FA_COG))
+    ImGui::OpenPopup("##designer_settings");
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Settings: units, text size");
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##windows", ICON_FA_WINDOW_RESTORE, theme::k_button, false, m_session.windows_cai() != nullptr))
+    ImGui::OpenPopup("##designer_windows");
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Open or close the other windows");
+
+  if (ImGui::BeginPopup("##designer_settings"))
+  {
+    auto& settings = m_session.settings_cai();
+    ImGui::TextUnformatted("Units");
+    if (ImGui::RadioButton("metric (m)", settings.units == mx::settings::unit_system::metric))
+      settings.units = mx::settings::unit_system::metric;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("imperial (ft)", settings.units == mx::settings::unit_system::imperial))
+      settings.units = mx::settings::unit_system::imperial;
+    ImGui::Checkbox("Larger text (+2 px)", &settings.large_text);
+    ImGui::EndPopup();
+  }
+  if (ImGui::BeginPopup("##designer_windows"))
+  {
+    if (const auto* windows = m_session.windows_cai())
+      for (const auto& e : windows->entries_cai())
+      {
+        if (e.id == designer_session_cai::k_outline_id)
+          continue;
+        const bool open = e.is_open && e.is_open();
+        if (ImGui::MenuItem(e.label.c_str(), nullptr, open) && e.set_open)
+          e.set_open(!open);
+      }
+    ImGui::EndPopup();
+  }
 }
 
 // The mission tree.
@@ -178,9 +251,15 @@ void outline_panel_cai::ui_tree_cai(float height)
   auto&       doc = m_session.doc_cai();
   const auto& m   = doc.mission_cai();
 
-  // step 0: a new selection (from the problems list or the inspector) scrolls into view
+  // step 0: a new selection (from the problems list or the inspector) scrolls into view,
+  // and opens the Inspector (FIXES D3)
   if (!(doc.selected_cai() == m_seen_selection))
+  {
     m_scroll_pending = true;
+    if (doc.selected_cai().kind != item_kind::none && m_session.windows_cai() != nullptr
+        && !m_session.windows_cai()->is_open_cai(designer_session_cai::k_inspector_id))
+      m_session.windows_cai()->set_open_cai(designer_session_cai::k_inspector_id, true);
+  }
   g_scroll_pending = &m_scroll_pending;
 
   // step 1: the single items at the top

@@ -23,7 +23,8 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text" };
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text",
+                                     "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
 bool is_known_cai(const std::string& key)
@@ -92,6 +93,12 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "last_mission", last_mission);
     read_if_cai(root, "log_to_xplane", log_to_xplane);
     read_if_cai(root, "large_text", large_text);
+    read_if_cai(root, "sound_backend", sound_backend);
+    read_if_cai(root, "sound_on_com", sound_on_com);
+    read_if_cai(root, "sound_volume", sound_volume);
+    if (sound_backend != "xplane" && sound_backend != "miniaudio")
+      sound_backend = "xplane";
+    sound_volume = sound_volume < 0.0 ? 0.0 : (sound_volume > 1.0 ? 1.0 : sound_volume);
 
     recent_missions.clear();
     if (auto it = root.find("recent_missions"); it != root.end() && it->is_array())
@@ -156,6 +163,9 @@ bool settings_data::save_cai(std::string& error) const
     root["windows"]       = win;
     root["log_to_xplane"] = log_to_xplane;
     root["large_text"]    = large_text;
+    root["sound_backend"] = sound_backend;
+    root["sound_on_com"]  = sound_on_com;
+    root["sound_volume"]  = sound_volume;
     for (const auto& item : extra.items())
       root[item.key()] = item.value();
 

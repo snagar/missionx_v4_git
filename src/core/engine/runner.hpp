@@ -1,0 +1,250 @@
+#pragma once
+// =====================================================================================
+// core/engine/runner.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Flies a mission: legs, tasks, success rules, triggers, actions, messages, variables
+//   and scoring (CODING_STANDARD "Engine", "Tasks", "Defaults and leg flow").
+//   It only reads the sim through sim_interface_cai, so it runs the same in X-Plane,
+//   in the test app (fake sim) and in the tests.
+//
+// Main types:
+//   run_state, leg_state, task_state - where things are.
+//   leg_status / task_status / trigger_status - the live state (also what a checkpoint
+//                                               saves, step 13).
+//   shown_message - the message on screen now.
+//   engine_event  - one line of what happened ("task reach_site done").
+//   mission_runner_cai - the engine.
+//
+// Flow:
+//   start_cai(): variables, plane snapshot, first leg starts (on_start actions)
+//   update_cai() each frame (or a few times a second):
+//     step 1: messages: the current one ends -> its on_end actions -> the next one
+//     step 2: triggers: entering an area fires the actions (once, or each time with repeat)
+//     step 3: the active leg: tasks (depends_on, hold timers), time limit, success rule
+//             leg succeeds -> on_success -> (no start_leg / end_mission) next leg in the
+//             list -> after the last leg: mission success
+//             leg fails    -> on_fail    -> (no start_leg / end_mission) mission fails
+//     step 4: scoring samples (in the air, twice a second)
+//   end_mission in any action list ends the mission at once; messages already queued
+//   still play.
+//
+// Timers use sim_interface_cai::sim_time_sec_cai(), so pausing the sim pauses them.
+// =====================================================================================
+
+#include <array>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/engine/geo.hpp"
+#include "core/mission/types.hpp"
+#include "core/sim/sim_interface.hpp"
+
+namespace mx::engine
+{
+
+enum class run_state { not_started, running, success, fail, stopped };
+enum class leg_state { waiting, active, success, fail, skipped };
+enum class task_state { waiting, active, holding, done };
+
+struct task_status
+{
+  std::string           id;
+  task_state            state{ task_state::waiting };
+  std::optional<double> hold_start;     // location: inside since; land_hover: hover since
+  std::optional<double> land_start;     // land_hover: on the ground inside since
+  double                done_at{ 0.0 };
+};
+
+struct leg_status
+{
+  std::string              id;
+  leg_state                state{ leg_state::waiting };
+  bool                     revealed{ true };
+  double                   start_time{ 0.0 };
+  double                   end_time{ 0.0 };
+  geo_point                plane_at_start;          // for {plane:true} positions
+  double                   plane_heading_at_start{ 0.0 };
+  std::vector<task_status> tasks;
+};
+
+struct trigger_status
+{
+  std::string id;
+  bool        inside{ false };
+  int         fire_count{ 0 };
+};
+
+struct shown_message
+{
+  std::string                id;
+  std::string                text;
+  std::string                label;
+  std::string                label_color;
+  std::optional<std::string> sound;      // relative to sound/
+  double                     start_time{ 0.0 };
+  double                     duration_sec{ 0.0 };
+};
+
+struct engine_event
+{
+  double      time_sec{ 0.0 };   // since the mission started
+  std::string text;
+};
+
+// runner_checkpoint
+// Role: everything the engine needs to go on later (step 13). Times are seconds since the
+//       mission started, so a restore works with any sim clock.
+struct runner_checkpoint
+{
+  run_state                                 state{ run_state::running };
+  double                                    elapsed_sec{ 0.0 };
+  std::string                               active_leg;
+  geo_point                                 plane_at_start;
+  double                                    plane_heading_at_start{ 0.0 };
+  std::vector<leg_status>                   legs;       // times since the mission start
+  std::vector<trigger_status>               triggers;
+  std::map<std::string, mx::mission::value> variables;
+  std::vector<std::string>                  messages;   // the current one first, then the queue
+  std::map<std::string, std::array<double, 3>> scores;  // name -> sum, best, count
+  std::vector<engine_event>                 events;
+};
+
+struct score_result
+{
+  bool   used{ false };
+  double percent{ 0.0 };
+  int    samples{ 0 };
+};
+
+// mission_runner_cai
+// Role: flies one mission (see the file comment).
+class mission_runner_cai
+{
+public:
+  // "mission_folder": where text/ and sound/ are (may be empty for an unsaved mission).
+  mission_runner_cai(mx::mission::mission m, const mx::sim::sim_interface_cai& sim, std::filesystem::path mission_folder = {});
+
+  void start_cai();
+  void update_cai();
+  void stop_cai();
+
+  run_state                          state_cai() const { return m_state; }
+  bool                               is_finished_cai() const { return m_state != run_state::not_started && m_state != run_state::running; }
+  const mx::mission::mission&        mission_cai() const { return m_mission; }
+  const std::vector<leg_status>&     legs_cai() const { return m_legs; }
+  const std::vector<trigger_status>& triggers_cai() const { return m_triggers; }
+  const leg_status*                  active_leg_cai() const;
+  const std::optional<shown_message>& message_cai() const { return m_message; }
+  std::size_t                        queued_messages_cai() const { return m_message_queue.size(); }
+  const std::vector<engine_event>&   events_cai() const { return m_events; }
+  const std::map<std::string, mx::mission::value>& variables_cai() const { return m_variables; }
+
+  // Seconds since start; time left in the active leg (when it has a limit).
+  double                elapsed_sec_cai() const;
+  std::optional<double> leg_time_left_sec_cai() const;
+
+  // Scoring so far (the final value once the mission ended).
+  score_result score_cai() const;
+
+  // Where a position is now (nullopt when it cannot be found, e.g. a missing id).
+  // "leg_id": the leg the position belongs to ("" = mission level).
+  std::optional<geo_point> resolve_cai(const mx::mission::center_ref& c, const std::string& leg_id) const;
+
+  // The plane's heading when the mission started (for "heading_from": "plane_heading").
+  double plane_heading_at_start_cai() const { return m_plane_heading_at_start; }
+
+  // A leg's target point.
+  std::optional<geo_point> leg_target_cai(const std::string& leg_id) const;
+
+  // A checkpoint of the running mission (times relative to the start).
+  runner_checkpoint checkpoint_cai() const;
+
+  // Goes on from a checkpoint (instead of start_cai()). The active leg's hooks run, so the
+  // 3D objects come back; its tasks keep their state.
+  void restore_cai(const runner_checkpoint& c);
+
+  // The sound player can set the real length of a message (step 11).
+  void set_message_duration_cai(double seconds);
+
+  // Ends the current message now (the pilot pressed "Next").
+  void skip_message_cai();
+
+  // Hooks (optional): a leg started or ended; a message started; anything happened.
+  std::function<void(const std::string& leg, bool started)> on_leg_change;
+  std::function<void(const shown_message&)>                 on_message;
+  std::function<void(const engine_event&)>                  on_event;
+
+private:
+  struct action_flags
+  {
+    bool started_leg{ false };
+    bool ended_mission{ false };
+  };
+
+  double now_cai() const { return m_sim.sim_time_sec_cai(); }
+  void   event_cai(std::string text);
+  void   finish_cai(run_state result, const std::string& why);
+
+  void         start_leg_cai(const std::string& leg_id);
+  void         end_leg_cai(leg_status& ls, bool success);
+  action_flags run_actions_cai(const mx::mission::action_list& actions);
+
+  void update_messages_cai();
+  void update_triggers_cai();
+  void update_leg_cai();
+  void update_scoring_cai();
+
+  bool task_condition_cai(const mx::mission::task& t, task_status& ts, const leg_status& ls);
+  bool success_cai(const mx::mission::leg& l, const leg_status& ls) const;
+  bool inside_area_cai(const mx::mission::area& a, std::optional<mx::mission::subject_type> subject, const std::string& leg_id) const;
+
+  std::optional<geo_point> resolve_depth_cai(const mx::mission::center_ref& c, const std::string& leg_id, int depth) const;
+  std::optional<geo_point> area_center_cai(const mx::mission::area& a, const std::string& leg_id, int depth) const;
+  std::string              text_of_cai(const mx::mission::text_block& tb) const;
+
+  const mx::mission::leg* leg_def_cai(const std::string& id) const;
+  leg_status*             leg_status_cai(const std::string& id);
+  const leg_status*       leg_status_cai(const std::string& id) const;
+
+  mx::mission::mission              m_mission;
+  const mx::sim::sim_interface_cai& m_sim;
+  std::filesystem::path             m_folder;
+
+  run_state                                  m_state{ run_state::not_started };
+  double                                     m_start_time{ 0.0 };
+  double                                     m_end_time{ 0.0 };
+  geo_point                                  m_plane_at_start;
+  double                                     m_plane_heading_at_start{ 0.0 };
+  std::string                                m_active_leg;
+  std::vector<leg_status>                    m_legs;
+  std::vector<trigger_status>                m_triggers;
+  std::map<std::string, mx::mission::value>  m_variables;
+  std::deque<std::string>                    m_message_queue;
+  std::optional<shown_message>               m_message;
+  std::vector<engine_event>                  m_events;
+  int                                        m_action_depth{ 0 };   // guards against endless action loops
+
+  // scoring: per rule, the sum of weights, the best weight, and the samples
+  struct score_sum
+  {
+    double sum{ 0.0 };
+    double best{ 0.0 };
+    int    count{ 0 };
+  };
+  std::map<std::string, score_sum> m_scores;
+  double                           m_last_sample{ -1.0 };
+};
+
+// Text names for the UI and the log.
+const char* run_state_name_cai(run_state s);
+const char* leg_state_name_cai(leg_state s);
+const char* task_state_name_cai(task_state s);
+
+} // namespace mx::engine

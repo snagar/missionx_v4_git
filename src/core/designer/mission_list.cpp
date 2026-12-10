@@ -103,4 +103,31 @@ std::vector<mission_entry> list_missions_cai(const std::filesystem::path& folder
   return out;
 }
 
+std::vector<std::string> list_folders_cai(const std::filesystem::path& folder)
+{
+  std::vector<std::string> out;
+  std::error_code          ec;
+  for (const auto& e : std::filesystem::directory_iterator(folder, ec))
+    if (e.is_directory(ec))
+      out.push_back(mx::util::to_utf8_cai(e.path().filename()));
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+std::string folder_name_problem_cai(const std::string& name)
+{
+  static const char* const k_reserved[] = { "random", "generated", "saves", "templates" };
+  if (name.empty())
+    return "Type a folder name.";
+  for (char c : name)
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+      return "Use lowercase letters, digits or _ only.";
+  if (name.front() == '_')
+    return "Names that start with _ are kept for the plugin (for example _recovery).";
+  for (const char* r : k_reserved)
+    if (name == r)
+      return "\"" + name + "\" is kept for the plugin (random missions, generated missions, saves, templates).";
+  return {};
+}
+
 } // namespace mx::designer

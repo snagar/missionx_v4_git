@@ -36,6 +36,8 @@
 #include <vector>
 
 #include "core/designer/document.hpp"
+#include "core/engine/flight_session.hpp"
+#include "ui/common/window_list.hpp"
 #include "core/designer/mission_list.hpp"
 #include "core/settings/settings.hpp"
 #include "core/sim/sim_interface.hpp"
@@ -89,8 +91,24 @@ public:
   // Ask for a popup; it opens in the next frame.
   void request_open_cai();
   void request_new_cai();
-  void request_save_as_cai() { m_want_save_as = true; }
-  void request_discard_cai() { m_want_discard = true; }
+  void request_save_as_cai()
+  {
+    m_want_save_as = true;
+    show_popup_host_cai();
+  }
+  void request_discard_cai()
+  {
+    m_want_discard = true;
+    show_popup_host_cai();
+  }
+
+  // The windows the Designer may open (FIXES D3, D4). nullptr = none.
+  void             set_windows_cai(const window_list_cai* windows) { m_windows = windows; }
+  const window_list_cai* windows_cai() const { return m_windows; }
+
+  // The window ids the Designer uses.
+  static constexpr const char* k_outline_id   = "designer_outline";
+  static constexpr const char* k_inspector_id = "designer_inspector";
 
   // Draws the Open, New, Save as and Discard popups (call once per frame, from one window).
   void ui_popups_cai();
@@ -100,6 +118,13 @@ public:
 
   // Writes unsaved changes to the recovery folder. Returns the file ("" when nothing to save).
   std::filesystem::path save_recovery_cai();
+
+  // The flight session for "Test fly" (nullptr = no Test fly button).
+  void                            set_flight_cai(mx::engine::flight_session_cai* flight) { m_flight = flight; }
+  mx::engine::flight_session_cai* flight_cai() { return m_flight; }
+
+  // Flies the mission being edited (a copy; no need to save first). False when it has errors.
+  bool test_fly_cai();
 
   // Sets the status line (shown for 5 seconds; errors in red).
   void set_status_cai(std::string text, bool is_error);
@@ -112,6 +137,15 @@ private:
   void ui_save_as_popup_cai();
   void ui_discard_popup_cai();
   void ui_unsaved_popup_cai();
+
+  // The popups live in the outline window: make sure it is open (FIXES D4).
+  void show_popup_host_cai() const
+  {
+    if (m_windows != nullptr)
+      m_windows->set_open_cai(k_outline_id, true);
+  }
+
+  const window_list_cai* m_windows{ nullptr };
 
   // What waits behind the "Unsaved changes" popup.
   enum class pending_action { none, open, new_mission };
@@ -128,6 +162,8 @@ private:
   bool        m_status_error{ false };
   double      m_status_time{ -100.0 };
 
+  mx::engine::flight_session_cai* m_flight{ nullptr };
+
   bool m_want_open{ false };
   bool m_want_new{ false };
   bool m_want_save_as{ false };
@@ -138,6 +174,7 @@ private:
   std::string                              m_new_id{ "my_mission" };
   std::string                              m_new_title{ "My mission" };
   std::string                              m_save_folder;
+  std::vector<std::string>                 m_save_folders;   // the folders that exist (Save as)
 };
 
 } // namespace mx::ui

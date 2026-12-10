@@ -17,6 +17,7 @@
 #include <string>
 
 #include "core/settings/settings.hpp"
+#include "core/sim/dataref.hpp"
 #include "ui/common/panel.hpp"
 
 namespace mx::ui
@@ -37,6 +38,9 @@ public:
   // Draws all samples.
   void ui_draw_cai() override;
 
+  // The datarefs to try in the "Datarefs" part (nullptr = the part is hidden).
+  void set_datarefs_cai(mx::sim::dataref_registry_cai* registry) { m_datarefs = registry; }
+
 private:
   mx::settings::settings_data& m_settings;
   bool                         m_dirty{ true };
@@ -47,6 +51,9 @@ private:
   std::optional<double>        m_hold_sec;
   std::optional<bool>          m_on_ground;
   std::string                  m_last_commit;
+  mx::sim::dataref_registry_cai* m_datarefs{ nullptr };
+  std::string                  m_dref_name{ "sim/flightmodel/position/indicated_airspeed" };
+  std::string                  m_dref_value;
 };
 
 } // namespace mx::ui

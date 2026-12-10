@@ -42,6 +42,21 @@ public:
   // Always false: this is not X-Plane.
   bool is_live_cai() const override { return false; }
 
+  // Moves the fake plane (on the ground unless "elev_m" is given).
+  bool place_plane_cai(double lat, double lon, std::optional<double> elev_m, double heading_deg, double speed_mps) override
+  {
+    m_plane.lat         = lat;
+    m_plane.lon         = lon;
+    m_plane.heading_deg = heading_deg;
+    m_plane.on_ground   = !elev_m;
+    m_plane.agl_m       = elev_m ? 300.0 : 0.0;
+    m_plane.ground_speed_mps = speed_mps;
+    return true;
+  }
+
+  // m_time_sec: tests and the test app move it.
+  double sim_time_sec_cai() const override { return m_time_sec; }
+
   // True for a path in m_virtual_paths.
   bool find_virtual_cai(const std::string& virtual_path) const override
   {
@@ -52,6 +67,7 @@ public:
   plane_state           m_plane{ 35.0333, -85.2062, 208.2, 0.0, 18.0, 0.0, true };  // KCHA
   camera_state          m_camera{ 35.0334, -85.2061, 210.0, 1.8, 18.0 };
   double                m_wing_span_m{ 11.0 };                                         // C172
+  double                m_time_sec{ 0.0 };
   std::set<std::string> m_virtual_paths;
 };
 

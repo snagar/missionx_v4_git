@@ -15,6 +15,9 @@
 #include "ui/common/fonts.hpp"
 #include "ui/common/widgets.hpp"
 
+#include <misc/cpp/imgui_stdlib.h>
+#include <vector>
+
 namespace mx::ui
 {
 
@@ -134,6 +137,56 @@ void ui_check_panel_cai::ui_draw_cai()
   if (ui_button_cai("Show a message"))
     ImGui::OpenPopup("Message##ui_check");
   ui_popup_message_cai("Message##ui_check", "This is the shared message popup.\nIt fits inside the window.");
+
+  // step 6: datarefs (the plugin only): read any dataref, write a value
+  if (m_datarefs != nullptr)
+  {
+    ui_separator_help_cai("Datarefs", "Type a dataref name. sim/a/b[3] = one element, sim/a/b[2:4] = 4 elements from 2.\n"
+                                      "Write: one number, or numbers with commas for arrays.");
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputText("##dref", &m_dref_name);
+    auto* ref = m_datarefs->get_cai(m_dref_name);
+    if (ref != nullptr)
+    {
+      ImGui::TextWrapped("%s", ref->to_text_cai().c_str());
+      ImGui::TextColored(theme::k_text_dim, "types %d, array size %d, %s", ref->types_cai(), ref->array_size_cai(),
+                         ref->is_writable_cai() ? "writable" : "read only");
+      ImGui::SetNextItemWidth(200.0f);
+      ImGui::InputTextWithHint("##dval", "value to write", &m_dref_value);
+      ImGui::SameLine();
+      if (ui_button_cai("Write", ImVec2(0, 0), ref->is_writable_cai()))
+      {
+        if (ref->is_text_cai())
+          ref->set_text_cai(m_dref_value);
+        else
+        {
+          std::vector<double> values;
+          std::string         part;
+          for (char c : m_dref_value + ",")
+          {
+            if (c == ',')
+            {
+              try
+              {
+                if (!part.empty())
+                  values.push_back(std::stod(part));
+              }
+              catch (...)
+              {
+              }
+              part.clear();
+            }
+            else
+              part += c;
+          }
+          ref->set_numbers_cai(values);
+        }
+      }
+      ImGui::SameLine();
+      if (ui_button_cai("Find again"))
+        ref->refresh_cai();
+    }
+  }
 
   ImGui::EndChild();
 }

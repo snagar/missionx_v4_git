@@ -255,6 +255,26 @@ add_library(mx_core STATIC
     src/core/util/utf8_path.hpp
     src/core/sim/sim_interface.hpp
     src/core/sim/fake/fake_sim.hpp
+    src/core/sim/fake/fake_datarefs.hpp
+    src/core/sim/dataref.cpp
+    src/core/sim/dataref.hpp
+    src/core/util/main_queue.hpp
+    src/core/engine/geo.cpp
+    src/core/engine/geo.hpp
+    src/core/engine/runner.cpp
+    src/core/engine/runner.hpp
+    src/core/engine/flight_session.hpp
+    src/core/engine/scene.cpp
+    src/core/engine/checkpoint.cpp
+    src/core/engine/checkpoint.hpp
+    src/core/engine/scene.hpp
+    src/core/sim/object_backend.hpp
+    src/core/sim/fake/fake_objects.hpp
+    src/core/sound/wav.cpp
+    src/core/sound/wav.hpp
+    src/core/sound/sound_backend.hpp
+    src/core/sound/sound_player.cpp
+    src/core/sound/sound_player.hpp
     src/core/designer/item_ref.cpp
     src/core/designer/item_ref.hpp
     src/core/designer/document.cpp
@@ -300,7 +320,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -358,16 +378,19 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/common/links.hpp
         src/ui/ui_check/ui_check_panel.cpp
         src/ui/ui_check/ui_check_panel.hpp
+        src/ui/common/window_list.hpp
         src/ui/designer/designer_session.cpp
         src/ui/designer/designer_session.hpp
         src/ui/designer/outline_panel.cpp
         src/ui/designer/outline_panel.hpp
-        src/ui/designer/capture_toolbar.cpp
-        src/ui/designer/capture_toolbar.hpp
         src/ui/designer/inspector_parts.cpp
         src/ui/designer/inspector_parts.hpp
         src/ui/designer/inspector_panel.cpp
-        src/ui/designer/inspector_panel.hpp)
+        src/ui/designer/inspector_panel.hpp
+        src/ui/flight/flight_panel.cpp
+        src/ui/flight/flight_panel.hpp
+        src/ui/user/user_panel.cpp
+        src/ui/user/user_panel.hpp)
     target_link_libraries(mx_ui PUBLIC mx_core mx_imgui mx_fonts)
     mx_set_warnings(mx_ui)
     if(WIN32)
@@ -449,6 +472,12 @@ if(MX_BUILD_PLUGIN)
     add_library(${PROJECT_NAME} MODULE
         src/plugin/plugin.cpp
         src/core/sim/xplane/xplane_sim.cpp
+        src/core/sim/xplane/xplane_datarefs.cpp
+        src/core/sim/xplane/xplane_datarefs.hpp
+        src/core/sim/xplane/xplane_objects.cpp
+        src/core/sim/xplane/xplane_objects.hpp
+        src/core/sound/xplane_sound.cpp
+        src/core/sound/xplane_sound.hpp
         src/core/sim/xplane/xplane_sim.hpp
         src/ui/common/xp_window.cpp
         src/ui/common/xp_window.hpp)

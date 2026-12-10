@@ -60,6 +60,9 @@ struct settings_data
   std::map<std::string, window_geometry> windows;           // window id -> geometry
   bool                                   log_to_xplane{ true };
   bool                                   large_text{ false };     // text +2 px (UI_GUIDELINES 3)
+  std::string                            sound_backend{ "xplane" };  // "xplane" (X-Plane's sound) or "miniaudio"
+  bool                                   sound_on_com{ false };      // messages on the COM1 radio bus instead of the UI bus
+  double                                 sound_volume{ 1.0 };        // 0..1, on top of X-Plane's own volume
 
   // Reads the file. A missing file is fine (defaults). False + "error" on a broken file.
   bool load_cai(const std::filesystem::path& file, std::string& error);

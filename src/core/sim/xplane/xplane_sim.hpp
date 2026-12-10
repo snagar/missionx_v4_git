@@ -60,6 +60,15 @@ public:
   // Always true.
   bool is_live_cai() const override { return true; }
 
+  // sim/time/total_running_time_sec (stops while paused).
+  double sim_time_sec_cai() const override;
+
+  // XPLMPlaceUserAtLocation; on the ground: the terrain height + 0.5 m, speed 0.
+  bool place_plane_cai(double lat, double lon, std::optional<double> elev_m, double heading_deg, double speed_mps) override;
+
+  // XPLMPlaceUserAtAirport (X-Plane picks the runway).
+  bool place_at_airport_cai(const std::string& icao) override;
+
   // True when the path is a virtual path in X-Plane's library.
   bool find_virtual_cai(const std::string& virtual_path) const override;
 

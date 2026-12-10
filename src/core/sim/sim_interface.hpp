@@ -27,6 +27,9 @@
 //   The X-Plane version may only be called on the main thread (CODING_STANDARD 9).
 // =====================================================================================
 
+#include <optional>
+#include <string>
+
 namespace mx::sim
 {
 
@@ -41,6 +44,9 @@ struct plane_state
   double heading_deg{ 0.0 };       // true heading
   double ground_speed_mps{ 0.0 };
   bool   on_ground{ false };
+  double pitch_deg{ 0.0 };         // + nose up
+  double roll_deg{ 0.0 };          // + right wing down
+  double g_force{ 1.0 };           // normal load factor
 };
 
 // camera_state
@@ -72,6 +78,20 @@ public:
 
   // True inside X-Plane; false in the fake sim.
   virtual bool is_live_cai() const = 0;
+
+  // The sim's clock in seconds; it stops while the sim is paused (the engine's timers use it).
+  virtual double sim_time_sec_cai() const = 0;
+
+  // Moves the user's plane (the mission's start). "elev_m" empty = on the ground there.
+  // False when this sim cannot do it.
+  // "speed_mps": for a start in the air.
+  virtual bool place_plane_cai(double /*lat*/, double /*lon*/, std::optional<double> /*elev_m*/, double /*heading_deg*/, double /*speed_mps*/)
+  {
+    return false;
+  }
+
+  // Moves the user's plane to an airport (the sim picks where). False when it cannot.
+  virtual bool place_at_airport_cai(const std::string& /*icao*/) { return false; }
 };
 
 } // namespace mx::sim

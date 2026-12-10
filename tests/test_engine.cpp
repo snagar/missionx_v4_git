@@ -1,0 +1,416 @@
+// =====================================================================================
+// tests/test_engine.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Tests for core/engine (geometry and the mission runner) and core/util/main_queue,
+//   flown with the fake sim: the tests move the plane and the clock.
+// =====================================================================================
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <thread>
+
+#include "core/engine/geo.hpp"
+#include "core/engine/runner.hpp"
+#include "core/mission/io/mission_io.hpp"
+#include "core/sim/fake/fake_datarefs.hpp"
+#include "core/sim/fake/fake_objects.hpp"
+#include "core/sim/fake/fake_sim.hpp"
+#include "core/engine/flight_session.hpp"
+#include "core/util/main_queue.hpp"
+
+namespace fs = std::filesystem;
+namespace mm = mx::mission;
+using namespace mx::engine;
+
+namespace
+{
+
+mm::leg make_leg_cai(const std::string& id, double lat, double lon)
+{
+  mm::leg l;
+  l.id         = id;
+  l.target.lat = lat;
+  l.target.lon = lon;
+  return l;
+}
+
+mm::task location_task_cai(const std::string& id, double radius_m, double hold_sec)
+{
+  mm::task          t;
+  mm::task_location loc;
+  mm::area_circle   c;
+  c.radius_m      = radius_m;
+  loc.where.shape = c;
+  if (hold_sec > 0)
+    loc.hold_sec = hold_sec;
+  t.id   = id;
+  t.kind = loc;
+  return t;
+}
+
+mm::action msg_action_cai(const std::string& id)
+{
+  return mm::action{ mm::action_play_message{ id }, {} };
+}
+
+mm::message message_cai(const std::string& id, const std::string& text)
+{
+  mm::message m;
+  m.id   = id;
+  m.text = mm::text_block{ mm::text_block::form::single, { text }, {}, {} };
+  return m;
+}
+
+// Moves the plane and the clock, then updates.
+void fly_cai(mx::sim::fake_sim_cai& sim, mission_runner_cai& r, double lat, double lon, double seconds, bool on_ground = false,
+             double agl_m = 300.0)
+{
+  sim.m_plane.lat       = lat;
+  sim.m_plane.lon       = lon;
+  sim.m_plane.on_ground = on_ground;
+  sim.m_plane.agl_m     = on_ground ? 0.0 : agl_m;
+  sim.m_plane.ground_speed_mps = on_ground ? 0.0 : 50.0;
+  for (double t = 0; t < seconds; t += 0.5)
+  {
+    sim.m_time_sec += 0.5;
+    r.update_cai();
+  }
+}
+
+} // namespace
+
+TEST_CASE("geo: distance, bearing, destination, polygon")
+{
+  const geo_point a{ 32.0, 34.8 };
+  const auto      b = destination_cai(a, 90.0, 1852.0);
+  CHECK(distance_m_cai(a, b) == doctest::Approx(1852.0).epsilon(0.001));
+  CHECK(bearing_deg_cai(a, b) == doctest::Approx(90.0).epsilon(0.01));
+  const std::vector<geo_point> sq{ { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 0 } };
+  CHECK(inside_polygon_cai({ 0.5, 0.5 }, sq));
+  CHECK_FALSE(inside_polygon_cai({ 1.5, 0.5 }, sq));
+  CHECK(polygon_center_cai(sq).lat == doctest::Approx(0.5));
+}
+
+TEST_CASE("engine: two legs, hold timer, implicit next leg, land_hover, trigger, messages")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+
+  mm::mission m;
+  m.info.id    = "t";
+  m.info.title = "Test";
+  auto leg1    = make_leg_cai("leg_a", 32.1, 34.8);
+  leg1.tasks.push_back(location_task_cai("reach_a", 1000, 3));
+  leg1.on_success.push_back(msg_action_cai("well_done"));
+  auto leg2 = make_leg_cai("leg_b", 32.2, 34.8);
+  mm::task lh;
+  lh.id   = "land_b";
+  lh.kind = mm::task_land_hover{};
+  leg2.tasks.push_back(lh);
+  leg2.time_limit_sec = 600;
+  m.flight_plan.legs = { leg1, leg2 };
+  m.messages         = { message_cai("well_done", "Well done."), message_cai("near_b", "You are near B.") };
+
+  mm::trigger tr;
+  tr.id = "near_b";
+  mm::area_circle c;
+  c.center         = mm::center_ref{};
+  c.center->leg_target = "leg_b";
+  c.radius_nm      = 2.0;
+  tr.when.where.shape = c;
+  tr.actions.push_back(msg_action_cai("near_b"));
+  m.triggers.push_back(tr);
+
+  mission_runner_cai r(m, sim);
+  r.start_cai();
+  REQUIRE(r.state_cai() == run_state::running);
+  CHECK(r.active_leg_cai()->id == "leg_a");
+
+  // far away: nothing
+  fly_cai(sim, r, 32.0, 34.8, 5);
+  CHECK(r.active_leg_cai()->id == "leg_a");
+
+  // inside for 2 s: holding, not done
+  fly_cai(sim, r, 32.1, 34.8, 2);
+  CHECK(r.legs_cai()[0].tasks[0].state == task_state::holding);
+  // leave: the timer starts over
+  fly_cai(sim, r, 32.0, 34.8, 1);
+  CHECK(r.legs_cai()[0].tasks[0].state == task_state::active);
+  // inside for 4 s: done -> leg_b starts, the message plays
+  fly_cai(sim, r, 32.1, 34.8, 4);
+  CHECK(r.legs_cai()[0].state == leg_state::success);
+  REQUIRE(r.active_leg_cai() != nullptr);
+  CHECK(r.active_leg_cai()->id == "leg_b");
+  REQUIRE(r.message_cai().has_value());
+  CHECK(r.message_cai()->text == "Well done.");
+
+  // near B: the trigger fires once
+  fly_cai(sim, r, 32.19, 34.8, 1);
+  CHECK(r.triggers_cai()[0].fire_count == 1);
+  fly_cai(sim, r, 32.0, 34.8, 1);
+  fly_cai(sim, r, 32.19, 34.8, 1);
+  CHECK(r.triggers_cai()[0].fire_count == 1);   // no repeat
+
+  // hover above B (inside 40 m, 20 ft) for 11 s -> mission success (last leg)
+  fly_cai(sim, r, 32.2, 34.8, 11, false, 6.0);
+  CHECK(r.state_cai() == run_state::success);
+
+  // both messages were shown
+  int shown = 0;
+  for (const auto& e : r.events_cai())
+    shown += (e.text == "message well_done" || e.text == "message near_b") ? 1 : 0;
+  CHECK(shown == 2);
+}
+
+TEST_CASE("engine: depends_on, success rule, time limit, end_mission, hidden leg")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+
+  mm::mission m;
+  auto        leg1 = make_leg_cai("leg_a", 32.0, 34.8);
+  auto        t1   = location_task_cai("first", 500, 0);
+  auto        t2   = location_task_cai("second", 500, 0);
+  t2.depends_on    = { "first" };
+  auto t3          = location_task_cai("never", 1, 0);
+  std::get<mm::task_location>(t3.kind).where.shape = mm::area_circle{ mm::center_ref{ mm::point{ 10, 10, {}, {} }, {}, {}, {}, false, {}, {} }, 1.0, {} };
+  leg1.tasks       = { t1, t2, t3 };
+  // success: second done AND NOT never
+  mm::success_expr all;
+  all.op = mm::success_expr::op_type::all_of;
+  mm::success_expr s2;
+  s2.task_id = "second";
+  mm::success_expr nv;
+  nv.task_id = "never";
+  mm::success_expr no;
+  no.op       = mm::success_expr::op_type::not_op;
+  no.children = { nv };
+  all.children = { s2, no };
+  leg1.success = all;
+  leg1.on_success.push_back(mm::action{ mm::action_start_leg{ "hidden_b" }, {} });
+
+  auto leg_mid   = make_leg_cai("skipped_c", 0, 0);   // never started: start_leg jumps over it
+  auto hidden    = make_leg_cai("hidden_b", 33, 35);
+  hidden.hidden  = true;
+  hidden.time_limit_sec = 10;
+  hidden.tasks.push_back(location_task_cai("far", 10, 0));
+  hidden.on_fail.push_back(mm::action{ mm::action_end_mission{ mm::action_end_mission::result_type::fail }, {} });
+  m.flight_plan.legs = { leg1, leg_mid, hidden };
+
+  mission_runner_cai r(m, sim);
+  CHECK_FALSE(r.legs_cai()[2].revealed);
+  r.start_cai();
+  sim.m_time_sec += 0.5;
+  r.update_cai();
+  // "first" done this update, "second" waits for it, then is done next update
+  CHECK(r.legs_cai()[0].tasks[0].state == task_state::done);
+  sim.m_time_sec += 0.5;
+  r.update_cai();
+  REQUIRE(r.active_leg_cai() != nullptr);
+  CHECK(r.active_leg_cai()->id == "hidden_b");
+  CHECK(r.legs_cai()[2].revealed);
+  CHECK(r.legs_cai()[1].state == leg_state::waiting);
+
+  // time runs out -> on_fail -> end_mission fail
+  sim.m_time_sec += 11;
+  r.update_cai();
+  CHECK(r.state_cai() == run_state::fail);
+}
+
+TEST_CASE("engine: positions with offsets and the plane")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane       = { 32.0, 34.8, 100, 0, 90, 0, true };
+  sim.m_wing_span_m = 10.0;
+  mm::mission m;
+  m.flight_plan.legs = { make_leg_cai("leg_a", 32.0, 34.8) };
+  mission_runner_cai r(m, sim);
+  r.start_cai();
+
+  mm::center_ref c;
+  c.plane                   = true;
+  c.offset                  = mm::position_offset{};
+  c.offset->bearing_deg     = 90;
+  c.offset->bearing_from    = mm::bearing_ref::plane_heading;   // 90 + 90 = south
+  c.offset->distance_m      = 90;
+  c.offset->plus_wing_span  = 1;                                // + 10 m
+  const auto p = r.resolve_cai(c, "leg_a");
+  REQUIRE(p.has_value());
+  CHECK(distance_m_cai({ 32.0, 34.8 }, *p) == doctest::Approx(100).epsilon(0.01));
+  CHECK(bearing_deg_cai({ 32.0, 34.8 }, *p) == doctest::Approx(180).epsilon(0.01));
+
+  mm::center_ref own;   // own target = the leg target
+  CHECK(r.resolve_cai(own, "leg_a")->lat == doctest::Approx(32.0));
+}
+
+TEST_CASE("engine: the example missions start and run without errors")
+{
+  mx::mission::io::schema_checker_cai chk;
+  mx::mission::io::load_report        rep;
+  chk.load_cai(fs::path(MX_SOURCE_DIR) / "schema" / "mission.schema.json", rep);
+  for (const char* name : { "random.json", "rescue_hidden_leg.json" })
+  {
+    mx::sim::fake_sim_cai sim;
+    auto                  loaded = mx::mission::io::load_mission_cai(fs::path(MX_SOURCE_DIR) / "examples" / name, chk, &sim);
+    REQUIRE(loaded.parsed);
+    mission_runner_cai r(loaded.data, sim, fs::path(MX_SOURCE_DIR) / "examples");
+    r.start_cai();
+    for (int i = 0; i < 100; ++i)
+    {
+      sim.m_time_sec += 1;
+      r.update_cai();
+    }
+    CHECK(r.events_cai().size() >= 2);
+  }
+}
+
+TEST_CASE("main_queue: jobs run on the main thread, results and errors reach the worker")
+{
+  mx::util::main_queue_cai q;
+  const auto               main_id = std::this_thread::get_id();
+  std::future<bool>        on_main;
+  std::future<int>         fails;
+  std::thread              worker([&] {
+    on_main = q.post_cai([main_id] { return std::this_thread::get_id() == main_id; });
+    fails   = q.post_cai([]() -> int { throw std::runtime_error("boom"); });
+  });
+  worker.join();
+  CHECK(q.pending_cai() == 2);
+  CHECK(q.run_pending_cai() == 2);
+  CHECK(on_main.get());
+  CHECK_THROWS_AS(fails.get(), std::runtime_error);
+
+  auto dropped = q.post_cai([] { return 1; });
+  q.cancel_all_cai();
+  CHECK_THROWS_AS(dropped.get(), std::future_error);
+}
+
+TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers")
+{
+  mx::sim::fake_sim_cai     sim;
+  mx::sim::fake_objects_cai objects;
+  objects.m_instant = false;
+  sim.m_plane       = { 32.0, 34.8, 100, 0, 90, 0, true };
+  sim.m_virtual_paths.insert("lib/marker.obj");
+  sim.m_virtual_paths.insert("lib/box.obj");
+
+  mm::mission m;
+  m.objects = { { "marker", "lib/marker.obj", {} }, { "box", "lib/box.obj", {} }, { "missing", "nope.obj", {} } };
+  auto leg1 = make_leg_cai("leg_a", 32.01, 34.8);
+  leg1.tasks.push_back(location_task_cai("reach", 300, 0));
+  mm::marker_ring ring{ "marker", std::nullopt, 100.0, 8, std::nullopt };
+  leg1.markers.push_back(mm::marker{ ring, {} });
+  mm::instance box;
+  box.id                  = "box1";
+  box.object              = "box";
+  box.at.plane            = true;
+  box.at.offset           = mm::position_offset{};
+  box.at.offset->distance_m = 20;
+  box.above_ground_ft     = 10;
+  leg1.instances.push_back(box);
+  mm::instance bad;
+  bad.id     = "bad";
+  bad.object = "missing";
+  leg1.instances.push_back(bad);
+
+  auto     leg2 = make_leg_cai("leg_b", 32.02, 34.8);
+  mm::task lh;
+  lh.id = "land";
+  mm::task_land_hover lhk;
+  lhk.markers = true;
+  lh.kind     = lhk;
+  leg2.tasks.push_back(lh);
+  m.flight_plan.legs = { leg1, leg2 };
+
+  mx::engine::flight_session_cai flight(sim, &objects, &sim);
+  flight.start_cai(m, fs::temp_directory_path(), true);
+  auto* scene = flight.scene_ptr_cai();
+  REQUIRE(scene != nullptr);
+  CHECK(scene->shown_count_cai() == 0);
+  CHECK(scene->waiting_count_cai() == 9);   // 8 ring + box (the missing one failed)
+  CHECK_FALSE(scene->problems_cai().empty());
+
+  objects.finish_loads_cai();
+  flight.update_cai();
+  CHECK(scene->shown_count_cai() == 9);
+  // the box: 20 m north of the plane, 10 ft above the ground (100 m)
+  bool box_ok = false;
+  for (const auto& [id, inst] : objects.m_instances)
+    if (inst.first == "lib/box.obj")
+      box_ok = std::abs(inst.second.elev_m - (100.0 + 10 * 0.3048)) < 0.01
+               && std::abs(distance_m_cai({ 32.0, 34.8 }, { inst.second.lat, inst.second.lon }) - 20) < 0.5;
+  CHECK(box_ok);
+
+  scene->set_markers_visible_cai(false);
+  CHECK(scene->shown_count_cai() == 1);
+  scene->set_markers_visible_cai(true);
+  CHECK(scene->shown_count_cai() == 9);
+
+  // leg_a done -> its items go, leg_b's land_hover markers come: center + 16
+  fly_cai(sim, *flight.runner_cai(), 32.01, 34.8, 1);
+  flight.update_cai();
+  CHECK(flight.runner_cai()->active_leg_cai()->id == "leg_b");
+  CHECK(scene->shown_count_cai() == 17);
+
+  flight.clear_cai();
+  CHECK(objects.m_instances.empty());
+}
+
+TEST_CASE("checkpoint: save in flight, load, go on where it was")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+
+  mm::mission m;
+  m.info.id    = "ck";
+  m.info.title = "Checkpoint";
+  auto leg1    = make_leg_cai("leg_a", 32.1, 34.8);
+  leg1.tasks.push_back(location_task_cai("reach_a", 1000, 10));
+  auto leg2 = make_leg_cai("leg_b", 32.2, 34.8);
+  leg2.tasks.push_back(location_task_cai("reach_b", 1000, 0));
+  m.flight_plan.legs = { leg1, leg2 };
+  m.variables        = { { "count", mm::value::make_int(0) } };
+  leg1.on_success.push_back(mm::action{ mm::action_set_variable{ "count", mm::value::make_int(1) }, {} });
+
+  mx::sim::fake_datarefs_cai      be;
+  be.add_array_cai("sim/flightmodel/weight/m_fuel", mx::sim::dataref_types::k_float_array, { 50, 60 });
+  mx::sim::dataref_registry_cai   reg(be);
+
+  mx::engine::flight_session_cai flight(sim);
+  flight.start_cai(m, fs::temp_directory_path(), false);
+  // 4 s of the 10 s hold inside leg_a's area
+  fly_cai(sim, *flight.runner_cai(), 32.1, 34.8, 4);
+  REQUIRE(flight.runner_cai()->legs_cai()[0].tasks[0].state == task_state::holding);
+
+  const auto  saves = fs::temp_directory_path() / "mx_saves_test";
+  fs::remove_all(saves);
+  std::string error;
+  const auto  file = flight.save_checkpoint_cai(saves, &reg, error);
+  REQUIRE_MESSAGE(!file.empty(), error);
+  CHECK(mx::engine::list_checkpoints_cai(saves, "ck").size() == 1);
+  CHECK(mx::engine::list_checkpoints_cai(saves, "other").empty());
+
+  // somewhere else, other fuel, a much later clock
+  flight.clear_cai();
+  sim.m_plane.lat = 10;
+  sim.m_time_sec += 1000;
+  be.entry_cai("sim/flightmodel/weight/m_fuel")->values = { 0, 0 };
+
+  mx::engine::checkpoint_file c;
+  REQUIRE(mx::engine::load_checkpoint_cai(file, c, error));
+  CHECK(c.mission_id == "ck");
+  flight.restore_cai(m, fs::temp_directory_path() / "mission.json", c, &reg);
+  CHECK(sim.m_plane.lat == doctest::Approx(32.1));
+  CHECK(be.entry_cai("sim/flightmodel/weight/m_fuel")->values == std::vector<double>{ 50, 60 });
+  auto* r = flight.runner_cai();
+  CHECK(r->active_leg_cai()->id == "leg_a");
+  CHECK(r->elapsed_sec_cai() == doctest::Approx(4.0).epsilon(0.2));
+
+  // the hold goes on: 6.5 more seconds finish it
+  fly_cai(sim, *r, 32.1, 34.8, 7);
+  CHECK(r->legs_cai()[0].state == leg_state::success);
+  CHECK(r->active_leg_cai()->id == "leg_b");
+}

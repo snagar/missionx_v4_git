@@ -5,8 +5,9 @@
 // Role:
 //   The standalone GUI test program (missionx_test_app): ImGui in a GLFW window, with
 //   no X-Plane. It hosts the same screens as the plugin (through ui/common/test_host),
-//   with the fake sim: the UI check screen, a mission load report, the Designer (outline,
-//   tools) and the Fake sim window that moves the plane and the camera.
+//   with the fake sim. Only the Designer outline opens at first; its "Windows" button
+//   opens the Inspector, Missions, UI check, the load report and the Fake sim window
+//   (which moves the plane and the camera). Each window remembers if it was open.
 //
 // Functions:
 //   main()                  - creates the window and runs the frame loop.
@@ -35,10 +36,13 @@
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
 #include "ui/ui_check/ui_check_panel.hpp"
-#include "ui/designer/capture_toolbar.hpp"
+#include "ui/common/window_list.hpp"
 #include "ui/designer/designer_session.hpp"
 #include "ui/designer/inspector_panel.hpp"
 #include "ui/designer/outline_panel.hpp"
+#include "ui/flight/flight_panel.hpp"
+#include "ui/user/user_panel.hpp"
+#include "core/sim/fake/fake_objects.hpp"
 #include "fake_sim_panel.hpp"
 
 namespace
@@ -156,8 +160,38 @@ int main(int argc, char** argv)
   mx::ui::fake_sim_panel_cai     fake_sim_panel(sim);
   mx::ui::designer_session_cai   designer(settings, sim, checker, &sim, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
   mx::ui::outline_panel_cai      outline(designer);
-  mx::ui::capture_toolbar_cai    toolbar(designer);
   mx::ui::inspector_panel_cai    inspector(designer);
+  mx::sim::fake_objects_cai      fake_objects;   // 3D objects "load" at once; the Mission window shows the count
+  mx::sound::fake_sound_cai      fake_sound;     // "plays" 4 s per sound (declared before "flight": it outlives it)
+  mx::engine::flight_session_cai flight(sim, &fake_objects, &sim);
+  flight.set_sound_cai(&fake_sound, settings.sound_volume);
+  mx::ui::user_panel_cai         user(settings, flight, sim, checker, &sim, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
+  user.set_checkpoints_cai("missionx_test_saves", nullptr);
+  mx::ui::flight_panel_cai       flight_panel(flight);
+  flight_panel.set_checkpoints_cai("missionx_test_saves", nullptr);
+  designer.set_flight_cai(&flight);
+
+  // the windows: only the Designer outline opens at first; the others from its "Windows"
+  // button (FIXES D2, D3). Each one remembers whether it was open.
+  mx::ui::window_list_cai windows;
+  auto lmbda_add = [&](const char* id, const char* label) {
+    windows.add_cai(id, label, [&settings, id] { return settings.window_cai(id).open; },
+                    [&settings, id](bool open) { settings.window_cai(id).open = open; });
+  };
+  lmbda_add(outline.id_cai(), "Designer outline");
+  lmbda_add(inspector.id_cai(), "Inspector");
+  lmbda_add(user.id_cai(), "Missions");
+  lmbda_add(ui_check.id_cai(), "UI check");
+  lmbda_add(report.id_cai(), "Load report");
+  lmbda_add(fake_sim_panel.id_cai(), "Fake sim (plane and camera)");
+  designer.set_windows_cai(&windows);
+
+  // a panel is drawn only while it is open
+  auto lmbda_host = [&](mx::ui::panel_cai& panel) {
+    auto& g = settings.window_cai(panel.id_cai());
+    if (g.open)
+      mx::ui::ui_host_panel_cai(panel, g, settings.large_text);
+  };
 
   // step 5: frame loop
   while (!glfwWindowShouldClose(window))
@@ -168,12 +202,20 @@ int main(int argc, char** argv)
     ImGui::NewFrame();
 
     mx::ui::theme::apply_text_size_cai(settings.large_text);
-    mx::ui::ui_host_panel_cai(ui_check, settings.window_cai(ui_check.id_cai()), settings.large_text);
-    mx::ui::ui_host_panel_cai(report, settings.window_cai(report.id_cai()), settings.large_text);
-    mx::ui::ui_host_panel_cai(fake_sim_panel, settings.window_cai(fake_sim_panel.id_cai()), settings.large_text);
+    // the outline is the main window: always open
+    settings.window_cai(outline.id_cai()).open = true;
     mx::ui::ui_host_panel_cai(outline, settings.window_cai(outline.id_cai()), settings.large_text);
-    mx::ui::ui_host_panel_cai(toolbar, settings.window_cai(toolbar.id_cai()), settings.large_text);
-    mx::ui::ui_host_panel_cai(inspector, settings.window_cai(inspector.id_cai()), settings.large_text);
+    lmbda_host(inspector);
+    lmbda_host(ui_check);
+    lmbda_host(report);
+    lmbda_host(fake_sim_panel);
+
+    // the fake sim's clock follows real time; the mission engine runs every frame
+    sim.m_time_sec += ImGui::GetIO().DeltaTime;
+    flight.update_cai();
+    lmbda_host(user);
+    if (flight.runner_cai() != nullptr)
+      mx::ui::ui_host_panel_cai(flight_panel, settings.window_cai(flight_panel.id_cai()), settings.large_text);
 
     ImGui::Render();
     int width  = 0;

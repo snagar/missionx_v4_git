@@ -79,23 +79,33 @@ It works together with `CODING_STANDARD.md`.
 
 The Designer screen builds missions inside the X-Plane world. The world (3D view and 2D map) is the main work area, so the Designer windows must leave it visible.
 
-### 5.1 Layout: two windows and a toolbar
+### 5.1 Layout: two windows (decided 2026-12-10, FIXES D1-D4)
 
-1. **Outline window** (left, tall, narrow)
-   - The mission tree: info, legs, objectives, tasks, triggers, messages, objects, scripts.
-   - Each item shows a status icon: OK, warning or error.
-   - Buttons to add, delete and reorder items.
-   - A search box.
+1. **Outline window** (left, tall, narrow): the Designer's **main** window.
+   - The Designer menu / command opens this window only.
+   - Toolbar: New, Open, Save, Save as, Undo, Redo, Reload, Test fly / Stop; on the right
+     Settings (units, larger text) and Windows (open / close the Inspector, Missions,
+     UI check; in the test app also the load report and the Fake sim).
+   - The mission tree with a status icon per item (OK, warning, error); add, delete and
+     move buttons on the selected row; a search box; the problems list; the status strip.
+   - All Designer popups (Open, New, Save as, Discard, Unsaved changes) live here. A
+     request from another window opens the outline first (one ImGui context per X-Plane
+     window).
    - Can be minimized to its header, so the world is fully visible.
 
-2. **Inspector window** (one window only)
-   - Shows the fields of the item selected in the outline.
-   - Selecting another item replaces its content. It never opens a second inspector.
-   - It is a free window. The first time it opens, it is placed next to the outline. After that it remembers where the designer moved it.
+2. **Inspector window** (one window only), opened **on demand**
+   - Opens on the first selection in the outline (or a click on a problem). Closing it is
+     fine: the next new selection opens it again. It remembers where it was moved.
+   - Shows the fields of the selected item; selecting another item replaces its content.
+   - At the bottom: where the plane and the camera are now (lat, lon, height above
+     ground, heading), with copy buttons. The ✈ / 👁 capture buttons are next to the
+     fields that take a position.
 
-3. **Capture toolbar** (small, floating)
-   - Buttons: use plane position, use camera position, show on map, fly there, reload, save.
-   - Stays usable when the outline and inspector are minimized.
+3. The former "Designer tools" window is gone; the map gets its own window later.
+
+**Save as** explains that the name is a folder (`<missions folder>/<name>/mission.json`,
+created when missing), lists the folders that exist (click = use the name), and refuses
+reserved names: `random`, `generated`, `saves`, `templates`, and names starting with `_`.
 
 ### 5.2 Linked selection
 - Selecting an item in the outline highlights it on the 2D map and in the 3D world.
@@ -126,8 +136,24 @@ The Designer screen builds missions inside the X-Plane world. The world (3D view
 
 ## 6. User screens
 
-- To be defined in the next UI/UX discussion.
-- They follow all the rules above, and must work in VR (section 2.1).
+- They follow all the rules above, and must work in VR (section 2.1): big buttons (1.6 x the
+  frame height), nothing that is only shown on hover.
+- **Mission-X window** (`ui/user/user_panel`, menu Plugins > Mission-X v4 > Missions, command
+  `missionx_v4/missions`), one page at a time:
+  - Missions: the list of the missions folder, Refresh.
+  - Briefing: title, facts (written by, plane, difficulty, time, weather, scenery, start),
+    the briefer text, the problems. Errors block "Start the mission".
+    "Move the plane to the start": XPLMPlaceUserAtLocation (on the ground: terrain + 0.5 m;
+    when the scenery there is not loaded: the start ICAO's airport, else a message).
+  - Flying: the leg now and the task count, Stop.
+  - End: success / fail, the end screen text, time, score, Back to the missions.
+  - Settings: units, larger text, sound player / COM1 / volume (next mission), missions
+    folder, copy warnings to Log.txt.
+- **Mission window** (`ui/flight/flight_panel`): opens when a mission starts. Message box
+  (label in its colour, text at the help size, Next), the leg with its tasks
+  (✔ done, ⏳ holding, ○ open, grey = waits for other tasks), time left, markers on/off,
+  3D object count and problems, Stop / Close, "What happened" (the event lines).
+- Mockups: `docs/mockups/user.md`.
 
 ---
 

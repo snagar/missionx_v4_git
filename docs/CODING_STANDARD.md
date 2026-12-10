@@ -347,6 +347,20 @@ int retry_count{ 3 }; // (4.0.2)
 - References use ids, never JSON paths: a JSON path silently points elsewhere when items are reordered.
 - A mission-level instance needs a position; `"at": "target"` only works inside a leg.
 
+### Engine v1 behaviour (core/engine/runner)
+- Timers use the sim clock (`sim/time/total_running_time_sec`): pausing X-Plane pauses holds, time limits and messages.
+- A leg that fails runs `on_fail`; without `start_leg` / `end_mission` there, the mission fails.
+- `start_leg` while another leg is active leaves that leg ("skipped"). A leg started again starts its tasks over.
+- A leg with no mandatory tasks and no `success` rule succeeds at once.
+- Location tasks: inside the area (+ height bands, + on_ground) for `hold_sec` (leaving resets the timer). The camera subject uses the camera position; `on_ground` always checks the plane.
+- `land_hover`: hover = in the air, inside the hover radius (40 m) and 0..30 ft above ground for 10 s; land = on the ground, inside the landing radius (500 m), ground speed under 2 m/s, for 5 s. Either one completes the task.
+- Triggers fire when the subject enters the area (once, or each entry with `repeat`), only in their `active_in_legs`.
+- Messages play one at a time; without a sound a message shows for max(3 s, 1.5 s + 0.4 s per word). `on_end` runs when it ends. Messages already queued still show after the mission ended.
+- Scoring samples pitch, roll and g-force twice a second while in the air; each sample gets the weight of the first band (best, good, average) it falls in; the score is the average weight / the best weight. `center_line_m` is not measured yet.
+- `{plane:true}` positions use the plane at leg start (leg items) or mission start (mission items).
+- 3D objects (core/engine/scene): leg instances and markers appear when their leg starts and go when it ends; mission instances stay until the Mission window is closed. Height: a point's `elev_ft` (above sea level) or the ground + `above_ground_ft`. Ring markers face outwards. `land_hover` with `"markers": true` uses the object id `marker` (else the first object): a center marker and a ring of 16 at the landing radius. The pilot can hide all markers. Objects load asynchronously; after a scenery shift every instance is placed again.
+- Main-thread jobs: `mx::util::main_queue_cai` (worker posts, flight loop runs, std::future result, cancelled at shutdown).
+
 ### Leg success groups
 - Default (no `success` key): all mandatory tasks.
 - Groups use `all_of` (and), `any_of` (or) and `not`, and may nest:
@@ -447,6 +461,7 @@ Every result has a **severity** (`error` or `warning`), a JSON path and a text. 
   - sounds pause when X-Plane is paused;
   - output goes to the system default device (a device choice may be added later).
 - Decoding runs on a worker thread, never on the main thread.
+- **v1 state (build 8):** the X-Plane backend reads `.wav` itself (`core/sound/wav`, PCM 8/16/24/32 bit and float) on the main thread when the message starts (a few ms for a message). `.mp3` / `.ogg`, streaming, and the worker-thread decode come with miniaudio (`miniaudio.h` is not in `libs/` yet; the "miniaudio" setting reports "not available"). Settings: `sound_backend` ("xplane" | "miniaudio"), `sound_on_com`, `sound_volume` (0..1). A message with a sound lasts as long as the sound + 0.5 s; "Next" stops the sound.
 
 ---
 
@@ -473,6 +488,8 @@ Every result has a **severity** (`error` or `warning`), a JSON path and a text. 
 - The build number goes up by 1 with every delivery. `docs/COMPATIBILITY.md` is updated to match.
 - A delivery is a zip `missionx_<version>.zip` with only the changed files, under a top folder `missionx/`.
 - Each delivery says which files are new, and says **"clean build needed"** when a header or CMake file changed.
+- Step zips: `missionx_<yyyymmdd>_step<step>_build<n>_<topic>.zip`. A fix for a delivered step keeps that zip's name and adds `_fix<n>` (`..._designer_wiring_fix1.zip`, then `_fix2`).
+- A full source zip (`..._full.zip`) holds all of `src/`, `tests/`, `tools/`, `docs/`, `schema/`, `examples/`, `cmake/` and `CMakeLists.txt` (never `libs/`); it is unpacked over the project and replaces the step zips before it.
 
 ---
 
@@ -503,6 +520,7 @@ Every result has a **severity** (`error` or `warning`), a JSON path and a text. 
 - Object pools: an instance may pick its object from a pool (for the RandomEngine and dynamic legs).
 - `bearing_from: "target_direction"` (v3 `{vec}`), for the RandomEngine.
 - Checkpoints (save / load of a running mission): stored in the plugin's own `saves/` folder. A checkpoint keeps the mission state, the plane position, the dataref values at that time and the plane-related datarefs, so loading it continues the flight smoothly. Plane-relative instance positions are kept too.
+  - **v1 (build 10, core/engine/checkpoint):** `<plugin>/saves/<mission id>_<yyyymmdd_hhmmss>.json`, format 1. Holds the mission id, title and file, the plane (position, heading, speed, on ground), the plane datarefs in `k_plane_datarefs` (fuel per tank, payload, stations, zulu time, date), and the engine state (`runner_checkpoint`: legs and tasks with hold timers, triggers, variables, message queue, scores, events). Times are stored as seconds since the mission start, so any sim clock works. Loading: plane first (XPLMPlaceUserAtLocation, in the air with its speed), then the datarefs, then the engine; the active leg's 3D objects come back; plane-relative positions use the saved "plane at leg start". "Save checkpoint" is in the Mission window (not for Test fly); "Go on from here" is on the briefing page.
 
 ## 18. Work order
 

@@ -12,6 +12,7 @@
 #include <XPLMCamera.h>
 #include <XPLMDataAccess.h>
 #include <XPLMGraphics.h>
+#include <XPLMPlanes.h>
 #include <XPLMScenery.h>
 
 namespace mx::sim
@@ -57,6 +58,10 @@ struct xplane_sim_cai::impl
   XPLMDataRef  ground_speed{ nullptr };
   XPLMDataRef  on_ground{ nullptr };
   XPLMDataRef  wing_span{ nullptr };
+  XPLMDataRef  pitch{ nullptr };
+  XPLMDataRef  roll{ nullptr };
+  XPLMDataRef  g_normal{ nullptr };
+  XPLMDataRef  sim_time{ nullptr };
   XPLMProbeRef probe{ nullptr };
 };
 
@@ -71,6 +76,10 @@ xplane_sim_cai::xplane_sim_cai() : m_impl(std::make_unique<impl>())
   m_impl->ground_speed = XPLMFindDataRef("sim/flightmodel/position/groundspeed");
   m_impl->on_ground    = XPLMFindDataRef("sim/flightmodel/failures/onground_any");
   m_impl->wing_span    = XPLMFindDataRef("sim/aircraft/view/acf_size_x");   // as in v3 ({wing_span})
+  m_impl->pitch        = XPLMFindDataRef("sim/flightmodel/position/theta");
+  m_impl->roll         = XPLMFindDataRef("sim/flightmodel/position/phi");
+  m_impl->g_normal     = XPLMFindDataRef("sim/flightmodel/forces/g_nrml");
+  m_impl->sim_time     = XPLMFindDataRef("sim/time/total_running_time_sec");
   m_impl->probe        = XPLMCreateProbe(xplm_ProbeY);
 }
 
@@ -92,6 +101,9 @@ plane_state xplane_sim_cai::plane_cai() const
   p.heading_deg      = get_float_cai(m_impl->true_psi);
   p.ground_speed_mps = get_float_cai(m_impl->ground_speed);
   p.on_ground        = get_int_cai(m_impl->on_ground) != 0;
+  p.pitch_deg        = get_float_cai(m_impl->pitch);
+  p.roll_deg         = get_float_cai(m_impl->roll);
+  p.g_force          = get_float_cai(m_impl->g_normal);
   return p;
 }
 
@@ -122,6 +134,39 @@ camera_state xplane_sim_cai::camera_cai() const
 
 // Reads the wing span. Same dataref and same use as v3's {wing_span} (taken as meters,
 // with no conversion). To confirm in X-Plane: the C172 should give about 11.
+double xplane_sim_cai::sim_time_sec_cai() const
+{
+  return get_float_cai(m_impl->sim_time);
+}
+
+bool xplane_sim_cai::place_plane_cai(double lat, double lon, std::optional<double> elev_m, double heading_deg, double speed_mps)
+{
+  double elev = 0.0;
+  if (elev_m)
+    elev = *elev_m;
+  else
+  {
+    double x = 0.0, y = 0.0, z = 0.0;
+    XPLMWorldToLocal(lat, lon, 0.0, &x, &y, &z);
+    XPLMProbeInfo_t info{};
+    info.structSize = sizeof(info);
+    if (m_impl->probe == nullptr
+        || XPLMProbeTerrainXYZ(m_impl->probe, static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), &info) != xplm_ProbeHitTerrain)
+      return false;   // the scenery there is not loaded: the caller offers the airport or the elevation
+    double out_lat = 0.0, out_lon = 0.0;
+    XPLMLocalToWorld(info.locationX, info.locationY, info.locationZ, &out_lat, &out_lon, &elev);
+    elev += 0.5;
+  }
+  XPLMPlaceUserAtLocation(lat, lon, static_cast<float>(elev), static_cast<float>(heading_deg), static_cast<float>(elev_m ? speed_mps : 0.0));
+  return true;
+}
+
+bool xplane_sim_cai::place_at_airport_cai(const std::string& icao)
+{
+  XPLMPlaceUserAtAirport(icao.c_str());
+  return true;
+}
+
 double xplane_sim_cai::wing_span_m_cai() const
 {
   return get_float_cai(m_impl->wing_span);

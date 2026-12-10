@@ -13,7 +13,7 @@
 //   disable_cai() - XPluginDisable: the reverse of enable_cai(), saves the settings.
 //   stop_cai()    - XPluginStop: closes the log.
 //   toggle_ui_check_cai() - shows / hides the UI check window (menu and command).
-//   toggle_designer_cai() - shows / hides the Designer windows (outline + tools).
+//   toggle_designer_cai() - shows the Designer outline / hides the Designer windows.
 //
 // Flow:
 //   X-Plane loads the .xpl -> XPluginStart -> start_cai() -> XPluginEnable -> enable_cai()
@@ -37,15 +37,22 @@
 #include "core/log/log.hpp"
 #include "core/mission/io/schema_check.hpp"
 #include "core/settings/settings.hpp"
+#include "core/sim/xplane/xplane_datarefs.hpp"
+#include "core/sim/xplane/xplane_objects.hpp"
+#include "core/sound/xplane_sound.hpp"
 #include "core/sim/xplane/xplane_sim.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/xp_window.hpp"
 #include "ui/ui_check/ui_check_panel.hpp"
 #include "core/designer/mission_list.hpp"
-#include "ui/designer/capture_toolbar.hpp"
+#include "ui/common/window_list.hpp"
 #include "ui/designer/designer_session.hpp"
 #include "ui/designer/inspector_panel.hpp"
 #include "ui/designer/outline_panel.hpp"
+#include "ui/flight/flight_panel.hpp"
+#include "ui/user/user_panel.hpp"
+#include "core/engine/flight_session.hpp"
+#include "core/util/main_queue.hpp"
 
 namespace
 {
@@ -113,6 +120,7 @@ public:
   {
     // step 1: the sim
     m_sim = std::make_unique<mx::sim::xplane_sim_cai>();
+    m_dataref_registry = std::make_unique<mx::sim::dataref_registry_cai>(m_dataref_backend);
 
     // step 2: fonts (Noto Sans next to the plugin, DejaVu Sans from X-Plane as the fallback)
     char sys[2048] = {};
@@ -122,6 +130,7 @@ public:
 
     // step 3: windows (created hidden; shown when they were open last time)
     m_ui_check_panel  = std::make_unique<mx::ui::ui_check_panel_cai>(m_settings);
+    m_ui_check_panel->set_datarefs_cai(m_dataref_registry.get());
     m_ui_check_window = std::make_unique<mx::ui::xp_window_cai>(*m_ui_check_panel, m_settings);
     if (m_settings.window_cai("ui_check").open)
       m_ui_check_window->show_cai();
@@ -132,26 +141,63 @@ public:
     m_designer = std::make_unique<mx::ui::designer_session_cai>(m_settings, *m_sim, m_schema, m_sim.get(),
                                                                 mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys)));
     m_outline_panel   = std::make_unique<mx::ui::outline_panel_cai>(*m_designer);
-    m_toolbar_panel   = std::make_unique<mx::ui::capture_toolbar_cai>(*m_designer);
     m_outline_window  = std::make_unique<mx::ui::xp_window_cai>(*m_outline_panel, m_settings);
-    m_toolbar_window  = std::make_unique<mx::ui::xp_window_cai>(*m_toolbar_panel, m_settings);
+    m_objects       = std::make_unique<mx::sim::xplane_objects_cai>();
+    m_flight        = std::make_unique<mx::engine::flight_session_cai>(*m_sim, m_objects.get(), m_sim.get());
+    make_sound_cai();
+
+    // the pilot's window
+    m_user_panel  = std::make_unique<mx::ui::user_panel_cai>(m_settings, *m_flight, *m_sim, m_schema, m_sim.get(),
+                                                             mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys)));
+    m_user_panel->on_sound_changed = [this] { m_sound_changed = true; };
+    m_user_panel->set_checkpoints_cai(m_plugin_dir / "saves", m_dataref_registry.get());
+    m_user_window = std::make_unique<mx::ui::xp_window_cai>(*m_user_panel, m_settings);
+    if (m_settings.window_cai("user").open)
+      m_user_window->show_cai();
+    else
+      m_user_window->hide_cai();
+    m_flight_panel  = std::make_unique<mx::ui::flight_panel_cai>(*m_flight);
+    m_flight_panel->set_checkpoints_cai(m_plugin_dir / "saves", m_dataref_registry.get());
+    m_flight_window = std::make_unique<mx::ui::xp_window_cai>(*m_flight_panel, m_settings);
+    m_flight_window->hide_cai();   // shown when a mission starts
+    m_designer->set_flight_cai(m_flight.get());
     m_inspector_panel  = std::make_unique<mx::ui::inspector_panel_cai>(*m_designer);
     m_inspector_window = std::make_unique<mx::ui::xp_window_cai>(*m_inspector_panel, m_settings);
+    m_inspector_window->hide_cai();   // opens on the first selection (FIXES D3)
+
+    // the windows the Designer's "Windows" button opens and closes
+    auto lmbda_add = [this](const char* id, const char* label, mx::ui::xp_window_cai* w) {
+      m_windows.add_cai(id, label, [w] { return w->GetVisible(); }, [w](bool open) {
+        if (open)
+          w->show_cai();
+        else
+          w->hide_cai();
+      });
+    };
+    lmbda_add(mx::ui::designer_session_cai::k_outline_id, "Designer outline", m_outline_window.get());
+    lmbda_add(mx::ui::designer_session_cai::k_inspector_id, "Inspector", m_inspector_window.get());
+    lmbda_add("user", "Missions", m_user_window.get());
+    lmbda_add("ui_check", "UI check", m_ui_check_window.get());
+    m_designer->set_windows_cai(&m_windows);
     show_designer_cai(m_settings.designer_mode);
 
     // step 4: the command and the menu
     m_cmd_ui_check = XPLMCreateCommand("missionx_v4/ui_check", "Mission-X v4: show or hide the UI check window");
     XPLMRegisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
+    m_cmd_missions = XPLMCreateCommand("missionx_v4/missions", "Mission-X v4: show or hide the missions window");
+    XPLMRegisterCommandHandler(m_cmd_missions, command_cai, 1, this);
     m_cmd_designer = XPLMCreateCommand("missionx_v4/designer", "Mission-X v4: show or hide the Designer");
     XPLMRegisterCommandHandler(m_cmd_designer, command_cai, 1, this);
 
     const int item = XPLMAppendMenuItem(XPLMFindPluginsMenu(), k_plugin_name, nullptr, 0);
     m_menu         = XPLMCreateMenu(k_plugin_name, XPLMFindPluginsMenu(), item, nullptr, nullptr);
+    XPLMAppendMenuItemWithCommand(m_menu, "Missions", m_cmd_missions);
     XPLMAppendMenuItemWithCommand(m_menu, "Designer", m_cmd_designer);
     XPLMAppendMenuItemWithCommand(m_menu, "UI check", m_cmd_ui_check);
 
     // step 5: the flight loop: once a second (log lines from other threads)
     XPLMRegisterFlightLoopCallback(flight_loop_cai, 1.0f, this);
+    XPLMRegisterFlightLoopCallback(frame_loop_cai, -1.0f, this);
     LOG_INFO("enable: done");
     return true;
   }
@@ -164,23 +210,34 @@ public:
       XPLMUnregisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
     if (m_cmd_designer != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_designer, command_cai, 1, this);
+    if (m_cmd_missions != nullptr)
+      XPLMUnregisterCommandHandler(m_cmd_missions, command_cai, 1, this);
     if (m_menu != nullptr)
       XPLMDestroyMenu(m_menu);
     m_menu = nullptr;
 
     // Windows first, then the font atlas they use.
+    XPLMUnregisterFlightLoopCallback(frame_loop_cai, this);
+    m_main_queue.cancel_all_cai();
     if (m_designer)
       m_designer->save_recovery_cai();   // unsaved changes are never lost
+    m_windows.clear_cai();   // its functions point at the windows below
+    m_flight_window.reset();
+    m_flight_panel.reset();
+    m_user_window.reset();
+    m_user_panel.reset();
     m_inspector_window.reset();
     m_inspector_panel.reset();
     m_outline_window.reset();
-    m_toolbar_window.reset();
     m_outline_panel.reset();
-    m_toolbar_panel.reset();
     m_designer.reset();
+    m_flight.reset();
+    m_objects.reset();   // after the flight: its scene destroys instances first
+    m_sound.reset();
     m_ui_check_window.reset();
     m_ui_check_panel.reset();
     mx::ui::shutdown_xp_fonts_cai();
+    m_dataref_registry.reset();
     m_sim.reset();
 
     save_settings_cai();
@@ -195,26 +252,55 @@ public:
     mx::log::shutdown_cai();
   }
 
-  // Shows / hides the UI check window.
-  // Shows or hides both Designer windows; remembered as designer_mode in the settings.
+  // Shows the Designer (the outline only, FIXES D2) or hides it (outline and Inspector);
+  // remembered as designer_mode in the settings.
   void show_designer_cai(bool show)
   {
     m_settings.designer_mode = show;
-    for (auto* w : { m_outline_window.get(), m_toolbar_window.get(), m_inspector_window.get() })
+    if (m_outline_window)
     {
-      if (w == nullptr)
-        continue;
       if (show)
-        w->show_cai();
+        m_outline_window->show_cai();
       else
-        w->hide_cai();
+        m_outline_window->hide_cai();
     }
+    if (!show && m_inspector_window)
+      m_inspector_window->hide_cai();
   }
 
   void toggle_designer_cai()
   {
     if (m_outline_window)
       show_designer_cai(!m_outline_window->GetVisible());
+  }
+
+  // The sound backend from the settings (X-Plane's sound or miniaudio).
+  void make_sound_cai()
+  {
+    if (!m_flight)
+      return;
+    m_flight->set_sound_cai(nullptr, 1.0);
+    if (m_settings.sound_backend == "miniaudio")
+      m_sound = std::make_unique<mx::sound::miniaudio_sound_cai>();
+    else
+      m_sound = std::make_unique<mx::sound::xplane_sound_cai>(m_settings.sound_on_com);
+    m_flight->set_sound_cai(m_sound.get(), m_settings.sound_volume);
+    LOG_INFO("sound: {}{}, volume {:.2f}", m_settings.sound_backend, m_settings.sound_on_com ? " on COM1" : "", m_settings.sound_volume);
+  }
+
+  // The user's plane changed: find every dataref again.
+  void plane_loaded_cai()
+  {
+    if (m_dataref_registry)
+      m_dataref_registry->refresh_all_cai();
+    LOG_INFO("plane loaded: datarefs found again");
+  }
+
+  // The local coordinates moved: put the mission's objects back in place.
+  void scenery_loaded_cai()
+  {
+    if (m_flight && m_flight->scene_ptr_cai() != nullptr)
+      m_flight->scene_ptr_cai()->reposition_all_cai();
   }
 
   void toggle_ui_check_cai()
@@ -237,6 +323,35 @@ private:
       LOG_WARN("{}", error);
   }
 
+  // Every frame: main-thread jobs, the mission being flown, the Mission window.
+  static float frame_loop_cai(float /*since_last*/, float /*since_loop*/, int /*counter*/, void* ref)
+  {
+    auto* app = static_cast<plugin_app_cai*>(ref);
+    try
+    {
+      app->m_main_queue.run_pending_cai();
+      // a sound setting changed: a new backend once no mission is flown
+      if (app->m_sound_changed && app->m_flight && app->m_flight->runner_cai() == nullptr)
+      {
+        app->m_sound_changed = false;
+        app->make_sound_cai();
+      }
+      if (app->m_flight)
+      {
+        app->m_flight->update_cai();
+        if (app->m_flight->take_show_request_cai() && app->m_flight_window)
+          app->m_flight_window->show_cai();
+        else if (app->m_flight->runner_cai() == nullptr && app->m_flight_window && app->m_flight_window->GetVisible())
+          app->m_flight_window->hide_cai();   // "Close" was pressed
+      }
+    }
+    catch (const std::exception& ex)
+    {
+      LOG_ERROR("frame loop: {}", ex.what());
+    }
+    return -1.0f;
+  }
+
   // X-Plane command handler: runs on "begin" only.
   static int command_cai(XPLMCommandRef cmd, XPLMCommandPhase phase, void* ref)
   {
@@ -247,6 +362,13 @@ private:
         app->toggle_ui_check_cai();
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_designer)
         app->toggle_designer_cai();
+      else if (phase == xplm_CommandBegin && cmd == app->m_cmd_missions && app->m_user_window)
+      {
+        if (app->m_user_window->GetVisible())
+          app->m_user_window->hide_cai();
+        else
+          app->m_user_window->show_cai();
+      }
     }
     catch (const std::exception& ex)
     {
@@ -272,15 +394,26 @@ private:
   mx::settings::settings_data                 m_settings;
   mx::mission::io::schema_checker_cai         m_schema;
   std::unique_ptr<mx::sim::xplane_sim_cai>    m_sim;
+  mx::sim::xplane_datarefs_cai                m_dataref_backend;
+  std::unique_ptr<mx::sim::dataref_registry_cai> m_dataref_registry;
   std::unique_ptr<mx::ui::ui_check_panel_cai> m_ui_check_panel;
   std::unique_ptr<mx::ui::xp_window_cai>      m_ui_check_window;
   XPLMCommandRef                              m_cmd_ui_check{ nullptr };
   XPLMCommandRef                              m_cmd_designer{ nullptr };
+  XPLMCommandRef                              m_cmd_missions{ nullptr };
+  std::unique_ptr<mx::ui::user_panel_cai>     m_user_panel;
+  std::unique_ptr<mx::ui::xp_window_cai>      m_user_window;
+  bool                                        m_sound_changed{ false };
   std::unique_ptr<mx::ui::designer_session_cai> m_designer;
   std::unique_ptr<mx::ui::outline_panel_cai>    m_outline_panel;
-  std::unique_ptr<mx::ui::capture_toolbar_cai>  m_toolbar_panel;
   std::unique_ptr<mx::ui::xp_window_cai>        m_outline_window;
-  std::unique_ptr<mx::ui::xp_window_cai>        m_toolbar_window;
+  mx::ui::window_list_cai                       m_windows;   // for the Designer's "Windows" button
+  mx::util::main_queue_cai                      m_main_queue;   // jobs from worker threads
+  std::unique_ptr<mx::sim::xplane_objects_cai>  m_objects;
+  std::unique_ptr<mx::sound::sound_backend_cai> m_sound;
+  std::unique_ptr<mx::engine::flight_session_cai> m_flight;
+  std::unique_ptr<mx::ui::flight_panel_cai>     m_flight_panel;
+  std::unique_ptr<mx::ui::xp_window_cai>        m_flight_window;
   std::unique_ptr<mx::ui::inspector_panel_cai>  m_inspector_panel;
   std::unique_ptr<mx::ui::xp_window_cai>        m_inspector_window;
   XPLMMenuID                                  m_menu{ nullptr };
@@ -363,6 +496,19 @@ PLUGIN_API void XPluginDisable(void)
 }
 
 // No messages handled yet.
-PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*from*/, int /*message*/, void* /*param*/)
+PLUGIN_API void XPluginReceiveMessage(XPLMPluginID /*from*/, int message, void* param)
 {
+  try
+  {
+    // a new plane (the user's plane, index 0): datarefs of the old one may be gone
+    if (g_app && message == XPLM_MSG_PLANE_LOADED && reinterpret_cast<intptr_t>(param) == 0)
+      g_app->plane_loaded_cai();
+    // new scenery area: the local coordinates moved, place the 3D objects again
+    if (g_app && message == XPLM_MSG_SCENERY_LOADED)
+      g_app->scenery_loaded_cai();
+  }
+  catch (const std::exception& ex)
+  {
+    LOG_ERROR("receive message: {}", ex.what());
+  }
 }

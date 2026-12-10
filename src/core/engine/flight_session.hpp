@@ -1,0 +1,190 @@
+#pragma once
+// =====================================================================================
+// core/engine/flight_session.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Owns the mission being flown (one at a time): the Designer's "Test fly" and, later,
+//   the user screens start it here; the flight loop updates it; the Mission window shows
+//   it. No UI and no X-Plane calls.
+//
+// Functions:
+//   start_cai()        - flies a copy of a mission (a running one is stopped first).
+//   stop_cai()         - stops it (the window still shows the result).
+//   clear_cai()        - forgets it (the window closes).
+//   update_cai()       - one engine step (main thread, each frame).
+//   runner_cai()       - the engine, or nullptr.
+//   take_show_request_cai() - true once after a start: the host shows the Mission window.
+//   is_test_cai()      - true when it came from the Designer.
+//   scene_ptr_cai()    - the 3D objects (nullptr without an object backend).
+//   save_checkpoint_cai() - writes the flight to <saves>/<mission>_<time>.json.
+//   restore_cai()      - flies a mission from a checkpoint (plane, datarefs, engine state).
+//   set_sound_cai()    - the sound backend and volume for message sounds (nullptr = silent).
+//   sound_ptr_cai()    - the message sound player of the current flight (or nullptr).
+// =====================================================================================
+
+#include <filesystem>
+#include <memory>
+
+#include "core/engine/runner.hpp"
+#include "core/engine/checkpoint.hpp"
+#include "core/engine/scene.hpp"
+#include "core/sim/dataref.hpp"
+#include "core/sound/sound_player.hpp"
+#include "core/log/log.hpp"
+#include "core/util/utf8_path.hpp"
+
+namespace mx::engine
+{
+
+// flight_session_cai
+// Role: the mission being flown (see the file comment).
+class flight_session_cai
+{
+public:
+  // "objects" and "finder" may be nullptr (no 3D objects then).
+  explicit flight_session_cai(mx::sim::sim_interface_cai& sim, mx::sim::object_backend_cai* objects = nullptr,
+                              const mx::mission::io::object_finder_cai* finder = nullptr)
+    : m_sim(sim), m_objects(objects), m_finder(finder)
+  {
+  }
+
+  ~flight_session_cai() { clear_cai(); }
+
+  void set_sound_cai(mx::sound::sound_backend_cai* backend, double volume)
+  {
+    m_sound  = backend;
+    m_volume = volume;
+  }
+
+  // "mission_file": for checkpoints (empty = <folder>/mission.json).
+  void start_cai(const mx::mission::mission& m, const std::filesystem::path& mission_folder, bool is_test,
+                 const std::filesystem::path& mission_file = {})
+  {
+    prepare_cai(m, mission_folder, is_test, mission_file);
+    LOG_INFO("flight: start '{}'{}", m.info.id, is_test ? " (test fly)" : "");
+    m_runner->start_cai();
+    if (m_scene)
+      m_scene->place_mission_items_cai();
+  }
+
+  // Writes a checkpoint. Returns the file ("" + "error" on failure).
+  std::filesystem::path save_checkpoint_cai(const std::filesystem::path& saves_folder, mx::sim::dataref_registry_cai* datarefs, std::string& error)
+  {
+    if (!m_runner)
+    {
+      error = "no mission is flown";
+      return {};
+    }
+    checkpoint_file c;
+    c.mission_id    = m_runner->mission_cai().info.id;
+    c.mission_title = m_runner->mission_cai().info.title;
+    c.mission_file  = mx::util::to_utf8_cai(m_mission_file);
+    c.saved_at      = now_text_cai();
+    c.plane         = m_sim.plane_cai();
+    c.runner        = m_runner->checkpoint_cai();
+    if (datarefs != nullptr)
+      for (const auto& name : k_plane_datarefs)
+        if (auto* d = datarefs->get_cai(name); d != nullptr && d->is_found_cai())
+          c.datarefs[name] = d->numbers_cai();
+    const auto file = saves_folder / checkpoint_name_cai(c.mission_id);
+    if (!mx::engine::save_checkpoint_cai(file, c, error))
+      return {};
+    LOG_INFO("flight: checkpoint saved: {}", mx::util::to_utf8_cai(file));
+    return file;
+  }
+
+  // Flies "m" from a checkpoint: the plane goes back where it was, then the datarefs, then the engine.
+  void restore_cai(const mx::mission::mission& m, const std::filesystem::path& mission_file, const checkpoint_file& c,
+                   mx::sim::dataref_registry_cai* datarefs)
+  {
+    const auto& p = c.plane;
+    m_sim.place_plane_cai(p.lat, p.lon, p.on_ground ? std::nullopt : std::optional<double>(p.elev_m), p.heading_deg, p.ground_speed_mps);
+    if (datarefs != nullptr)
+      for (const auto& [name, values] : c.datarefs)
+        if (auto* d = datarefs->get_cai(name))
+          d->set_numbers_cai(values);
+    prepare_cai(m, mission_file.parent_path(), false, mission_file);
+    LOG_INFO("flight: restore '{}' from {}", m.info.id, c.saved_at);
+    m_runner->restore_cai(c.runner);
+    if (m_scene)
+      m_scene->place_mission_items_cai();
+  }
+
+private:
+  // A new runner with its scene and sound player (not started yet).
+  void prepare_cai(const mx::mission::mission& m, const std::filesystem::path& mission_folder, bool is_test,
+                   const std::filesystem::path& mission_file)
+  {
+    clear_cai();
+    m_mission_file = mission_file.empty() ? mission_folder / "mission.json" : mission_file;
+    m_runner       = std::make_unique<mission_runner_cai>(m, m_sim, mission_folder);
+    m_is_test      = is_test;
+    m_show_request = true;
+    if (m_objects != nullptr)
+    {
+      m_scene = std::make_unique<scene_cai>(*m_objects, m_finder, mx::mission::io::folders_for_file_cai(mission_folder / "mission.json"), *m_runner);
+      m_scene->attach_cai();
+    }
+    if (m_sound != nullptr)
+    {
+      m_player = std::make_unique<mx::sound::sound_player_cai>(*m_sound, mx::mission::io::folders_for_file_cai(mission_folder / "mission.json").root_dir,
+                                                               m_volume);
+      m_player->attach_cai(*m_runner);
+    }
+  }
+
+public:
+
+  void stop_cai()
+  {
+    if (m_runner && !m_runner->is_finished_cai())
+      m_runner->stop_cai();
+  }
+
+  void clear_cai()
+  {
+    m_player.reset();  // before the runner: both hold references to it
+    m_scene.reset();
+    m_runner.reset();
+  }
+
+  void update_cai()
+  {
+    if (m_runner)
+      m_runner->update_cai();
+    if (m_scene)
+      m_scene->update_cai();
+    if (m_player)
+      m_player->update_cai();
+  }
+
+  mx::sound::sound_player_cai* sound_ptr_cai() { return m_player.get(); }
+
+  scene_cai* scene_ptr_cai() { return m_scene.get(); }
+
+  mission_runner_cai* runner_cai() { return m_runner.get(); }
+  bool                is_test_cai() const { return m_is_test; }
+
+  bool take_show_request_cai()
+  {
+    const bool r   = m_show_request;
+    m_show_request = false;
+    return r;
+  }
+
+private:
+  mx::sim::sim_interface_cai&               m_sim;
+  mx::sim::object_backend_cai*              m_objects{ nullptr };
+  const mx::mission::io::object_finder_cai* m_finder{ nullptr };
+  std::unique_ptr<mission_runner_cai>       m_runner;
+  std::filesystem::path                     m_mission_file;
+  std::unique_ptr<scene_cai>                m_scene;
+  mx::sound::sound_backend_cai*             m_sound{ nullptr };
+  double                                    m_volume{ 1.0 };
+  std::unique_ptr<mx::sound::sound_player_cai> m_player;
+  bool                                m_is_test{ false };
+  bool                                m_show_request{ false };
+};
+
+} // namespace mx::engine

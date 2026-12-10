@@ -1,0 +1,861 @@
+// =====================================================================================
+// core/engine/runner.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The mission engine (see runner.hpp for the flow).
+// =====================================================================================
+
+#include "core/engine/runner.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <sstream>
+#include <variant>
+
+#include <fmt/format.h>
+
+#include "core/log/log.hpp"
+#include "core/mission/defaults.hpp"
+
+namespace mx::engine
+{
+namespace
+{
+
+namespace mm = mx::mission;
+
+constexpr int    k_max_action_depth   = 16;    // start_leg -> on_start -> start_leg ... stops here
+constexpr int    k_max_position_depth = 8;     // a task's center refers to a trigger's center ...
+constexpr double k_land_speed_mps     = 2.0;   // "stopped" on the ground
+constexpr double k_score_every_sec    = 0.5;
+
+// How long a message stays without a sound: 3 s at least, about 150 words a minute.
+double message_seconds_cai(const std::string& text)
+{
+  int words = 0;
+  bool in_word = false;
+  for (char c : text)
+  {
+    const bool letter = !(c == ' ' || c == '\n' || c == '\t');
+    if (letter && !in_word)
+      ++words;
+    in_word = letter;
+  }
+  return std::max(3.0, 1.5 + words * 0.4);
+}
+
+std::string value_text_cai(const mm::value& v)
+{
+  switch (v.type)
+  {
+    case mm::value::kind::boolean: return v.b ? "true" : "false";
+    case mm::value::kind::integer: return std::to_string(v.i);
+    case mm::value::kind::number:  return fmt::format("{}", v.d);
+    case mm::value::kind::text:    return "\"" + v.s + "\"";
+  }
+  return {};
+}
+
+} // namespace
+
+
+const char* run_state_name_cai(run_state s)
+{
+  switch (s)
+  {
+    case run_state::not_started: return "not started";
+    case run_state::running:     return "running";
+    case run_state::success:     return "success";
+    case run_state::fail:        return "failed";
+    case run_state::stopped:     return "stopped";
+  }
+  return "";
+}
+
+const char* leg_state_name_cai(leg_state s)
+{
+  switch (s)
+  {
+    case leg_state::waiting: return "waiting";
+    case leg_state::active:  return "active";
+    case leg_state::success: return "done";
+    case leg_state::fail:    return "failed";
+    case leg_state::skipped: return "skipped";
+  }
+  return "";
+}
+
+const char* task_state_name_cai(task_state s)
+{
+  switch (s)
+  {
+    case task_state::waiting: return "waiting";
+    case task_state::active:  return "active";
+    case task_state::holding: return "holding";
+    case task_state::done:    return "done";
+  }
+  return "";
+}
+
+// ---- setup -----------------------------------------------------------------------------
+
+mission_runner_cai::mission_runner_cai(mm::mission m, const mx::sim::sim_interface_cai& sim, std::filesystem::path mission_folder)
+  : m_mission(std::move(m)), m_sim(sim), m_folder(std::move(mission_folder))
+{
+  for (const auto& l : m_mission.flight_plan.legs)
+  {
+    leg_status ls;
+    ls.id       = l.id;
+    ls.revealed = !l.hidden.value_or(false);
+    for (const auto& t : l.tasks)
+      ls.tasks.push_back(task_status{ t.id, task_state::waiting, std::nullopt, std::nullopt, 0.0 });
+    m_legs.push_back(ls);
+  }
+  for (const auto& t : m_mission.triggers)
+    m_triggers.push_back(trigger_status{ t.id, false, 0 });
+}
+
+void mission_runner_cai::start_cai()
+{
+  if (m_state != run_state::not_started)
+    return;
+  m_state      = run_state::running;
+  m_start_time = now_cai();
+  const auto p = m_sim.plane_cai();
+  m_plane_at_start         = { p.lat, p.lon };
+  m_plane_heading_at_start = p.heading_deg;
+  for (const auto& v : m_mission.variables)
+    m_variables[v.id] = v.val;
+  event_cai("mission started: " + m_mission.info.title);
+
+  if (m_mission.flight_plan.legs.empty())
+  {
+    finish_cai(run_state::success, "no legs");
+    return;
+  }
+  start_leg_cai(m_mission.flight_plan.legs.front().id);
+}
+
+void mission_runner_cai::stop_cai()
+{
+  if (m_state == run_state::running)
+    finish_cai(run_state::stopped, "stopped by the pilot");
+  m_message_queue.clear();
+  m_message.reset();
+}
+
+// ---- small helpers ---------------------------------------------------------------------
+
+void mission_runner_cai::event_cai(std::string text)
+{
+  engine_event e{ m_state == run_state::not_started ? 0.0 : now_cai() - m_start_time, std::move(text) };
+  LOG_INFO("mission: {:.1f}s {}", e.time_sec, e.text);
+  m_events.push_back(e);
+  if (on_event)
+    on_event(m_events.back());
+}
+
+void mission_runner_cai::finish_cai(run_state result, const std::string& why)
+{
+  if (m_state != run_state::running)
+    return;
+  m_state    = result;
+  m_end_time = now_cai();
+  for (auto& ls : m_legs)
+    if (ls.state == leg_state::active)
+    {
+      ls.state    = result == run_state::success ? leg_state::success : leg_state::skipped;
+      ls.end_time = m_end_time;
+      if (on_leg_change)
+        on_leg_change(ls.id, false);
+    }
+  m_active_leg.clear();
+  event_cai(fmt::format("mission {} ({})", run_state_name_cai(result), why));
+}
+
+double mission_runner_cai::elapsed_sec_cai() const
+{
+  if (m_state == run_state::not_started)
+    return 0.0;
+  return (is_finished_cai() ? m_end_time : now_cai()) - m_start_time;
+}
+
+const mm::leg* mission_runner_cai::leg_def_cai(const std::string& id) const
+{
+  for (const auto& l : m_mission.flight_plan.legs)
+    if (l.id == id)
+      return &l;
+  return nullptr;
+}
+
+leg_status* mission_runner_cai::leg_status_cai(const std::string& id)
+{
+  for (auto& l : m_legs)
+    if (l.id == id)
+      return &l;
+  return nullptr;
+}
+
+const leg_status* mission_runner_cai::leg_status_cai(const std::string& id) const
+{
+  for (const auto& l : m_legs)
+    if (l.id == id)
+      return &l;
+  return nullptr;
+}
+
+const leg_status* mission_runner_cai::active_leg_cai() const
+{
+  return m_active_leg.empty() ? nullptr : leg_status_cai(m_active_leg);
+}
+
+std::optional<double> mission_runner_cai::leg_time_left_sec_cai() const
+{
+  const auto* ls = active_leg_cai();
+  const auto* l  = ls != nullptr ? leg_def_cai(ls->id) : nullptr;
+  if (l == nullptr || !l->time_limit_sec)
+    return std::nullopt;
+  return std::max(0.0, *l->time_limit_sec - (now_cai() - ls->start_time));
+}
+
+std::string mission_runner_cai::text_of_cai(const mm::text_block& tb) const
+{
+  if (tb.how != mm::text_block::form::file)
+  {
+    std::string out;
+    for (std::size_t i = 0; i < tb.lines.size(); ++i)
+      out += (i == 0 ? "" : "\n") + tb.lines[i];
+    return out;
+  }
+  std::ifstream in(m_folder / "text" / tb.file, std::ios::binary);
+  if (!in)
+    return "(text file missing: text/" + tb.file + ")";
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+// ---- legs and actions ------------------------------------------------------------------
+
+void mission_runner_cai::start_leg_cai(const std::string& leg_id)
+{
+  auto* ls = leg_status_cai(leg_id);
+  const auto* l = leg_def_cai(leg_id);
+  if (ls == nullptr || l == nullptr)
+  {
+    event_cai("start_leg: unknown leg '" + leg_id + "'");
+    return;
+  }
+  if (m_state != run_state::running)
+    return;
+
+  // step 1: the leg that runs now is left (skipped) unless it already ended
+  if (!m_active_leg.empty() && m_active_leg != leg_id)
+    if (auto* cur = leg_status_cai(m_active_leg); cur != nullptr && cur->state == leg_state::active)
+    {
+      cur->state    = leg_state::skipped;
+      cur->end_time = now_cai();
+      if (on_leg_change)
+        on_leg_change(cur->id, false);
+      event_cai("leg " + cur->id + " left");
+    }
+
+  // step 2: the new leg (a leg can be started again: its tasks start over)
+  const auto p              = m_sim.plane_cai();
+  ls->state                 = leg_state::active;
+  ls->revealed              = true;
+  ls->start_time            = now_cai();
+  ls->plane_at_start        = { p.lat, p.lon };
+  ls->plane_heading_at_start = p.heading_deg;
+  for (auto& ts : ls->tasks)
+    ts = task_status{ ts.id, task_state::waiting, std::nullopt, std::nullopt, 0.0 };
+  m_active_leg = leg_id;
+  event_cai("leg " + leg_id + " started" + (l->title ? ": " + *l->title : std::string{}));
+  if (on_leg_change)
+    on_leg_change(leg_id, true);
+
+  run_actions_cai(l->on_start);
+}
+
+void mission_runner_cai::end_leg_cai(leg_status& ls, bool success)
+{
+  const auto* l = leg_def_cai(ls.id);
+  ls.state      = success ? leg_state::success : leg_state::fail;
+  ls.end_time   = now_cai();
+  const std::string leg_id = ls.id;   // "ls" may move if actions change the lists (they do not today)
+  if (m_active_leg == leg_id)
+    m_active_leg.clear();
+  if (on_leg_change)
+    on_leg_change(leg_id, false);
+  event_cai("leg " + leg_id + (success ? " done" : " failed"));
+  if (l == nullptr)
+    return;
+
+  const auto flags = run_actions_cai(success ? l->on_success : l->on_fail);
+  if (m_state != run_state::running || flags.started_leg || flags.ended_mission || !m_active_leg.empty())
+    return;
+
+  if (!success)
+  {
+    finish_cai(run_state::fail, "leg " + leg_id + " failed");
+    return;
+  }
+  // the next leg in the list, or the end
+  const auto& legs = m_mission.flight_plan.legs;
+  auto        it   = std::find_if(legs.begin(), legs.end(), [&](const mm::leg& x) { return x.id == leg_id; });
+  if (it != legs.end() && std::next(it) != legs.end())
+    start_leg_cai(std::next(it)->id);
+  else
+    finish_cai(run_state::success, "last leg done");
+}
+
+mission_runner_cai::action_flags mission_runner_cai::run_actions_cai(const mm::action_list& actions)
+{
+  action_flags flags;
+  if (++m_action_depth > k_max_action_depth)
+  {
+    event_cai("actions stopped: too many actions start each other (a loop?)");
+    --m_action_depth;
+    return flags;
+  }
+  for (const auto& a : actions)
+  {
+    if (m_state != run_state::running)
+      break;
+    if (const auto* p = std::get_if<mm::action_play_message>(&a.kind))
+      m_message_queue.push_back(p->message);
+    else if (const auto* s = std::get_if<mm::action_start_leg>(&a.kind))
+    {
+      flags.started_leg = true;
+      start_leg_cai(s->leg);
+    }
+    else if (const auto* r = std::get_if<mm::action_reveal_leg>(&a.kind))
+    {
+      if (auto* ls = leg_status_cai(r->leg))
+      {
+        ls->revealed = true;
+        event_cai("leg " + r->leg + " revealed");
+      }
+    }
+    else if (const auto* v = std::get_if<mm::action_set_variable>(&a.kind))
+    {
+      m_variables[v->name] = v->val;
+      event_cai("variable " + v->name + " = " + value_text_cai(v->val));
+    }
+    else if (const auto* e = std::get_if<mm::action_end_mission>(&a.kind))
+    {
+      flags.ended_mission = true;
+      finish_cai(e->result == mm::action_end_mission::result_type::success ? run_state::success : run_state::fail, "end_mission action");
+      break;
+    }
+  }
+  --m_action_depth;
+  return flags;
+}
+
+// ---- update ----------------------------------------------------------------------------
+
+void mission_runner_cai::update_cai()
+{
+  if (m_state == run_state::not_started || m_state == run_state::stopped)
+    return;
+  update_messages_cai();
+  if (m_state != run_state::running)
+    return;
+  update_triggers_cai();
+  if (m_state == run_state::running)
+    update_leg_cai();
+  if (m_state == run_state::running)
+    update_scoring_cai();
+}
+
+void mission_runner_cai::update_messages_cai()
+{
+  // step 1: the current message ends -> its on_end actions
+  if (m_message && now_cai() - m_message->start_time >= m_message->duration_sec)
+  {
+    const std::string id = m_message->id;
+    m_message.reset();
+    if (m_state == run_state::running)
+      for (const auto& msg : m_mission.messages)
+        if (msg.id == id)
+          run_actions_cai(msg.on_end);
+  }
+
+  // step 2: the next one
+  while (!m_message && !m_message_queue.empty())
+  {
+    const std::string id = m_message_queue.front();
+    m_message_queue.pop_front();
+    const auto it = std::find_if(m_mission.messages.begin(), m_mission.messages.end(), [&](const mm::message& x) { return x.id == id; });
+    if (it == m_mission.messages.end())
+    {
+      event_cai("play_message: unknown message '" + id + "'");
+      continue;
+    }
+    shown_message sm;
+    sm.id           = id;
+    sm.text         = text_of_cai(it->text);
+    sm.label        = it->label.value_or("");
+    sm.label_color  = it->label_color.value_or("");
+    sm.sound        = it->sound;
+    sm.start_time   = now_cai();
+    sm.duration_sec = message_seconds_cai(sm.text);
+    m_message       = sm;
+    event_cai("message " + id);
+    if (on_message)
+      on_message(*m_message);
+  }
+}
+
+void mission_runner_cai::set_message_duration_cai(double seconds)
+{
+  if (m_message && seconds > 0.0)
+    m_message->duration_sec = seconds;
+}
+
+void mission_runner_cai::skip_message_cai()
+{
+  if (m_message)
+    m_message->duration_sec = 0.0;
+}
+
+void mission_runner_cai::update_triggers_cai()
+{
+  for (std::size_t i = 0; i < m_mission.triggers.size() && m_state == run_state::running; ++i)
+  {
+    const auto& t  = m_mission.triggers[i];
+    auto&       ts = m_triggers[i];
+    const bool  active = t.active_in_legs.empty()
+                      || std::find(t.active_in_legs.begin(), t.active_in_legs.end(), m_active_leg) != t.active_in_legs.end();
+    if (!active)
+    {
+      ts.inside = false;
+      continue;
+    }
+    bool inside = inside_area_cai(t.when.where, t.when.subject, m_active_leg);
+    if (inside && t.when.on_ground)
+      inside = m_sim.plane_cai().on_ground == *t.when.on_ground;
+
+    if (inside && !ts.inside && (t.repeat.value_or(false) || ts.fire_count == 0))
+    {
+      ++ts.fire_count;
+      event_cai("trigger " + t.id + " fired");
+      ts.inside = true;
+      run_actions_cai(t.actions);
+    }
+    ts.inside = inside;
+  }
+}
+
+void mission_runner_cai::update_leg_cai()
+{
+  auto*       ls = leg_status_cai(m_active_leg);
+  const auto* l  = leg_def_cai(m_active_leg);
+  if (ls == nullptr || l == nullptr || ls->state != leg_state::active)
+    return;
+
+  // step 1: tasks
+  for (std::size_t i = 0; i < l->tasks.size(); ++i)
+  {
+    const auto& t  = l->tasks[i];
+    auto&       ts = ls->tasks[i];
+    if (ts.state == task_state::done)
+      continue;
+
+    // depends_on: every task named must be done
+    bool ready = true;
+    for (const auto& dep : t.depends_on)
+      for (const auto& other : ls->tasks)
+        if (other.id == dep && other.state != task_state::done)
+          ready = false;
+    if (!ready)
+    {
+      ts.state = task_state::waiting;
+      continue;
+    }
+    if (ts.state == task_state::waiting)
+      ts.state = task_state::active;
+
+    if (task_condition_cai(t, ts, *ls))
+    {
+      ts.state   = task_state::done;
+      ts.done_at = now_cai();
+      event_cai("task " + t.id + " done");
+    }
+  }
+
+  // step 2: success, then the time limit
+  if (success_cai(*l, *ls))
+  {
+    end_leg_cai(*ls, true);
+    return;
+  }
+  if (l->time_limit_sec && now_cai() - ls->start_time >= *l->time_limit_sec)
+  {
+    event_cai("leg " + l->id + ": time is up");
+    end_leg_cai(*ls, false);
+  }
+}
+
+bool mission_runner_cai::task_condition_cai(const mm::task& t, task_status& ts, const leg_status& ls)
+{
+  const auto plane = m_sim.plane_cai();
+  const double now = now_cai();
+
+  // a timer: true once "met" has been true for "hold" seconds
+  auto lmbda_hold = [&](bool met, std::optional<double>& since, double hold) {
+    if (!met)
+    {
+      since.reset();
+      return false;
+    }
+    if (!since)
+      since = now;
+    return now - *since >= hold;
+  };
+
+  if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
+  {
+    bool met = inside_area_cai(loc->where, loc->subject, ls.id);
+    if (met && loc->on_ground)
+      met = plane.on_ground == *loc->on_ground;
+    const bool done = lmbda_hold(met, ts.hold_start, loc->hold_sec.value_or(0.0));
+    if (!done && ts.hold_start)
+      ts.state = task_state::holding;
+    else if (!done)
+      ts.state = task_state::active;
+    return done;
+  }
+
+  // land_hover: hover near the leg target, or land near it
+  const auto* lh     = std::get_if<mm::task_land_hover>(&t.kind);
+  const auto  target = leg_target_cai(ls.id);
+  if (lh == nullptr || !target)
+    return false;
+  const double dist = distance_m_cai({ plane.lat, plane.lon }, *target);
+
+  const double hover_r    = lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : mm::k_default_hover_radius_m;
+  const double hover_hold = lh->hover && lh->hover->hold_sec ? *lh->hover->hold_sec : mm::k_default_hover_hold_sec;
+  double       agl_low    = mm::k_default_hover_agl_low_ft;
+  double       agl_high   = mm::k_default_hover_agl_high_ft;
+  if (lh->hover && lh->hover->agl_ft)
+  {
+    agl_low  = lh->hover->agl_ft->low;
+    agl_high = lh->hover->agl_ft->high;
+  }
+  const double agl_ft     = plane.agl_m / k_m_per_ft;
+  const bool   hovering   = !plane.on_ground && dist <= hover_r && agl_ft >= agl_low && agl_ft <= agl_high;
+
+  const double land_r     = lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m;
+  const double land_hold  = lh->land && lh->land->hold_sec ? *lh->land->hold_sec : mm::k_default_land_hold_sec;
+  const bool   landed     = plane.on_ground && dist <= land_r && plane.ground_speed_mps <= k_land_speed_mps;
+
+  const bool done = lmbda_hold(hovering, ts.hold_start, hover_hold) || lmbda_hold(landed, ts.land_start, land_hold);
+  ts.state        = done ? task_state::done : (ts.hold_start || ts.land_start ? task_state::holding : task_state::active);
+  return done;
+}
+
+bool mission_runner_cai::success_cai(const mm::leg& l, const leg_status& ls) const
+{
+  auto lmbda_done = [&](const std::string& id) {
+    for (const auto& ts : ls.tasks)
+      if (ts.id == id)
+        return ts.state == task_state::done;
+    return false;
+  };
+
+  if (l.success)
+  {
+    std::function<bool(const mm::success_expr&)> lmbda_eval = [&](const mm::success_expr& e) -> bool {
+      switch (e.op)
+      {
+        case mm::success_expr::op_type::task:   return lmbda_done(e.task_id);
+        case mm::success_expr::op_type::all_of: return std::all_of(e.children.begin(), e.children.end(), lmbda_eval);
+        case mm::success_expr::op_type::any_of: return std::any_of(e.children.begin(), e.children.end(), lmbda_eval);
+        case mm::success_expr::op_type::not_op: return !e.children.empty() && !lmbda_eval(e.children.front());
+      }
+      return false;
+    };
+    return lmbda_eval(*l.success);
+  }
+  // default: every mandatory task (none = done at once)
+  for (const auto& t : l.tasks)
+    if (t.mandatory.value_or(mm::k_default_task_mandatory) && !lmbda_done(t.id))
+      return false;
+  return true;
+}
+
+// ---- positions and areas ---------------------------------------------------------------
+
+std::optional<geo_point> mission_runner_cai::leg_target_cai(const std::string& leg_id) const
+{
+  const auto* l = leg_def_cai(leg_id);
+  if (l == nullptr)
+    return std::nullopt;
+  return geo_point{ l->target.lat, l->target.lon };
+}
+
+std::optional<geo_point> mission_runner_cai::resolve_cai(const mm::center_ref& c, const std::string& leg_id) const
+{
+  return resolve_depth_cai(c, leg_id, 0);
+}
+
+std::optional<geo_point> mission_runner_cai::area_center_cai(const mm::area& a, const std::string& leg_id, int depth) const
+{
+  if (const auto* c = std::get_if<mm::area_circle>(&a.shape))
+    return c->center ? resolve_depth_cai(*c->center, leg_id, depth + 1) : leg_target_cai(leg_id);
+  const auto& poly = std::get<mm::area_polygon>(a.shape);
+  std::vector<geo_point> pts;
+  for (const auto& p : poly.points)
+    pts.push_back({ p.lat, p.lon });
+  return polygon_center_cai(pts);
+}
+
+std::optional<geo_point> mission_runner_cai::resolve_depth_cai(const mm::center_ref& c, const std::string& leg_id, int depth) const
+{
+  if (depth > k_max_position_depth)
+    return std::nullopt;
+
+  // step 1: the base point
+  std::optional<geo_point> base;
+  double                   heading = m_plane_heading_at_start;
+  if (const auto* ls = leg_status_cai(leg_id))
+    heading = ls->plane_heading_at_start;
+
+  if (c.at)
+    base = geo_point{ c.at->lat, c.at->lon };
+  else if (c.leg_target)
+    base = leg_target_cai(*c.leg_target);
+  else if (c.task)
+  {
+    const auto* l = leg_def_cai(c.task->leg);
+    if (l != nullptr)
+      for (const auto& t : l->tasks)
+        if (t.id == c.task->task)
+        {
+          if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
+            base = area_center_cai(loc->where, l->id, depth);
+          else
+            base = leg_target_cai(l->id);
+        }
+  }
+  else if (c.trigger)
+  {
+    for (const auto& t : m_mission.triggers)
+      if (t.id == *c.trigger)
+        base = area_center_cai(t.when.where, leg_id, depth);
+  }
+  else if (c.plane)
+  {
+    const auto* ls = leg_status_cai(leg_id);
+    base           = ls != nullptr && ls->state != leg_state::waiting ? ls->plane_at_start : m_plane_at_start;
+  }
+  else
+    base = leg_target_cai(leg_id);   // the own target
+
+  if (!base || !c.offset)
+    return base;
+
+  // step 2: the offset
+  const auto&  o       = *c.offset;
+  const double bearing = o.bearing_deg.value_or(0.0) + (o.bearing_from.value_or(mm::bearing_ref::north) == mm::bearing_ref::plane_heading ? heading : 0.0);
+  const double dist    = o.distance_m.value_or(0.0) + o.plus_wing_span.value_or(0.0) * m_sim.wing_span_m_cai();
+  return destination_cai(*base, bearing, dist);
+}
+
+bool mission_runner_cai::inside_area_cai(const mm::area& a, std::optional<mm::subject_type> subject, const std::string& leg_id) const
+{
+  // step 1: where the subject is
+  geo_point pos;
+  double    agl_m  = 0.0;
+  double    elev_m = 0.0;
+  if (subject.value_or(mm::subject_type::plane) == mm::subject_type::camera)
+  {
+    const auto c = m_sim.camera_cai();
+    pos          = { c.lat, c.lon };
+    agl_m        = c.agl_m;
+    elev_m       = c.elev_m;
+  }
+  else
+  {
+    const auto p = m_sim.plane_cai();
+    pos          = { p.lat, p.lon };
+    agl_m        = p.agl_m;
+    elev_m       = p.elev_m;
+  }
+
+  // step 2: the shape
+  if (const auto* c = std::get_if<mm::area_circle>(&a.shape))
+  {
+    const auto center = c->center ? resolve_cai(*c->center, leg_id) : leg_target_cai(leg_id);
+    if (!center)
+      return false;
+    const double radius = c->radius_nm ? *c->radius_nm * k_m_per_nm : c->radius_m.value_or(0.0);
+    if (distance_m_cai(pos, *center) > radius)
+      return false;
+  }
+  else
+  {
+    std::vector<geo_point> pts;
+    for (const auto& p : std::get<mm::area_polygon>(a.shape).points)
+      pts.push_back({ p.lat, p.lon });
+    if (pts.size() < 3 || !inside_polygon_cai(pos, pts))
+      return false;
+  }
+
+  // step 3: the height bands
+  const double agl_ft  = agl_m / k_m_per_ft;
+  const double elev_ft = elev_m / k_m_per_ft;
+  if (a.agl_ft && (agl_ft < a.agl_ft->low || agl_ft > a.agl_ft->high))
+    return false;
+  if (a.elev_ft && (elev_ft < a.elev_ft->low || elev_ft > a.elev_ft->high))
+    return false;
+  return true;
+}
+
+// ---- checkpoints -----------------------------------------------------------------------
+
+runner_checkpoint mission_runner_cai::checkpoint_cai() const
+{
+  runner_checkpoint c;
+  const double      t0 = m_start_time;
+  c.state                  = m_state;
+  c.elapsed_sec            = elapsed_sec_cai();
+  c.active_leg             = m_active_leg;
+  c.plane_at_start         = m_plane_at_start;
+  c.plane_heading_at_start = m_plane_heading_at_start;
+  c.legs                   = m_legs;
+  for (auto& ls : c.legs)
+  {
+    ls.start_time -= t0;
+    ls.end_time -= t0;
+    for (auto& ts : ls.tasks)
+    {
+      if (ts.hold_start)
+        *ts.hold_start -= t0;
+      if (ts.land_start)
+        *ts.land_start -= t0;
+      ts.done_at -= t0;
+    }
+  }
+  c.triggers  = m_triggers;
+  c.variables = m_variables;
+  if (m_message)
+    c.messages.push_back(m_message->id);
+  c.messages.insert(c.messages.end(), m_message_queue.begin(), m_message_queue.end());
+  for (const auto& [name, s] : m_scores)
+    c.scores[name] = { s.sum, s.best, static_cast<double>(s.count) };
+  c.events = m_events;
+  return c;
+}
+
+void mission_runner_cai::restore_cai(const runner_checkpoint& c)
+{
+  const double now = now_cai();
+  m_start_time     = now - c.elapsed_sec;
+  m_state          = c.state;
+  m_active_leg     = c.active_leg;
+  m_plane_at_start = c.plane_at_start;
+  m_plane_heading_at_start = c.plane_heading_at_start;
+  m_variables      = c.variables;
+  m_events         = c.events;
+  m_end_time       = is_finished_cai() ? now : 0.0;
+
+  // step 1: legs (only the ones this mission still has, by id), with absolute times again
+  for (auto& ls : m_legs)
+    for (const auto& saved : c.legs)
+      if (saved.id == ls.id)
+      {
+        const auto tasks = ls.tasks;
+        ls               = saved;
+        ls.start_time += m_start_time;
+        ls.end_time += m_start_time;
+        ls.tasks = tasks;
+        for (auto& ts : ls.tasks)
+          for (const auto& st : saved.tasks)
+            if (st.id == ts.id)
+            {
+              ts = st;
+              if (ts.hold_start)
+                *ts.hold_start += m_start_time;
+              if (ts.land_start)
+                *ts.land_start += m_start_time;
+              ts.done_at += m_start_time;
+            }
+      }
+  for (auto& ts : m_triggers)
+    for (const auto& saved : c.triggers)
+      if (saved.id == ts.id)
+        ts = saved;
+
+  // step 2: messages and scores
+  m_message.reset();
+  m_message_queue.assign(c.messages.begin(), c.messages.end());
+  m_scores.clear();
+  for (const auto& [name, v] : c.scores)
+    m_scores[name] = score_sum{ v[0], v[1], static_cast<int>(v[2]) };
+
+  event_cai("checkpoint loaded");
+  if (!m_active_leg.empty() && on_leg_change)
+    on_leg_change(m_active_leg, true);
+}
+
+// ---- scoring ---------------------------------------------------------------------------
+
+void mission_runner_cai::update_scoring_cai()
+{
+  if (!m_mission.scoring)
+    return;
+  const auto p   = m_sim.plane_cai();
+  const double t = now_cai();
+  if (p.on_ground || (m_last_sample >= 0.0 && t - m_last_sample < k_score_every_sec))
+    return;
+  m_last_sample = t;
+
+  auto lmbda_rule = [&](const char* name, const std::optional<mm::score_rule>& rule, double v) {
+    if (!rule)
+      return;
+    double weight = 0.0;
+    double best   = 0.0;
+    for (const auto* band : { &rule->best, &rule->good, &rule->average })
+    {
+      if (!*band)
+        continue;
+      best = std::max(best, (*band)->weight);
+      if (weight == 0.0 && v >= (*band)->low && v <= (*band)->high)
+        weight = (*band)->weight;
+    }
+    auto& s = m_scores[name];
+    s.sum += weight;
+    s.best = best;
+    ++s.count;
+  };
+  const auto& sc = *m_mission.scoring;
+  lmbda_rule("pitch", sc.pitch_deg, p.pitch_deg);
+  lmbda_rule("roll", sc.roll_deg, p.roll_deg);
+  lmbda_rule("g_force", sc.g_force, p.g_force);
+  // center_line_m needs the runway: measured in a later version
+}
+
+score_result mission_runner_cai::score_cai() const
+{
+  score_result out;
+  out.used = m_mission.scoring.has_value();
+  double total = 0.0;
+  int    rules = 0;
+  for (const auto& [name, s] : m_scores)
+  {
+    if (s.count == 0 || s.best <= 0.0)
+      continue;
+    total += s.sum / s.count / s.best;
+    out.samples = std::max(out.samples, s.count);
+    ++rules;
+  }
+  out.percent = rules == 0 ? 0.0 : 100.0 * total / rules;
+  return out;
+}
+
+} // namespace mx::engine

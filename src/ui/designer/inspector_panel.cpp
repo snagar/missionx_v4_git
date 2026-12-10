@@ -231,7 +231,8 @@ void inspector_panel_cai::ui_draw_cai()
   const item_ref sel = doc.selected_cai();
   const form_ctx ctx{ doc.mission_cai(), m_session.sim_cai(), m_session.settings_cai().units, sel.leg };
 
-  ImGui::BeginChild("##form", ImVec2(0, 0), ImGuiChildFlags_None);
+  const float bar_h = (ImGui::GetFrameHeightWithSpacing()) * 2.0f + ImGui::GetStyle().ItemSpacing.y * 2.0f;
+  ImGui::BeginChild("##form", ImVec2(0, -bar_h), ImGuiChildFlags_None);
   switch (sel.kind)
   {
     case item_kind::none:
@@ -253,6 +254,45 @@ void inspector_panel_cai::ui_draw_cai()
     case item_kind::end_mission:  ui_end_mission_cai(ctx); break;
   }
   ImGui::EndChild();
+  ui_positions_bar_cai();
+}
+
+std::string position_text_cai(double lat, double lon)
+{
+  return fmt::format("{:.6f}, {:.6f}", lat, lon);
+}
+
+// Plane and camera now, with copy buttons. A fixed label column (FIXES D5).
+void inspector_panel_cai::ui_positions_bar_cai()
+{
+  ImGui::Separator();
+  const bool  imperial = m_session.settings_cai().units == mx::settings::unit_system::imperial;
+  const auto& sim      = m_session.sim_cai();
+  auto lmbda_height = [&](double m) { return imperial ? fmt::format("{:.0f} ft", m * 3.28084) : fmt::format("{:.0f} m", m); };
+  auto lmbda_row    = [&](const char* id, const char* icon, const char* label, const std::string& text, const std::string& copy_text) {
+    ImGui::PushID(id);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(icon);
+    ImGui::SameLine(ImGui::GetFontSize() * 1.8f);
+    ImGui::TextColored(theme::k_text_dim, "%s", label);
+    ImGui::SameLine(ImGui::GetFontSize() * 6.0f);
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f));
+    if (ui_icon_button_cai("##copy", ICON_FA_COPY, theme::k_button, false, can_copy_cai()))
+      copy_cai(copy_text);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(can_copy_cai() ? "Copy lat, lon" : ("Copying needs " + copy_needs_cai()).c_str());
+    ImGui::PopID();
+  };
+  const auto p = sim.plane_cai();
+  const auto c = sim.camera_cai();
+  lmbda_row("plane", ICON_FA_PLANE, "Plane",
+            fmt::format("{}   {} AGL   hdg {:.0f}   {}", position_text_cai(p.lat, p.lon), lmbda_height(p.agl_m), p.heading_deg,
+                        p.on_ground ? "on the ground" : "in the air"),
+            position_text_cai(p.lat, p.lon));
+  lmbda_row("camera", ICON_FA_EYE, "Camera",
+            fmt::format("{}   {} AGL   hdg {:.0f}", position_text_cai(c.lat, c.lon), lmbda_height(c.agl_m), c.heading_deg),
+            position_text_cai(c.lat, c.lon));
 }
 
 // Kind, id and the item's problems.
