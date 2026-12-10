@@ -263,6 +263,8 @@ add_library(mx_core STATIC
     src/core/designer/edit_ops.hpp
     src/core/designer/mission_list.cpp
     src/core/designer/mission_list.hpp
+    src/core/designer/rename_ops.cpp
+    src/core/designer/rename_ops.hpp
     src/core/activation/features.hpp
     src/core/log/log.cpp
     src/core/log/log.hpp
@@ -361,7 +363,11 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/designer/outline_panel.cpp
         src/ui/designer/outline_panel.hpp
         src/ui/designer/capture_toolbar.cpp
-        src/ui/designer/capture_toolbar.hpp)
+        src/ui/designer/capture_toolbar.hpp
+        src/ui/designer/inspector_parts.cpp
+        src/ui/designer/inspector_parts.hpp
+        src/ui/designer/inspector_panel.cpp
+        src/ui/designer/inspector_panel.hpp)
     target_link_libraries(mx_ui PUBLIC mx_core mx_imgui mx_fonts)
     mx_set_warnings(mx_ui)
     if(WIN32)

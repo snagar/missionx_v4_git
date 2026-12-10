@@ -44,6 +44,7 @@
 #include "core/designer/mission_list.hpp"
 #include "ui/designer/capture_toolbar.hpp"
 #include "ui/designer/designer_session.hpp"
+#include "ui/designer/inspector_panel.hpp"
 #include "ui/designer/outline_panel.hpp"
 
 namespace
@@ -134,6 +135,8 @@ public:
     m_toolbar_panel   = std::make_unique<mx::ui::capture_toolbar_cai>(*m_designer);
     m_outline_window  = std::make_unique<mx::ui::xp_window_cai>(*m_outline_panel, m_settings);
     m_toolbar_window  = std::make_unique<mx::ui::xp_window_cai>(*m_toolbar_panel, m_settings);
+    m_inspector_panel  = std::make_unique<mx::ui::inspector_panel_cai>(*m_designer);
+    m_inspector_window = std::make_unique<mx::ui::xp_window_cai>(*m_inspector_panel, m_settings);
     show_designer_cai(m_settings.designer_mode);
 
     // step 4: the command and the menu
@@ -166,6 +169,8 @@ public:
     m_menu = nullptr;
 
     // Windows first, then the font atlas they use.
+    m_inspector_window.reset();
+    m_inspector_panel.reset();
     m_outline_window.reset();
     m_toolbar_window.reset();
     m_outline_panel.reset();
@@ -193,7 +198,7 @@ public:
   void show_designer_cai(bool show)
   {
     m_settings.designer_mode = show;
-    for (auto* w : { m_outline_window.get(), m_toolbar_window.get() })
+    for (auto* w : { m_outline_window.get(), m_toolbar_window.get(), m_inspector_window.get() })
     {
       if (w == nullptr)
         continue;
@@ -274,6 +279,8 @@ private:
   std::unique_ptr<mx::ui::capture_toolbar_cai>  m_toolbar_panel;
   std::unique_ptr<mx::ui::xp_window_cai>        m_outline_window;
   std::unique_ptr<mx::ui::xp_window_cai>        m_toolbar_window;
+  std::unique_ptr<mx::ui::inspector_panel_cai>  m_inspector_panel;
+  std::unique_ptr<mx::ui::xp_window_cai>        m_inspector_window;
   XPLMMenuID                                  m_menu{ nullptr };
 };
 

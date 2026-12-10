@@ -1,0 +1,78 @@
+#pragma once
+// =====================================================================================
+// ui/designer/inspector_panel.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The Designer's inspector window (UI_GUIDELINES 5.2, mockup docs/mockups/designer.md).
+//   It edits the item selected in the outline: mission info, start, briefer, variables,
+//   scoring, GPS, a leg, a task, a marker, an instance, a trigger, a message, a 3D object
+//   or the end screens.
+//
+// Layout:
+//   header    the item's kind and id, its problems (click = nothing, copy button)
+//   form      the fields of that kind (see inspector_parts.hpp for the editors)
+//
+// Flow of one edit:
+//   step 1: copy the selected item out of the mission
+//   step 2: the form edits the copy; an editor returns true when a value is committed
+//   step 3: on a commit: document_cai::apply_cai() writes the copy back (one undo step)
+//   Renaming an id is its own step: rename_ops updates every reference, then the
+//   selection follows the new id.
+//
+// Functions:
+//   ui_draw_cai() - draws the header and the form of the selected item.
+// =====================================================================================
+
+#include <string>
+
+#include "ui/common/panel.hpp"
+#include "ui/designer/designer_session.hpp"
+#include "ui/designer/inspector_parts.hpp"
+
+namespace mx::ui
+{
+
+// inspector_panel_cai
+// Role: the Designer's inspector window (see the file comment).
+class inspector_panel_cai : public panel_cai
+{
+public:
+  explicit inspector_panel_cai(designer_session_cai& session) : m_session(session) {}
+
+  const char* id_cai() const override { return "designer_inspector"; }
+  std::string title_cai() const override { return "Inspector"; }
+  ImVec2      default_size_cai() const override { return ImVec2(560.0f, 640.0f); }
+  ImVec2      min_size_cai() const override { return ImVec2(420.0f, 300.0f); }
+
+  void ui_draw_cai() override;
+
+private:
+  // The header: kind, id and the item's problems.
+  void ui_header_cai(const char* kind_name, const std::string& id);
+
+  // One form per kind.
+  void ui_mission_info_cai(const form_ctx& ctx);
+  void ui_start_cai(const form_ctx& ctx);
+  void ui_briefer_cai(const form_ctx& ctx);
+  void ui_variables_cai(const form_ctx& ctx);
+  void ui_scoring_cai(const form_ctx& ctx);
+  void ui_gps_cai(const form_ctx& ctx);
+  void ui_leg_cai(const form_ctx& ctx);
+  void ui_task_cai(const form_ctx& ctx);
+  void ui_marker_cai(const form_ctx& ctx);
+  void ui_instance_cai(const form_ctx& ctx);
+  void ui_trigger_cai(const form_ctx& ctx);
+  void ui_message_cai(const form_ctx& ctx);
+  void ui_object_cai(const form_ctx& ctx);
+  void ui_end_mission_cai(const form_ctx& ctx);
+
+  // The id field. Returns true when the id was renamed (the form must stop for this frame).
+  // "lmbda_rename" does the rename in the mission and returns false when it was refused.
+  template <class Fn>
+  bool ui_id_field_cai(const std::string& id, const char* label, Fn lmbda_rename);
+
+  designer_session_cai& m_session;
+};
+
+} // namespace mx::ui

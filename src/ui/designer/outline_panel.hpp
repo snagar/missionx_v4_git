@@ -11,7 +11,7 @@
 // Layout (top to bottom):
 //   toolbar   New, Open, Save, Save as, Undo, Redo
 //   search    filters the tree by id and title
-//   tree      Mission info, Start, Briefer, Flight plan (legs > tasks / markers /
+//   tree      Mission info, Start, Briefer, Variables, Scoring, GPS options, Flight plan (legs > tasks / markers /
 //             instances), Triggers, Messages, 3D objects, Instances, End screens
 //   problems  error / warning badges, a scrollable list (click = select, copy button)
 //   status    orange "Not saved yet" + Save / Discard, or green "Saved"

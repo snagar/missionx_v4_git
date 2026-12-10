@@ -37,6 +37,7 @@
 #include "ui/ui_check/ui_check_panel.hpp"
 #include "ui/designer/capture_toolbar.hpp"
 #include "ui/designer/designer_session.hpp"
+#include "ui/designer/inspector_panel.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "fake_sim_panel.hpp"
 
@@ -156,6 +157,7 @@ int main(int argc, char** argv)
   mx::ui::designer_session_cai   designer(settings, sim, checker, &sim, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
   mx::ui::outline_panel_cai      outline(designer);
   mx::ui::capture_toolbar_cai    toolbar(designer);
+  mx::ui::inspector_panel_cai    inspector(designer);
 
   // step 5: frame loop
   while (!glfwWindowShouldClose(window))
@@ -171,6 +173,7 @@ int main(int argc, char** argv)
     mx::ui::ui_host_panel_cai(fake_sim_panel, settings.window_cai(fake_sim_panel.id_cai()), settings.large_text);
     mx::ui::ui_host_panel_cai(outline, settings.window_cai(outline.id_cai()), settings.large_text);
     mx::ui::ui_host_panel_cai(toolbar, settings.window_cai(toolbar.id_cai()), settings.large_text);
+    mx::ui::ui_host_panel_cai(inspector, settings.window_cai(inspector.id_cai()), settings.large_text);
 
     ImGui::Render();
     int width  = 0;

@@ -90,9 +90,10 @@ public:
   // Draws the Open, New, Save as and Discard popups (call once per frame, from one window).
   void ui_popups_cai();
 
-private:
-  // Sets the status line.
+  // Sets the status line (shown for 5 seconds; errors in red).
   void set_status_cai(std::string text, bool is_error);
+
+private:
 
   // The popups.
   void ui_open_popup_cai();

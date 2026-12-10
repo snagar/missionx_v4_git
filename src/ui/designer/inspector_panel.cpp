@@ -1,0 +1,945 @@
+// =====================================================================================
+// ui/designer/inspector_panel.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Draws the inspector (see inspector_panel.hpp for the flow of one edit).
+// =====================================================================================
+
+#include "ui/designer/inspector_panel.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <variant>
+
+#include <IconsFontAwesome5.h>
+#include <fmt/format.h>
+#include <imgui.h>
+
+#include "core/activation/features.hpp"
+#include "core/designer/edit_ops.hpp"
+#include "core/designer/rename_ops.hpp"
+#include "core/mission/defaults.hpp"
+#include "ui/common/clipboard.hpp"
+#include "ui/common/fields.hpp"
+#include "ui/common/theme.hpp"
+#include "ui/common/widgets.hpp"
+
+namespace mx::ui
+{
+namespace
+{
+
+namespace mm  = mx::mission;
+namespace ops = mx::designer::ops;
+using mx::designer::item_kind;
+using mx::designer::item_ref;
+
+// ---- finders (const and non-const) -----------------------------------------------------
+
+template <class M>
+auto* leg_in_cai(M& m, const std::string& id)
+{
+  decltype(&m.flight_plan.legs.front()) out = nullptr;
+  for (auto& l : m.flight_plan.legs)
+    if (l.id == id)
+      out = &l;
+  return out;
+}
+
+template <class M>
+auto* task_in_cai(M& m, const std::string& leg_id, const std::string& id)
+{
+  decltype(&m.flight_plan.legs.front().tasks.front()) out = nullptr;
+  if (auto* l = leg_in_cai(m, leg_id))
+    for (auto& t : l->tasks)
+      if (t.id == id)
+        out = &t;
+  return out;
+}
+
+template <class M>
+auto* marker_in_cai(M& m, const std::string& leg_id, std::size_t index)
+{
+  decltype(&m.flight_plan.legs.front().markers.front()) out = nullptr;
+  if (auto* l = leg_in_cai(m, leg_id); l != nullptr && index < l->markers.size())
+    out = &l->markers[index];
+  return out;
+}
+
+template <class M>
+auto* instance_in_cai(M& m, const std::string& leg_id, const std::string& id)
+{
+  decltype(&m.instances.front()) out  = nullptr;
+  auto*                          list = &m.instances;
+  if (!leg_id.empty())
+  {
+    auto* l = leg_in_cai(m, leg_id);
+    if (l == nullptr)
+      return out;
+    list = &l->instances;
+  }
+  for (auto& in : *list)
+    if (in.id == id)
+      out = &in;
+  return out;
+}
+
+template <class List>
+auto* by_id_cai(List& list, const std::string& id)
+{
+  decltype(&list.front()) out = nullptr;
+  for (auto& x : list)
+    if (x.id == id)
+      out = &x;
+  return out;
+}
+
+// A section title inside a form.
+void ui_section_title_cai(const char* title)
+{
+  ImGui::Spacing();
+  ui_separator_help_cai(title, nullptr, true);
+}
+
+// The "mandatory" three-way choice.
+bool ui_mandatory_cai(std::optional<bool>& value)
+{
+  return ui_optional_bool_cai("##mand", value, "default (yes)", "yes", "no", field_width_cai());
+}
+
+// On ground: Any / On the ground / In the air.
+bool ui_on_ground_cai(std::optional<bool>& value)
+{
+  return ui_optional_bool_cai("##ground", value, "Any (does not matter)", "On the ground", "In the air", field_width_cai());
+}
+
+// A heading field with a ✈ capture button.
+bool ui_heading_cai(const char* id, std::optional<double>& value, const form_ctx& ctx)
+{
+  ImGui::PushID(id);
+  bool changed = ui_number_field_cai("##hdg", value, "deg", 80.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##caph", ICON_FA_PLANE))
+  {
+    value   = std::round(ctx.sim.plane_cai().heading_deg);
+    changed = true;
+  }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Capture: the plane's heading now");
+  ImGui::PopID();
+  return changed;
+}
+
+// A score band row: low .. high, weight.
+bool ui_score_band_cai(const char* name, std::optional<mm::score_band>& band)
+{
+  ImGui::PushID(name);
+  bool changed = false;
+  bool use     = band.has_value();
+  if (ImGui::Checkbox(name, &use))
+  {
+    if (use)
+      band = mm::score_band{ 0.0, 1.0, 1.0, {} };
+    else
+      band.reset();
+    changed = true;
+  }
+  if (band)
+  {
+    const float w = 70.0f * ImGui::GetFontSize() / theme::k_body_font_size;
+    ImGui::SameLine(label_width_cai());
+    changed |= ui_required_number_cai("##low", band->low, nullptr, w);
+    ImGui::SameLine();
+    ImGui::TextUnformatted("..");
+    ImGui::SameLine();
+    changed |= ui_required_number_cai("##high", band->high, nullptr, w);
+    ImGui::SameLine();
+    ImGui::TextUnformatted("weight");
+    ImGui::SameLine();
+    changed |= ui_required_number_cai("##w", band->weight, nullptr, w);
+  }
+  ImGui::PopID();
+  return changed;
+}
+
+// A screen of the end: image + text.
+bool ui_end_screen_cai(const char* name, std::optional<mm::end_screen>& screen)
+{
+  ImGui::PushID(name);
+  bool changed = false;
+  bool use     = screen.has_value();
+  if (ImGui::Checkbox(name, &use))
+  {
+    if (use)
+      screen = mm::end_screen{};
+    else
+      screen.reset();
+    changed = true;
+  }
+  if (screen)
+  {
+    ImGui::Indent();
+    ui_label_cai("image", "A file in the mission's images/ folder.");
+    changed |= ui_opt_text_cai("##img", screen->image, field_width_cai());
+    changed |= ui_opt_text_block_cai("##txt", "text", screen->text);
+    ImGui::Unindent();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
+} // namespace
+
+
+// The id field. See inspector_panel.hpp.
+template <class Fn>
+bool inspector_panel_cai::ui_id_field_cai(const std::string& id, const char* label, Fn lmbda_rename)
+{
+  ui_label_cai(label, "Lowercase letters, digits and _ only.\nRenaming also updates every place that uses this id.");
+  std::string edited = id;
+  if (!ui_text_field_cai("##id", edited, field_width_cai()))
+    return false;
+  if (!ops::is_valid_id_cai(edited))
+  {
+    m_session.set_status_cai("Not a valid id: \"" + edited + "\" (lowercase letters, digits and _ only)", true);
+    return false;
+  }
+  // try on a copy first, so a refused rename leaves no undo step
+  mm::mission trial = m_session.doc_cai().mission_cai();
+  if (!lmbda_rename(trial, edited))
+  {
+    m_session.set_status_cai("The id \"" + edited + "\" is already used", true);
+    return false;
+  }
+  m_session.doc_cai().apply_cai("rename " + id + " to " + edited, [&](mm::mission& x) { lmbda_rename(x, edited); });
+  return true;
+}
+
+// Draws the header and the form. See inspector_panel.hpp.
+void inspector_panel_cai::ui_draw_cai()
+{
+  if (!mx::activation::has_feature_cai(mx::activation::feature::designer))
+  {
+    ui_wrapped_text_cai("The Designer is a Pro feature.");
+    return;
+  }
+
+  auto&          doc = m_session.doc_cai();
+  const item_ref sel = doc.selected_cai();
+  const form_ctx ctx{ doc.mission_cai(), m_session.sim_cai(), m_session.settings_cai().units, sel.leg };
+
+  ImGui::BeginChild("##form", ImVec2(0, 0), ImGuiChildFlags_None);
+  switch (sel.kind)
+  {
+    case item_kind::none:
+      ui_wrapped_text_cai("Select an item in the outline to edit it here.");
+      break;
+    case item_kind::mission_info: ui_mission_info_cai(ctx); break;
+    case item_kind::start:        ui_start_cai(ctx); break;
+    case item_kind::briefer:      ui_briefer_cai(ctx); break;
+    case item_kind::variables:    ui_variables_cai(ctx); break;
+    case item_kind::scoring:      ui_scoring_cai(ctx); break;
+    case item_kind::gps:          ui_gps_cai(ctx); break;
+    case item_kind::leg:          ui_leg_cai(ctx); break;
+    case item_kind::task:         ui_task_cai(ctx); break;
+    case item_kind::marker:       ui_marker_cai(ctx); break;
+    case item_kind::instance:     ui_instance_cai(ctx); break;
+    case item_kind::trigger:      ui_trigger_cai(ctx); break;
+    case item_kind::message:      ui_message_cai(ctx); break;
+    case item_kind::object:       ui_object_cai(ctx); break;
+    case item_kind::end_mission:  ui_end_mission_cai(ctx); break;
+  }
+  ImGui::EndChild();
+}
+
+// Kind, id and the item's problems.
+void inspector_panel_cai::ui_header_cai(const char* kind_name, const std::string& id)
+{
+  auto& doc = m_session.doc_cai();
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 3.0f);
+  ImGui::TextUnformatted(kind_name);
+  if (!id.empty())
+  {
+    ImGui::SameLine();
+    ImGui::TextColored(theme::k_text_dim, "%s", id.c_str());
+  }
+  ImGui::PopFont();
+
+  const auto results = mx::designer::item_results_cai(doc.mission_cai(), doc.report_cai(), doc.selected_cai());
+  for (std::size_t i = 0; i < results.size(); ++i)
+  {
+    const auto& r       = results[i];
+    const bool  is_err  = r.level == mx::mission::io::severity::error;
+    ImGui::PushID(static_cast<int>(i));
+    ImGui::TextColored(is_err ? theme::k_error_text : theme::k_warn_text, "%s", is_err ? ICON_FA_TIMES_CIRCLE : ICON_FA_EXCLAMATION_TRIANGLE);
+    ImGui::SameLine();
+    ImGui::PushTextWrapPos(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 12.0f));
+    ImGui::TextColored(is_err ? theme::k_error_text : theme::k_warn_text, "%s", r.text.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f));
+    if (ui_icon_button_cai("##copy", ICON_FA_COPY, theme::k_button, false, can_copy_cai()))
+      copy_cai(r.path + "  " + r.text);
+    ImGui::PopID();
+  }
+  ImGui::Separator();
+}
+
+// ---- forms -----------------------------------------------------------------------------
+
+void inspector_panel_cai::ui_mission_info_cai(const form_ctx& ctx)
+{
+  ui_header_cai("Mission info", "");
+  auto       e = ctx.mission.info;
+  bool       ch = false;
+  const auto w  = field_width_cai() * 1.5f;
+
+  ui_label_cai("id", "The mission's id: lowercase letters, digits and _.");
+  std::string id = e.id;
+  if (ui_text_field_cai("##mid", id, field_width_cai()))
+  {
+    if (ops::is_valid_id_cai(id))
+    {
+      e.id = id;
+      ch   = true;
+    }
+    else
+      m_session.set_status_cai("Not a valid id: \"" + id + "\"", true);
+  }
+  ui_label_cai("title");
+  ch |= ui_text_field_cai("##title", e.title, w);
+  ui_label_cai("written by");
+  ch |= ui_opt_text_cai("##by", e.written_by, w);
+  ui_label_cai("plane type", "For example: helicopter, GA, airliner.");
+  ch |= ui_opt_text_cai("##plane", e.plane_type, w);
+  ui_label_cai("difficulty");
+  ch |= ui_opt_text_cai("##diff", e.difficulty, w);
+  ui_label_cai("estimated time", "Free text, for example \"30 min\".");
+  ch |= ui_opt_text_cai("##est", e.estimate_time, w);
+  ui_label_cai("image", "A file in the mission's images/ folder.");
+  ch |= ui_opt_text_cai("##img", e.image, w);
+  ui_label_cai("based on");
+  ch |= ui_opt_text_cai("##based", e.based_on, w);
+
+  ui_section_title_cai("Start time");
+  bool use_time = e.start_time.has_value();
+  if (ImGui::Checkbox("Set the time when the mission starts", &use_time))
+  {
+    if (use_time)
+      e.start_time = mm::mission_info::start_time_info{ 172, 10, 0, {} };
+    else
+      e.start_time.reset();
+    ch = true;
+  }
+  if (e.start_time)
+  {
+    const float iw = 110.0f * ImGui::GetFontSize() / theme::k_body_font_size;
+    ui_label_cai("day of year", "1 = 1 January, 172 = about 21 June.");
+    ch |= ui_int_cai("##day", e.start_time->day_of_year, 1, 366, iw);
+    ui_label_cai("hour (local)");
+    ch |= ui_int_cai("##hour", e.start_time->hour, 0, 23, iw);
+    ui_label_cai("minute");
+    ch |= ui_int_cai("##min", e.start_time->minute, 0, 59, iw);
+  }
+
+  ui_section_title_cai("Notes for the pilot");
+  ui_label_cai("weather");
+  ch |= ui_opt_text_cai("##wx", e.weather_notes, w);
+  ui_label_cai("scenery");
+  ch |= ui_opt_text_cai("##scn", e.scenery_notes, w);
+
+  if (ch)
+    m_session.doc_cai().apply_cai("edit mission info", [&](mm::mission& x) { x.info = e; });
+}
+
+void inspector_panel_cai::ui_start_cai(const form_ctx& ctx)
+{
+  ui_header_cai("Start", "");
+  auto e  = ctx.mission.start;
+  bool ch = false;
+  ui_label_cai("ICAO", "The airport, when the mission starts at one.");
+  ch |= ui_opt_text_cai("##icao", e.icao, field_width_cai());
+  ui_label_cai("name");
+  ch |= ui_opt_text_cai("##name", e.name, field_width_cai() * 1.5f);
+  ch |= ui_lat_lon_cai("##pos", e.lat, e.lon, &e.elev_ft, ctx);
+  ui_label_cai("heading");
+  ch |= ui_heading_cai("##hdg", e.heading_deg, ctx);
+  ui_label_cai("cold and dark");
+  ch |= ui_optional_bool_cai("##cd", e.cold_and_dark, "default (no)", "yes", "no", field_width_cai());
+  if (ch)
+    m_session.doc_cai().apply_cai("edit start", [&](mm::mission& x) { x.start = e; });
+}
+
+void inspector_panel_cai::ui_briefer_cai(const form_ctx& ctx)
+{
+  ui_header_cai("Briefer", "");
+  auto& doc = m_session.doc_cai();
+  if (!ctx.mission.briefer)
+  {
+    ui_wrapped_text_cai("This mission has no briefer text.");
+    if (ui_button_cai(ICON_FA_PLUS " Add a briefer"))
+      doc.apply_cai("add briefer", [&](mm::mission& x) {
+        x.briefer = mm::briefer_info{ mm::text_block{ mm::text_block::form::lines, { "Write the briefing here." }, {}, {} }, {} };
+      });
+    return;
+  }
+  auto e = *ctx.mission.briefer;
+  if (ui_text_block_cai("##brief", e.text))
+    doc.apply_cai("edit briefer", [&](mm::mission& x) { x.briefer = e; });
+  if (ui_button_cai(ICON_FA_TRASH " Remove the briefer"))
+    doc.apply_cai("remove briefer", [&](mm::mission& x) { x.briefer.reset(); });
+}
+
+void inspector_panel_cai::ui_variables_cai(const form_ctx& ctx)
+{
+  ui_header_cai("Variables", "");
+  auto& doc = m_session.doc_cai();
+  ui_wrapped_text_cai("Variables hold values while the mission runs. \"set variable\" actions change them.");
+
+  for (std::size_t i = 0; i < ctx.mission.variables.size(); ++i)
+  {
+    ImGui::PushID(static_cast<int>(i));
+    auto              v      = ctx.mission.variables[i];
+    const std::string old_id = v.id;
+    std::string       id     = v.id;
+    if (ui_text_field_cai("##vid", id, 140.0f * ImGui::GetFontSize() / theme::k_body_font_size))
+    {
+      bool done = false;
+      if (ops::is_valid_id_cai(id))
+        doc.apply_cai("rename variable", [&](mm::mission& x) { done = ops::rename_variable_cai(x, old_id, id); });
+      if (!done)
+        m_session.set_status_cai("Not a valid or a used id: \"" + id + "\"", true);
+      ImGui::PopID();
+      break;
+    }
+    ImGui::SameLine();
+    if (ui_value_cai("##val", v.val))
+      doc.apply_cai("edit variable", [&](mm::mission& x) {
+        if (auto* p = by_id_cai(x.variables, old_id))
+          *p = v;
+      });
+    ImGui::SameLine();
+    if (ui_icon_button_cai("##del", ICON_FA_TRASH, theme::k_error))
+    {
+      doc.apply_cai("delete variable", [&](mm::mission& x) {
+        x.variables.erase(std::remove_if(x.variables.begin(), x.variables.end(), [&](const mm::variable& y) { return y.id == old_id; }),
+                          x.variables.end());
+      });
+      ImGui::PopID();
+      break;
+    }
+    ImGui::PopID();
+  }
+  if (ui_button_cai(ICON_FA_PLUS " Add variable"))
+    doc.apply_cai("add variable", [&](mm::mission& x) {
+      std::set<std::string> used;
+      for (const auto& v : x.variables)
+        used.insert(v.id);
+      x.variables.push_back({ ops::unique_id_cai("var", used), mm::value::make_bool(false) });
+    });
+}
+
+void inspector_panel_cai::ui_scoring_cai(const form_ctx& ctx)
+{
+  ui_header_cai("Scoring", "");
+  auto& doc = m_session.doc_cai();
+  if (!ctx.mission.scoring)
+  {
+    ui_wrapped_text_cai("No scoring. Scoring rates how smooth the flight was (pitch, roll, g-force, center line).");
+    if (ui_button_cai(ICON_FA_PLUS " Add scoring"))
+      doc.apply_cai("add scoring", [&](mm::mission& x) { x.scoring = mm::scoring_info{}; });
+    return;
+  }
+  auto e  = *ctx.mission.scoring;
+  bool ch = false;
+  auto lmbda_rule = [&](const char* name, std::optional<mm::score_rule>& rule) {
+    ImGui::PushID(name);
+    bool use = rule.has_value();
+    if (ImGui::Checkbox(name, &use))
+    {
+      if (use)
+        rule = mm::score_rule{};
+      else
+        rule.reset();
+      ch = true;
+    }
+    if (rule)
+    {
+      ImGui::Indent();
+      ch |= ui_score_band_cai("best", rule->best);
+      ch |= ui_score_band_cai("good", rule->good);
+      ch |= ui_score_band_cai("average", rule->average);
+      ImGui::Unindent();
+    }
+    ImGui::PopID();
+  };
+  lmbda_rule("pitch (deg)", e.pitch_deg);
+  lmbda_rule("roll (deg)", e.roll_deg);
+  lmbda_rule("g-force", e.g_force);
+  lmbda_rule("center line (m)", e.center_line_m);
+  if (ch)
+    doc.apply_cai("edit scoring", [&](mm::mission& x) { x.scoring = e; });
+  ImGui::Spacing();
+  if (ui_button_cai(ICON_FA_TRASH " Remove scoring"))
+    doc.apply_cai("remove scoring", [&](mm::mission& x) { x.scoring.reset(); });
+}
+
+void inspector_panel_cai::ui_gps_cai(const form_ctx& ctx)
+{
+  ui_header_cai("GPS options", "");
+  auto g  = ctx.mission.flight_plan.gps.value_or(mm::gps_options{});
+  bool ch = false;
+  ui_label_cai("add waypoints", "Add the legs' targets to the GPS.");
+  ch |= ui_optional_bool_cai("##wp", g.add_waypoints, "default (no)", "yes", "no", field_width_cai());
+  ui_label_cai("load to FMS", "Load the flight plan into the FMS when the mission starts.");
+  ch |= ui_optional_bool_cai("##fms", g.auto_load_to_fms, "default (no)", "yes", "no", field_width_cai());
+  if (ch)
+    m_session.doc_cai().apply_cai("edit GPS options", [&](mm::mission& x) {
+      const bool empty   = !g.add_waypoints && !g.auto_load_to_fms && g.comments.empty();
+      x.flight_plan.gps  = empty ? std::nullopt : std::optional<mm::gps_options>(g);
+    });
+}
+
+void inspector_panel_cai::ui_leg_cai(const form_ctx& ctx)
+{
+  auto&       doc = m_session.doc_cai();
+  const auto* src = leg_in_cai(ctx.mission, ctx.leg);
+  if (src == nullptr)
+    return;
+  ui_header_cai("Leg", src->id);
+  const std::string leg_id = src->id;
+  std::string       new_id;
+  if (ui_id_field_cai(leg_id, "id", [&](mm::mission& x, const std::string& n) {
+        new_id = n;
+        return ops::rename_leg_cai(x, leg_id, n);
+      }))
+  {
+    doc.select_cai({ item_kind::leg, new_id, "", 0 });
+    return;
+  }
+
+  auto e  = *src;
+  bool ch = false;
+  ui_label_cai("title");
+  ch |= ui_opt_text_cai("##title", e.title, field_width_cai() * 1.5f);
+  ch |= ui_opt_text_block_cai("##desc", "description", e.description);
+  bool hidden = e.hidden.value_or(false);
+  if (ImGui::Checkbox("hidden", &hidden))
+  {
+    e.hidden = hidden ? std::optional<bool>(true) : std::nullopt;
+    ch       = true;
+  }
+  ImGui::SameLine();
+  ui_help_marker_cai("A hidden leg is not shown to the pilot until a \"reveal leg\" action\n"
+                     "or a \"start leg\" action shows it (for example, a surprise rescue).");
+
+  ui_section_title_cai("Target");
+  ui_label_cai("ICAO");
+  ch |= ui_opt_text_cai("##ticao", e.target.icao, field_width_cai());
+  ui_label_cai("name");
+  ch |= ui_opt_text_cai("##tname", e.target.name, field_width_cai() * 1.5f);
+  ui_label_cai("ramp");
+  ch |= ui_opt_text_cai("##tramp", e.target.ramp, field_width_cai());
+  ch |= ui_lat_lon_cai("##tpos", e.target.lat, e.target.lon, &e.target.elev_ft, ctx);
+
+  ui_section_title_cai("Rules");
+  ui_label_cai("time limit", "Empty = no time limit. When the time is up the leg fails.");
+  ch |= ui_number_field_cai("##tl", e.time_limit_sec, "sec", 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+  ch |= ui_success_cai("##succ", e.success, e);
+
+  if (ImGui::CollapsingHeader(fmt::format("When the leg starts ({})###on_start", e.on_start.size()).c_str()))
+    ch |= ui_actions_cai("##on_start", e.on_start, ctx);
+  if (ImGui::CollapsingHeader(fmt::format("When the leg succeeds ({})###on_success", e.on_success.size()).c_str()))
+    ch |= ui_actions_cai("##on_success", e.on_success, ctx);
+  if (ImGui::CollapsingHeader(fmt::format("When the leg fails ({})###on_fail", e.on_fail.size()).c_str()))
+    ch |= ui_actions_cai("##on_fail", e.on_fail, ctx);
+
+  if (ch)
+    doc.apply_cai("edit leg " + leg_id, [&](mm::mission& x) {
+      if (auto* p = leg_in_cai(x, leg_id))
+        *p = e;
+    });
+}
+
+void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
+{
+  auto&       doc = m_session.doc_cai();
+  const auto& sel = doc.selected_cai();
+  const auto* src = task_in_cai(ctx.mission, sel.leg, sel.id);
+  if (src == nullptr)
+    return;
+  ui_header_cai("Task", src->id);
+  const std::string leg_id  = sel.leg;
+  const std::string task_id = src->id;
+  std::string       new_id;
+  if (ui_id_field_cai(task_id, "id", [&](mm::mission& x, const std::string& n) {
+        new_id = n;
+        return ops::rename_task_cai(x, leg_id, task_id, n);
+      }))
+  {
+    doc.select_cai({ item_kind::task, leg_id, new_id, 0 });
+    return;
+  }
+
+  auto e  = *src;
+  bool ch = false;
+  ui_label_cai("mandatory", "Mandatory tasks must be done for the leg to succeed\n(unless the leg has its own success rule).");
+  ch |= ui_mandatory_cai(e.mandatory);
+
+  // depends on: the other tasks of the leg
+  ui_label_cai("depends on", "This task only counts after these tasks are done.");
+  ImGui::BeginGroup();
+  bool any_other = false;
+  for (const auto& other : task_ids_of_cai(ctx.mission, leg_id))
+  {
+    if (other == task_id)
+      continue;
+    any_other = true;
+    bool on   = std::find(e.depends_on.begin(), e.depends_on.end(), other) != e.depends_on.end();
+    if (ImGui::Checkbox(other.c_str(), &on))
+    {
+      if (on)
+        e.depends_on.push_back(other);
+      else
+        e.depends_on.erase(std::remove(e.depends_on.begin(), e.depends_on.end(), other), e.depends_on.end());
+      ch = true;
+    }
+  }
+  if (!any_other)
+    ImGui::TextColored(theme::k_text_dim, "(no other tasks in this leg)");
+  ImGui::EndGroup();
+
+  // the type
+  const char* types[] = { "location: be inside an area", "land or hover at the target" };
+  int         type    = std::holds_alternative<mm::task_location>(e.kind) ? 0 : 1;
+  ui_label_cai("type");
+  ImGui::SetNextItemWidth(field_width_cai() * 1.4f);
+  if (ImGui::Combo("##type", &type, types, 2))
+  {
+    if (type == 0)
+    {
+      mm::task_location loc;
+      mm::area_circle   c;
+      c.radius_m      = 500.0;
+      loc.where.shape = c;
+      e.kind          = loc;
+    }
+    else
+      e.kind = mm::task_land_hover{};
+    ch = true;
+  }
+
+  if (auto* loc = std::get_if<mm::task_location>(&e.kind))
+  {
+    ui_label_cai("who");
+    ch |= ui_subject_cai("##subj", loc->subject);
+    ui_label_cai("on ground");
+    ch |= ui_on_ground_cai(loc->on_ground);
+    ui_label_cai("hold", "Stay inside for this long. Empty = done at once.");
+    ch |= ui_number_field_cai("##hold", loc->hold_sec, "sec", 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+    ui_section_title_cai("Area");
+    ch |= ui_area_cai("##area", loc->where, ctx);
+  }
+  else if (auto* lh = std::get_if<mm::task_land_hover>(&e.kind))
+  {
+    ui_wrapped_text_cai(fmt::format("Done when the plane hovers within {:.0f} m of the leg's target, or lands within {:.0f} m of it.",
+                                    lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : mm::k_default_hover_radius_m,
+                                    lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m));
+    bool use_hover = lh->hover.has_value();
+    if (ImGui::Checkbox("Change the hover rule", &use_hover))
+    {
+      if (use_hover)
+        lh->hover = mm::hover_rule{};
+      else
+        lh->hover.reset();
+      ch = true;
+    }
+    if (lh->hover)
+    {
+      ImGui::Indent();
+      ui_label_cai("radius");
+      ch |= ui_length_field_cai("##hr", lh->hover->radius_m, length_unit::m, ctx.units, 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+      ch |= ui_range_ft_cai("##hagl", "height above ground", lh->hover->agl_ft, ctx);
+      ui_label_cai("hold");
+      ch |= ui_number_field_cai("##hh", lh->hover->hold_sec, "sec", 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+      ImGui::Unindent();
+    }
+    bool use_land = lh->land.has_value();
+    if (ImGui::Checkbox("Change the landing rule", &use_land))
+    {
+      if (use_land)
+        lh->land = mm::land_rule{};
+      else
+        lh->land.reset();
+      ch = true;
+    }
+    if (lh->land)
+    {
+      ImGui::Indent();
+      ui_label_cai("radius");
+      ch |= ui_length_field_cai("##lr", lh->land->radius_m, length_unit::m, ctx.units, 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+      ui_label_cai("hold");
+      ch |= ui_number_field_cai("##lh", lh->land->hold_sec, "sec", 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+      ImGui::Unindent();
+    }
+    ui_label_cai("markers", "Show a ring of markers and a center marker at the target.");
+    ch |= ui_optional_bool_cai("##mk", lh->markers, "default (no)", "yes", "no", field_width_cai());
+  }
+
+  if (ch)
+    doc.apply_cai("edit task " + task_id, [&](mm::mission& x) {
+      if (auto* p = task_in_cai(x, leg_id, task_id))
+        *p = e;
+    });
+}
+
+void inspector_panel_cai::ui_marker_cai(const form_ctx& ctx)
+{
+  auto&       doc = m_session.doc_cai();
+  const auto& sel = doc.selected_cai();
+  const auto* src = marker_in_cai(ctx.mission, sel.leg, sel.index);
+  if (src == nullptr)
+    return;
+  ui_header_cai("Marker", fmt::format("{} #{}", sel.leg, sel.index + 1));
+  const std::string leg_id = sel.leg;
+  const std::size_t index  = sel.index;
+  auto              e      = *src;
+  bool              ch     = false;
+
+  const char* kinds[] = { "one marker", "a ring of markers" };
+  int         kind    = std::holds_alternative<mm::marker_single>(e.kind) ? 0 : 1;
+  ui_label_cai("kind");
+  ImGui::SetNextItemWidth(field_width_cai());
+  if (ImGui::Combo("##kind", &kind, kinds, 2))
+  {
+    const std::string obj = std::visit([](const auto& k) { return k.object; }, e.kind);
+    if (kind == 0)
+      e.kind = mm::marker_single{ obj, mm::center_ref{}, std::nullopt };
+    else
+      e.kind = mm::marker_ring{ obj, std::nullopt, 100.0, 12, std::nullopt };
+    ch = true;
+  }
+
+  auto lmbda_object = [&](std::string& object) {
+    ui_label_cai("3D object");
+    ch |= ui_id_combo_cai("##obj", object, object_ids_of_cai(ctx.mission), false, field_width_cai());
+  };
+  if (auto* s = std::get_if<mm::marker_single>(&e.kind))
+  {
+    lmbda_object(s->object);
+    ch |= ui_center_ref_cai("##at", s->at, ctx, true, true);
+    ui_label_cai("above ground");
+    ch |= ui_length_field_cai("##agl", s->above_ground_ft, length_unit::ft, ctx.units, 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+  }
+  else if (auto* r = std::get_if<mm::marker_ring>(&e.kind))
+  {
+    lmbda_object(r->object);
+    ch |= ui_opt_center_ref_cai("##center", r->center, ctx, true);
+    ui_label_cai("radius");
+    ch |= ui_length_field_cai("##rad", r->radius_m, length_unit::m, ctx.units, 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+    ui_label_cai("count", "How many markers in the ring (4 to 72).");
+    ch |= ui_int_cai("##count", r->count, mm::k_marker_ring_count_low, mm::k_marker_ring_count_high, 110.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+    ui_label_cai("above ground");
+    ch |= ui_length_field_cai("##agl", r->above_ground_ft, length_unit::ft, ctx.units, 90.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+  }
+  if (ch)
+    doc.apply_cai("edit marker", [&](mm::mission& x) {
+      if (auto* p = marker_in_cai(x, leg_id, index))
+        *p = e;
+    });
+}
+
+void inspector_panel_cai::ui_instance_cai(const form_ctx& ctx)
+{
+  auto&       doc = m_session.doc_cai();
+  const auto& sel = doc.selected_cai();
+  const auto* src = instance_in_cai(ctx.mission, sel.leg, sel.id);
+  if (src == nullptr)
+    return;
+  ui_header_cai(sel.leg.empty() ? "Instance (whole mission)" : "Instance", src->id);
+  const std::string leg_id  = sel.leg;
+  const std::string inst_id = src->id;
+  std::string       new_id;
+  if (ui_id_field_cai(inst_id, "id", [&](mm::mission& x, const std::string& n) {
+        new_id = n;
+        return ops::rename_instance_cai(x, leg_id, inst_id, n);
+      }))
+  {
+    doc.select_cai({ item_kind::instance, leg_id, new_id, 0 });
+    return;
+  }
+
+  auto e  = *src;
+  bool ch = false;
+  ui_label_cai("3D object");
+  ch |= ui_id_combo_cai("##obj", e.object, object_ids_of_cai(ctx.mission), false, field_width_cai());
+  ch |= ui_center_ref_cai("##at", e.at, ctx, !leg_id.empty(), true);
+  ui_label_cai("heading");
+  ch |= ui_heading_cai("##hdg", e.heading_deg, ctx);
+  ImGui::SameLine();
+  const char* froms[] = { "from north", "from the plane's heading" };
+  int         from    = e.heading_from.value_or(mm::bearing_ref::north) == mm::bearing_ref::north ? 0 : 1;
+  ImGui::SetNextItemWidth(170.0f * ImGui::GetFontSize() / theme::k_body_font_size);
+  if (ImGui::Combo("##hfrom", &from, froms, 2))
+  {
+    e.heading_from = from == 0 ? std::nullopt : std::optional<mm::bearing_ref>(mm::bearing_ref::plane_heading);
+    ch             = true;
+  }
+  const float w = 80.0f * ImGui::GetFontSize() / theme::k_body_font_size;
+  ui_label_cai("pitch, roll");
+  ch |= ui_number_field_cai("##pitch", e.pitch_deg, "", w);
+  ImGui::SameLine();
+  ch |= ui_number_field_cai("##roll", e.roll_deg, "deg", w);
+  ui_label_cai("above ground");
+  ch |= ui_length_field_cai("##agl", e.above_ground_ft, length_unit::ft, ctx.units, w);
+  if (ch)
+    doc.apply_cai("edit instance " + inst_id, [&](mm::mission& x) {
+      if (auto* p = instance_in_cai(x, leg_id, inst_id))
+        *p = e;
+    });
+}
+
+void inspector_panel_cai::ui_trigger_cai(const form_ctx& ctx)
+{
+  auto&       doc = m_session.doc_cai();
+  const auto& sel = doc.selected_cai();
+  const auto* src = by_id_cai(ctx.mission.triggers, sel.id);
+  if (src == nullptr)
+    return;
+  ui_header_cai("Trigger", src->id);
+  const std::string trig_id = src->id;
+  std::string       new_id;
+  if (ui_id_field_cai(trig_id, "id", [&](mm::mission& x, const std::string& n) {
+        new_id = n;
+        return ops::rename_trigger_cai(x, trig_id, n);
+      }))
+  {
+    doc.select_cai({ item_kind::trigger, "", new_id, 0 });
+    return;
+  }
+
+  auto e  = *src;
+  bool ch = false;
+  ui_label_cai("who");
+  ch |= ui_subject_cai("##subj", e.when.subject);
+  ui_label_cai("on ground");
+  ch |= ui_on_ground_cai(e.when.on_ground);
+  bool repeat = e.repeat.value_or(false);
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width_cai());
+  if (ImGui::Checkbox("repeat", &repeat))
+  {
+    e.repeat = repeat ? std::optional<bool>(true) : std::nullopt;
+    ch       = true;
+  }
+  ImGui::SameLine();
+  ui_help_marker_cai("Off: fires once. On: fires again each time the plane enters the area.");
+
+  ui_label_cai("active in legs", "None checked = active in every leg.");
+  ImGui::BeginGroup();
+  for (const auto& l : leg_ids_of_cai(ctx.mission))
+  {
+    bool on = std::find(e.active_in_legs.begin(), e.active_in_legs.end(), l) != e.active_in_legs.end();
+    if (ImGui::Checkbox(l.c_str(), &on))
+    {
+      if (on)
+        e.active_in_legs.push_back(l);
+      else
+        e.active_in_legs.erase(std::remove(e.active_in_legs.begin(), e.active_in_legs.end(), l), e.active_in_legs.end());
+      ch = true;
+    }
+  }
+  ImGui::EndGroup();
+
+  ui_section_title_cai("Area");
+  ch |= ui_area_cai("##area", e.when.where, ctx);
+  ui_section_title_cai("Actions");
+  ch |= ui_actions_cai("##acts", e.actions, ctx);
+
+  if (ch)
+    doc.apply_cai("edit trigger " + trig_id, [&](mm::mission& x) {
+      if (auto* p = by_id_cai(x.triggers, trig_id))
+        *p = e;
+    });
+}
+
+void inspector_panel_cai::ui_message_cai(const form_ctx& ctx)
+{
+  auto&       doc = m_session.doc_cai();
+  const auto& sel = doc.selected_cai();
+  const auto* src = by_id_cai(ctx.mission.messages, sel.id);
+  if (src == nullptr)
+    return;
+  ui_header_cai("Message", src->id);
+  const std::string msg_id = src->id;
+  std::string       new_id;
+  if (ui_id_field_cai(msg_id, "id", [&](mm::mission& x, const std::string& n) {
+        new_id = n;
+        return ops::rename_message_cai(x, msg_id, n);
+      }))
+  {
+    doc.select_cai({ item_kind::message, "", new_id, 0 });
+    return;
+  }
+
+  auto e  = *src;
+  bool ch = false;
+  ch |= ui_text_block_cai("##text", e.text);
+  ui_label_cai("sound", "A file in the mission's sound/ folder (.wav, .mp3 or .ogg).");
+  ch |= ui_opt_text_cai("##snd", e.sound, field_width_cai() * 1.5f);
+  ui_label_cai("label", "Who speaks, shown before the text (for example \"Tower\").");
+  ch |= ui_opt_text_cai("##lbl", e.label, field_width_cai());
+  ui_label_cai("label color", "A color name or #rrggbb.");
+  ch |= ui_opt_text_cai("##lc", e.label_color, field_width_cai());
+  ui_section_title_cai("When the message ends");
+  ch |= ui_actions_cai("##end", e.on_end, ctx);
+  if (ch)
+    doc.apply_cai("edit message " + msg_id, [&](mm::mission& x) {
+      if (auto* p = by_id_cai(x.messages, msg_id))
+        *p = e;
+    });
+}
+
+void inspector_panel_cai::ui_object_cai(const form_ctx& ctx)
+{
+  auto&       doc = m_session.doc_cai();
+  const auto& sel = doc.selected_cai();
+  const auto* src = by_id_cai(ctx.mission.objects, sel.id);
+  if (src == nullptr)
+    return;
+  ui_header_cai("3D object", src->id);
+  const std::string obj_id = src->id;
+  std::string       new_id;
+  if (ui_id_field_cai(obj_id, "id", [&](mm::mission& x, const std::string& n) {
+        new_id = n;
+        return ops::rename_object_cai(x, obj_id, n);
+      }))
+  {
+    doc.select_cai({ item_kind::object, "", new_id, 0 });
+    return;
+  }
+  auto e = *src;
+  ui_label_cai("file", "A library path (lib/...) is looked up first,\nthen a file in the mission's obj/ folder.\n"
+                       "../ and full paths work too (a full path gives a warning).");
+  if (ui_text_field_cai("##file", e.file, -1.0f))
+    doc.apply_cai("edit 3D object " + obj_id, [&](mm::mission& x) {
+      if (auto* p = by_id_cai(x.objects, obj_id))
+        *p = e;
+    });
+}
+
+void inspector_panel_cai::ui_end_mission_cai(const form_ctx& ctx)
+{
+  ui_header_cai("End screens", "");
+  auto e  = ctx.mission.end_mission.value_or(mm::end_mission_info{});
+  bool ch = false;
+  ch |= ui_end_screen_cai("Success screen", e.success);
+  ch |= ui_end_screen_cai("Fail screen", e.fail);
+  if (ch)
+    m_session.doc_cai().apply_cai("edit end screens", [&](mm::mission& x) {
+      const bool empty = !e.success && !e.fail && e.comments.empty();
+      x.end_mission    = empty ? std::nullopt : std::optional<mm::end_mission_info>(e);
+    });
+}
+
+} // namespace mx::ui

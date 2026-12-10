@@ -17,6 +17,7 @@
 #include "core/designer/document.hpp"
 #include "core/designer/edit_ops.hpp"
 #include "core/designer/mission_list.hpp"
+#include "core/designer/rename_ops.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/sim/fake/fake_sim.hpp"
 
@@ -137,4 +138,54 @@ TEST_CASE("mission_list: folders and flat files")
       ++good;
   }
   CHECK(good == 2);
+}
+
+TEST_CASE("rename_ops: references follow the new id")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_virtual_paths.insert("lib/g10/forests/autogen_tree_any.for");
+  auto loaded = mx::mission::io::load_mission_cai(fs::path(MX_SOURCE_DIR) / "examples" / "rescue_hidden_leg.json", ops_checker_cai(), &sim);
+  REQUIRE(loaded.parsed);
+  auto& m = loaded.data;
+
+  CHECK(ops::is_valid_id_cai("leg_2"));
+  CHECK_FALSE(ops::is_valid_id_cai("Leg 2"));
+  CHECK_FALSE(ops::is_valid_id_cai(""));
+
+  // leg: reveal_leg / start_leg actions follow
+  CHECK(ops::rename_leg_cai(m, "hospital", "to_hospital"));
+  int leg_refs = 0;
+  ops::for_each_action_cai(m, [&](mm::action& a) {
+    if (auto* s = std::get_if<mm::action_start_leg>(&a.kind))
+      leg_refs += s->leg == "to_hospital" ? 1 : 0;
+    if (auto* r = std::get_if<mm::action_reveal_leg>(&a.kind))
+      leg_refs += r->leg == "to_hospital" ? 1 : 0;
+  });
+  CHECK(leg_refs == 2);
+  CHECK_FALSE(ops::rename_leg_cai(m, "to_hospital", "accident_site"));   // used
+  CHECK_FALSE(ops::rename_leg_cai(m, "nope", "x"));
+
+  // task: depends_on follows
+  CHECK(ops::rename_task_cai(m, "accident_site", "reach_site", "at_site"));
+  for (const auto& t : m.flight_plan.legs.front().tasks)
+    for (const auto& d : t.depends_on)
+      CHECK(d != "reach_site");
+
+  // message and object
+  CHECK(ops::rename_message_cai(m, "casualty_found", "found"));
+  CHECK(ops::rename_object_cai(m, "tent", "big_tent"));
+  int tents = 0;
+  for (const auto& l : m.flight_plan.legs)
+    for (const auto& in : l.instances)
+      tents += in.object == "big_tent" ? 1 : 0;
+  CHECK(tents >= 1);
+
+  // the renamed mission saves and loads with no new errors
+  const auto dir = ops_temp_cai("rename");
+  REQUIRE_FALSE(mx::mission::io::save_mission_cai(m, dir / "mission.json").has_errors());
+  const auto back = mx::mission::io::load_mission_cai(dir / "mission.json", ops_checker_cai(), &sim);
+  for (const auto& r : back.report.results)
+    if (r.level == mx::mission::io::severity::error)
+      MESSAGE(r.path << "  " << r.text);
+  CHECK_FALSE(back.report.has_errors());
 }

@@ -190,10 +190,10 @@ bool item_exists_cai(const mx::mission::mission& m, const item_ref& item)
     case item_kind::start:
     case item_kind::variables:
     case item_kind::gps:
+    case item_kind::briefer:       // optional sections: the inspector offers to add them
+    case item_kind::scoring:
+    case item_kind::end_mission:
       return true;
-    case item_kind::briefer:     return m.briefer.has_value();
-    case item_kind::scoring:     return m.scoring.has_value();
-    case item_kind::end_mission: return m.end_mission.has_value();
     case item_kind::leg:         return find_leg_cai(m, item.leg) != nullptr;
     case item_kind::task:
     {

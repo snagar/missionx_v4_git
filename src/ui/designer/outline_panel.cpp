@@ -181,6 +181,9 @@ void outline_panel_cai::ui_tree_cai(float height)
   lmbda_single("Mission info", item_kind::mission_info);
   lmbda_single("Start", item_kind::start);
   lmbda_single("Briefer", item_kind::briefer);
+  lmbda_single("Variables", item_kind::variables);
+  lmbda_single("Scoring", item_kind::scoring);
+  lmbda_single("GPS options", item_kind::gps);
 
   // step 2: the sections
   ImGui::Separator();
