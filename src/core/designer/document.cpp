@@ -73,7 +73,6 @@ void document_cai::new_mission_cai(const mx::sim::plane_state& plane, const std:
   // step 2: one leg at the same place, with one landing task, so the mission is valid
   mm::leg l;
   l.id         = "leg_1";
-  l.title      = "Leg 1";
 
   mm::task t;
   t.id = "land";

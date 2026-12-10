@@ -190,7 +190,7 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
   for (const auto& t : l->tasks)
   {
     const auto* lh = std::get_if<mm::task_land_hover>(&t.kind);
-    if (lh == nullptr || !lh->markers.value_or(false))
+    if (lh == nullptr)   // land / hover markers are always shown (FIXES D39)
       continue;
     const auto& objects = m_runner.mission_cai().objects;
     std::string object  = mm::k_default_marker_object;

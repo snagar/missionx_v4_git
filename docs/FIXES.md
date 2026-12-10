@@ -123,6 +123,49 @@ Done in build 14 (`missionx_20261210_build11_full_fix3.zip`): D28-D35.
 - [x] **D35. Top items order** (two columns, by row): Mission info, Start / Briefer,
   Variables / GPS options, Scoring.
 
+### Build 14 test, 2026-12-10 (done in build 15)
+
+- [x] **D36. Hints instead of default values.** Optional fields stay empty (left out of the
+  file) and show a grey hint (`InputTextWithHint`). Real defaults only where needed: ids,
+  positions captured from the plane, circle radius 50 m, ring 100 m x 12, a ticked offset
+  (50 m, 0 deg), a new message's text. New mission: no "Leg 1" title.
+- [x] **D37. Suggested leg title**: a fill-in button (magic wand) next to an empty leg title
+  ("Leg <n>"); opt-in setting "Suggest a title" for new legs.
+- [x] **D38. "Scenery Instances"** (leg and whole mission), cube icon; markers get a flag icon;
+  help marks / Inspector lines explain marker (pilot guide, can be hidden) vs scenery.
+- [x] **D39. land_hover markers always on**: the "markers" key is gone (schema, model,
+  Inspector); the plugin always places a center marker + a ring at the landing radius
+  (object "marker", else the first object; later the default random mission pack).
+- [x] **D40. A marker at the leg target**: Inspector button "Add a marker at the target"
+  (only for a location target task, never twice, needs a 3D object); opt-in setting "Add a
+  marker at the target" for new legs / a newly picked target task, once per leg.
+- [x] **D41. "Custom success rule"** (was "Own success rule").
+- [x] **D42. Top buttons: the selected one keeps its text in place** (blue fill, darker border).
+- [x] **D43. The version** in the test app's window title and under the outline.
+- [x] **D44. Leg row buttons overlapped the title**: the text stops before the buttons ("...").
+- [x] **D45. Problems**: the message first (wrapped), the path in grey under it; click selects.
+- [x] **D46. Task rows**: a type icon + the id, a "target" chip on the leg's target task.
+- [x] **D47. Inspector**: the leg header shows its title; check boxes line up with the fields.
+- [x] **D48. Inspector**: room after the last row (no row hidden behind the positions bar).
+- [x] **D49. Problem count badges** have their icons (✖ ⚠ ○).
+
+Done in build 15 (`missionx_20261210_build11_full_fix4.zip`): D36-D49.
+
+### Build 15 test, 2026-12-10 (done in build 16)
+
+- [x] **D50. One height control for placed objects** (scenery instances, single markers):
+  "relative to the ground" (default) with "above ground" (empty / 0 = on the ground), or,
+  for a point position only, "above sea level". The position's own "on the ground" check
+  box is not shown for placed objects (no more two controls for one thing).
+- [x] **D51. Message form order**: id, label, label color, text, sound, actions.
+- [x] **D52. Empty optional items have no icon** (Variables, GPS options, Scoring, End
+  screens); with content: ✔ / ⚠ / ✖.
+- [x] **D53. Collapse all / expand all** buttons next to the search box.
+- [x] **D54. Hint text is light grey** (never looks like a value).
+
+Done in build 16 (`missionx_20261210_build11_full_fix5.zip`): D50-D54. Not compiled or
+tested here (tests only with approval).
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO

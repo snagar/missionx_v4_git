@@ -1013,10 +1013,6 @@
             }
           },
           "additionalProperties": false
-        },
-        "markers": {
-          "type": "boolean",
-          "description": "Add a ring at the landing radius and a center marker."
         }
       },
       "required": [

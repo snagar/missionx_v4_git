@@ -109,8 +109,7 @@
             "land": {
               "radius_m": 500,
               "hold_sec": 5
-            },
-            "markers": true
+            }
           },
           {
             "id": "reach_casualty_a",

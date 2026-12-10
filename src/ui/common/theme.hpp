@@ -44,6 +44,7 @@ inline const ImVec4 k_button_off     = {0.560f, 0.580f, 0.650f, 1.0f};
 inline const ImVec4 k_changed       = {0.851f, 0.451f, 0.051f, 1.0f};   // unsaved / next: backgrounds
 inline const ImVec4 k_changed_text   = {0.702f, 0.361f, 0.000f, 1.0f};
 inline const ImVec4 k_saved         = {0.180f, 0.620f, 0.267f, 1.0f};   // saved / done: backgrounds
+inline const ImVec4 k_hint_text     = {0.580f, 0.590f, 0.640f, 1.0f};   // grey hint text in empty fields
 inline const ImVec4 k_chosen        = {0.600f, 0.830f, 0.620f, 1.0f};   // the chosen entry in a list / drop-down (FIXES D28)
 inline const ImVec4 k_saved_text     = {0.118f, 0.478f, 0.200f, 1.0f};
 inline const ImVec4 k_error         = {0.780f, 0.180f, 0.180f, 1.0f};

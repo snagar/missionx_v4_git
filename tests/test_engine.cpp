@@ -350,7 +350,6 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   mm::task lh;
   lh.id = "land";
   mm::task_land_hover lhk;
-  lhk.markers = true;
   lh.kind     = lhk;
   push_task_cai(leg2, lh);
   m.flight_plan.legs = { leg1, leg2 };

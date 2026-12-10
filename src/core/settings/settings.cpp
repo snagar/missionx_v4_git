@@ -23,7 +23,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers",
                                      "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
@@ -104,6 +104,8 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
       for (const auto& item : it->items())
         if (item.value().is_boolean())
           outline_sections[item.key()] = item.value().get<bool>();
+    read_if_cai(root, "designer_suggest_names", designer_suggest_names);
+    read_if_cai(root, "designer_auto_markers", designer_auto_markers);
     read_if_cai(root, "sound_backend", sound_backend);
     read_if_cai(root, "sound_on_com", sound_on_com);
     read_if_cai(root, "sound_volume", sound_volume);
@@ -175,6 +177,8 @@ bool settings_data::save_cai(std::string& error) const
     root["log_to_xplane"] = log_to_xplane;
     root["text_size"]     = text_size;
     root["outline_sections"] = outline_sections;
+    root["designer_suggest_names"] = designer_suggest_names;
+    root["designer_auto_markers"]  = designer_auto_markers;
     root["sound_backend"] = sound_backend;
     root["sound_on_com"]  = sound_on_com;
     root["sound_volume"]  = sound_volume;

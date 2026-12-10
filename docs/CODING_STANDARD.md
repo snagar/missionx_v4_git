@@ -347,6 +347,8 @@ int retry_count{ 3 }; // (4.0.2)
 - References use ids, never JSON paths: a JSON path silently points elsewhere when items are reordered.
 - A mission-level instance needs a position; `"at": "target"` only works inside a leg.
 - **The leg target is a task (build 14, FIXES D30):** `"target": { "task": "<id>", "name": ..., "icao": ... }`, no lat / lon. The leg's position = that task's position (a location task: its area's center; `land_hover`: its `at`). A task's area must have its own `center` (it cannot use the leg's target: that would point at itself); `land_hover` has a required `at`. "Own target" (markers, instances, a trigger circle without a center) = the target task's position. A leg without a target task is allowed (for example, tasks from a script): no GPS waypoint, an "info" note, and an error for anything that uses its own target or `{"leg_target"}` to it. Deleting the target task makes the next task the target; renaming it follows.
+- **land_hover markers** (build 15): always placed by the plugin (center + a ring at the landing radius); there is no "markers" key.
+- **Designer fields** (build 15): optional values stay empty with a grey hint; never write a default value the designer did not choose.
 - **Check levels:** error (blocks), warning, and **info** (build 14, FIXES D33): something is not filled in yet (no title, no start position, no briefer text, a message without text, a leg without a target task). Info never blocks and is not shown to the pilot.
 
 ### Flow actions (build 13)

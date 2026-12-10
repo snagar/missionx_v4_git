@@ -27,6 +27,7 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 
+#include "core/info.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/settings/settings.hpp"
 #include "core/util/utf8_path.hpp"
@@ -131,7 +132,9 @@ int main(int argc, char** argv)
 #ifdef __APPLE__
   glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
-  GLFWwindow* window = glfwCreateWindow(1280, 720, "Mission-X test app", nullptr, nullptr);
+  // the version in the title: you see at once which build runs (FIXES D43)
+  const std::string window_title = "Mission-X test app  -  " + mx::info::version_text_cai();
+  GLFWwindow*       window       = glfwCreateWindow(1280, 720, window_title.c_str(), nullptr, nullptr);
   if (window == nullptr)
   {
     std::fprintf(stderr, "test app: cannot create the window\n");

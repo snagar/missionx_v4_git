@@ -32,6 +32,7 @@
 // =====================================================================================
 
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -126,6 +127,13 @@ public:
   // Flies the mission being edited (a copy; no need to save first). False when it has errors.
   bool test_fly_cai();
 
+  // Opt-in helpers (settings designer_suggest_names / designer_auto_markers), called inside
+  // an apply_cai() lambda: a new leg gets "Leg <n>" and one marker at its target; a leg
+  // whose target task changed gets the marker. A leg gets an auto marker once only.
+  static std::string suggested_leg_title_cai(const mx::mission::mission& m, const std::string& leg_id);
+  void               after_new_leg_cai(mx::mission::mission& m, const std::string& leg_id);
+  void               after_target_change_cai(mx::mission::mission& m, const std::string& leg_id);
+
   // Sets the status line (shown for 5 seconds; errors in red).
   void set_status_cai(std::string text, bool is_error);
 
@@ -146,6 +154,7 @@ private:
   }
 
   const window_list_cai* m_windows{ nullptr };
+  std::set<std::string>  m_auto_marked;   // legs that got their auto marker (never again)
 
   // What waits behind the "Unsaved changes" popup.
   enum class pending_action { none, open, new_mission };

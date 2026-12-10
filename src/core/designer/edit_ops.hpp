@@ -71,6 +71,14 @@ bool move_task_cai(mx::mission::mission& m, const std::string& leg_id, const std
 bool add_marker_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& object_id);
 
 // Deletes the marker at "index" in a leg.
+// Why the leg cannot get a marker at its target ("" = it can): it needs a target task that
+// is a location task, no marker at its target yet, and a 3D object (FIXES D40: never twice).
+std::string target_marker_problem_cai(const mx::mission::mission& m, const std::string& leg_id);
+
+// Adds one marker at the leg's target (object "marker", else the first object). False when
+// target_marker_problem_cai() gives a reason.
+bool add_target_marker_cai(mx::mission::mission& m, const std::string& leg_id);
+
 bool delete_marker_cai(mx::mission::mission& m, const std::string& leg_id, std::size_t index);
 
 // Adds an instance. In a leg ("leg_id" set) it stands at the leg target; at the mission

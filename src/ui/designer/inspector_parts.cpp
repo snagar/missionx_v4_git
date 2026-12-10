@@ -232,10 +232,10 @@ void ui_label_cai(const char* text, const char* help)
 
 // ---- simple fields ---------------------------------------------------------------------
 
-bool ui_opt_text_cai(const char* id, std::optional<std::string>& value, float width)
+bool ui_opt_text_cai(const char* id, std::optional<std::string>& value, float width, const char* hint)
 {
   std::string v = value.value_or("");
-  if (!ui_text_field_cai(id, v, width))
+  if (!ui_text_field_cai(id, v, width, hint))
     return false;
   value = v.empty() ? std::nullopt : std::optional<std::string>(v);
   return true;
@@ -324,6 +324,7 @@ bool ui_opt_text_block_cai(const char* id, const char* label, std::optional<mm::
   ImGui::PushID(id);
   bool use     = value.has_value();
   bool changed = false;
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width_cai());   // check boxes line up with the fields (FIXES D47)
   if (ImGui::Checkbox(label, &use))
   {
     if (use)
@@ -391,7 +392,7 @@ bool ui_lat_lon_cai(const char* id, double& lat, double& lon, std::optional<doub
   return changed;
 }
 
-bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ctx, bool allow_own_target, bool allow_plane)
+bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ctx, bool allow_own_target, bool allow_plane, bool with_elevation)
 {
   ImGui::PushID(id);
   bool changed = false;
@@ -471,7 +472,7 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
   switch (mode)
   {
     case at_point:
-      changed |= ui_lat_lon_cai("##pt", value.at->lat, value.at->lon, &value.at->elev_ft, ctx);
+      changed |= ui_lat_lon_cai("##pt", value.at->lat, value.at->lon, with_elevation ? &value.at->elev_ft : nullptr, ctx);
       break;
     case at_leg_target:
       ui_label_cai("leg");
@@ -523,7 +524,7 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
     {
       auto& o = *value.offset;
       ui_label_cai("bearing");
-      changed |= ui_number_field_cai("##brg", o.bearing_deg, "deg", 80.0f * scale_cai());
+      changed |= ui_number_field_cai("##brg", o.bearing_deg, "deg", 80.0f * scale_cai(), "0 (north)");
       ImGui::SameLine();
       const char* froms[] = { "from north", "from the plane's heading" };
       int         from    = o.bearing_from.value_or(mm::bearing_ref::north) == mm::bearing_ref::north ? 0 : 1;
@@ -534,10 +535,56 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
         changed        = true;
       }
       ui_label_cai("distance");
-      changed |= ui_length_field_cai("##dist", o.distance_m, length_unit::m, ctx.units, 100.0f * scale_cai());
+      changed |= ui_length_field_cai("##dist", o.distance_m, length_unit::m, ctx.units, 100.0f * scale_cai(), "0 m");
       ui_label_cai("plus wing span");
-      changed |= ui_number_field_cai("##ws", o.plus_wing_span, "x", 80.0f * scale_cai());
+      changed |= ui_number_field_cai("##ws", o.plus_wing_span, "x", 80.0f * scale_cai(), "0 (none)");
     }
+  }
+  ImGui::PopID();
+  return changed;
+}
+
+// The height of a placed object (FIXES D50): "relative to the ground" (default) with the
+// height above ground (empty / 0 = on the ground), or - for a point only - the height
+// above sea level (the point's elev_ft).
+bool ui_object_height_cai(const char* id, mm::center_ref& at, std::optional<double>& above_ground_ft, const form_ctx& ctx)
+{
+  ImGui::PushID(id);
+  bool        changed  = false;
+  const float w        = 100.0f * scale_cai();
+  const bool  is_point = at.at.has_value();
+  bool        relative = !(is_point && at.at->elev_ft);
+
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width_cai());
+  if (!is_point)
+    ImGui::BeginDisabled();
+  if (ImGui::Checkbox("relative to the ground", &relative))
+  {
+    if (relative)
+      at.at->elev_ft.reset();
+    else
+    {
+      at.at->elev_ft = std::round(ctx.sim.plane_cai().elev_m * k_ft_per_m);   // start from the plane's height
+      above_ground_ft.reset();
+    }
+    changed = true;
+  }
+  if (!is_point)
+    ImGui::EndDisabled();
+  ImGui::SameLine();
+  ui_help_marker_cai(is_point ? "Ticked: the height above the ground under the object (empty or 0 = on the ground).\n"
+                                "Unticked: a height above sea level (0 = sea level)."
+                              : "The height above the ground under the object (empty or 0 = on the ground).\n"
+                                "A height above sea level needs a point position.");
+  if (relative)
+  {
+    ui_label_cai("above ground");
+    changed |= ui_length_field_cai("##agl", above_ground_ft, length_unit::ft, ctx.units, w, "0 = on the ground");
+  }
+  else
+  {
+    ui_label_cai("above sea level");
+    changed |= ui_length_field_cai("##msl", at.at->elev_ft, length_unit::ft, ctx.units, w, "0 = sea level");
   }
   ImGui::PopID();
   return changed;
@@ -639,9 +686,9 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allo
     const bool in_nm = c->radius_nm.has_value();
     ui_label_cai("radius");
     if (in_nm)
-      changed |= ui_length_field_cai("##rnm", c->radius_nm, length_unit::nm, ctx.units, 100.0f * scale_cai());
+      changed |= ui_length_field_cai("##rnm", c->radius_nm, length_unit::nm, ctx.units, 100.0f * scale_cai(), "radius");
     else
-      changed |= ui_length_field_cai("##rm", c->radius_m, length_unit::m, ctx.units, 100.0f * scale_cai());
+      changed |= ui_length_field_cai("##rm", c->radius_m, length_unit::m, ctx.units, 100.0f * scale_cai(), "50");
     ImGui::SameLine();
     bool nm = in_nm;
     if (ImGui::Checkbox("in nm", &nm))
@@ -878,7 +925,8 @@ bool ui_success_cai(const char* id, std::optional<mm::success_expr>& value, cons
   for (const auto& t : leg.tasks)
     tasks.push_back(t.id);
 
-  if (ImGui::Checkbox("Own success rule", &custom))
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width_cai());   // the field column
+  if (ImGui::Checkbox("Custom success rule", &custom))
   {
     if (custom)
     {
@@ -955,7 +1003,7 @@ bool ui_value_cai(const char* id, mm::value& value)
       changed |= ui_required_number_cai("##d", value.d, nullptr, w);
       break;
     case mm::value::kind::text:
-      changed |= ui_text_field_cai("##s", value.s, w * 1.5f);
+      changed |= ui_text_field_cai("##s", value.s, w * 1.5f, "text");
       break;
   }
   ImGui::PopID();

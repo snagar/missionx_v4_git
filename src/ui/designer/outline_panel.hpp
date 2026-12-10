@@ -78,6 +78,7 @@ private:
   std::string              m_filter;
   mx::designer::item_ref   m_seen_selection;          // the selection in the last frame
   bool                     m_scroll_pending{ false }; // selection changed: scroll its row into view
+  int                      m_fold{ 0 };               // collapse all (-1) / expand all (+1) on the next frame
 };
 
 } // namespace mx::ui

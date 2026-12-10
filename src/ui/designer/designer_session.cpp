@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "ui/designer/designer_session.hpp"
+#include "core/designer/edit_ops.hpp"
 
 #include <chrono>
 
@@ -107,9 +108,44 @@ void designer_session_cai::open_last_cai()
 void designer_session_cai::new_mission_cai(const std::string& id, const std::string& title)
 {
   m_doc.new_mission_cai(m_sim.plane_cai(), id, title);
+  m_auto_marked.clear();
+  if (m_settings.designer_suggest_names || m_settings.designer_auto_markers)
+    m_doc.apply_cai("new leg setup", [&](mx::mission::mission& m) {
+      if (!m.flight_plan.legs.empty())
+        after_new_leg_cai(m, m.flight_plan.legs.front().id);
+    });
   m_opened_last = true;
   set_status_cai("New mission at the plane's position", false);
   LOG_INFO("designer: new mission '{}'", id);
+}
+
+// "Leg <n>" for the leg's place in the flight plan.
+std::string designer_session_cai::suggested_leg_title_cai(const mx::mission::mission& m, const std::string& leg_id)
+{
+  const auto& legs = m.flight_plan.legs;
+  for (std::size_t i = 0; i < legs.size(); ++i)
+    if (legs[i].id == leg_id)
+      return "Leg " + std::to_string(i + 1);
+  return "Leg";
+}
+
+// The Designer's opt-in helpers for a new leg (settings). See designer_session.hpp.
+void designer_session_cai::after_new_leg_cai(mx::mission::mission& m, const std::string& leg_id)
+{
+  if (m_settings.designer_suggest_names)
+    for (auto& l : m.flight_plan.legs)
+      if (l.id == leg_id && !l.title)
+        l.title = suggested_leg_title_cai(m, leg_id);
+  after_target_change_cai(m, leg_id);
+}
+
+// The auto marker: once per leg, never again after the designer deleted it (FIXES D40).
+void designer_session_cai::after_target_change_cai(mx::mission::mission& m, const std::string& leg_id)
+{
+  if (!m_settings.designer_auto_markers || m_auto_marked.count(leg_id) != 0)
+    return;
+  if (mx::designer::ops::add_target_marker_cai(m, leg_id))
+    m_auto_marked.insert(leg_id);
 }
 
 // Saves to the current file.

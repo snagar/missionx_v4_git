@@ -620,7 +620,6 @@ std::optional<task> read_task_cai(const json& j, const std::string& path, load_r
       lh.hover = read_hover_cai(*it, child_path_cai(path, "hover"), rep);
     if (auto it = j.find("land"); it != j.end())
       lh.land = read_land_cai(*it, child_path_cai(path, "land"), rep);
-    lh.markers = opt_bool_cai(j, "markers", path, rep);
     t.kind     = std::move(lh);
   }
   else

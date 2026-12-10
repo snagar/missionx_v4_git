@@ -295,3 +295,20 @@ TEST_CASE("checks: the leg target is a task (D30) and info notes (D33)")
   CHECK(lmbda_has(mx::mission::io::severity::info, "no title"));
   CHECK(doc.report_cai().info_count() >= 1);
 }
+
+TEST_CASE("edit_ops: a marker at the leg target, never twice (D40)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "mk", "Markers");
+  doc.apply_cai("t", [&](mm::mission& m) {
+    const std::string leg = m.flight_plan.legs.front().id;
+    CHECK(ops::target_marker_problem_cai(m, leg) == "add a 3D object first");
+    m.objects.push_back({ "box", "lib/box.obj", {} });
+    m.objects.push_back({ "marker", "lib/marker.obj", {} });
+    CHECK(ops::add_target_marker_cai(m, leg));
+    CHECK(std::get<mm::marker_single>(m.flight_plan.legs.front().markers.front().kind).object == "marker");
+    CHECK_FALSE(ops::add_target_marker_cai(m, leg));   // already one at the target
+    CHECK(m.flight_plan.legs.front().markers.size() == 1);
+  });
+}

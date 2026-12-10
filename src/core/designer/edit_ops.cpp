@@ -203,6 +203,42 @@ bool add_marker_cai(mm::mission& m, const std::string& leg_id, const std::string
   return true;
 }
 
+// Can the leg get a marker at its target? See edit_ops.hpp.
+std::string target_marker_problem_cai(const mm::mission& m, const std::string& leg_id)
+{
+  const mm::leg* l = nullptr;
+  for (const auto& x : m.flight_plan.legs)
+    if (x.id == leg_id)
+      l = &x;
+  if (l == nullptr)
+    return "unknown leg";
+  if (!l->target.has_task())
+    return "the leg has no target task";
+  bool location = false;
+  for (const auto& t : l->tasks)
+    if (t.id == l->target.task)
+      location = std::holds_alternative<mm::task_location>(t.kind);
+  if (!location)
+    return "the target task is not a location task (land / hover tasks get their markers automatically)";
+  for (const auto& mk : l->markers)
+    if (const auto* s = std::get_if<mm::marker_single>(&mk.kind); s != nullptr && s->at.is_own_target())
+      return "the leg already has a marker at its target";
+  if (m.objects.empty())
+    return "add a 3D object first";
+  return {};
+}
+
+bool add_target_marker_cai(mm::mission& m, const std::string& leg_id)
+{
+  if (!target_marker_problem_cai(m, leg_id).empty())
+    return false;
+  std::string object = m.objects.front().id;
+  for (const auto& o : m.objects)
+    if (o.id == "marker")
+      object = o.id;
+  return add_marker_cai(m, leg_id, object);
+}
+
 // Deletes a marker.
 bool delete_marker_cai(mm::mission& m, const std::string& leg_id, std::size_t index)
 {

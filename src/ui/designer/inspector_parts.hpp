@@ -62,7 +62,7 @@ float field_width_cai();
 void ui_label_cai(const char* text, const char* help = nullptr);
 
 // An optional text: empty = left out.
-bool ui_opt_text_cai(const char* id, std::optional<std::string>& value, float width);
+bool ui_opt_text_cai(const char* id, std::optional<std::string>& value, float width, const char* hint = nullptr);
 
 // A required number (empty input keeps the old value).
 bool ui_required_number_cai(const char* id, double& value, const char* unit_label, float width);
@@ -81,7 +81,13 @@ bool ui_lat_lon_cai(const char* id, double& lat, double& lon, std::optional<doub
 
 // Where something is. "allow_own_target": the "own target" choice (empty center).
 // "allow_plane": the "plane" choice (instances and markers only).
-bool ui_center_ref_cai(const char* id, mx::mission::center_ref& value, const form_ctx& ctx, bool allow_own_target, bool allow_plane);
+// "with_elevation": a point shows its "on the ground" / height above sea level (not for
+// placed objects: they use ui_object_height_cai()).
+bool ui_center_ref_cai(const char* id, mx::mission::center_ref& value, const form_ctx& ctx, bool allow_own_target, bool allow_plane,
+                       bool with_elevation = true);
+
+// The height of a placed object: relative to the ground (default) or above sea level (points).
+bool ui_object_height_cai(const char* id, mx::mission::center_ref& at, std::optional<double>& above_ground_ft, const form_ctx& ctx);
 
 // An optional center: empty = the own target.
 bool ui_opt_center_ref_cai(const char* id, std::optional<mx::mission::center_ref>& value, const form_ctx& ctx, bool allow_plane);
