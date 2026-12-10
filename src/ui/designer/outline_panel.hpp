@@ -1,0 +1,65 @@
+#pragma once
+// =====================================================================================
+// ui/designer/outline_panel.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The Designer's outline window (UI_GUIDELINES 5.1): the mission as a tree, a search
+//   box, the problems list and the status strip. Selecting a row selects the item for
+//   the inspector; each row shows its worst problem (a leg also its tasks').
+//
+// Layout (top to bottom):
+//   toolbar   New, Open, Save, Save as, Undo, Redo
+//   search    filters the tree by id and title
+//   tree      Mission info, Start, Briefer, Flight plan (legs > tasks / markers /
+//             instances), Triggers, Messages, 3D objects, Instances, End screens
+//   problems  error / warning badges, a scrollable list (click = select, copy button)
+//   status    orange "Not saved yet" + Save / Discard, or green "Saved"
+//
+// Functions:
+//   ui_draw_cai() - draws everything above.
+// =====================================================================================
+
+#include <string>
+
+#include "ui/common/panel.hpp"
+#include "ui/designer/designer_session.hpp"
+
+namespace mx::ui
+{
+
+// outline_panel_cai
+// Role: the Designer's outline window (see the file comment).
+class outline_panel_cai : public panel_cai
+{
+public:
+  // "session" must live longer than the panel.
+  explicit outline_panel_cai(designer_session_cai& session) : m_session(session) {}
+
+  const char* id_cai() const override { return "designer_outline"; }
+  std::string title_cai() const override;
+  ImVec2      default_size_cai() const override { return ImVec2(380.0f, 680.0f); }
+  ImVec2      min_size_cai() const override { return ImVec2(300.0f, 340.0f); }
+
+  // Draws the outline.
+  void ui_draw_cai() override;
+
+private:
+  // The parts, top to bottom.
+  void ui_toolbar_cai();
+  void ui_tree_cai(float height);
+  void ui_problems_cai(float height);
+  void ui_status_cai();
+
+  // The tree's sections.
+  void ui_legs_cai();
+  void ui_triggers_cai();
+  void ui_messages_cai();
+  void ui_objects_cai();
+  void ui_mission_instances_cai();
+
+  designer_session_cai& m_session;
+  std::string           m_filter;
+};
+
+} // namespace mx::ui

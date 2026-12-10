@@ -18,6 +18,7 @@
 
 #include "ui/common/clipboard.hpp"
 #include "ui/common/links.hpp"
+#include "core/info.hpp"
 
 namespace mx::ui
 {
@@ -80,6 +81,13 @@ void theme::apply_base_style_cai(bool large_text)
     colors[ImGuiCol_TitleBg]           = k_button;
     colors[ImGuiCol_TitleBgActive]     = k_button;
     colors[ImGuiCol_TitleBgCollapsed]  = k_button;
+}
+
+// The running version and build in small grey text.
+void ui_version_line_cai()
+{
+    static const std::string text = mx::info::version_text_cai();
+    ImGui::TextColored(theme::k_text_dim, "%s", text.c_str());
 }
 
 // A tooltip with the help font size, wrapped.
@@ -526,6 +534,31 @@ void ui_popup_center_next_cai()
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetWindowWidth() * 0.6f, 0.0f),
                                         ImVec2(ImGui::GetWindowWidth() - 30.0f, ImGui::GetWindowHeight() - 30.0f));
+}
+
+// "Are you sure" popup.
+confirm_result ui_popup_confirm_cai(const char* id, const std::string& message, const char* yes_label,
+                                    const char* no_label, bool danger)
+{
+    confirm_result result = confirm_result::none;
+    ui_popup_center_next_cai();
+    if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::PushFont(nullptr, theme::help_font_size_cai());
+        ui_wrapped_text_cai(message);
+        ImGui::PopFont();
+        ImGui::Spacing();
+        if (ui_color_button_cai(yes_label, k_popup_button, danger ? theme::k_error : theme::k_button)) {
+            result = confirm_result::yes;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui_color_button_cai(no_label, k_popup_button, theme::k_button_off) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            result = confirm_result::no;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    return result;
 }
 
 // A message with a single Close button.

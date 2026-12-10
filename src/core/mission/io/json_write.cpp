@@ -477,7 +477,7 @@ json trigger_cai(const trigger& t)
   w.put_cai("when", ww.finish_cai(t.when.comments));
   put_list_cai(w, "active_in_legs", t.active_in_legs);
   put_opt_cai(w, "repeat", t.repeat);
-  put_actions_cai(w, "actions", t.actions);
+  w.put_cai("actions", list_cai(t.actions, action_cai));   // required by the schema, even when empty
   return w.finish_cai(t.comments);
 }
 

@@ -1,0 +1,125 @@
+#pragma once
+// =====================================================================================
+// ui/designer/designer_session.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   What the Designer windows share: the document being edited, the sim, the settings,
+//   the missions folder, and the actions that more than one window offers (new, open,
+//   save, save as, discard, reload). One session; the outline, the capture toolbar and
+//   (later) the inspector all use it.
+//
+// Functions:
+//   doc_cai()             - the document (mission, undo / redo, selection, checks).
+//   sim_cai(), settings_cai()
+//   missions_folder_cai() - the settings' folder, or <X-Plane>/Custom Scenery/missionx_v4.
+//   open_cai()            - opens a mission file (and puts it first in the recent list).
+//   open_last_cai()       - opens the last mission once, when the Designer is first shown.
+//   new_mission_cai()     - a new mission at the plane's position.
+//   save_cai()            - saves to the current file.
+//   save_as_cai()         - saves to <missions folder>/<folder name>/mission.json.
+//   discard_cai()         - goes back to the saved file (the caller asks first).
+//   status_cai()          - the last action's result, for the status strip (shown 5 s).
+//   ui_popups_cai()       - draws the Open, New and Save as popups when requested.
+//   request_open_cai(), request_new_cai(), request_save_as_cai(), request_discard_cai()
+//                         - ask for a popup; it opens in the next frame of the window
+//                           that calls ui_popups_cai().
+// =====================================================================================
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "core/designer/document.hpp"
+#include "core/designer/mission_list.hpp"
+#include "core/settings/settings.hpp"
+#include "core/sim/sim_interface.hpp"
+
+namespace mx::ui
+{
+
+// designer_session_cai
+// Role: what the Designer windows share (see the file comment).
+class designer_session_cai
+{
+public:
+  // All arguments must live longer than the session. "finder" may be nullptr.
+  // "default_missions_folder" is used when the settings name no folder.
+  designer_session_cai(mx::settings::settings_data& settings, const mx::sim::sim_interface_cai& sim,
+                       const mx::mission::io::schema_checker_cai& checker, const mx::mission::io::object_finder_cai* finder,
+                       std::filesystem::path default_missions_folder);
+
+  mx::designer::document_cai&             doc_cai() { return m_doc; }
+  const mx::sim::sim_interface_cai&       sim_cai() const { return m_sim; }
+  mx::settings::settings_data&            settings_cai() { return m_settings; }
+
+  // The missions folder: the settings' folder, or the default one.
+  std::filesystem::path missions_folder_cai() const;
+
+  // Opens a mission file. Returns false when it could not be read at all.
+  bool open_cai(const std::filesystem::path& file);
+
+  // Opens the last mission once (the first time the Designer is shown). When there is
+  // none, starts a new mission at the plane.
+  void open_last_cai();
+
+  // A new mission at the plane's position.
+  void new_mission_cai(const std::string& id, const std::string& title);
+
+  // Saves to the current file. A new mission opens the Save as popup instead.
+  void save_cai();
+
+  // Saves to <missions folder>/<folder_name>/mission.json.
+  bool save_as_cai(const std::string& folder_name);
+
+  // Goes back to the saved file (the caller asked the user first).
+  void discard_cai();
+
+  // The last action's result for the status strip ("" when there is none, or older than 5 s).
+  std::string status_cai() const;
+
+  // True when the last status is an error (shown in red).
+  bool status_is_error_cai() const { return m_status_error; }
+
+  // Ask for a popup; it opens in the next frame.
+  void request_open_cai() { m_want_open = true; }
+  void request_new_cai() { m_want_new = true; }
+  void request_save_as_cai() { m_want_save_as = true; }
+  void request_discard_cai() { m_want_discard = true; }
+
+  // Draws the Open, New, Save as and Discard popups (call once per frame, from one window).
+  void ui_popups_cai();
+
+private:
+  // Sets the status line.
+  void set_status_cai(std::string text, bool is_error);
+
+  // The popups.
+  void ui_open_popup_cai();
+  void ui_new_popup_cai();
+  void ui_save_as_popup_cai();
+  void ui_discard_popup_cai();
+
+  mx::settings::settings_data&              m_settings;
+  const mx::sim::sim_interface_cai&         m_sim;
+  mx::designer::document_cai                m_doc;
+  std::filesystem::path                     m_default_folder;
+
+  bool        m_opened_last{ false };
+  std::string m_status;
+  bool        m_status_error{ false };
+  double      m_status_time{ -100.0 };
+
+  bool m_want_open{ false };
+  bool m_want_new{ false };
+  bool m_want_save_as{ false };
+  bool m_want_discard{ false };
+
+  std::vector<mx::designer::mission_entry> m_open_list;     // filled when the Open popup opens
+  std::string                              m_open_path;     // the "other file" field
+  std::string                              m_new_id{ "my_mission" };
+  std::string                              m_new_title{ "My mission" };
+  std::string                              m_save_folder;
+};
+
+} // namespace mx::ui

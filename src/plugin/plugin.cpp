@@ -13,6 +13,7 @@
 //   disable_cai() - XPluginDisable: the reverse of enable_cai(), saves the settings.
 //   stop_cai()    - XPluginStop: closes the log.
 //   toggle_ui_check_cai() - shows / hides the UI check window (menu and command).
+//   toggle_designer_cai() - shows / hides the Designer windows (outline + tools).
 //
 // Flow:
 //   X-Plane loads the .xpl -> XPluginStart -> start_cai() -> XPluginEnable -> enable_cai()
@@ -32,20 +33,24 @@
 #include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
 
+#include "core/info.hpp"
 #include "core/log/log.hpp"
 #include "core/mission/io/schema_check.hpp"
 #include "core/settings/settings.hpp"
-#include "core/sha.hpp"
 #include "core/sim/xplane/xplane_sim.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/xp_window.hpp"
 #include "ui/ui_check/ui_check_panel.hpp"
+#include "core/designer/mission_list.hpp"
+#include "ui/designer/capture_toolbar.hpp"
+#include "ui/designer/designer_session.hpp"
+#include "ui/designer/outline_panel.hpp"
 
 namespace
 {
 
-constexpr const char* k_plugin_id   = "missionx_v4";
-constexpr const char* k_plugin_name = "Mission-X v4";
+using mx::info::k_plugin_id;
+using mx::info::k_plugin_name;
 constexpr const char* k_plugin_sig  = "snagar.dev.missionx";
 constexpr const char* k_plugin_desc = "Mission-X: missions and flight plans for X-Plane.";
 
@@ -80,8 +85,8 @@ public:
     mx::log::set_mirror_level_cai(mx::log::level::warning);
     mx::log::set_level_cai(mx::log::default_level_cai());
     mx::log::init_cai(k_plugin_id, m_plugin_dir);
-    mx::log::mirror_cai(std::string("start: build ") + MX_GIT_SHA + ", log " + mx::util::to_utf8_cai(mx::log::log_file_path_cai()));
-    LOG_INFO("start: build {}, folder {}", MX_GIT_SHA, mx::util::to_utf8_cai(m_plugin_dir));
+    mx::log::mirror_cai("start: " + mx::info::version_text_cai() + ", log " + mx::util::to_utf8_cai(mx::log::log_file_path_cai()));
+    LOG_INFO("start: {}, folder {}", mx::info::version_text_cai(), mx::util::to_utf8_cai(m_plugin_dir));
 
     // step 3: the settings: <X-Plane>/Output/preferences/missionx_v4.json
     char prefs[2048] = {};
@@ -122,12 +127,24 @@ public:
     else
       m_ui_check_window->hide_cai();
 
+    // step 3b: the Designer (outline + tools); missions in <X-Plane>/Custom Scenery/missionx_v4
+    m_designer = std::make_unique<mx::ui::designer_session_cai>(m_settings, *m_sim, m_schema, m_sim.get(),
+                                                                mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys)));
+    m_outline_panel   = std::make_unique<mx::ui::outline_panel_cai>(*m_designer);
+    m_toolbar_panel   = std::make_unique<mx::ui::capture_toolbar_cai>(*m_designer);
+    m_outline_window  = std::make_unique<mx::ui::xp_window_cai>(*m_outline_panel, m_settings);
+    m_toolbar_window  = std::make_unique<mx::ui::xp_window_cai>(*m_toolbar_panel, m_settings);
+    show_designer_cai(m_settings.designer_mode);
+
     // step 4: the command and the menu
     m_cmd_ui_check = XPLMCreateCommand("missionx_v4/ui_check", "Mission-X v4: show or hide the UI check window");
     XPLMRegisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
+    m_cmd_designer = XPLMCreateCommand("missionx_v4/designer", "Mission-X v4: show or hide the Designer");
+    XPLMRegisterCommandHandler(m_cmd_designer, command_cai, 1, this);
 
     const int item = XPLMAppendMenuItem(XPLMFindPluginsMenu(), k_plugin_name, nullptr, 0);
     m_menu         = XPLMCreateMenu(k_plugin_name, XPLMFindPluginsMenu(), item, nullptr, nullptr);
+    XPLMAppendMenuItemWithCommand(m_menu, "Designer", m_cmd_designer);
     XPLMAppendMenuItemWithCommand(m_menu, "UI check", m_cmd_ui_check);
 
     // step 5: the flight loop: once a second (log lines from other threads)
@@ -142,11 +159,18 @@ public:
     XPLMUnregisterFlightLoopCallback(flight_loop_cai, this);
     if (m_cmd_ui_check != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
+    if (m_cmd_designer != nullptr)
+      XPLMUnregisterCommandHandler(m_cmd_designer, command_cai, 1, this);
     if (m_menu != nullptr)
       XPLMDestroyMenu(m_menu);
     m_menu = nullptr;
 
     // Windows first, then the font atlas they use.
+    m_outline_window.reset();
+    m_toolbar_window.reset();
+    m_outline_panel.reset();
+    m_toolbar_panel.reset();
+    m_designer.reset();
     m_ui_check_window.reset();
     m_ui_check_panel.reset();
     mx::ui::shutdown_xp_fonts_cai();
@@ -165,6 +189,27 @@ public:
   }
 
   // Shows / hides the UI check window.
+  // Shows or hides both Designer windows; remembered as designer_mode in the settings.
+  void show_designer_cai(bool show)
+  {
+    m_settings.designer_mode = show;
+    for (auto* w : { m_outline_window.get(), m_toolbar_window.get() })
+    {
+      if (w == nullptr)
+        continue;
+      if (show)
+        w->show_cai();
+      else
+        w->hide_cai();
+    }
+  }
+
+  void toggle_designer_cai()
+  {
+    if (m_outline_window)
+      show_designer_cai(!m_outline_window->GetVisible());
+  }
+
   void toggle_ui_check_cai()
   {
     if (!m_ui_check_window)
@@ -193,6 +238,8 @@ private:
       auto* app = static_cast<plugin_app_cai*>(ref);
       if (phase == xplm_CommandBegin && cmd == app->m_cmd_ui_check)
         app->toggle_ui_check_cai();
+      else if (phase == xplm_CommandBegin && cmd == app->m_cmd_designer)
+        app->toggle_designer_cai();
     }
     catch (const std::exception& ex)
     {
@@ -221,6 +268,12 @@ private:
   std::unique_ptr<mx::ui::ui_check_panel_cai> m_ui_check_panel;
   std::unique_ptr<mx::ui::xp_window_cai>      m_ui_check_window;
   XPLMCommandRef                              m_cmd_ui_check{ nullptr };
+  XPLMCommandRef                              m_cmd_designer{ nullptr };
+  std::unique_ptr<mx::ui::designer_session_cai> m_designer;
+  std::unique_ptr<mx::ui::outline_panel_cai>    m_outline_panel;
+  std::unique_ptr<mx::ui::capture_toolbar_cai>  m_toolbar_panel;
+  std::unique_ptr<mx::ui::xp_window_cai>        m_outline_window;
+  std::unique_ptr<mx::ui::xp_window_cai>        m_toolbar_window;
   XPLMMenuID                                  m_menu{ nullptr };
 };
 

@@ -11,7 +11,7 @@
 // Functions:
 //   apply_base_style_cai() - applies the base style to the current ImGui context
 //                            (once per window / context).
-//   apply_text_size_cai()  - sets the body text size (normal 13 px, larger 15 px).
+//   apply_text_size_cai()  - sets the body text size (normal 15 px, larger 17 px).
 //   body_font_size_cai(), help_font_size_cai(), layout_scale_cai() - text sizes.
 // =====================================================================================
 
@@ -27,10 +27,10 @@ inline const ImVec4 k_popup_bg       = {0.850f, 0.860f, 0.910f, 1.0f};   // popu
 inline const ImVec4 k_input_bg       = {0.960f, 0.960f, 0.980f, 1.0f};   // inputs, list background
 inline const ImVec4 k_list_row_line   = {0.880f, 0.886f, 0.918f, 1.0f};
 inline const ImVec4 k_text          = {0.000f, 0.000f, 0.000f, 1.0f};
-inline const ImVec4 k_text_dim       = {0.330f, 0.340f, 0.400f, 1.0f};   // secondary / disabled text
+inline const ImVec4 k_text_dim       = {0.200f, 0.210f, 0.260f, 1.0f};   // secondary / disabled text (dark enough to read)
 inline const ImVec4 k_text_on_warn   = {0.100f, 0.080f, 0.000f, 1.0f};   // text on the yellow warning colour (white is hard to read)
 inline const ImVec4 k_text_on_color   = {1.000f, 1.000f, 1.000f, 1.0f};
-inline const ImVec4 k_help_text      = {0.050f, 0.050f, 0.100f, 1.0f};
+inline const ImVec4 k_help_text      = {0.000f, 0.000f, 0.000f, 1.0f};
 
 // Buttons
 inline const ImVec4 k_button        = {0.247f, 0.498f, 0.851f, 1.0f};
@@ -49,7 +49,7 @@ inline const ImVec4 k_warn_yellow  = {0.960f, 0.720f, 0.040f, 1.0f};   // the wa
 inline const ImVec4 k_warn_text    = {0.600f, 0.420f, 0.000f, 1.0f};   // warning text, dark enough to read
 
 // Text sizes (UI_GUIDELINES 3). "Larger text" in the settings adds k_large_text_step.
-inline constexpr float k_body_font_size  = 13.0f;   // normal text
+inline constexpr float k_body_font_size  = 15.0f;   // normal text (was 13: too small in X-Plane)
 inline constexpr float k_help_font_extra = 2.0f;    // help markers, tooltips, messages: body + 2
 inline constexpr float k_large_text_step = 2.0f;    // the "larger text" option: everything + 2
 inline constexpr float k_badge_font_scale = 0.9f;   // badges: 90% of the body size

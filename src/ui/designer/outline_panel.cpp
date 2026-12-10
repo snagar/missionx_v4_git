@@ -1,0 +1,588 @@
+// =====================================================================================
+// ui/designer/outline_panel.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Draws the Designer's outline window (see outline_panel.hpp).
+//
+// How a tree row is drawn (ui_row_cai):
+//   step 1: an ImGui tree node with no visible label, the full row wide (selection, arrow)
+//   step 2: on the same line: the status icon in its colour, then the text
+//   step 3: on the selected row only: small buttons at the right (add / up / down / delete)
+//   Every change goes through document_cai::apply_cai(), so it can be undone.
+// =====================================================================================
+
+#include "ui/designer/outline_panel.hpp"
+
+#include <optional>
+#include <variant>
+
+#include <IconsFontAwesome5.h>
+#include <fmt/format.h>
+#include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include "core/activation/features.hpp"
+#include "core/designer/edit_ops.hpp"
+#include "ui/common/clipboard.hpp"
+#include "ui/common/theme.hpp"
+#include "ui/common/widgets.hpp"
+
+namespace mx::ui
+{
+namespace
+{
+
+using mx::designer::item_kind;
+using mx::designer::item_ref;
+using mx::mission::io::severity;
+namespace ops = mx::designer::ops;
+namespace mm  = mx::mission;
+
+// Row buttons that were pressed on the selected row.
+struct row_actions
+{
+  bool add{ false };
+  bool up{ false };
+  bool down{ false };
+  bool remove{ false };
+};
+
+// Which buttons a row offers.
+struct row_buttons
+{
+  bool add{ false };
+  bool move{ false };
+  bool remove{ false };
+};
+
+// The status icon and its colour for a severity.
+void ui_status_icon_cai(std::optional<severity> s)
+{
+  if (!s)
+    ImGui::TextColored(theme::k_saved_text, ICON_FA_CHECK);
+  else if (*s == severity::error)
+    ImGui::TextColored(theme::k_error_text, ICON_FA_TIMES_CIRCLE);
+  else
+    ImGui::TextColored(theme::k_warn_text, ICON_FA_EXCLAMATION_TRIANGLE);
+}
+
+// A section title row (not selectable), with an optional "+" button. True when "+" was pressed.
+bool ui_section_cai(const char* title, std::size_t count, bool can_add, const char* add_tip)
+{
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::k_text_dim, "%s (%zu)", title, count);
+  if (!can_add)
+    return false;
+  ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f));
+  ImGui::PushID(title);
+  const bool pressed = ui_icon_button_cai("##add", ICON_FA_PLUS);
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(add_tip);
+  ImGui::PopID();
+  return pressed;
+}
+
+} // namespace
+
+
+// "Designer: random.json *".
+std::string outline_panel_cai::title_cai() const
+{
+  return "Designer: " + m_session.doc_cai().display_name_cai();
+}
+
+// Draws the outline. See outline_panel.hpp.
+void outline_panel_cai::ui_draw_cai()
+{
+  // step 0: the Designer is a Pro feature
+  if (!mx::activation::has_feature_cai(mx::activation::feature::designer))
+  {
+    ui_wrapped_text_cai("The Designer is a Pro feature. Activate the Pro features with a Pro activation code to use it.");
+    return;
+  }
+  m_session.open_last_cai();
+
+  // step 1: toolbar and search
+  ui_toolbar_cai();
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::InputTextWithHint("##search", ICON_FA_SEARCH "  Search ids and titles", &m_filter);
+
+  // step 2: the tree and the problems share the height above the status strip
+  const float status_h   = ImGui::GetFrameHeightWithSpacing() * 1.6f;
+  const float problems_h = ImGui::GetTextLineHeightWithSpacing() * 7.0f;
+  const float tree_h     = ImGui::GetContentRegionAvail().y - status_h - problems_h - ImGui::GetStyle().ItemSpacing.y * 2.0f;
+  ui_tree_cai(tree_h > 80.0f ? tree_h : 80.0f);
+  ui_problems_cai(problems_h);
+  ui_status_cai();
+
+  // step 3: the popups (Open, New, Save as, Discard) belong to this window
+  m_session.ui_popups_cai();
+}
+
+// New, Open, Save, Save as, Undo, Redo.
+void outline_panel_cai::ui_toolbar_cai()
+{
+  auto& doc = m_session.doc_cai();
+
+  if (ui_icon_button_cai("##new", ICON_FA_FILE))
+    m_session.request_new_cai();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("New mission (starts at the plane)");
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##open", ICON_FA_FOLDER_OPEN))
+    m_session.request_open_cai();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Open a mission");
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##save", ICON_FA_SAVE, theme::k_button, false, doc.is_dirty_cai() || doc.file_cai().empty()))
+    m_session.save_cai();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Save");
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##saveas", ICON_FA_COPY))
+    m_session.request_save_as_cai();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Save as (a new folder in the missions folder)");
+
+  ImGui::SameLine(0.0f, 16.0f);
+  if (ui_icon_button_cai("##undo", ICON_FA_UNDO, theme::k_button, false, doc.can_undo_cai()))
+    doc.undo_cai();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(doc.can_undo_cai() ? ("Undo: " + doc.undo_label_cai()).c_str() : "Nothing to undo");
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##redo", ICON_FA_REDO, theme::k_button, false, doc.can_redo_cai()))
+    doc.redo_cai();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(doc.can_redo_cai() ? ("Redo: " + doc.redo_label_cai()).c_str() : "Nothing to redo");
+}
+
+// The mission tree.
+void outline_panel_cai::ui_tree_cai(float height)
+{
+  ImGui::BeginChild("##tree", ImVec2(0, height), ImGuiChildFlags_Borders);
+  auto&       doc = m_session.doc_cai();
+  const auto& m   = doc.mission_cai();
+
+  // step 1: the single items at the top
+  auto lmbda_single = [&](const char* label, item_kind kind) {
+    const item_ref ref{ kind, "", "", 0 };
+    if (!ops::matches_filter_cai(label, m_filter))
+      return;
+    ImGui::PushID(label);
+    if (ImGui::Selectable("##row", doc.selected_cai() == ref, ImGuiSelectableFlags_AllowOverlap))
+      doc.select_cai(ref);
+    ImGui::SameLine(0.0f, 0.0f);
+    ui_status_icon_cai(mx::designer::item_severity_cai(m, doc.report_cai(), ref, false));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(label);
+    ImGui::PopID();
+  };
+  lmbda_single("Mission info", item_kind::mission_info);
+  lmbda_single("Start", item_kind::start);
+  lmbda_single("Briefer", item_kind::briefer);
+
+  // step 2: the sections
+  ImGui::Separator();
+  ui_legs_cai();
+  ImGui::Separator();
+  ui_triggers_cai();
+  ImGui::Separator();
+  ui_messages_cai();
+  ImGui::Separator();
+  ui_objects_cai();
+  ImGui::Separator();
+  ui_mission_instances_cai();
+  ImGui::Separator();
+  lmbda_single("End screens", item_kind::end_mission);
+
+  ImGui::EndChild();
+}
+
+namespace
+{
+
+// One tree row (see the file comment). Returns which row buttons were pressed.
+// "open": nullptr for a leaf; otherwise the row is a tree node and *open tells if it is open.
+row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, const std::string& text, const char* chip,
+                       row_buttons buttons, bool* open, bool force_open)
+{
+  row_actions out;
+  const auto& m        = doc.mission_cai();
+  const bool  selected = doc.selected_cai() == ref;
+  ImGui::PushID((ref.leg + "|" + ref.id + "|" + std::to_string(static_cast<int>(ref.kind)) + "|" + std::to_string(ref.index)).c_str());
+
+  // step 1: the node (full width, no visible label)
+  ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_AllowOverlap;
+  if (selected)
+    flags |= ImGuiTreeNodeFlags_Selected;
+  if (open == nullptr)
+    flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+  if (force_open)
+    ImGui::SetNextItemOpen(true);
+  const bool is_open = ImGui::TreeNodeEx("##node", flags);
+  if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+    doc.select_cai(ref);
+  if (open != nullptr)
+    *open = is_open;
+
+  // step 2: icon and text
+  ImGui::SameLine();
+  ui_status_icon_cai(mx::designer::item_severity_cai(m, doc.report_cai(), ref, ref.kind == item_kind::leg));
+  ImGui::SameLine();
+  ImGui::TextUnformatted(text.c_str());
+  if (chip != nullptr)
+  {
+    ImGui::SameLine();
+    ui_badge_cai(chip, theme::k_text_dim);
+  }
+
+  // step 3: buttons on the selected row
+  if (selected && (buttons.add || buttons.move || buttons.remove))
+  {
+    const float side  = ImGui::GetFontSize() + 8.0f;
+    const int   count = (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0);
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * static_cast<float>(count));
+    if (buttons.add)
+    {
+      out.add = ui_icon_button_cai("##add", ICON_FA_PLUS);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Add a task, marker or instance to this leg");
+      ImGui::SameLine();
+    }
+    if (buttons.move)
+    {
+      out.up = ui_icon_button_cai("##up", ICON_FA_ARROW_UP);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Move up");
+      ImGui::SameLine();
+      out.down = ui_icon_button_cai("##down", ICON_FA_ARROW_DOWN);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Move down");
+      ImGui::SameLine();
+    }
+    if (buttons.remove)
+    {
+      out.remove = ui_icon_button_cai("##remove", ICON_FA_TRASH, theme::k_error);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Delete (Undo brings it back)");
+    }
+  }
+  ImGui::PopID();
+  return out;
+}
+
+// A short name for a task's type.
+const char* task_type_cai(const mm::task& t)
+{
+  return std::holds_alternative<mm::task_land_hover>(t.kind) ? "land_hover" : "location";
+}
+
+// A short text for a marker: "marker 1  marker_q" or "ring 24  marker".
+std::string marker_text_cai(const mm::marker& mk, std::size_t index)
+{
+  if (const auto* r = std::get_if<mm::marker_ring>(&mk.kind))
+    return fmt::format("ring {}  {}", r->count, r->object);
+  const auto* s = std::get_if<mm::marker_single>(&mk.kind);
+  return fmt::format("marker {}  {}", index + 1, s != nullptr ? s->object : std::string{});
+}
+
+} // namespace
+
+// The legs, each with its tasks, markers and instances.
+void outline_panel_cai::ui_legs_cai()
+{
+  auto&       doc   = m_session.doc_cai();
+  const auto& m     = doc.mission_cai();
+  const auto  plane = m_session.sim_cai().plane_cai();
+
+  if (ui_section_cai("Flight plan: legs", m.flight_plan.legs.size(), true, "Add a leg (its target starts at the plane)"))
+    doc.apply_cai("add leg", [&](mm::mission& mm_) { doc.select_cai({ item_kind::leg, ops::add_leg_cai(mm_, plane), "", 0 }); });
+
+  for (const auto& l : m.flight_plan.legs)
+  {
+    // step 1: does this leg (or one of its children) match the search?
+    const std::string leg_text  = l.id + (l.title ? "  " + *l.title : std::string{});
+    bool              child_hit = false;
+    for (const auto& t : l.tasks)
+      child_hit = child_hit || ops::matches_filter_cai(t.id, m_filter);
+    for (const auto& in : l.instances)
+      child_hit = child_hit || ops::matches_filter_cai(in.id, m_filter);
+    if (!ops::matches_filter_cai(leg_text, m_filter) && !child_hit)
+      continue;
+
+    // step 2: the leg row
+    const item_ref leg_ref{ item_kind::leg, l.id, "", 0 };
+    bool           open = false;
+    const auto     act  = ui_row_cai(doc, leg_ref, leg_text, l.hidden.value_or(false) ? "hidden" : nullptr, { true, true, true }, &open,
+                                     !m_filter.empty());
+    const std::string leg_id = l.id;   // the leg may move or go away below
+    if (act.add)
+      ImGui::OpenPopup(("##add_to_" + leg_id).c_str());
+    if (act.up)
+      doc.apply_cai("move leg up", [&](mm::mission& x) { ops::move_leg_cai(x, leg_id, -1); });
+    if (act.down)
+      doc.apply_cai("move leg down", [&](mm::mission& x) { ops::move_leg_cai(x, leg_id, +1); });
+    if (act.remove)
+    {
+      doc.apply_cai("delete leg", [&](mm::mission& x) { ops::delete_leg_cai(x, leg_id); });
+      if (open)
+        ImGui::TreePop();
+      break;   // the list changed: draw it again next frame
+    }
+
+    // step 3: the add menu for this leg
+    if (ImGui::BeginPopup(("##add_to_" + leg_id).c_str()))
+    {
+      const std::string first_object = m.objects.empty() ? std::string{} : m.objects.front().id;
+      if (ImGui::MenuItem(ICON_FA_MAP_MARKER_ALT "  Task: location"))
+        doc.apply_cai("add task", [&](mm::mission& x) {
+          doc.select_cai({ item_kind::task, leg_id, ops::add_task_cai(x, leg_id, ops::new_task_kind::location), 0 });
+        });
+      if (ImGui::MenuItem(ICON_FA_HELICOPTER "  Task: land or hover"))
+        doc.apply_cai("add task", [&](mm::mission& x) {
+          doc.select_cai({ item_kind::task, leg_id, ops::add_task_cai(x, leg_id, ops::new_task_kind::land_hover), 0 });
+        });
+      if (ImGui::MenuItem(ICON_FA_FLAG "  Marker (at the leg target)"))
+        doc.apply_cai("add marker", [&](mm::mission& x) { ops::add_marker_cai(x, leg_id, first_object); });
+      if (ImGui::MenuItem(ICON_FA_CUBE "  Instance (at the leg target)"))
+        doc.apply_cai("add instance", [&](mm::mission& x) {
+          doc.select_cai({ item_kind::instance, leg_id, ops::add_instance_cai(x, leg_id, first_object, plane), 0 });
+        });
+      ImGui::EndPopup();
+    }
+
+    if (!open)
+      continue;
+
+    // step 4: tasks, markers, instances
+    bool changed = false;
+    for (const auto& t : l.tasks)
+    {
+      if (!ops::matches_filter_cai(t.id, m_filter) && !ops::matches_filter_cai(leg_text, m_filter))
+        continue;
+      const std::string task_id = t.id;
+      const auto        a = ui_row_cai(doc, { item_kind::task, leg_id, task_id, 0 }, "task  " + task_id, task_type_cai(t), { false, true, true },
+                                       nullptr, false);
+      if (a.up)
+        doc.apply_cai("move task up", [&](mm::mission& x) { ops::move_task_cai(x, leg_id, task_id, -1); });
+      if (a.down)
+        doc.apply_cai("move task down", [&](mm::mission& x) { ops::move_task_cai(x, leg_id, task_id, +1); });
+      if (a.remove)
+        doc.apply_cai("delete task", [&](mm::mission& x) { ops::delete_task_cai(x, leg_id, task_id); });
+      if (a.up || a.down || a.remove)
+      {
+        changed = true;
+        break;
+      }
+    }
+    for (std::size_t i = 0; !changed && i < l.markers.size(); ++i)
+    {
+      const auto a = ui_row_cai(doc, { item_kind::marker, leg_id, "", i }, marker_text_cai(l.markers[i], i), nullptr, { false, false, true },
+                                nullptr, false);
+      if (a.remove)
+      {
+        doc.apply_cai("delete marker", [&](mm::mission& x) { ops::delete_marker_cai(x, leg_id, i); });
+        changed = true;
+      }
+    }
+    for (std::size_t i = 0; !changed && i < l.instances.size(); ++i)
+    {
+      const std::string inst_id = l.instances[i].id;
+      const auto        a = ui_row_cai(doc, { item_kind::instance, leg_id, inst_id, 0 }, "instance  " + inst_id + "  " + l.instances[i].object,
+                                       nullptr, { false, false, true }, nullptr, false);
+      if (a.remove)
+      {
+        doc.apply_cai("delete instance", [&](mm::mission& x) { ops::delete_instance_cai(x, leg_id, inst_id); });
+        changed = true;
+      }
+    }
+    ImGui::TreePop();
+    if (changed)
+      break;
+  }
+}
+
+// The standalone triggers.
+void outline_panel_cai::ui_triggers_cai()
+{
+  auto&       doc   = m_session.doc_cai();
+  const auto& m     = doc.mission_cai();
+  const auto  plane = m_session.sim_cai().plane_cai();
+
+  if (ui_section_cai("Triggers", m.triggers.size(), true, "Add a trigger (a 1 nm circle around the plane)"))
+    doc.apply_cai("add trigger", [&](mm::mission& x) { doc.select_cai({ item_kind::trigger, "", ops::add_trigger_cai(x, plane), 0 }); });
+
+  for (const auto& t : m.triggers)
+  {
+    if (!ops::matches_filter_cai(t.id, m_filter))
+      continue;
+    const std::string id = t.id;
+    const auto        a  = ui_row_cai(doc, { item_kind::trigger, "", id, 0 }, id, nullptr, { false, true, true }, nullptr, false);
+    if (a.up)
+      doc.apply_cai("move trigger up", [&](mm::mission& x) { ops::move_trigger_cai(x, id, -1); });
+    if (a.down)
+      doc.apply_cai("move trigger down", [&](mm::mission& x) { ops::move_trigger_cai(x, id, +1); });
+    if (a.remove)
+      doc.apply_cai("delete trigger", [&](mm::mission& x) { ops::delete_trigger_cai(x, id); });
+    if (a.up || a.down || a.remove)
+      break;
+  }
+}
+
+// The messages.
+void outline_panel_cai::ui_messages_cai()
+{
+  auto&       doc = m_session.doc_cai();
+  const auto& m   = doc.mission_cai();
+
+  if (ui_section_cai("Messages", m.messages.size(), true, "Add a message"))
+    doc.apply_cai("add message", [&](mm::mission& x) { doc.select_cai({ item_kind::message, "", ops::add_message_cai(x), 0 }); });
+
+  for (const auto& msg : m.messages)
+  {
+    if (!ops::matches_filter_cai(msg.id, m_filter))
+      continue;
+    const std::string id = msg.id;
+    const auto        a  = ui_row_cai(doc, { item_kind::message, "", id, 0 }, id, msg.sound ? "sound" : nullptr, { false, false, true }, nullptr, false);
+    if (a.remove)
+    {
+      doc.apply_cai("delete message", [&](mm::mission& x) { ops::delete_message_cai(x, id); });
+      break;
+    }
+  }
+}
+
+// The 3D object files.
+void outline_panel_cai::ui_objects_cai()
+{
+  auto&       doc = m_session.doc_cai();
+  const auto& m   = doc.mission_cai();
+
+  if (ui_section_cai("3D objects", m.objects.size(), true, "Add a 3D object file"))
+    doc.apply_cai("add 3D object", [&](mm::mission& x) { doc.select_cai({ item_kind::object, "", ops::add_object_cai(x), 0 }); });
+
+  for (const auto& o : m.objects)
+  {
+    if (!ops::matches_filter_cai(o.id + " " + o.file, m_filter))
+      continue;
+    const std::string id = o.id;
+    const auto        a  = ui_row_cai(doc, { item_kind::object, "", id, 0 }, id + "  " + o.file, nullptr, { false, false, true }, nullptr, false);
+    if (a.remove)
+    {
+      doc.apply_cai("delete 3D object", [&](mm::mission& x) { ops::delete_object_cai(x, id); });
+      break;
+    }
+  }
+}
+
+// The mission-level instances (they stay for the whole mission).
+void outline_panel_cai::ui_mission_instances_cai()
+{
+  auto&       doc   = m_session.doc_cai();
+  const auto& m     = doc.mission_cai();
+  const auto  plane = m_session.sim_cai().plane_cai();
+
+  if (ui_section_cai("Instances (whole mission)", m.instances.size(), true, "Add an instance at the plane (it stays for the whole mission)"))
+  {
+    const std::string first_object = m.objects.empty() ? std::string{} : m.objects.front().id;
+    doc.apply_cai("add instance", [&](mm::mission& x) {
+      doc.select_cai({ item_kind::instance, "", ops::add_instance_cai(x, "", first_object, plane), 0 });
+    });
+  }
+
+  for (const auto& in : m.instances)
+  {
+    if (!ops::matches_filter_cai(in.id, m_filter))
+      continue;
+    const std::string id = in.id;
+    const auto        a  = ui_row_cai(doc, { item_kind::instance, "", id, 0 }, id + "  " + in.object, nullptr, { false, false, true }, nullptr, false);
+    if (a.remove)
+    {
+      doc.apply_cai("delete instance", [&](mm::mission& x) { ops::delete_instance_cai(x, "", id); });
+      break;
+    }
+  }
+}
+
+// The problems: badges, then a scrollable list. Click = select the item; copy button.
+void outline_panel_cai::ui_problems_cai(float height)
+{
+  auto&       doc    = m_session.doc_cai();
+  const auto& report = doc.report_cai();
+
+  // step 1: the header with the counts
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Problems");
+  ImGui::SameLine();
+  ui_badge_cai(fmt::format("{} errors", report.error_count()).c_str(), report.error_count() > 0 ? theme::k_error : theme::k_saved);
+  ImGui::SameLine();
+  ui_badge_cai(fmt::format("{} warnings", report.warning_count()).c_str(), theme::k_warn_yellow, theme::k_text_on_warn);
+  ImGui::SameLine();
+  ui_help_marker_cai("Errors stop the mission from starting; warnings do not.\n"
+                     "Click a problem to select its item. The copy button copies the text\n"
+                     "(handy for an editor or an LLM).");
+
+  // step 2: the list
+  ImGui::BeginChild("##problems", ImVec2(0, height - ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_Borders);
+  if (report.results.empty())
+    ImGui::TextColored(theme::k_saved_text, ICON_FA_CHECK " No problems");
+
+  const float side = ImGui::GetFontSize() + 8.0f;
+  for (std::size_t i = 0; i < report.results.size(); ++i)
+  {
+    const auto& r = report.results[i];
+    ImGui::PushID(static_cast<int>(i));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(r.level == severity::error ? theme::k_error_text : theme::k_warn_text, "%s",
+                       r.level == severity::error ? ICON_FA_TIMES_CIRCLE : ICON_FA_EXCLAMATION_TRIANGLE);
+    ImGui::SameLine();
+    const std::string line = r.path + "  " + r.text;
+    const float       w    = ImGui::GetContentRegionAvail().x - side - ImGui::GetStyle().ItemSpacing.x;
+    if (ImGui::Selectable(("##p" + std::to_string(i)).c_str(), false, ImGuiSelectableFlags_AllowOverlap, ImVec2(w, 0)))
+      doc.select_cai(mx::designer::item_for_path_cai(doc.mission_cai(), r.path));
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(line.c_str());
+    ImGui::SameLine(ImGui::GetCursorPosX() - w - ImGui::GetStyle().ItemSpacing.x);
+    ui_text_ellipsis_cai(line, w);
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - side);
+    if (ui_icon_button_cai("##copy", ICON_FA_COPY, theme::k_button, false, can_copy_cai()))
+      copy_cai(line);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(can_copy_cai() ? "Copy this problem" : ("Copying needs " + copy_needs_cai()).c_str());
+    ImGui::PopID();
+  }
+  ImGui::EndChild();
+}
+
+// The status strip: unsaved (orange, Save / Discard), saved (green), or the last action.
+void outline_panel_cai::ui_status_cai()
+{
+  auto&             doc    = m_session.doc_cai();
+  const std::string status = m_session.status_cai();
+  const float       btn_w  = 80.0f;
+  const float       strip  = ImGui::GetContentRegionAvail().x - (doc.is_dirty_cai() ? (btn_w + ImGui::GetStyle().ItemSpacing.x) * 2.0f : 0.0f);
+
+  // step 1: the strip
+  if (!status.empty())
+    ui_status_strip_cai(status, m_session.status_is_error_cai() ? theme::k_error : theme::k_button, theme::k_text_on_color, strip);
+  else if (doc.is_dirty_cai())
+    ui_status_strip_cai(doc.file_cai().empty() ? "New mission, not saved yet" : "Not saved yet", theme::k_changed, theme::k_text_on_color, strip);
+  else
+    ui_status_strip_cai(ICON_FA_CHECK "  Saved", theme::k_saved, theme::k_text_on_color, strip);
+
+  // step 2: Save / Discard when there are changes
+  if (doc.is_dirty_cai())
+  {
+    ImGui::SameLine();
+    if (ui_color_button_cai(ICON_FA_SAVE " Save", ImVec2(btn_w, ImGui::GetItemRectSize().y), theme::k_saved))
+      m_session.save_cai();
+    ImGui::SameLine();
+    if (ui_button_cai(ICON_FA_UNDO " Discard", ImVec2(btn_w, ImGui::GetItemRectSize().y), !doc.file_cai().empty()))
+      m_session.request_discard_cai();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(doc.file_cai().empty() ? "A new mission has no saved file to go back to" : "Go back to the saved file");
+  }
+}
+
+} // namespace mx::ui

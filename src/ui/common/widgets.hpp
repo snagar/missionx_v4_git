@@ -19,6 +19,9 @@
 namespace mx::ui
 {
 
+// The running version and build in small grey text: "v4.0.0 build 1 (abc1234, 2026-12-10 00:55)".
+void ui_version_line_cai();
+
 // A tooltip with the help font size (theme::k_help_font_size), wrapped. Call after the item.
 void ui_tooltip_cai(const char* text);
 
@@ -86,6 +89,15 @@ bool ui_tristate_box_cai(const char* id, tri_state state, bool locked);
 
 // Positions and sizes the next popup inside the current window (call before BeginPopupModal).
 void ui_popup_center_next_cai();
+
+// The answer of a confirm popup.
+enum class confirm_result { none, yes, no };
+
+// "Are you sure" popup: a message with a Yes and a No button. Open it with
+// ImGui::OpenPopup(id) and call it every frame; it returns yes / no once, when a button is
+// pressed. "danger": the Yes button is red (for Discard, Delete, ...).
+confirm_result ui_popup_confirm_cai(const char* id, const std::string& message, const char* yes_label,
+                                    const char* no_label, bool danger = false);
 
 // A message with a single Close button. Open it with ImGui::OpenPopup(id), call every frame.
 void ui_popup_message_cai(const char* id, const std::string& message, const char* close_label = "Close");

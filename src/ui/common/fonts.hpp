@@ -38,7 +38,10 @@ namespace mx::ui::fonts
 
 // The size fonts are loaded at. ImGui 1.92 draws them at any size; the size in use is
 // style.FontSizeBase (theme::apply_text_size_cai).
-inline constexpr float k_font_size = 13.0f;
+inline constexpr float k_font_size = 15.0f;
+
+// Text fonts are drawn heavier (darker on the light panels); 1.0 = as the font file draws them.
+inline constexpr float k_text_ink = 1.35f;
 
 inline constexpr const char* k_regular_file     = "NotoSans-Regular.ttf";
 inline constexpr const char* k_bold_file        = "NotoSans-Bold.ttf";
@@ -84,7 +87,9 @@ std::string load_fonts_cai(Atlas& atlas, const std::filesystem::path& fonts_dir,
     std::error_code ec;
     if (file.empty() || !std::filesystem::exists(file, ec))
       return nullptr;
-    return atlas.AddFontFromFileTTF(mx::util::to_utf8_cai(file).c_str(), k_font_size);
+    ImFontConfig cfg;
+    cfg.RasterizerMultiply = k_text_ink;   // darker, easier to read
+    return atlas.AddFontFromFileTTF(mx::util::to_utf8_cai(file).c_str(), k_font_size, &cfg);
   };
 
   // step 2: the icons merged into the font added just before

@@ -25,7 +25,8 @@ void ui_check_panel_cai::ui_draw_cai()
 
   ImGui::BeginChild("##samples", ImVec2(0, 0));
 
-  // step 0: the text size option
+  // step 0: the running build, and the text size option
+  ui_version_line_cai();
   ImGui::Checkbox("Larger text (+2 px)", &m_settings.large_text);
   ImGui::SameLine();
   ui_help_marker_cai("Normal text is 13 px, help and messages 15 px. Larger text adds 2 px to both;\n"

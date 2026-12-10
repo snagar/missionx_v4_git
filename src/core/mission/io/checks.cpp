@@ -315,6 +315,8 @@ private:
       const auto&       t  = m_mission.triggers[i];
       const std::string tp = "/triggers/" + std::to_string(i);
       check_area_links_cai(t.when.where, tp + "/when/area");
+      if (t.actions.empty())
+        m_report.add_warning(tp, "trigger '" + t.id + "' has no actions, so it does nothing");
       for (std::size_t k = 0; k < t.active_in_legs.size(); ++k)
         check_leg_ref_cai(t.active_in_legs[k], tp + "/active_in_legs/" + std::to_string(k));
     }

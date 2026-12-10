@@ -1,0 +1,140 @@
+// =====================================================================================
+// tests/test_edit_ops.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Tests for core/designer/edit_ops (the outline's add / delete / move) and
+//   core/designer/mission_list (the Open list). An edited mission must still pass the
+//   schema and the checks, so it can be saved and loaded again.
+// =====================================================================================
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "core/designer/document.hpp"
+#include "core/designer/edit_ops.hpp"
+#include "core/designer/mission_list.hpp"
+#include "core/mission/io/mission_io.hpp"
+#include "core/sim/fake/fake_sim.hpp"
+
+namespace fs  = std::filesystem;
+namespace ops = mx::designer::ops;
+namespace mm  = mx::mission;
+
+namespace
+{
+
+const mx::mission::io::schema_checker_cai& ops_checker_cai()
+{
+  static mx::mission::io::schema_checker_cai chk;
+  static bool                                loaded = [] {
+    mx::mission::io::load_report r;
+    return chk.load_cai(fs::path(MX_SOURCE_DIR) / "schema" / "mission.schema.json", r);
+  }();
+  (void)loaded;
+  return chk;
+}
+
+fs::path ops_temp_cai(const std::string& name)
+{
+  const auto dir = fs::temp_directory_path() / ("mx_ops_" + name);
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  return dir;
+}
+
+} // namespace
+
+TEST_CASE("edit_ops: unique ids")
+{
+  CHECK(ops::unique_id_cai("leg", {}) == "leg_1");
+  CHECK(ops::unique_id_cai("leg", { "leg_1", "leg_2" }) == "leg_3");
+  CHECK(ops::unique_id_cai("leg", { "leg_2" }) == "leg_1");
+}
+
+TEST_CASE("edit_ops: add, move and delete keep the mission valid")
+{
+  mx::sim::fake_sim_cai          sim;
+  mx::designer::document_cai     doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "ops_test", "Ops test");
+  const std::size_t legs0 = doc.mission_cai().flight_plan.legs.size();
+
+  std::string leg_id;
+  doc.apply_cai("add leg", [&](mm::mission& m) { leg_id = ops::add_leg_cai(m, sim.plane_cai()); });
+  REQUIRE(doc.mission_cai().flight_plan.legs.size() == legs0 + 1);
+  CHECK(doc.mission_cai().flight_plan.legs.back().id == leg_id);
+
+  std::string t1, t2;
+  doc.apply_cai("add task", [&](mm::mission& m) {
+    t1 = ops::add_task_cai(m, leg_id, ops::new_task_kind::location);
+    t2 = ops::add_task_cai(m, leg_id, ops::new_task_kind::land_hover);
+  });
+  CHECK(t1 != t2);
+  doc.apply_cai("move", [&](mm::mission& m) { CHECK(ops::move_task_cai(m, leg_id, t2, -1)); });
+  const auto& tasks = doc.mission_cai().flight_plan.legs.back().tasks;
+  REQUIRE(tasks.size() >= 2);
+  CHECK(tasks[tasks.size() - 2].id == t2);
+
+  std::string obj, inst, trig, msg;
+  doc.apply_cai("more", [&](mm::mission& m) {
+    obj  = ops::add_object_cai(m);
+    inst = ops::add_instance_cai(m, leg_id, obj, sim.plane_cai());
+    CHECK(ops::add_marker_cai(m, leg_id, obj));
+    trig = ops::add_trigger_cai(m, sim.plane_cai());
+    msg  = ops::add_message_cai(m);
+  });
+
+  // the edited mission saves and loads with no errors
+  const auto dir = ops_temp_cai("valid");
+  REQUIRE_FALSE(doc.save_as_cai(dir / "mission.json").has_errors());
+  const auto back = mx::mission::io::load_mission_cai(dir / "mission.json", ops_checker_cai(), &sim);
+  for (const auto& r : back.report.results)
+    if (r.level == mx::mission::io::severity::error)
+      MESSAGE(r.path << "  " << r.text);
+  CHECK_FALSE(back.report.has_errors());
+
+  // delete and undo
+  doc.apply_cai("delete leg", [&](mm::mission& m) { CHECK(ops::delete_leg_cai(m, leg_id)); });
+  CHECK(doc.mission_cai().flight_plan.legs.size() == legs0);
+  CHECK(doc.undo_cai());
+  CHECK(doc.mission_cai().flight_plan.legs.size() == legs0 + 1);
+
+  // unknown ids change nothing
+  doc.apply_cai("noop", [&](mm::mission& m) {
+    CHECK_FALSE(ops::delete_leg_cai(m, "nope"));
+    CHECK_FALSE(ops::move_leg_cai(m, "nope", 1));
+    CHECK_FALSE(ops::delete_trigger_cai(m, "nope"));
+  });
+}
+
+TEST_CASE("edit_ops: search filter")
+{
+  CHECK(ops::matches_filter_cai("Leg_Rescue", "rescue"));
+  CHECK(ops::matches_filter_cai("anything", ""));
+  CHECK_FALSE(ops::matches_filter_cai("leg_1", "task"));
+}
+
+TEST_CASE("mission_list: folders and flat files")
+{
+  const auto dir = ops_temp_cai("list");
+  fs::create_directories(dir / "random");
+  fs::copy_file(fs::path(MX_SOURCE_DIR) / "examples" / "random.json", dir / "random" / "mission.json");
+  fs::copy_file(fs::path(MX_SOURCE_DIR) / "examples" / "rescue_hidden_leg.json", dir / "rescue.json");
+  std::ofstream(dir / "notes.json") << "{ \"hello\": 1 }";
+  std::ofstream(dir / "x.schema.json") << "{}";
+  std::ofstream(dir / "broken.json") << "{ not json";
+
+  const auto list = mx::designer::list_missions_cai(dir);
+  int        good = 0;
+  for (const auto& e : list)
+  {
+    CHECK(e.file.filename() != "x.schema.json");
+    CHECK(e.file.filename() != "notes.json");
+    if (e.readable && e.same_format)
+      ++good;
+  }
+  CHECK(good == 2);
+}

@@ -42,7 +42,8 @@ It works together with `CODING_STANDARD.md`.
 - **Unsaved changes** are shown in the title bar (for example, a `*` after the name).
 - **Closing with unsaved changes** asks first, using the shared "are you sure" popup.
 - **Icons:** Font Awesome 5, always with a text label or a tooltip on desktop. In VR, important buttons have a text label.
-- **Text sizes:** body text 13 px. Help markers, tooltips and messages 15 px (body + 2, `theme::help_font_size_cai()`). Badges 90% of the body size.
+- **Text sizes:** body text 15 px (13 px was too small in X-Plane). Help markers, tooltips and messages 17 px (body + 2, `theme::help_font_size_cai()`). Badges 90% of the body size.
+- **Text colour:** black on the light panels; text fonts are drawn heavier (`fonts::k_text_ink`, ImGui RasterizerMultiply 1.35) so thin glyphs stay dark. Secondary text is dark grey, never light grey.
 - **Larger text** (a setting): everything + 2 px (body 15, help 17). Default and minimum window sizes grow by the same ratio, and open windows grow or shrink when the setting changes. Windows still stay within 1280×720.
 - **Text on yellow** (warnings) is dark (`theme::k_text_on_warn`), not white.
 - **Text:** UTF-8 everywhere. Fonts must cover the characters we support.

@@ -1,0 +1,108 @@
+#pragma once
+// =====================================================================================
+// core/designer/edit_ops.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The Designer's edits as plain functions on a mission: add, delete and move legs,
+//   tasks, markers, instances, triggers, messages and 3D objects. No UI here, so each
+//   edit is tested on its own. The windows call them inside document_cai::apply_cai(),
+//   which keeps the undo step and checks the mission again.
+//
+// Rules:
+//   - New items get a unique id from unique_id_cai() ("leg_2", "task_3", ...).
+//   - New items are valid when they are created where possible (a new leg has a target
+//     and one landing task), so the mission does not fill with errors while editing.
+//   - Deleting an item does not fix the links to it: the checks show them as errors,
+//     and undo brings the item back.
+//
+// Functions:
+//   unique_id_cai()              - "prefix_N", not used yet in "used".
+//   ids_in_mission_cai()         - every id of one kind (legs, tasks of a leg, ...).
+//   add_leg_cai(), delete_leg_cai(), move_leg_cai()
+//   add_task_cai(), delete_task_cai(), move_task_cai()
+//   add_marker_cai(), delete_marker_cai()
+//   add_instance_cai(), delete_instance_cai()
+//   add_trigger_cai(), delete_trigger_cai(), move_trigger_cai()
+//   add_message_cai(), delete_message_cai()
+//   add_object_cai(), delete_object_cai()
+//   matches_filter_cai()         - the outline's search (case-insensitive, ASCII).
+// =====================================================================================
+
+#include <set>
+#include <string>
+
+#include "core/mission/types.hpp"
+#include "core/sim/sim_interface.hpp"
+
+namespace mx::designer::ops
+{
+
+// The kind of a new task.
+enum class new_task_kind { location, land_hover };
+
+// "prefix_N" with the smallest N >= 1 that is not in "used".
+std::string unique_id_cai(const std::string& prefix, const std::set<std::string>& used);
+
+// The ids of the legs.
+std::set<std::string> leg_ids_cai(const mx::mission::mission& m);
+
+// Adds a leg at the end, with its target at the plane and one landing task. Returns its id.
+std::string add_leg_cai(mx::mission::mission& m, const mx::sim::plane_state& plane);
+
+// Deletes a leg. False when there is no such leg.
+bool delete_leg_cai(mx::mission::mission& m, const std::string& leg_id);
+
+// Moves a leg one place up (-1) or down (+1). False when it cannot move.
+bool move_leg_cai(mx::mission::mission& m, const std::string& leg_id, int direction);
+
+// Adds a task to a leg (a 40 m circle at the leg target, or a land_hover with defaults).
+// Returns its id, or "" when there is no such leg.
+std::string add_task_cai(mx::mission::mission& m, const std::string& leg_id, new_task_kind kind);
+
+// Deletes a task. False when there is no such task.
+bool delete_task_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& task_id);
+
+// Moves a task one place up (-1) or down (+1) inside its leg.
+bool move_task_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& task_id, int direction);
+
+// Adds a marker at the leg target. "object_id" may be empty (the checks then ask for one).
+bool add_marker_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& object_id);
+
+// Deletes the marker at "index" in a leg.
+bool delete_marker_cai(mx::mission::mission& m, const std::string& leg_id, std::size_t index);
+
+// Adds an instance. In a leg ("leg_id" set) it stands at the leg target; at the mission
+// level ("leg_id" empty) at the plane. Returns its id.
+std::string add_instance_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& object_id,
+                             const mx::sim::plane_state& plane);
+
+// Deletes an instance (mission level when "leg_id" is empty).
+bool delete_instance_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& instance_id);
+
+// Adds a trigger: a 1 nm circle around the plane, with no actions yet. Returns its id.
+std::string add_trigger_cai(mx::mission::mission& m, const mx::sim::plane_state& plane);
+
+// Deletes a trigger.
+bool delete_trigger_cai(mx::mission::mission& m, const std::string& trigger_id);
+
+// Moves a trigger one place up (-1) or down (+1).
+bool move_trigger_cai(mx::mission::mission& m, const std::string& trigger_id, int direction);
+
+// Adds a message with a short text. Returns its id.
+std::string add_message_cai(mx::mission::mission& m);
+
+// Deletes a message.
+bool delete_message_cai(mx::mission::mission& m, const std::string& message_id);
+
+// Adds a 3D object entry with a placeholder file name. Returns its id.
+std::string add_object_cai(mx::mission::mission& m);
+
+// Deletes a 3D object entry.
+bool delete_object_cai(mx::mission::mission& m, const std::string& object_id);
+
+// True when "text" contains "filter" (case-insensitive for ASCII letters). An empty filter
+// matches everything.
+bool matches_filter_cai(const std::string& text, const std::string& filter);
+
+} // namespace mx::designer::ops

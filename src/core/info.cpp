@@ -1,0 +1,26 @@
+// =====================================================================================
+// core/info.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The version text (see info.hpp). The build time comes from core/build_time.hpp,
+//   which CMake writes on every build, so this file is compiled again every time.
+// =====================================================================================
+
+#include "core/info.hpp"
+
+#include <fmt/format.h>
+
+#include "core/build_time.hpp"
+#include "core/sha.hpp"
+
+namespace mx::info
+{
+
+// The full version text.
+std::string version_text_cai()
+{
+  return fmt::format("v{} build {} ({}, {})", k_version, k_build, MX_GIT_SHA, MX_BUILD_TIME);
+}
+
+} // namespace mx::info

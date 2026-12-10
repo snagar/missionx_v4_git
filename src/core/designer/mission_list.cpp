@@ -1,0 +1,106 @@
+// =====================================================================================
+// core/designer/mission_list.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Finds the mission files in a missions folder (see mission_list.hpp).
+// =====================================================================================
+
+#include "core/designer/mission_list.hpp"
+
+#include <algorithm>
+#include <utility>
+#include <fstream>
+#include <sstream>
+#include <system_error>
+
+#include <nlohmann/json.hpp>
+
+#include "core/mission/types.hpp"
+#include "core/util/utf8_path.hpp"
+
+namespace mx::designer
+{
+namespace
+{
+
+// Reads the id, title and leg count of one mission file.
+mission_entry read_entry_cai(const std::filesystem::path& file, const std::string& name)
+{
+  mission_entry e;
+  e.file = file;
+  e.name = name;
+  try
+  {
+    std::ifstream      in(file, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    const auto j = nlohmann::json::parse(ss.str(), nullptr, true, true);
+    if (!j.is_object() || !j.contains("flight_plan"))
+      return e;
+
+    e.readable    = true;
+    e.same_format = j.value("format", 0u) == mx::mission::k_format_version;
+    if (const auto it = j.find("mission"); it != j.end() && it->is_object())
+    {
+      e.id    = it->value("id", std::string{});
+      e.title = it->value("title", std::string{});
+    }
+    if (const auto fp = j.find("flight_plan"); fp->is_object() && fp->contains("legs") && (*fp)["legs"].is_array())
+      e.legs = (*fp)["legs"].size();
+  }
+  catch (...)
+  {
+    e.readable = false;
+  }
+  return e;
+}
+
+// True for "*.json" files that are not "*.schema.json".
+bool is_mission_file_cai(const std::filesystem::path& p)
+{
+  const std::string name = mx::util::to_utf8_cai(p.filename());
+  return p.extension() == ".json" && name.size() > 5 && name.find(".schema.json") == std::string::npos;
+}
+
+} // namespace
+
+
+// <X-Plane>/Custom Scenery/missionx_v4. See mission_list.hpp.
+std::filesystem::path default_missions_folder_cai(const std::filesystem::path& xplane_root)
+{
+  return xplane_root / "Custom Scenery" / "missionx_v4";
+}
+
+// The missions in "folder". See mission_list.hpp.
+std::vector<mission_entry> list_missions_cai(const std::filesystem::path& folder)
+{
+  std::vector<mission_entry> out;
+  std::error_code            ec;
+  if (!std::filesystem::is_directory(folder, ec))
+    return out;
+
+  for (const auto& item : std::filesystem::directory_iterator(folder, ec))
+  {
+    // step 1: <folder>/<mission folder>/mission.json
+    if (item.is_directory(ec))
+    {
+      const auto file = item.path() / "mission.json";
+      if (std::filesystem::is_regular_file(file, ec))
+        out.push_back(read_entry_cai(file, mx::util::to_utf8_cai(item.path().filename())));
+    }
+    // step 2: <folder>/<file>.json
+    // (a single file that is not a mission, e.g. a settings file, is skipped)
+    else if (item.is_regular_file(ec) && is_mission_file_cai(item.path()))
+    {
+      auto e = read_entry_cai(item.path(), mx::util::to_utf8_cai(item.path().filename()));
+      if (e.readable)
+        out.push_back(std::move(e));
+    }
+  }
+
+  std::sort(out.begin(), out.end(), [](const mission_entry& a, const mission_entry& b) { return a.name < b.name; });
+  return out;
+}
+
+} // namespace mx::designer

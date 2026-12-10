@@ -1,0 +1,336 @@
+// =====================================================================================
+// ui/designer/designer_session.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The Designer's shared state and actions, and its popups (see designer_session.hpp).
+// =====================================================================================
+
+#include "ui/designer/designer_session.hpp"
+
+#include <system_error>
+
+#include <IconsFontAwesome5.h>
+#include <fmt/format.h>
+#include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include "core/log/log.hpp"
+#include "core/util/utf8_path.hpp"
+#include "ui/common/theme.hpp"
+#include "ui/common/widgets.hpp"
+
+namespace mx::ui
+{
+namespace
+{
+
+constexpr double      k_status_seconds = 5.0;
+constexpr const char* k_popup_open     = "Open mission##designer";
+constexpr const char* k_popup_new      = "New mission##designer";
+constexpr const char* k_popup_save_as  = "Save mission as##designer";
+constexpr const char* k_popup_discard  = "Discard changes##designer";
+
+// True for a folder or id name made of lowercase letters, digits and _ (as mission ids).
+bool is_plain_name_cai(const std::string& name)
+{
+  if (name.empty())
+    return false;
+  for (char c : name)
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+      return false;
+  return true;
+}
+
+} // namespace
+
+
+// Keeps the shared objects. See designer_session.hpp.
+designer_session_cai::designer_session_cai(mx::settings::settings_data& settings, const mx::sim::sim_interface_cai& sim,
+                                           const mx::mission::io::schema_checker_cai& checker,
+                                           const mx::mission::io::object_finder_cai* finder,
+                                           std::filesystem::path default_missions_folder)
+  : m_settings(settings), m_sim(sim), m_doc(checker, finder), m_default_folder(std::move(default_missions_folder))
+{
+}
+
+// The missions folder.
+std::filesystem::path designer_session_cai::missions_folder_cai() const
+{
+  return m_settings.missions_folder.empty() ? m_default_folder : mx::util::from_utf8_cai(m_settings.missions_folder);
+}
+
+// Opens a mission file.
+bool designer_session_cai::open_cai(const std::filesystem::path& file)
+{
+  const auto& report = m_doc.open_cai(file);
+  const auto  name   = mx::util::to_utf8_cai(file);
+  m_opened_last      = true;
+
+  // A file that is not even JSON opens empty: say so.
+  if (report.has_errors() && m_doc.mission_cai().flight_plan.legs.empty())
+  {
+    set_status_cai("Could not read " + mx::util::to_utf8_cai(file.filename()) + ": " + report.results.front().text, true);
+    LOG_WARN("designer: open {}: {}", name, report.results.front().text);
+    return false;
+  }
+
+  m_settings.add_recent_cai(name);
+  set_status_cai(fmt::format("Opened {} ({} errors, {} warnings)", mx::util::to_utf8_cai(file.filename()), report.error_count(),
+                             report.warning_count()),
+                 false);
+  LOG_INFO("designer: opened {} ({} errors, {} warnings)", name, report.error_count(), report.warning_count());
+  return true;
+}
+
+// Opens the last mission once.
+void designer_session_cai::open_last_cai()
+{
+  if (m_opened_last)
+    return;
+  m_opened_last = true;
+
+  std::error_code ec;
+  const auto      last = mx::util::from_utf8_cai(m_settings.last_mission);
+  if (!m_settings.last_mission.empty() && std::filesystem::is_regular_file(last, ec))
+    open_cai(last);
+  else
+    new_mission_cai("my_mission", "My mission");
+}
+
+// A new mission at the plane.
+void designer_session_cai::new_mission_cai(const std::string& id, const std::string& title)
+{
+  m_doc.new_mission_cai(m_sim.plane_cai(), id, title);
+  m_opened_last = true;
+  set_status_cai("New mission at the plane's position", false);
+  LOG_INFO("designer: new mission '{}'", id);
+}
+
+// Saves to the current file.
+void designer_session_cai::save_cai()
+{
+  if (m_doc.file_cai().empty())
+  {
+    request_save_as_cai();
+    return;
+  }
+  const auto r = m_doc.save_cai();
+  if (r.has_errors())
+  {
+    set_status_cai("Save failed: " + r.results.front().text, true);
+    LOG_WARN("designer: save failed: {}", r.results.front().text);
+  }
+  else
+  {
+    set_status_cai("Saved " + mx::util::to_utf8_cai(m_doc.file_cai().filename()), false);
+    LOG_INFO("designer: saved {}", mx::util::to_utf8_cai(m_doc.file_cai()));
+  }
+}
+
+// Saves to <missions folder>/<folder_name>/mission.json.
+bool designer_session_cai::save_as_cai(const std::string& folder_name)
+{
+  // step 1: the folder
+  const auto      folder = missions_folder_cai() / mx::util::from_utf8_cai(folder_name);
+  std::error_code ec;
+  std::filesystem::create_directories(folder, ec);
+  if (ec)
+  {
+    set_status_cai("Cannot create " + mx::util::to_utf8_cai(folder) + ": " + ec.message(), true);
+    return false;
+  }
+
+  // step 2: save, and remember it
+  const auto file = folder / "mission.json";
+  const auto r    = m_doc.save_as_cai(file);
+  if (r.has_errors())
+  {
+    set_status_cai("Save failed: " + r.results.front().text, true);
+    return false;
+  }
+  m_settings.add_recent_cai(mx::util::to_utf8_cai(file));
+  set_status_cai("Saved " + folder_name + "/mission.json", false);
+  LOG_INFO("designer: saved as {}", mx::util::to_utf8_cai(file));
+  return true;
+}
+
+// Goes back to the saved file.
+void designer_session_cai::discard_cai()
+{
+  if (m_doc.file_cai().empty())
+    return;
+  const auto file = m_doc.file_cai();
+  open_cai(file);
+  set_status_cai("Changes discarded", false);
+}
+
+// The status line.
+std::string designer_session_cai::status_cai() const
+{
+  return ImGui::GetTime() - m_status_time < k_status_seconds ? m_status : std::string{};
+}
+
+// Sets the status line.
+void designer_session_cai::set_status_cai(std::string text, bool is_error)
+{
+  m_status       = std::move(text);
+  m_status_error = is_error;
+  m_status_time  = ImGui::GetCurrentContext() != nullptr ? ImGui::GetTime() : 0.0;
+}
+
+// Draws the popups. See designer_session.hpp.
+void designer_session_cai::ui_popups_cai()
+{
+  // step 1: open what was asked for (popups must open inside the window that draws them)
+  if (m_want_open)
+  {
+    m_open_list = mx::designer::list_missions_cai(missions_folder_cai());
+    ImGui::OpenPopup(k_popup_open);
+  }
+  if (m_want_new)
+    ImGui::OpenPopup(k_popup_new);
+  if (m_want_save_as)
+  {
+    m_save_folder = m_doc.mission_cai().info.id;
+    ImGui::OpenPopup(k_popup_save_as);
+  }
+  if (m_want_discard)
+    ImGui::OpenPopup(k_popup_discard);
+  m_want_open = m_want_new = m_want_save_as = m_want_discard = false;
+
+  // step 2: draw them
+  ui_open_popup_cai();
+  ui_new_popup_cai();
+  ui_save_as_popup_cai();
+  ui_discard_popup_cai();
+}
+
+// The Open popup: the missions in the folder, recent files, and any other file.
+void designer_session_cai::ui_open_popup_cai()
+{
+  ui_popup_center_next_cai();
+  if (!ImGui::BeginPopupModal(k_popup_open, nullptr, ImGuiWindowFlags_NoMove))
+    return;
+
+  // step 1: the missions folder
+  ImGui::TextColored(theme::k_text_dim, "Folder: %s", mx::util::to_utf8_cai(missions_folder_cai()).c_str());
+  ImGui::SameLine();
+  ui_help_marker_cai("Missions are <folder>/mission.json in this folder.\nThe folder can be changed in the settings.");
+
+  // step 2: the list
+  ImGui::BeginChild("##missions", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 10.0f), ImGuiChildFlags_Borders);
+  if (m_open_list.empty())
+    ImGui::TextColored(theme::k_text_dim, "No missions found in this folder.");
+  std::filesystem::path chosen;
+  for (const auto& e : m_open_list)
+  {
+    ImGui::PushID(e.name.c_str());
+    const std::string label = e.readable ? fmt::format("{}   {}   ({} legs){}", e.name, e.title, e.legs, e.same_format ? "" : "   [other format]")
+                                         : e.name + "   (cannot be read)";
+    if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick))
+      chosen = e.file;
+    ImGui::PopID();
+  }
+  ImGui::EndChild();
+
+  // step 3: recent files and any other file
+  if (!m_settings.recent_missions.empty() && ImGui::BeginCombo("Recent", "Pick a recent mission"))
+  {
+    for (const auto& r : m_settings.recent_missions)
+      if (ImGui::Selectable(r.c_str()))
+        chosen = mx::util::from_utf8_cai(r);
+    ImGui::EndCombo();
+  }
+  ImGui::SetNextItemWidth(-90.0f);
+  ImGui::InputTextWithHint("##path", "Other file: full path to a mission .json", &m_open_path);
+  ImGui::SameLine();
+  if (ui_button_cai("Open file", ImVec2(80.0f, 0)) && !m_open_path.empty())
+    chosen = mx::util::from_utf8_cai(m_open_path);
+
+  ImGui::Spacing();
+  if (ui_button_cai("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    ImGui::CloseCurrentPopup();
+
+  if (!chosen.empty())
+  {
+    open_cai(chosen);
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
+}
+
+// The New mission popup: id and title; the mission starts at the plane.
+void designer_session_cai::ui_new_popup_cai()
+{
+  ui_popup_center_next_cai();
+  if (!ImGui::BeginPopupModal(k_popup_new, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+    return;
+
+  ImGui::SetNextItemWidth(220.0f);
+  ImGui::InputText("Id", &m_new_id);
+  ImGui::SameLine();
+  ui_help_marker_cai("Lowercase letters, digits and _ only. It is also the folder name when you save.");
+  ImGui::SetNextItemWidth(220.0f);
+  ImGui::InputText("Title", &m_new_title);
+
+  const auto plane = m_sim.plane_cai();
+  ImGui::TextColored(theme::k_text_dim, ICON_FA_PLANE " Starts at the plane: %.5f %.5f", plane.lat, plane.lon);
+
+  const bool ok = is_plain_name_cai(m_new_id) && !m_new_title.empty();
+  if (!ok)
+    ImGui::TextColored(theme::k_error_text, "The id needs lowercase letters, digits or _; the title cannot be empty.");
+
+  if (ui_button_cai("Create", ImVec2(100.0f, 0), ok))
+  {
+    new_mission_cai(m_new_id, m_new_title);
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (ui_button_cai("Cancel", ImVec2(100.0f, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+}
+
+// The Save as popup: the folder name inside the missions folder.
+void designer_session_cai::ui_save_as_popup_cai()
+{
+  ui_popup_center_next_cai();
+  if (!ImGui::BeginPopupModal(k_popup_save_as, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+    return;
+
+  ImGui::TextColored(theme::k_text_dim, "In: %s", mx::util::to_utf8_cai(missions_folder_cai()).c_str());
+  ImGui::SetNextItemWidth(220.0f);
+  ImGui::InputText("Folder", &m_save_folder);
+  ImGui::SameLine();
+  ui_help_marker_cai("The mission is saved as <folder>/mission.json.\nLowercase letters, digits and _ only.");
+
+  std::error_code ec;
+  const bool      ok     = is_plain_name_cai(m_save_folder);
+  const bool      exists = ok && std::filesystem::exists(missions_folder_cai() / m_save_folder / "mission.json", ec);
+  if (!ok)
+    ImGui::TextColored(theme::k_error_text, "Use lowercase letters, digits or _.");
+  else if (exists)
+    ImGui::TextColored(theme::k_warn_text, ICON_FA_EXCLAMATION_TRIANGLE " This folder already has a mission.json: it will be replaced.");
+
+  if (ui_button_cai(exists ? "Replace" : "Save", ImVec2(100.0f, 0), ok))
+  {
+    if (save_as_cai(m_save_folder))
+      ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (ui_button_cai("Cancel", ImVec2(100.0f, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+}
+
+// The Discard popup: "are you sure".
+void designer_session_cai::ui_discard_popup_cai()
+{
+  const auto answer = ui_popup_confirm_cai(k_popup_discard, "Discard all changes since the last save?\nThis cannot be undone.",
+                                           "Discard", "Keep editing", true);
+  if (answer == confirm_result::yes)
+    discard_cai();
+}
+
+} // namespace mx::ui

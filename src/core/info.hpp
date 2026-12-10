@@ -1,0 +1,28 @@
+#pragma once
+// =====================================================================================
+// core/info.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The plugin's name, version and build number (CODING_STANDARD 14).
+//   k_build goes up by 1 with every delivery, so the running build is always visible:
+//   the UI shows "v4.0.0 build 7 (abc1234, 2026-12-10 00:55)" and the log starts with it.
+//
+// Functions:
+//   version_text_cai() - the full text above (with the git SHA and the build time).
+// =====================================================================================
+
+#include <string>
+
+namespace mx::info
+{
+
+inline constexpr const char* k_plugin_id   = "missionx_v4";
+inline constexpr const char* k_plugin_name = "Mission-X v4";
+inline constexpr const char* k_version     = "4.0.0";
+inline constexpr int         k_build       = 2;
+
+// "v4.0.0 build 1 (abc1234, 2026-12-10 00:55)": version, build, git SHA, build time.
+std::string version_text_cai();
+
+} // namespace mx::info
