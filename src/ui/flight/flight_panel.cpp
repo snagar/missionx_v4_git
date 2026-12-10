@@ -15,6 +15,7 @@
 #include <fmt/format.h>
 #include <imgui.h>
 
+#include "ui/common/label_colors.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
 
@@ -45,21 +46,6 @@ ImVec4 state_color_cai(run_state s)
 
 } // namespace
 
-ImVec4 label_color_cai(const std::string& text)
-{
-  static const std::map<std::string, ImVec4> k_names{
-    { "red", { 0.78f, 0.18f, 0.18f, 1 } },   { "green", { 0.18f, 0.62f, 0.27f, 1 } }, { "blue", theme::k_button },
-    { "yellow", theme::k_warn_yellow },       { "orange", theme::k_changed },         { "white", { 1, 1, 1, 1 } },
-    { "black", { 0, 0, 0, 1 } },              { "grey", theme::k_button_off },        { "gray", theme::k_button_off } };
-  if (text.size() == 7 && text[0] == '#')
-  {
-    unsigned r = 0, g = 0, b = 0;
-    if (std::sscanf(text.c_str() + 1, "%02x%02x%02x", &r, &g, &b) == 3)
-      return ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
-  }
-  const auto it = k_names.find(text);
-  return it != k_names.end() ? it->second : theme::k_button;
-}
 
 void flight_panel_cai::ui_draw_cai()
 {
@@ -96,7 +82,8 @@ void flight_panel_cai::ui_draw_cai()
     ImGui::BeginChild("##msg", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
     if (!msg->label.empty())
     {
-      ui_chip_cai(msg->label.c_str(), label_color_cai(msg->label_color));
+      const auto bg = label_color_cai(msg->label_color);
+      ui_badge_cai(msg->label.c_str(), bg, label_text_color_cai(bg));
       ImGui::SameLine();
     }
     ImGui::PushFont(nullptr, theme::help_font_size_cai());
@@ -197,7 +184,7 @@ void flight_panel_cai::ui_draw_cai()
       ImGui::TextColored(theme::k_warn_text, ICON_FA_VOLUME_MUTE " %s", p.c_str());
 
   // step 5: what happened
-  if (ImGui::CollapsingHeader(fmt::format("What happened ({})###events", r->events_cai().size()).c_str()))
+  if (ui_collapsing_header_cai(fmt::format("What happened ({})###events", r->events_cai().size()).c_str()))
   {
     ImGui::BeginChild("##events", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 8), ImGuiChildFlags_Borders);
     for (const auto& e : r->events_cai())

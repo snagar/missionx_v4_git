@@ -201,7 +201,7 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
       m_problems.push_back("task " + t.id + ": markers need a 3D object (add one with the id \"marker\")");
       continue;
     }
-    const auto   target = m_runner.leg_target_cai(leg_id);
+    const auto   target = m_runner.resolve_cai(lh->at, leg_id);
     const double radius = lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m;
     if (target)
     {

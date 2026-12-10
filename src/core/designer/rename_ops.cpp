@@ -135,6 +135,8 @@ bool rename_task_cai(mm::mission& m, const std::string& leg_id, const std::strin
   if (t == l->tasks.end() || !can_rename_cai(old_id, new_id, has_id_cai(l->tasks, new_id)))
     return false;
   t->id = new_id;
+  if (l->target.task == old_id)
+    l->target.task = new_id;
 
   for (auto& other : l->tasks)
     std::replace(other.depends_on.begin(), other.depends_on.end(), old_id, new_id);

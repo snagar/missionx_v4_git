@@ -8,6 +8,8 @@
 
 #include "core/designer/edit_ops.hpp"
 
+#include <cmath>
+
 #include <algorithm>
 #include <cctype>
 #include <utility>
@@ -54,14 +56,27 @@ bool erase_from_cai(std::vector<T>& list, Fn lmbda_is_it)
   return list.size() != before;
 }
 
-// A landing task: a 40 m circle at the leg target, on the ground.
-mm::task landing_task_cai(const std::string& id)
+// A point at the plane (6 decimals: about 0.1 m).
+mm::center_ref plane_point_cai(const mx::sim::plane_state& plane)
+{
+  mm::center_ref c;
+  mm::point      p;
+  p.lat = std::round(plane.lat * 1e6) / 1e6;
+  p.lon = std::round(plane.lon * 1e6) / 1e6;
+  c.at  = p;
+  return c;
+}
+
+// A landing task: a 50 m circle around the plane, on the ground (it has its own center:
+// the leg target comes from a task, FIXES D30).
+mm::task landing_task_cai(const std::string& id, const mx::sim::plane_state& plane)
 {
   mm::task          t;
   mm::task_location loc;
   mm::area_circle   circle;
   t.id            = id;
-  circle.radius_m = 40.0;
+  circle.center   = plane_point_cai(plane);
+  circle.radius_m = 50.0;
   loc.where.shape = circle;
   loc.on_ground   = true;
   t.kind          = std::move(loc);
@@ -109,9 +124,8 @@ std::string add_leg_cai(mm::mission& m, const mx::sim::plane_state& plane)
 {
   mm::leg l;
   l.id         = unique_id_cai("leg", leg_ids_cai(m));
-  l.target.lat = plane.lat;
-  l.target.lon = plane.lon;
-  l.tasks.push_back(landing_task_cai("land"));
+  l.tasks.push_back(landing_task_cai("land", plane));
+  l.target.task = "land";
   m.flight_plan.legs.push_back(std::move(l));
   return m.flight_plan.legs.back().id;
 }
@@ -129,7 +143,7 @@ bool move_leg_cai(mm::mission& m, const std::string& leg_id, int direction)
 }
 
 // Adds a task. See edit_ops.hpp.
-std::string add_task_cai(mm::mission& m, const std::string& leg_id, new_task_kind kind)
+std::string add_task_cai(mm::mission& m, const std::string& leg_id, new_task_kind kind, const mx::sim::plane_state& plane)
 {
   mm::leg* l = find_leg_cai(m, leg_id);
   if (l == nullptr)
@@ -141,15 +155,19 @@ std::string add_task_cai(mm::mission& m, const std::string& leg_id, new_task_kin
 
   if (kind == new_task_kind::location)
   {
-    l->tasks.push_back(landing_task_cai(unique_id_cai("task", used)));
+    l->tasks.push_back(landing_task_cai(unique_id_cai("task", used), plane));
   }
   else
   {
     mm::task t;
     t.id   = unique_id_cai("land_hover", used);
-    t.kind = mm::task_land_hover{};
+    mm::task_land_hover lh;
+    lh.at  = plane_point_cai(plane);
+    t.kind = lh;
     l->tasks.push_back(std::move(t));
   }
+  if (!l->target.has_task())
+    l->target.task = l->tasks.back().id;   // the first task becomes the leg's target
   return l->tasks.back().id;
 }
 
@@ -157,7 +175,11 @@ std::string add_task_cai(mm::mission& m, const std::string& leg_id, new_task_kin
 bool delete_task_cai(mm::mission& m, const std::string& leg_id, const std::string& task_id)
 {
   mm::leg* l = find_leg_cai(m, leg_id);
-  return l != nullptr && erase_from_cai(l->tasks, [&](const mm::task& t) { return t.id == task_id; });
+  if (l == nullptr || !erase_from_cai(l->tasks, [&](const mm::task& t) { return t.id == task_id; }))
+    return false;
+  if (l->target.task == task_id)   // the target task went: the next task (or none) is the target
+    l->target.task = l->tasks.empty() ? std::string{} : l->tasks.front().id;
+  return true;
 }
 
 // Moves a task.
@@ -242,7 +264,7 @@ std::string add_trigger_cai(mm::mission& m, const mx::sim::plane_state& plane)
   p.lon            = plane.lon;
   center.at        = p;
   circle.center    = center;
-  circle.radius_nm = 1.0;
+  circle.radius_m  = 50.0;
   t.id             = unique_id_cai("trigger", used);
   t.when.where.shape = circle;
   m.triggers.push_back(std::move(t));

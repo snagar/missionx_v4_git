@@ -530,9 +530,9 @@ bool mission_runner_cai::task_condition_cai(const mm::task& t, task_status& ts, 
     return done;
   }
 
-  // land_hover: hover near the leg target, or land near it
+  // land_hover: hover near its position ("at"), or land near it
   const auto* lh     = std::get_if<mm::task_land_hover>(&t.kind);
-  const auto  target = leg_target_cai(ls.id);
+  const auto  target = lh != nullptr ? resolve_cai(lh->at, ls.id) : std::nullopt;
   if (lh == nullptr || !target)
     return false;
   const double dist = distance_m_cai({ plane.lat, plane.lon }, *target);
@@ -592,10 +592,29 @@ bool mission_runner_cai::success_cai(const mm::leg& l, const leg_status& ls) con
 
 std::optional<geo_point> mission_runner_cai::leg_target_cai(const std::string& leg_id) const
 {
+  return leg_target_depth_cai(leg_id, 0);
+}
+
+// The leg's target = the position of its target task (FIXES D30); none without one.
+std::optional<geo_point> mission_runner_cai::leg_target_depth_cai(const std::string& leg_id, int depth) const
+{
   const auto* l = leg_def_cai(leg_id);
-  if (l == nullptr)
+  if (l == nullptr || !l->target.has_task() || depth > k_max_position_depth)
     return std::nullopt;
-  return geo_point{ l->target.lat, l->target.lon };
+  for (const auto& t : l->tasks)
+    if (t.id == l->target.task)
+      return task_position_cai(t, leg_id, depth + 1);
+  return std::nullopt;
+}
+
+// A task's position: its area's center, or a land / hover task's "at".
+std::optional<geo_point> mission_runner_cai::task_position_cai(const mm::task& t, const std::string& leg_id, int depth) const
+{
+  if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
+    return area_center_cai(loc->where, leg_id, depth);
+  if (const auto* lh = std::get_if<mm::task_land_hover>(&t.kind))
+    return resolve_depth_cai(lh->at, leg_id, depth + 1);
+  return std::nullopt;
 }
 
 std::optional<geo_point> mission_runner_cai::resolve_cai(const mm::center_ref& c, const std::string& leg_id) const
@@ -606,7 +625,7 @@ std::optional<geo_point> mission_runner_cai::resolve_cai(const mm::center_ref& c
 std::optional<geo_point> mission_runner_cai::area_center_cai(const mm::area& a, const std::string& leg_id, int depth) const
 {
   if (const auto* c = std::get_if<mm::area_circle>(&a.shape))
-    return c->center ? resolve_depth_cai(*c->center, leg_id, depth + 1) : leg_target_cai(leg_id);
+    return c->center ? resolve_depth_cai(*c->center, leg_id, depth + 1) : leg_target_depth_cai(leg_id, depth + 1);
   const auto& poly = std::get<mm::area_polygon>(a.shape);
   std::vector<geo_point> pts;
   for (const auto& p : poly.points)
@@ -628,19 +647,14 @@ std::optional<geo_point> mission_runner_cai::resolve_depth_cai(const mm::center_
   if (c.at)
     base = geo_point{ c.at->lat, c.at->lon };
   else if (c.leg_target)
-    base = leg_target_cai(*c.leg_target);
+    base = leg_target_depth_cai(*c.leg_target, depth + 1);
   else if (c.task)
   {
     const auto* l = leg_def_cai(c.task->leg);
     if (l != nullptr)
       for (const auto& t : l->tasks)
         if (t.id == c.task->task)
-        {
-          if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
-            base = area_center_cai(loc->where, l->id, depth);
-          else
-            base = leg_target_cai(l->id);
-        }
+          base = task_position_cai(t, l->id, depth);
   }
   else if (c.trigger)
   {
@@ -654,7 +668,7 @@ std::optional<geo_point> mission_runner_cai::resolve_depth_cai(const mm::center_
     base           = ls != nullptr && ls->state != leg_state::waiting ? ls->plane_at_start : m_plane_at_start;
   }
   else
-    base = leg_target_cai(leg_id);   // the own target
+    base = leg_target_depth_cai(leg_id, depth + 1);   // the own target
 
   if (!base || !c.offset)
     return base;

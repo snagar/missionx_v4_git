@@ -38,7 +38,7 @@ namespace mx::ui::fonts
 
 // The size fonts are loaded at. ImGui 1.92 draws them at any size; the size in use is
 // style.FontSizeBase (theme::push_text_size_cai).
-inline constexpr float k_font_size = 16.0f;   // the load size; the drawn size comes from theme::push_text_size_cai()
+inline constexpr float k_font_size = 17.0f;   // the load size; the drawn size comes from theme::push_text_size_cai()
 
 // Text fonts are drawn heavier (darker on the light panels); 1.0 = as the font file draws them.
 inline constexpr float k_text_ink = 1.35f;

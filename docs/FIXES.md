@@ -53,8 +53,80 @@ Mark an entry `[x]` when it is done, with the build number.
   row selects it and opens the Inspector, also when the row was selected already; while
   the Inspector is closed the selected row shows a pencil. The Windows button opens it too.
 
+- [x] **D15. Text sizes** (build 12 test): Noto Sans looks small, so Normal is 17 px:
+  Small 15, Normal 17, Large 19, Extra large 21 (help / tooltips / messages + 2).
+- [x] **D16. Leg description "file" gave errors at once** (build 12 test): an empty file name.
+  Switching to "File in text/" now fills `<leg>_description.txt` (briefer.txt, <message>.txt,
+  end_success.txt / end_fail.txt elsewhere); an empty name is never stored.
+- [x] **D17. "one text / lines" removed** (build 12 test): the editor offers "Text" or
+  "File in text/"; one line is stored as a string, more lines as a list.
+- [x] **D18. "hidden" on the first leg** (build 12 test): "(ignored for the first leg)" next to
+  it (legs can be moved, so it is not disabled); help mark explains.
+- [x] **D19. Target fields help** (build 12 test): ICAO, name (shown to the pilot only), ramp.
+- [x] **D20. Elevation: "on the ground" check box** (build 12 test): ticked = the plugin finds
+  the ground; unticked shows the height above sea level (0 = sea level).
+- [x] **D21. Trigger radius 50 m by default, in meters** (build 12 test); "in nm" stays an
+  opt-in check box. New circle areas are 50 m too.
+- [x] **D22. Height bands help** (build 12 test): above ground vs above sea level, saved in feet.
+- [x] **D23. Actions** (build 12 test): help mark per action; "start leg" is shown as
+  "go to leg"; "go to leg" and "end mission" end a list: only one, always last (the editor
+  keeps it last and offers only one; the checks give an error otherwise); "Run from top to
+  bottom"; "Add action" adds before the flow action and scrolls to the new row. Same in
+  messages' "When the message ends".
+- [x] **D24. Message label colour: 20 swatches** (build 12 test), stored by name
+  (red, orange, sky...); "#rrggbb" in a file still works; dark text on light colours.
+- [x] **D25. 3D object file help** (build 12 test): virtual path, the mission's obj/ folder,
+  a physical path relative to the mission folder; a full path warns.
+- [x] **D26. "at" choices** (build 12 test): "a task's area center", "a trigger's area center";
+  the plane choice says "when this leg starts" or "when the mission starts".
+- [x] **D27. Inspector positions bar: icons overlapped "Plane" / "Camera"** (build 12 screenshot).
+
 Done in build 11 (`missionx_20261210_build11_full.zip`): D1-D10.
 Done in build 12 (`missionx_20261210_build11_full_fix1.zip`): D11-D14.
+Done in build 13 (`missionx_20261210_build11_full_fix2.zip`): D15-D27.
+Done in build 14 (`missionx_20261210_build11_full_fix3.zip`): D28-D35.
+
+### Build 13 test, 2026-12-10 (done in build 14)
+
+- [x] **D28. Selected colours.** Drop-down lists: the chosen entry is green with a check
+  mark in front. The selected outline row stays blue ("what you edit"); section headers
+  stay neutral.
+- [x] **D29. Lat / lon with 6 decimals** (about 0.1 m) in every field; captures already
+  store 6.
+- [x] **D30. The leg target comes from a task.**
+  - The leg's Inspector gets a "Target task" picker (default: the first task with a
+    position) and shows that task's lat / lon (read only). Optional on the leg: a name
+    shown to the pilot and an ICAO (for an airport target, shown and used for the GPS).
+  - A task's position = its area's center (circle center, polygon middle).
+  - A task's area cannot use "own target" any more (it would point at itself): it needs
+    its own position (point / capture, another leg's target, a trigger's area).
+  - land_hover gets its own position (point with capture + offset).
+  - Markers and instances: "own target" = the center of the leg's target task.
+  - A leg without a target task (for example, tasks from a script outcome) is allowed:
+    no GPS waypoint, and an error for anything that needs its target.
+  - The start keeps its own position and ICAO.
+  - Schema: leg `target` = `{ "task": "<id>", "name": ..., "icao": ... }`, no lat / lon
+    (still format 20261209: not released yet). Update both examples, the checks, the
+    engine (resolve, land_hover, GPS) and the tests.
+- [x] **D31. Leg tasks are easy to find.** Legs start open; under each leg the groups
+  "Tasks (n)", "Markers (n)", "Instances (n)", each with its own "+"; the leg's Inspector
+  lists its tasks with "Add task" (click = select the task).
+- [x] **D32. Remove "ramp"** from the leg target (Inspector, schema, model).
+- [x] **D33. Four status states.** ✔ green = all required data is there, no problems;
+  ○ grey = information still needed (new check level "info": grey in the problems list,
+  its own count badge, never blocks, never a warning); ⚠ warning; ✖ error.
+  Required data: mission info = a title; start = a position; briefer = text;
+  message = text; leg = at least one task, and a target task when something needs its
+  position. Variables, GPS options and scoring are optional (✔ when empty and valid).
+- [x] **D34. The top items look like buttons**: a frame with a light background, a border
+  and a hover effect; the selected one gets the blue selection frame.
+- [x] **D35. Top items order** (two columns, by row): Mission info, Start / Briefer,
+  Variables / GPS options, Scoring.
+
+### Later (needs the database)
+
+- [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO
+  from the position.
 
 ## User screens / Mission window
 

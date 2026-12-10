@@ -83,6 +83,7 @@ public:
     if (m_options.folders)
       check_files_cai();
     check_unused_cai();
+    check_missing_info_cai();
   }
 
 private:
@@ -124,6 +125,24 @@ private:
   {
     for (std::size_t i = 0; i < list.size(); ++i)
       m_actions.push_back({ &list[i], path + "/" + std::to_string(i), owner, leg_index });
+    m_action_lists.push_back({ &list, path });
+  }
+
+  // "go to leg" (start_leg) and "end mission" change the flow: at most one per list, and last.
+  void check_flow_actions_cai(const action_list& list, const std::string& path)
+  {
+    int         flow  = 0;
+    std::size_t first = list.size();
+    for (std::size_t i = 0; i < list.size(); ++i)
+      if (std::holds_alternative<action_start_leg>(list[i].kind) || std::holds_alternative<action_end_mission>(list[i].kind))
+      {
+        ++flow;
+        first = std::min(first, i);
+      }
+    if (flow > 1)
+      m_report.add_error(path, "only one \"go to leg\" or \"end mission\" per action list (it ends the list)");
+    else if (flow == 1 && first != list.size() - 1)
+      m_report.add_error(path + "/" + std::to_string(first), "\"go to leg\" and \"end mission\" must be the last action of the list");
   }
 
   // ---------------------------------------------------------------------------------
@@ -171,6 +190,36 @@ private:
   }
 
   // ---------------------------------------------------------------------------------
+  // Info: what is not filled in yet (FIXES D33). Never blocks, never a warning.
+  // ---------------------------------------------------------------------------------
+
+  void check_missing_info_cai()
+  {
+    auto lmbda_empty_text = [](const text_block& t) {
+      if (t.how == text_block::form::file)
+        return t.file.empty();
+      for (const auto& line : t.lines)
+        if (!line.empty())
+          return false;
+      return true;
+    };
+
+    if (m_mission.info.title.empty())
+      m_report.add_info("/mission/title", "the mission has no title yet");
+    if (m_mission.start.lat == 0.0 && m_mission.start.lon == 0.0)
+      m_report.add_info("/start", "the start has no position yet (capture the plane)");
+    if (!m_mission.briefer || lmbda_empty_text(m_mission.briefer->text))
+      m_report.add_info("/briefer", "the briefer has no text yet");
+    for (const auto& msg : m_mission.messages)
+      if (lmbda_empty_text(msg.text))
+        m_report.add_info("/messages/" + msg.id + "/text", "message '" + msg.id + "' has no text yet");
+    const auto& legs = m_mission.flight_plan.legs;
+    for (std::size_t i = 0; i < legs.size(); ++i)
+      if (!legs[i].target.has_task())
+        m_report.add_info(leg_path_cai(i) + "/target", "leg '" + legs[i].id + "' has no target task: no GPS waypoint, no map position");
+  }
+
+  // ---------------------------------------------------------------------------------
   // Step 4: links
   // ---------------------------------------------------------------------------------
 
@@ -192,8 +241,9 @@ private:
     if (c.plane && plane_allowed && !c.offset)
       m_report.add_warning(path, "plane position without an offset: the object will be placed inside the plane");
 
-    if (c.leg_target)
-      check_leg_ref_cai(*c.leg_target, path + "/leg_target");
+    if (c.leg_target && check_leg_ref_cai(*c.leg_target, path + "/leg_target")
+        && !m_mission.flight_plan.legs[m_leg_index.at(*c.leg_target)].target.has_task())
+      m_report.add_error(path + "/leg_target", "leg '" + *c.leg_target + "' has no target task, so it has no position");
 
     if (c.task && check_leg_ref_cai(c.task->leg, path + "/leg"))
     {
@@ -267,7 +317,14 @@ private:
             m_report.add_error(dp, "unknown task '" + t.depends_on[d] + "' in this leg");
         }
         if (const auto* loc = std::get_if<task_location>(&t.kind))
+        {
           check_area_links_cai(loc->where, tp + "/area");
+          // a task's area needs its own center: the leg's target comes from a task (FIXES D30)
+          if (const auto* circle = std::get_if<area_circle>(&loc->where.shape); circle != nullptr && !circle->center)
+            m_report.add_error(tp + "/area", "a task's area needs its own center (a point, a leg's target, a task's area or a trigger's area)");
+          else if (circle != nullptr && circle->center->leg_target && *circle->center->leg_target == l.id && l.target.task == t.id)
+            m_report.add_error(tp + "/area/center", "this task is the leg's target, so its center cannot be the leg's target (a loop)");
+        }
       }
 
       // step 3: success groups
@@ -295,6 +352,37 @@ private:
         check_object_ref_cai(l.instances[k].object, ip + "/object");
         check_center_cai(l.instances[k].at, ip + "/at", true);
       }
+
+      // step 4b: the leg target is one of its tasks; without one, nothing may use "own target"
+      bool has_target = false;
+      if (l.target.has_task())
+      {
+        for (const auto& t : l.tasks)
+          has_target = has_target || t.id == l.target.task;
+        if (!has_target)
+          m_report.add_error(lp + "/target/task", "unknown task '" + l.target.task + "' in this leg");
+      }
+      const std::string no_target = "this leg has no target task, so \"own target\" has no position (pick a target task)";
+      for (std::size_t k = 0; k < l.markers.size() && !has_target; ++k)
+      {
+        const auto& kind = l.markers[k].kind;
+        const auto* s    = std::get_if<marker_single>(&kind);
+        const auto* r    = std::get_if<marker_ring>(&kind);
+        if ((s != nullptr && s->at.is_own_target()) || (r != nullptr && !r->center))
+          m_report.add_error(lp + "/markers/" + std::to_string(k), no_target);
+      }
+      for (std::size_t k = 0; k < l.instances.size() && !has_target; ++k)
+        if (l.instances[k].at.is_own_target())
+          m_report.add_error(lp + "/instances/" + std::to_string(k) + "/at", no_target);
+      for (std::size_t k = 0; k < l.tasks.size(); ++k)
+        if (const auto* lh = std::get_if<task_land_hover>(&l.tasks[k].kind))
+        {
+          const std::string tp = lp + "/tasks/" + std::to_string(k);
+          if (lh->at.is_own_target())
+            m_report.add_error(tp + "/at", "a land / hover task needs its own position (a point, a leg's target, a task's area or a trigger's area)");
+          else
+            check_center_cai(lh->at, tp + "/at");
+        }
     }
 
     // step 5: mission-level instances ("target" only works inside a leg)
@@ -321,9 +409,11 @@ private:
         check_leg_ref_cai(t.active_in_legs[k], tp + "/active_in_legs/" + std::to_string(k));
     }
 
-    // step 7: every action
+    // step 7: every action, and the flow rule of every list
     for (const auto& ref : m_actions)
       check_action_links_cai(ref);
+    for (const auto& [list, path] : m_action_lists)
+      check_flow_actions_cai(*list, path);
   }
 
   // Checks the task ids used in a success rule.
@@ -716,6 +806,7 @@ private:
   std::set<std::string>              m_used_messages;
   std::set<std::string>              m_used_objects;
   std::vector<action_ref>            m_actions;
+  std::vector<std::pair<const action_list*, std::string>> m_action_lists;   // every action list and its path
 };
 
 } // namespace

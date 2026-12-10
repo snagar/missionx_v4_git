@@ -29,7 +29,10 @@ namespace mx::mission::io
 {
 
 // How serious a result is.
-enum class severity { error, warning };
+// error: the mission cannot start; warning: it may not work as meant; info: something is
+// not filled in yet (FIXES D33) - never blocks, never counts as a warning. The order is
+// "worst first" (a smaller value is worse).
+enum class severity { error, warning, info };
 
 // check_result
 // Role: one error or warning.
@@ -59,6 +62,11 @@ struct load_report
   }
 
   // True when at least one error was added.
+  void add_info(std::string path, std::string text)
+  {
+    results.push_back({ severity::info, std::move(path), std::move(text) });
+  }
+
   bool has_errors() const
   {
     for (const auto& r : results)
@@ -80,7 +88,20 @@ struct load_report
   // Number of warnings.
   std::size_t warning_count() const
   {
-    return results.size() - error_count();
+    std::size_t n = 0;
+    for (const auto& r : results)
+      if (r.level == severity::warning)
+        ++n;
+    return n;
+  }
+
+  std::size_t info_count() const
+  {
+    std::size_t n = 0;
+    for (const auto& r : results)
+      if (r.level == severity::info)
+        ++n;
+    return n;
   }
 };
 

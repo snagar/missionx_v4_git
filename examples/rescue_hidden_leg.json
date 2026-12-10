@@ -42,10 +42,8 @@
         "id": "accident_site",
         "title": "Accident site",
         "target": {
-          "name": "Ridge accident",
-          "lat": 35.1012,
-          "lon": -85.1034,
-          "elev_ft": 1950
+          "task": "reach_site",
+          "name": "Ridge accident"
         },
         "markers": [
           {
@@ -95,6 +93,11 @@
             "id": "reach_site",
             "//": "Hover inside 40 m or land inside 500 m. Defaults shown; they can be left out.",
             "type": "land_hover",
+            "at": {
+              "lat": 35.1012,
+              "lon": -85.1034,
+              "elev_ft": 1950
+            },
             "hover": {
               "radius_m": 40,
               "agl_ft": {
@@ -191,10 +194,8 @@
         "//": "Hidden: not shown in the briefer and not added to the GPS until revealed.",
         "hidden": true,
         "target": {
-          "name": "Erlanger helipad",
-          "lat": 35.0476,
-          "lon": -85.2905,
-          "elev_ft": 760
+          "task": "land_on_helipad",
+          "name": "Erlanger helipad"
         },
         "markers": [
           {
@@ -210,6 +211,11 @@
             "subject": "plane",
             "area": {
               "shape": "circle",
+              "center": {
+                "lat": 35.0476,
+                "lon": -85.2905,
+                "elev_ft": 760
+              },
               "radius_m": 15
             },
             "on_ground": true,

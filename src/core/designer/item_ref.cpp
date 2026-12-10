@@ -77,7 +77,7 @@ const mx::mission::leg* find_leg_cai(const mx::mission::mission& m, const std::s
 // The worse of two severities (error beats warning).
 std::optional<severity> worse_cai(std::optional<severity> a, severity b)
 {
-  if (!a || b == severity::error)
+  if (!a || static_cast<int>(b) < static_cast<int>(*a))   // a smaller value is worse
     return b;
   return a;
 }

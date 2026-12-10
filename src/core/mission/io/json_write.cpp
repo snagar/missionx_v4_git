@@ -279,12 +279,10 @@ json list_cai(const std::vector<T>& items, Fn lmbda_write_item)
 json target_cai(const target_info& t)
 {
   object_writer_cai w;
-  put_opt_cai(w, "icao", t.icao);
+  if (t.has_task())
+    w.put_cai("task", t.task);
   put_opt_cai(w, "name", t.name);
-  put_opt_cai(w, "ramp", t.ramp);
-  w.put_cai("lat", num_cai(t.lat));
-  w.put_cai("lon", num_cai(t.lon));
-  put_opt_cai(w, "elev_ft", t.elev_ft);
+  put_opt_cai(w, "icao", t.icao);
   return w.finish_cai(t.comments);
 }
 
@@ -352,6 +350,7 @@ json task_cai(const task& t)
   {
     w.put_cai("type", "land_hover");
     put_list_cai(w, "depends_on", t.depends_on);
+    w.put_cai("at", center_cai(lh->at));
     if (lh->hover)
     {
       object_writer_cai hw;
@@ -448,7 +447,8 @@ json leg_cai(const leg& l)
   if (l.description)
     w.put_cai("description", text_cai(*l.description));
   put_opt_cai(w, "hidden", l.hidden);
-  w.put_cai("target", target_cai(l.target));
+  if (l.target.has_task() || l.target.name || l.target.icao || !l.target.comments.empty())
+    w.put_cai("target", target_cai(l.target));
   if (!l.markers.empty())
     w.put_cai("markers", list_cai(l.markers, marker_cai));
   if (!l.instances.empty())

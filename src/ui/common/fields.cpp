@@ -44,7 +44,12 @@ std::string number_text_cai(double v)
 {
   if (std::fabs(v - std::round(v)) < 1e-9)
     return fmt::format("{}", static_cast<long long>(std::llround(v)));
-  return fmt::format("{:.6g}", v);
+  std::string t = fmt::format("{:.6f}", v);   // up to 6 decimals, trailing zeros dropped
+  while (!t.empty() && t.back() == '0')
+    t.pop_back();
+  if (!t.empty() && t.back() == '.')
+    t.pop_back();
+  return t;
 }
 
 // Reads a number from text. Empty or not a number gives nullopt.
@@ -94,6 +99,23 @@ void length_hint_cai(double file_value, length_unit file_unit, length_unit shown
 }
 
 } // namespace
+
+// A latitude or longitude: always 6 decimals (about 0.1 m), FIXES D29.
+bool ui_coordinate_field_cai(const char* id, double& value, float width)
+{
+  ImGui::PushID(id);
+  std::string edited;
+  const bool  done = committed_input_cai("##v", fmt::format("{:.6f}", value), width, edited);
+  ImGui::PopID();
+  if (!done)
+    return false;
+  const auto parsed = parse_number_cai(edited);
+  if (!parsed)
+    return false;
+  value = std::round(*parsed * 1e6) / 1e6;
+  return true;
+}
+
 
 
 // Converts "v" from one unit to another.

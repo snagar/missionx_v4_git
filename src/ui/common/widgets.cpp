@@ -49,8 +49,17 @@ void theme::pop_text_size_cai()
 
 const char* theme::text_size_name_cai(int text_size)
 {
-    static const char* const k_names[] = { "Small (14 px)", "Normal (16 px)", "Large (18 px)", "Extra large (20 px)" };
+    static const char* const k_names[] = { "Small (15 px)", "Normal (17 px)", "Large (19 px)", "Extra large (21 px)" };
     return (text_size >= 0 && text_size < k_text_size_count) ? k_names[text_size] : k_names[k_text_size_normal];
+}
+
+// A collapsing header in the button blue (ImGuiCol_Header is the green "chosen" colour).
+bool ui_collapsing_header_cai(const char* label)
+{
+    ImGui::PushStyleColor(ImGuiCol_Header, theme::k_button_hover);
+    const bool open = ImGui::CollapsingHeader(label);
+    ImGui::PopStyleColor();
+    return open;
 }
 
 // The text size choice for the settings screens. True when it changed.
@@ -59,11 +68,13 @@ bool ui_text_size_combo_cai(const char* id, int& text_size)
     bool changed = false;
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
     if (ImGui::BeginCombo(id, theme::text_size_name_cai(text_size))) {
-        for (int i = 0; i < theme::k_text_size_count; ++i)
-            if (ImGui::Selectable(theme::text_size_name_cai(i), i == text_size) && i != text_size) {
+        for (int i = 0; i < theme::k_text_size_count; ++i) {
+            const std::string item = std::string(i == text_size ? ICON_FA_CHECK "  " : "     ") + theme::text_size_name_cai(i);
+            if (ImGui::Selectable(item.c_str(), i == text_size) && i != text_size) {
                 text_size = i;
                 changed   = true;
             }
+        }
         ImGui::EndCombo();
     }
     return changed;
@@ -98,7 +109,7 @@ void theme::apply_base_style_cai(int text_size)
     colors[ImGuiCol_FrameBg]           = k_input_bg;
     colors[ImGuiCol_FrameBgHovered]    = ImVec4(1, 1, 1, 1);
     colors[ImGuiCol_FrameBgActive]     = ImVec4(1, 1, 1, 1);
-    colors[ImGuiCol_Header]            = k_button_hover;
+    colors[ImGuiCol_Header]            = k_chosen;          // the chosen entry: green (the outline pushes blue for its selection)
     colors[ImGuiCol_HeaderHovered]     = k_button_hover;
     colors[ImGuiCol_HeaderActive]      = k_button;
     colors[ImGuiCol_CheckMark]         = k_button;

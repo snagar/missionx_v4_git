@@ -137,12 +137,9 @@
           "--> Fly Safe <--"
         ],
         "target": {
-          "icao": "GE99",
+          "task": "land_at_ge99",
           "name": "Heavens Landing",
-          "ramp": "Hangar",
-          "lat": 34.916057587,
-          "lon": -83.458366394,
-          "elev_ft": 2686
+          "icao": "GE99"
         },
         "markers": [
           {
@@ -165,6 +162,11 @@
             "subject": "plane",
             "area": {
               "shape": "circle",
+              "center": {
+                "lat": 34.916057587,
+                "lon": -83.458366394,
+                "elev_ft": 2686
+              },
               "radius_m": 40
             },
             "on_ground": true,

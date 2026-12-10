@@ -42,7 +42,7 @@ It works together with `CODING_STANDARD.md`.
 - **Unsaved changes** are shown in the title bar (for example, a `*` after the name).
 - **Closing with unsaved changes** asks first, using the shared "are you sure" popup.
 - **Icons:** Font Awesome 5, always with a text label or a tooltip on desktop. In VR, important buttons have a text label.
-- **Text sizes:** the settings' "Text size": Small 14, **Normal 16 (default)**, Large 18, Extra large 20 px body text. Help markers, tooltips and messages are body + 2 (`theme::help_font_size_cai()`). Badges 90% of the body size. Each window pushes its size at the start of its frame (`theme::push_text_size_cai()`); never write `style.FontSizeBase` during a frame (ImGui undoes it).
+- **Text sizes:** the settings' "Text size": Small 15, **Normal 17 (default)**, Large 19, Extra large 21 px body text (Noto Sans looks small, so Normal is 17). Help markers, tooltips and messages are body + 2 (`theme::help_font_size_cai()`). Badges 90% of the body size. Each window pushes its size at the start of its frame (`theme::push_text_size_cai()`); never write `style.FontSizeBase` during a frame (ImGui undoes it).
 - **Text colour:** black on the light panels; text fonts are drawn heavier (`fonts::k_text_ink`, ImGui RasterizerMultiply 1.35) so thin glyphs stay dark. Secondary text is dark grey, never light grey.
 - **Text size changes:** default and minimum window sizes grow by the size ratio (`theme::layout_scale_cai()`), and open windows grow or shrink when the setting changes. Windows still stay within 1280×720.
 - **Text on yellow** (warnings) is dark (`theme::k_text_on_warn`), not white.
@@ -86,7 +86,8 @@ The Designer screen builds missions inside the X-Plane world. The world (3D view
    - Toolbar: New, Open, Save, Save as, Undo, Redo, Reload, Test fly / Stop; on the right
      Settings (units, text size) and Windows (open / close the Inspector, Missions,
      UI check; in the test app also the load report and the Fake sim).
-   - The mission tree with a status icon per item (OK, warning, error); add, delete and
+   - The mission tree with a status icon per item: ✔ green (all required data, no
+     problems), ○ grey (information still needed), ⚠ warning, ✖ error; add, delete and
      move buttons on the selected row; a search box; the problems list; the status strip.
    - The top items (Mission info, Start, Briefer, Variables, Scoring, GPS options) in two
      columns. Each section (legs, triggers, messages, 3D objects, instances) opens and

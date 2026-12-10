@@ -10,7 +10,8 @@
 // What each rename updates:
 //   leg      - the leg, leg_target refs, {leg,task} refs, start_leg / reveal_leg actions,
 //              triggers' active_in_legs
-//   task     - the task, {leg,task} refs to it, depends_on in its leg, its leg's success rule
+//   task     - the task, {leg,task} refs to it, depends_on in its leg, its leg's success rule,
+//              its leg's target task
 //   trigger  - the trigger, {trigger} refs
 //   message  - the message, play_message actions
 //   object   - the object, markers' and instances' "object"

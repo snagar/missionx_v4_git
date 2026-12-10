@@ -429,7 +429,7 @@
       "additionalProperties": false
     },
     "center": {
-      "description": "A position: a point, a leg target, a task's area center, or a trigger's area center. Left out in a task: the leg's own target.",
+      "description": "A position: a point, a leg target, a task's area center, or a trigger's area center. Left out in a trigger: the active leg's target. A task's area needs its own center.",
       "type": "object",
       "if": {
         "required": [
@@ -687,32 +687,19 @@
       ]
     },
     "target": {
-      "description": "Where the leg goes. Fixed in format 20261209; resolved at runtime later.",
+      "description": "Where the leg goes: the position of one of its tasks (task). Left out (or no task): a leg without a place.",
       "type": "object",
       "properties": {
-        "icao": {
-          "type": "string"
+        "task": {
+          "$ref": "#/definitions/id"
         },
         "name": {
           "type": "string"
         },
-        "ramp": {
+        "icao": {
           "type": "string"
-        },
-        "lat": {
-          "$ref": "#/definitions/lat"
-        },
-        "lon": {
-          "$ref": "#/definitions/lon"
-        },
-        "elev_ft": {
-          "type": "number"
         }
       },
-      "required": [
-        "lat",
-        "lon"
-      ],
       "patternProperties": {
         "^//": {
           "description": "Comment key. Ignored by the plugin."
@@ -964,7 +951,7 @@
       "additionalProperties": false
     },
     "task_land_hover": {
-      "description": "Succeeds on hover inside the small area (default 40 m) or landing inside the big one (default 500 m).",
+      "description": "Where: at (its own position). Succeeds on hover inside the small area (default 40 m) or landing inside the big one (default 500 m).",
       "type": "object",
       "properties": {
         "id": {
@@ -982,6 +969,9 @@
         },
         "type": {
           "const": "land_hover"
+        },
+        "at": {
+          "$ref": "#/definitions/center"
         },
         "hover": {
           "type": "object",
@@ -1031,7 +1021,8 @@
       },
       "required": [
         "id",
-        "type"
+        "type",
+        "at"
       ],
       "patternProperties": {
         "^//": {
@@ -1384,7 +1375,6 @@
       },
       "required": [
         "id",
-        "target",
         "tasks"
       ],
       "patternProperties": {

@@ -86,10 +86,10 @@ ordered_json base_mission_cai()
       "legs": [
         {
           "id": "leg_1",
-          "target": { "lat": 35.1, "lon": -85.1 },
+          "target": { "task": "land" },
           "on_start": [ { "action": "play_message", "message": "hello" } ],
           "tasks": [
-            { "id": "land", "type": "location", "area": { "shape": "circle", "radius_m": 40 }, "on_ground": true }
+            { "id": "land", "type": "location", "area": { "shape": "circle", "center": { "lat": 35.1, "lon": -85.1 }, "radius_m": 40 }, "on_ground": true }
           ]
         }
       ]
@@ -278,7 +278,7 @@ TEST_CASE("mission checks: task rules")
                                           "area": { "shape": "circle", "radius_m": 5, "agl_ft": { "min": 50, "max": 10 } } })"));
   tasks.push_back(ordered_json::parse(R"({ "id": "c", "type": "location", "depends_on": ["c"],
                                           "area": { "shape": "circle", "radius_m": 5 } })"));
-  tasks.push_back(ordered_json::parse(R"({ "id": "lh", "type": "land_hover", "hover": { "radius_m": 600 } })"));
+  tasks.push_back(ordered_json::parse(R"({ "id": "lh", "type": "land_hover", "at": { "lat": 35.1, "lon": -85.1 }, "hover": { "radius_m": 600 } })"));
 
   auto res = load_json_cai("task_rules", doc);
   INFO(dump_cai(res.report));
@@ -393,7 +393,7 @@ TEST_CASE("mission checks: more than one mandatory task gives a warning")
 {
   auto  doc   = base_mission_cai();
   auto& tasks = doc["flight_plan"]["legs"][0]["tasks"];
-  tasks.push_back(ordered_json::parse(R"({ "id": "hover", "type": "land_hover", "mandatory": true })"));
+  tasks.push_back(ordered_json::parse(R"({ "id": "hover", "type": "land_hover", "at": { "lat": 35.1, "lon": -85.1 }, "mandatory": true })"));
 
   auto res = load_json_cai("two_mandatory", doc);
   INFO(dump_cai(res.report));
@@ -496,14 +496,14 @@ TEST_CASE("mission io: every field type comes back unchanged after a save")
         {
           "id": "leg_1",
           "description": ["line 1", "", "line 3"],
-          "target": { "lat": 35.1, "lon": -85.1 },
+          "target": { "task": "poly" },
           "tasks": [
             { "id": "poly", "type": "location", "subject": "camera",
               "area": { "shape": "polygon",
                         "points": [ { "lat": 35.1, "lon": -85.1 }, { "lat": 35.2, "lon": -85.1 }, { "lat": 35.2, "lon": -85.2 } ],
                         "elev_ft": { "min": 100, "max": 900 } },
               "hold_sec": 2.5 },
-            { "id": "other", "type": "location", "area": { "shape": "circle", "radius_nm": 1.5 }, "mandatory": false }
+            { "id": "other", "type": "location", "area": { "shape": "circle", "center": { "lat": 35.1, "lon": -85.1 }, "radius_nm": 1.5 }, "mandatory": false }
           ],
           "success": { "all_of": [ "poly", { "not": "other" } ] },
           "on_success": [ { "action": "set_variable", "name": "count", "value": 4 },

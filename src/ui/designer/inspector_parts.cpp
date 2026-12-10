@@ -40,6 +40,15 @@ namespace mm = mx::mission;
 
 constexpr double k_ft_per_m = 3.280839895;
 
+constexpr const char* k_help_agl = "Only inside when the height is in this band, measured from the ground\n"
+                                   "right under the plane (X-Plane's \"height above ground\").\n"
+                                   "Good for \"fly low over the area\" or \"hover at 20 ft\".\n"
+                                   "Saved in feet; shown in your units.";
+constexpr const char* k_help_msl = "Only inside when the altitude is in this band, measured from sea level\n"
+                                   "(the altitude the altimeter / GPS shows).\n"
+                                   "Good for \"cross the area at 3000 to 5000 ft\".\n"
+                                   "Saved in feet; shown in your units.";
+
 // The scale for the current text size (1.0 at the normal size).
 float scale_cai()
 {
@@ -253,39 +262,56 @@ bool ui_int_cai(const char* id, int& value, int low, int high, float width)
   return true;
 }
 
-bool ui_text_block_cai(const char* id, mm::text_block& value)
+bool ui_text_block_cai(const char* id, mm::text_block& value, const std::string& default_file)
 {
   ImGui::PushID(id);
   bool        changed = false;
-  const char* forms[] = { "one text", "lines", "file in text/" };
-  int         form    = static_cast<int>(value.how);
-  ImGui::SetNextItemWidth(130.0f * scale_cai());
-  if (ImGui::Combo("##form", &form, forms, 3))
+  const char* forms[] = { "Text", "File in text/" };
+  int         form    = value.how == mm::text_block::form::file ? 1 : 0;
+  ImGui::SetNextItemWidth(150.0f * scale_cai());
+  if (ImGui::Combo("##form", &form, forms, 2))
   {
-    const auto old = value.how;
-    value.how      = static_cast<mm::text_block::form>(form);
-    if (value.how == mm::text_block::form::single && old == mm::text_block::form::lines)
-      value.lines = { join_lines_cai(value.lines) };
-    if (value.how != mm::text_block::form::file && value.lines.empty())
-      value.lines = { std::string{} };
+    if (form == 1)
+    {
+      value.how = mm::text_block::form::file;
+      if (value.file.empty())
+        value.file = default_file.empty() ? std::string("text.txt") : default_file;   // never an empty name
+    }
+    else
+    {
+      value.how = value.lines.size() > 1 ? mm::text_block::form::lines : mm::text_block::form::single;
+      if (value.lines.empty())
+        value.lines = { std::string{} };
+    }
     changed = true;
   }
   ImGui::SameLine();
-  ui_help_marker_cai("one text: a single JSON string (\\n makes a new line).\n"
-                     "lines: one JSON string per line (easier to read in the file).\n"
-                     "file: a .txt file in the mission's text/ folder.");
+  ui_help_marker_cai("Text: type it here (Enter makes a new line).\n"
+                     "File in text/: a .txt file in the mission's text/ folder (UTF-8).");
 
   if (value.how == mm::text_block::form::file)
   {
-    changed |= ui_text_field_cai("##file", value.file, -1.0f);
+    std::string name = value.file;
+    if (ui_text_field_cai("##file", name, -1.0f))
+    {
+      if (!name.empty())
+      {
+        value.file = name;
+        changed    = true;
+      }
+    }
+    if (value.file.empty())
+      ImGui::TextColored(theme::k_error_text, "Type the file name (for example %s).", default_file.empty() ? "text.txt" : default_file.c_str());
   }
   else
   {
+    // stored as one JSON string when it is one line, as a list of lines otherwise
     const std::string shown = join_lines_cai(value.lines);
     std::string       edited;
     if (committed_multiline_cai("##text", shown, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 5.0f), edited) && edited != shown)
     {
-      value.lines = value.how == mm::text_block::form::single ? std::vector<std::string>{ edited } : split_lines_cai(edited);
+      value.lines = split_lines_cai(edited);
+      value.how   = value.lines.size() > 1 ? mm::text_block::form::lines : mm::text_block::form::single;
       changed     = true;
     }
   }
@@ -293,7 +319,7 @@ bool ui_text_block_cai(const char* id, mm::text_block& value)
   return changed;
 }
 
-bool ui_opt_text_block_cai(const char* id, const char* label, std::optional<mm::text_block>& value)
+bool ui_opt_text_block_cai(const char* id, const char* label, std::optional<mm::text_block>& value, const std::string& default_file)
 {
   ImGui::PushID(id);
   bool use     = value.has_value();
@@ -307,7 +333,7 @@ bool ui_opt_text_block_cai(const char* id, const char* label, std::optional<mm::
     changed = true;
   }
   if (value)
-    changed |= ui_text_block_cai("##tb", *value);
+    changed |= ui_text_block_cai("##tb", *value, default_file);
   ImGui::PopID();
   return changed;
 }
@@ -321,9 +347,9 @@ bool ui_lat_lon_cai(const char* id, double& lat, double& lon, std::optional<doub
   const float w       = 110.0f * scale_cai();
 
   ui_label_cai("lat, lon");
-  changed |= ui_required_number_cai("##lat", lat, nullptr, w);
+  changed |= ui_coordinate_field_cai("##lat", lat, w);
   ImGui::SameLine();
-  changed |= ui_required_number_cai("##lon", lon, nullptr, w);
+  changed |= ui_coordinate_field_cai("##lon", lon, w);
   ImGui::SameLine();
   auto lmbda_capture = [&](bool camera) {
     const auto p = point_from_sim_cai(ctx.sim, camera);
@@ -341,8 +367,25 @@ bool ui_lat_lon_cai(const char* id, double& lat, double& lon, std::optional<doub
 
   if (elev_ft != nullptr)
   {
-    ui_label_cai("elevation", "Height above sea level. Empty = on the ground (found by the plugin).");
-    changed |= ui_length_field_cai("##elev", *elev_ft, length_unit::ft, ctx.units, w);
+    // on the ground (the plugin finds the ground height), or a height above sea level
+    bool on_ground = !elev_ft->has_value();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width_cai());
+    if (ImGui::Checkbox("on the ground", &on_ground))
+    {
+      if (on_ground)
+        elev_ft->reset();
+      else
+        *elev_ft = std::round(ctx.sim.plane_cai().elev_m * k_ft_per_m);   // start from the plane's height
+      changed = true;
+    }
+    ImGui::SameLine();
+    ui_help_marker_cai("On the ground: the plugin finds the ground height there.\n"
+                       "Off: a height above sea level (0 = sea level).");
+    if (!on_ground)
+    {
+      ui_label_cai("elevation", "Height above sea level (MSL). 0 = sea level.");
+      changed |= ui_length_field_cai("##elev", *elev_ft, length_unit::ft, ctx.units, w);
+    }
   }
   ImGui::PopID();
   return changed;
@@ -367,9 +410,18 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
   else if (value.plane)
     mode = at_plane;
 
-  const char* names[] = { "own target", "a point", "a leg's target", "a task's area", "a trigger's area", "the plane (at start)" };
-  ui_label_cai("at", "Where it is.\nown target: the leg's target (or the area's own center).\n"
-                     "the plane: where the plane is when the mission (or leg) starts; use an offset.");
+  const char* plane_name = ctx.leg.empty() ? "the plane when the mission starts" : "the plane when this leg starts";
+  const char* names[]    = { "own target", "a point", "a leg's target", "a task's area center", "a trigger's area center", plane_name };
+  ui_label_cai("at", "Where it is:\n"
+                     "  own target      - this leg's target.\n"
+                     "  a point         - lat / lon you type or capture.\n"
+                     "  a leg's target  - the target of the leg you choose.\n"
+                     "  a task's area center    - the center of that task's area (a circle's center,\n"
+                     "                            the middle of a polygon; land / hover: its leg's target).\n"
+                     "  a trigger's area center - the same, for a trigger's area.\n"
+                     "  the plane - where the plane is when this leg starts (leg items) or when the\n"
+                     "              mission starts (whole-mission items); add an offset to move it.\n"
+                     "Every choice can have an offset (a distance on a bearing).");
   ImGui::SetNextItemWidth(field_width_cai());
   if (ImGui::BeginCombo("##mode", names[mode]))
   {
@@ -500,7 +552,7 @@ bool ui_opt_center_ref_cai(const char* id, std::optional<mm::center_ref>& value,
   return true;
 }
 
-bool ui_range_ft_cai(const char* id, const char* label, std::optional<mm::value_range>& value, const form_ctx& ctx)
+bool ui_range_ft_cai(const char* id, const char* label, std::optional<mm::value_range>& value, const form_ctx& ctx, const char* help)
 {
   ImGui::PushID(id);
   bool changed = false;
@@ -513,6 +565,11 @@ bool ui_range_ft_cai(const char* id, const char* label, std::optional<mm::value_
     else
       value.reset();
     changed = true;
+  }
+  if (help != nullptr)
+  {
+    ImGui::SameLine();
+    ui_help_marker_cai(help);
   }
   if (value)
   {
@@ -528,7 +585,7 @@ bool ui_range_ft_cai(const char* id, const char* label, std::optional<mm::value_
 
 // ---- areas -----------------------------------------------------------------------------
 
-bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx)
+bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allow_own_center)
 {
   ImGui::PushID(id);
   bool changed = false;
@@ -543,7 +600,7 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx)
     if (shape == 0)
     {
       mm::area_circle c;
-      c.radius_m  = 500.0;
+      c.radius_m  = 50.0;
       value.shape = c;
     }
     else
@@ -567,7 +624,18 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx)
   // step 2: circle: center + radius in m or nm
   if (auto* c = std::get_if<mm::area_circle>(&value.shape))
   {
-    changed |= ui_opt_center_ref_cai("##center", c->center, ctx, false);
+    if (allow_own_center)
+      changed |= ui_opt_center_ref_cai("##center", c->center, ctx, false);
+    else
+    {
+      // a task's area needs its own center (FIXES D30): "own target" is not offered
+      mm::center_ref center = c->center.value_or(mm::center_ref{});
+      if (ui_center_ref_cai("##center", center, ctx, false, false))
+      {
+        c->center = center;
+        changed   = true;
+      }
+    }
     const bool in_nm = c->radius_nm.has_value();
     ui_label_cai("radius");
     if (in_nm)
@@ -632,42 +700,99 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx)
   }
 
   // step 4: the height bands
-  changed |= ui_range_ft_cai("##agl", "height above ground", value.agl_ft, ctx);
-  changed |= ui_range_ft_cai("##elev", "height above sea level", value.elev_ft, ctx);
+  changed |= ui_range_ft_cai("##agl", "height above ground", value.agl_ft, ctx, k_help_agl);
+  changed |= ui_range_ft_cai("##elev", "height above sea level", value.elev_ft, ctx, k_help_msl);
   ImGui::PopID();
   return changed;
 }
 
 // ---- actions ---------------------------------------------------------------------------
 
+namespace
+{
+
+// "go to leg" and "end mission" end an action list (CODING_STANDARD: flow actions).
+bool is_flow_action_cai(const mm::action& a)
+{
+  return std::holds_alternative<mm::action_start_leg>(a.kind) || std::holds_alternative<mm::action_end_mission>(a.kind);
+}
+
+// The action list that just got a new row, and which row: the form scrolls to it once.
+ImGuiID     g_scroll_list = 0;
+std::size_t g_scroll_row  = 0;
+
+} // namespace
+
 bool ui_actions_cai(const char* id, mm::action_list& value, const form_ctx& ctx)
 {
   ImGui::PushID(id);
-  bool        changed = false;
-  const char* kinds[] = { "play message", "start leg", "reveal leg", "set variable", "end mission" };
+  const ImGuiID list_id = ImGui::GetID("##list");
+  bool          changed = false;
+  // index = the action kind's index in mm::action_kind_var
+  const char* kinds[] = { "play message", "go to leg", "reveal leg", "set variable", "end mission" };
+  const bool  flow_kind[] = { false, true, false, false, true };
+
+  ImGui::TextColored(theme::k_text_dim, "Run from top to bottom");
+  ImGui::SameLine();
+  ui_help_marker_cai("The actions run in this order, top to bottom.\n"
+                     "  play message - shows a message (and plays its sound); messages queue up.\n"
+                     "  reveal leg   - shows a hidden leg in the flight plan (it does not start it).\n"
+                     "  set variable - gives a variable a new value.\n"
+                     "  go to leg    - ends the leg now and starts the chosen leg.\n"
+                     "  end mission  - ends the mission now, with success or fail.\n"
+                     "\"go to leg\" and \"end mission\" end the list: only one of them, always last.\n"
+                     "Without them, a leg that succeeds starts the next leg in the list.");
+
+  std::size_t flow_count = 0;
+  for (const auto& a : value)
+    flow_count += is_flow_action_cai(a) ? 1 : 0;
 
   for (std::size_t i = 0; i < value.size(); ++i)
   {
     ImGui::PushID(static_cast<int>(i));
-    auto& a    = value[i];
-    int   kind = static_cast<int>(a.kind.index());
+    auto&      a       = value[i];
+    const bool is_flow = is_flow_action_cai(a);
+    int        kind    = static_cast<int>(a.kind.index());
 
-    // step 1: the kind
-    ImGui::SetNextItemWidth(120.0f * scale_cai());
-    if (ImGui::Combo("##kind", &kind, kinds, 5))
+    // scroll to a row that was just added
+    if (g_scroll_list == list_id && g_scroll_row == i)
     {
-      const auto legs = leg_ids_of_cai(ctx.mission);
-      const auto msgs = message_ids_of_cai(ctx.mission);
-      const auto vars = variable_ids_of_cai(ctx.mission);
-      switch (kind)
+      ImGui::SetScrollHereY(0.5f);
+      g_scroll_list = 0;
+    }
+
+    // step 1: the kind (a flow kind only when this list has none yet, or this row is it)
+    ImGui::SetNextItemWidth(120.0f * scale_cai());
+    if (ImGui::BeginCombo("##kind", kinds[kind]))
+    {
+      for (int k = 0; k < 5; ++k)
       {
-        case 0: a.kind = mm::action_play_message{ msgs.empty() ? std::string{} : msgs.front() }; break;
-        case 1: a.kind = mm::action_start_leg{ legs.empty() ? std::string{} : legs.front() }; break;
-        case 2: a.kind = mm::action_reveal_leg{ legs.empty() ? std::string{} : legs.front() }; break;
-        case 3: a.kind = mm::action_set_variable{ vars.empty() ? std::string{} : vars.front(), mm::value::make_bool(true) }; break;
-        default: a.kind = mm::action_end_mission{}; break;
+        const bool allowed = !flow_kind[k] || is_flow || flow_count == 0;
+        if (!allowed)
+          ImGui::BeginDisabled();
+        if (ImGui::Selectable(kinds[k], k == kind) && k != kind)
+        {
+          const auto legs = leg_ids_of_cai(ctx.mission);
+          const auto msgs = message_ids_of_cai(ctx.mission);
+          const auto vars = variable_ids_of_cai(ctx.mission);
+          switch (k)
+          {
+            case 0: a.kind = mm::action_play_message{ msgs.empty() ? std::string{} : msgs.front() }; break;
+            case 1: a.kind = mm::action_start_leg{ legs.empty() ? std::string{} : legs.front() }; break;
+            case 2: a.kind = mm::action_reveal_leg{ legs.empty() ? std::string{} : legs.front() }; break;
+            case 3: a.kind = mm::action_set_variable{ vars.empty() ? std::string{} : vars.front(), mm::value::make_bool(true) }; break;
+            default: a.kind = mm::action_end_mission{}; break;
+          }
+          changed = true;
+        }
+        if (!allowed)
+        {
+          ImGui::EndDisabled();
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ui_tooltip_cai("This list already has \"go to leg\" or \"end mission\" (only one, always last).");
+        }
       }
-      changed = true;
+      ImGui::EndCombo();
     }
     ImGui::SameLine();
 
@@ -675,8 +800,8 @@ bool ui_actions_cai(const char* id, mm::action_list& value, const form_ctx& ctx)
     const float w = 150.0f * scale_cai();
     if (auto* p = std::get_if<mm::action_play_message>(&a.kind))
       changed |= ui_id_combo_cai("##msg", p->message, message_ids_of_cai(ctx.mission), false, w);
-    else if (auto* s = std::get_if<mm::action_start_leg>(&a.kind))
-      changed |= ui_id_combo_cai("##leg", s->leg, leg_ids_of_cai(ctx.mission), false, w);
+    else if (auto* sl = std::get_if<mm::action_start_leg>(&a.kind))
+      changed |= ui_id_combo_cai("##leg", sl->leg, leg_ids_of_cai(ctx.mission), false, w);
     else if (auto* r = std::get_if<mm::action_reveal_leg>(&a.kind))
       changed |= ui_id_combo_cai("##rleg", r->leg, leg_ids_of_cai(ctx.mission), false, w);
     else if (auto* v = std::get_if<mm::action_set_variable>(&a.kind))
@@ -697,15 +822,15 @@ bool ui_actions_cai(const char* id, mm::action_list& value, const form_ctx& ctx)
       }
     }
 
-    // step 3: move / delete
+    // step 3: move up (not the flow action: it stays last) / delete
     ImGui::SameLine();
     bool stop = false;
-    if (i > 0 && ui_small_button_cai("##up", ICON_FA_ARROW_UP, "Move up"))
+    if (i > 0 && !is_flow && ui_small_button_cai("##up", ICON_FA_ARROW_UP, "Move up"))
     {
       std::swap(value[i], value[i - 1]);
       changed = stop = true;
     }
-    if (i > 0)
+    if (i > 0 && !is_flow && !stop)
       ImGui::SameLine();
     if (!stop && ui_small_button_cai("##del", ICON_FA_TRASH, "Delete this action", theme::k_error))
     {
@@ -717,13 +842,26 @@ bool ui_actions_cai(const char* id, mm::action_list& value, const form_ctx& ctx)
       break;
   }
 
+  // step 4: keep the flow action last (after a kind change)
+  const auto flow_it = std::find_if(value.begin(), value.end(), is_flow_action_cai);
+  if (flow_it != value.end() && std::next(flow_it) != value.end())
+  {
+    std::rotate(flow_it, std::next(flow_it), value.end());
+    changed = true;
+  }
+
+  // step 5: add (before the flow action, which stays last); the form scrolls to the new row
   if (ui_button_cai(ICON_FA_PLUS " Add action"))
   {
     const auto msgs = message_ids_of_cai(ctx.mission);
     mm::action a;
-    a.kind = mm::action_play_message{ msgs.empty() ? std::string{} : msgs.front() };
-    value.push_back(a);
-    changed = true;
+    a.kind               = mm::action_play_message{ msgs.empty() ? std::string{} : msgs.front() };
+    const auto  pos      = std::find_if(value.begin(), value.end(), is_flow_action_cai);
+    const auto  index    = static_cast<std::size_t>(pos - value.begin());
+    value.insert(pos, a);
+    g_scroll_list = list_id;
+    g_scroll_row  = index;
+    changed       = true;
   }
   ImGui::PopID();
   return changed;
@@ -845,7 +983,7 @@ bool ui_id_combo_cai(const char* id, std::string& value, const std::vector<std::
       changed = true;
     }
     for (const auto& c : choices)
-      if (ImGui::Selectable(c.c_str(), c == value) && c != value)
+      if (ImGui::Selectable(((c == value ? ICON_FA_CHECK "  " : "     ") + c).c_str(), c == value) && c != value)
       {
         value   = c;
         changed = true;

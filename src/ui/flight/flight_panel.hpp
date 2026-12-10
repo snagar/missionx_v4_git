@@ -16,7 +16,6 @@
 //
 // Functions:
 //   ui_draw_cai() - draws the above for flight_session_cai::runner_cai().
-//   label_color_cai() - "#rrggbb" or a colour name -> ImVec4 (fallback: button blue).
 // =====================================================================================
 
 #include <filesystem>
@@ -27,9 +26,6 @@
 
 namespace mx::ui
 {
-
-// A message label colour: "#rrggbb", "red", "green", "blue", "yellow", "orange", "white", "black", "grey".
-ImVec4 label_color_cai(const std::string& text);
 
 // flight_panel_cai
 // Role: the Mission window (see the file comment).

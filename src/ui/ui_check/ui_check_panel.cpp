@@ -35,7 +35,7 @@ void ui_check_panel_cai::ui_draw_cai()
   ImGui::SameLine();
   ui_text_size_combo_cai("##text_size", m_settings.text_size);
   ImGui::SameLine();
-  ui_help_marker_cai("Body text: Small 14, Normal 16, Large 18, Extra large 20 px.\n"
+  ui_help_marker_cai("Body text: Small 15, Normal 17, Large 19, Extra large 21 px.\n"
                      "Help, tooltips and messages are 2 px larger; open windows grow by the same ratio.");
 
   // step 1: fonts and icons

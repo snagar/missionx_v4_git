@@ -231,15 +231,18 @@ struct area
 
 // target_info
 // Role: where a leg goes. Fixed in this format; resolved at runtime in a later format.
+// target_info
+// Role: where a leg goes: the position of one of its tasks (FIXES D30). "task" empty = a
+//       leg without a place (for example, tasks from a script outcome): no GPS waypoint,
+//       and nothing may use its "own target".
 struct target_info
 {
-  std::optional<std::string> icao;
-  std::optional<std::string> name;
-  std::optional<std::string> ramp;
-  double                     lat{ 0.0 };
-  double                     lon{ 0.0 };
-  std::optional<double>      elev_ft;
+  std::string                task;    // the target task's id ("" = none)
+  std::optional<std::string> name;    // shown to the pilot
+  std::optional<std::string> icao;    // an airport target: shown, and used for the GPS
   comment_list               comments;
+
+  bool has_task() const { return !task.empty(); }
 };
 
 // marker_single
@@ -341,6 +344,7 @@ struct land_rule
 // Role: succeeds on a hover inside the small area OR a landing inside the big one.
 struct task_land_hover
 {
+  center_ref                at;          // where to land or hover (its own position, never "own target")
   std::optional<hover_rule> hover;
   std::optional<land_rule>  land;
   std::optional<bool>       markers;     // add a ring + center marker

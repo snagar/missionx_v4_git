@@ -12,9 +12,9 @@
 //   apply_base_style_cai() - applies the base style to the current ImGui context
 //                            (once per window / context).
 //   push_text_size_cai() / pop_text_size_cai() - the text size for one window's frame
-//                            (Small 14, Normal 16, Large 18, Extra large 20 px).
+//                            (Small 15, Normal 17, Large 19, Extra large 21 px).
 //   body_font_size_cai(), help_font_size_cai(), layout_scale_cai() - text sizes.
-//   text_size_name_cai()   - "Normal (16 px)" for the settings.
+//   text_size_name_cai()   - "Normal (17 px)" for the settings.
 // =====================================================================================
 
 #include <imgui.h>
@@ -44,6 +44,7 @@ inline const ImVec4 k_button_off     = {0.560f, 0.580f, 0.650f, 1.0f};
 inline const ImVec4 k_changed       = {0.851f, 0.451f, 0.051f, 1.0f};   // unsaved / next: backgrounds
 inline const ImVec4 k_changed_text   = {0.702f, 0.361f, 0.000f, 1.0f};
 inline const ImVec4 k_saved         = {0.180f, 0.620f, 0.267f, 1.0f};   // saved / done: backgrounds
+inline const ImVec4 k_chosen        = {0.600f, 0.830f, 0.620f, 1.0f};   // the chosen entry in a list / drop-down (FIXES D28)
 inline const ImVec4 k_saved_text     = {0.118f, 0.478f, 0.200f, 1.0f};
 inline const ImVec4 k_error         = {0.780f, 0.180f, 0.180f, 1.0f};
 inline const ImVec4 k_error_text     = {0.650f, 0.080f, 0.080f, 1.0f};
@@ -51,10 +52,10 @@ inline const ImVec4 k_warn_yellow  = {0.960f, 0.720f, 0.040f, 1.0f};   // the wa
 inline const ImVec4 k_warn_text    = {0.600f, 0.420f, 0.000f, 1.0f};   // warning text, dark enough to read
 
 // Text sizes (UI_GUIDELINES 3). The settings' "text_size" picks one of k_text_sizes.
-inline constexpr float k_text_sizes[]     = { 14.0f, 16.0f, 18.0f, 20.0f };   // Small, Normal, Large, Extra large
+inline constexpr float k_text_sizes[]     = { 15.0f, 17.0f, 19.0f, 21.0f };   // Small, Normal, Large, Extra large
 inline constexpr int   k_text_size_count  = 4;
 inline constexpr int   k_text_size_normal = 1;
-inline constexpr float k_body_font_size   = 16.0f;   // Normal: the size layouts are designed for
+inline constexpr float k_body_font_size   = 17.0f;   // Normal: the size layouts are designed for (Noto Sans looks small: 17, not 16)
 inline constexpr float k_help_font_extra  = 2.0f;    // help markers, tooltips, messages: body + 2
 inline constexpr float k_badge_font_scale = 0.9f;    // badges: 90% of the body size
 

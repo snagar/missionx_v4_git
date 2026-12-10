@@ -56,6 +56,9 @@ bool ui_length_field_cai(const char* id, double& value, length_unit file_unit,
 // An optional plain number with a unit label after it ("sec", "deg"). Returns true when committed.
 bool ui_number_field_cai(const char* id, std::optional<double>& value, const char* unit_label, float width);
 
+// A latitude or longitude, shown and stored with 6 decimals. Returns true when committed.
+bool ui_coordinate_field_cai(const char* id, double& value, float width);
+
 // A text. Returns true when committed.
 bool ui_text_field_cai(const char* id, std::string& value, float width);
 

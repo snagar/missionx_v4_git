@@ -19,7 +19,9 @@
 // Functions (all return true when committed):
 //   ui_label_cai()           - the label column; the field follows on the same line.
 //   ui_opt_text_cai()        - an optional text (empty = left out of the file).
-//   ui_text_block_cai()      - a text: one text, lines, or a file in text/.
+//   ui_text_block_cai()      - a text typed here, or a file in text/ (one line is stored as
+//                              one string, more lines as a list; a file never has an
+//                              empty name: "default_file" is filled in).
 //   ui_lat_lon_cai()         - lat / lon with ✈ (plane) and 👁 (camera) capture buttons.
 //   ui_center_ref_cai()      - where something is: own target / point / leg target /
 //                              task / trigger / plane, plus an optional offset.
@@ -69,10 +71,10 @@ bool ui_required_number_cai(const char* id, double& value, const char* unit_labe
 bool ui_int_cai(const char* id, int& value, int low, int high, float width);
 
 // A text block (one text / lines / file).
-bool ui_text_block_cai(const char* id, mx::mission::text_block& value);
+bool ui_text_block_cai(const char* id, mx::mission::text_block& value, const std::string& default_file);
 
 // An optional text block, with a check box "use".
-bool ui_opt_text_block_cai(const char* id, const char* label, std::optional<mx::mission::text_block>& value);
+bool ui_opt_text_block_cai(const char* id, const char* label, std::optional<mx::mission::text_block>& value, const std::string& default_file);
 
 // lat / lon (+ the height above sea level when "elev_ft" is given) with capture buttons.
 bool ui_lat_lon_cai(const char* id, double& lat, double& lon, std::optional<double>* elev_ft, const form_ctx& ctx);
@@ -85,10 +87,13 @@ bool ui_center_ref_cai(const char* id, mx::mission::center_ref& value, const for
 bool ui_opt_center_ref_cai(const char* id, std::optional<mx::mission::center_ref>& value, const form_ctx& ctx, bool allow_plane);
 
 // An optional low..high band in feet (shown in the unit system).
-bool ui_range_ft_cai(const char* id, const char* label, std::optional<mx::mission::value_range>& value, const form_ctx& ctx);
+bool ui_range_ft_cai(const char* id, const char* label, std::optional<mx::mission::value_range>& value, const form_ctx& ctx,
+                     const char* help = nullptr);
 
 // An area: circle or polygon, and the height bands.
-bool ui_area_cai(const char* id, mx::mission::area& value, const form_ctx& ctx);
+// "allow_own_center": a circle may leave its center out (triggers: the active leg's
+// target). A task's area may not (the leg's target comes from a task, FIXES D30).
+bool ui_area_cai(const char* id, mx::mission::area& value, const form_ctx& ctx, bool allow_own_center);
 
 // A list of actions.
 bool ui_actions_cai(const char* id, mx::mission::action_list& value, const form_ctx& ctx);

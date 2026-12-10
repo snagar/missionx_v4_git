@@ -160,7 +160,7 @@ public:
   // The plane's heading when the mission started (for "heading_from": "plane_heading").
   double plane_heading_at_start_cai() const { return m_plane_heading_at_start; }
 
-  // A leg's target point.
+  // A leg's target point: the position of its target task (nullopt when it has none).
   std::optional<geo_point> leg_target_cai(const std::string& leg_id) const;
 
   // A checkpoint of the running mission (times relative to the start).
@@ -207,6 +207,8 @@ private:
 
   std::optional<geo_point> resolve_depth_cai(const mx::mission::center_ref& c, const std::string& leg_id, int depth) const;
   std::optional<geo_point> area_center_cai(const mx::mission::area& a, const std::string& leg_id, int depth) const;
+  std::optional<geo_point> leg_target_depth_cai(const std::string& leg_id, int depth) const;
+  std::optional<geo_point> task_position_cai(const mx::mission::task& t, const std::string& leg_id, int depth) const;
   std::string              text_of_cai(const mx::mission::text_block& tb) const;
 
   const mx::mission::leg* leg_def_cai(const std::string& id) const;

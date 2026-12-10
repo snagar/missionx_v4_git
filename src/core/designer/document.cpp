@@ -74,18 +74,19 @@ void document_cai::new_mission_cai(const mx::sim::plane_state& plane, const std:
   mm::leg l;
   l.id         = "leg_1";
   l.title      = "Leg 1";
-  l.target.lat = plane.lat;
-  l.target.lon = plane.lon;
 
   mm::task t;
   t.id = "land";
   mm::task_location loc;
   mm::area_circle   circle;
-  circle.radius_m = 40.0;
+  circle.radius_m = 50.0;
+  circle.center   = mm::center_ref{};
+  circle.center->at = mm::point{ plane.lat, plane.lon, {}, {} };
   loc.where.shape = circle;
   loc.on_ground   = true;
   t.kind          = std::move(loc);
   l.tasks.push_back(std::move(t));
+  l.target.task = "land";   // the leg's target is its landing task (FIXES D30)
   m.flight_plan.legs.push_back(std::move(l));
 
   // step 3: a fresh, unsaved document

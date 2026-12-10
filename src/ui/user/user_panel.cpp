@@ -194,12 +194,14 @@ void user_panel_cai::ui_briefing_cai()
     ImGui::PopFont();
   }
 
-  // step 3: problems (errors stop the start)
-  if (!report.results.empty())
+  // step 3: problems (errors stop the start; "to fill in" notes are for the designer only)
+  if (report.error_count() + report.warning_count() > 0)
   {
     ui_separator_help_cai("Problems", nullptr, true);
     for (const auto& r : report.results)
     {
+      if (r.level == mm::io::severity::info)
+        continue;
       const bool err = r.level == mm::io::severity::error;
       ImGui::TextColored(err ? theme::k_error_text : theme::k_warn_text, "%s %s  %s", err ? ICON_FA_TIMES_CIRCLE : ICON_FA_EXCLAMATION_TRIANGLE,
                          r.path.c_str(), r.text.c_str());

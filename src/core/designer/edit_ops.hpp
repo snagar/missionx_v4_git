@@ -58,7 +58,8 @@ bool move_leg_cai(mx::mission::mission& m, const std::string& leg_id, int direct
 
 // Adds a task to a leg (a 40 m circle at the leg target, or a land_hover with defaults).
 // Returns its id, or "" when there is no such leg.
-std::string add_task_cai(mx::mission::mission& m, const std::string& leg_id, new_task_kind kind);
+// The new task is at the plane; a leg without a target gets it as its target.
+std::string add_task_cai(mx::mission::mission& m, const std::string& leg_id, new_task_kind kind, const mx::sim::plane_state& plane);
 
 // Deletes a task. False when there is no such task.
 bool delete_task_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& task_id);
@@ -80,7 +81,7 @@ std::string add_instance_cai(mx::mission::mission& m, const std::string& leg_id,
 // Deletes an instance (mission level when "leg_id" is empty).
 bool delete_instance_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& instance_id);
 
-// Adds a trigger: a 1 nm circle around the plane, with no actions yet. Returns its id.
+// Adds a trigger: a 50 m circle around the plane, with no actions yet. Returns its id.
 std::string add_trigger_cai(mx::mission::mission& m, const mx::sim::plane_state& plane);
 
 // Deletes a trigger.

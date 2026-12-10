@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
+#include <map>
 #include <thread>
 
 #include "core/engine/geo.hpp"
@@ -28,13 +29,38 @@ using namespace mx::engine;
 namespace
 {
 
+// Where each test leg is (its tasks are placed there; the first task is its target).
+std::map<std::string, geo_point>& leg_points_cai()
+{
+  static std::map<std::string, geo_point> points;
+  return points;
+}
+
 mm::leg make_leg_cai(const std::string& id, double lat, double lon)
 {
   mm::leg l;
-  l.id         = id;
-  l.target.lat = lat;
-  l.target.lon = lon;
+  l.id                 = id;
+  leg_points_cai()[id] = { lat, lon };
   return l;
+}
+
+// Adds a task at the leg's place (a circle without a center, a land_hover without "at"),
+// and makes the leg's first task its target.
+void push_task_cai(mm::leg& l, mm::task t)
+{
+  const auto     p = leg_points_cai()[l.id];
+  mm::center_ref c;
+  c.at = mm::point{ p.lat, p.lon, {}, {} };
+  if (auto* loc = std::get_if<mm::task_location>(&t.kind))
+  {
+    if (auto* circle = std::get_if<mm::area_circle>(&loc->where.shape); circle != nullptr && !circle->center)
+      circle->center = c;
+  }
+  else if (auto* lh = std::get_if<mm::task_land_hover>(&t.kind); lh != nullptr && lh->at.is_own_target())
+    lh->at = c;
+  if (!l.target.has_task())
+    l.target.task = t.id;
+  l.tasks.push_back(std::move(t));
 }
 
 mm::task location_task_cai(const std::string& id, double radius_m, double hold_sec)
@@ -103,13 +129,13 @@ TEST_CASE("engine: two legs, hold timer, implicit next leg, land_hover, trigger,
   m.info.id    = "t";
   m.info.title = "Test";
   auto leg1    = make_leg_cai("leg_a", 32.1, 34.8);
-  leg1.tasks.push_back(location_task_cai("reach_a", 1000, 3));
+  push_task_cai(leg1, location_task_cai("reach_a", 1000, 3));
   leg1.on_success.push_back(msg_action_cai("well_done"));
   auto leg2 = make_leg_cai("leg_b", 32.2, 34.8);
   mm::task lh;
   lh.id   = "land_b";
   lh.kind = mm::task_land_hover{};
-  leg2.tasks.push_back(lh);
+  push_task_cai(leg2, lh);
   leg2.time_limit_sec = 600;
   m.flight_plan.legs = { leg1, leg2 };
   m.messages         = { message_cai("well_done", "Well done."), message_cai("near_b", "You are near B.") };
@@ -177,7 +203,9 @@ TEST_CASE("engine: depends_on, success rule, time limit, end_mission, hidden leg
   t2.depends_on    = { "first" };
   auto t3          = location_task_cai("never", 1, 0);
   std::get<mm::task_location>(t3.kind).where.shape = mm::area_circle{ mm::center_ref{ mm::point{ 10, 10, {}, {} }, {}, {}, {}, false, {}, {} }, 1.0, {} };
-  leg1.tasks       = { t1, t2, t3 };
+  push_task_cai(leg1, t1);
+  push_task_cai(leg1, t2);
+  push_task_cai(leg1, t3);
   // success: second done AND NOT never
   mm::success_expr all;
   all.op = mm::success_expr::op_type::all_of;
@@ -196,7 +224,7 @@ TEST_CASE("engine: depends_on, success rule, time limit, end_mission, hidden leg
   auto hidden    = make_leg_cai("hidden_b", 33, 35);
   hidden.hidden  = true;
   hidden.time_limit_sec = 10;
-  hidden.tasks.push_back(location_task_cai("far", 10, 0));
+  push_task_cai(hidden, location_task_cai("far", 10, 0));
   hidden.on_fail.push_back(mm::action{ mm::action_end_mission{ mm::action_end_mission::result_type::fail }, {} });
   m.flight_plan.legs = { leg1, leg_mid, hidden };
 
@@ -226,7 +254,9 @@ TEST_CASE("engine: positions with offsets and the plane")
   sim.m_plane       = { 32.0, 34.8, 100, 0, 90, 0, true };
   sim.m_wing_span_m = 10.0;
   mm::mission m;
-  m.flight_plan.legs = { make_leg_cai("leg_a", 32.0, 34.8) };
+  auto leg_a = make_leg_cai("leg_a", 32.0, 34.8);
+  push_task_cai(leg_a, location_task_cai("here", 10, 0));
+  m.flight_plan.legs = { leg_a };
   mission_runner_cai r(m, sim);
   r.start_cai();
 
@@ -300,7 +330,7 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   mm::mission m;
   m.objects = { { "marker", "lib/marker.obj", {} }, { "box", "lib/box.obj", {} }, { "missing", "nope.obj", {} } };
   auto leg1 = make_leg_cai("leg_a", 32.01, 34.8);
-  leg1.tasks.push_back(location_task_cai("reach", 300, 0));
+  push_task_cai(leg1, location_task_cai("reach", 300, 0));
   mm::marker_ring ring{ "marker", std::nullopt, 100.0, 8, std::nullopt };
   leg1.markers.push_back(mm::marker{ ring, {} });
   mm::instance box;
@@ -322,7 +352,7 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   mm::task_land_hover lhk;
   lhk.markers = true;
   lh.kind     = lhk;
-  leg2.tasks.push_back(lh);
+  push_task_cai(leg2, lh);
   m.flight_plan.legs = { leg1, leg2 };
 
   mx::engine::flight_session_cai flight(sim, &objects, &sim);
@@ -368,9 +398,9 @@ TEST_CASE("checkpoint: save in flight, load, go on where it was")
   m.info.id    = "ck";
   m.info.title = "Checkpoint";
   auto leg1    = make_leg_cai("leg_a", 32.1, 34.8);
-  leg1.tasks.push_back(location_task_cai("reach_a", 1000, 10));
+  push_task_cai(leg1, location_task_cai("reach_a", 1000, 10));
   auto leg2 = make_leg_cai("leg_b", 32.2, 34.8);
-  leg2.tasks.push_back(location_task_cai("reach_b", 1000, 0));
+  push_task_cai(leg2, location_task_cai("reach_b", 1000, 0));
   m.flight_plan.legs = { leg1, leg2 };
   m.variables        = { { "count", mm::value::make_int(0) } };
   leg1.on_success.push_back(mm::action{ mm::action_set_variable{ "count", mm::value::make_int(1) }, {} });

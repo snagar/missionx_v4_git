@@ -70,7 +70,7 @@ TEST_CASE("designer: a new mission starts at the plane and is valid")
   CHECK(*m.start.elev_ft == doctest::Approx(2686.0).epsilon(0.001));   // 818.7 m
   CHECK(*m.start.heading_deg == doctest::Approx(270.0));
   REQUIRE(m.flight_plan.legs.size() == 1);
-  CHECK(m.flight_plan.legs[0].target.lon == doctest::Approx(-83.4584));
+  CHECK(m.flight_plan.legs[0].target.task == "land");
 
   CHECK_FALSE(doc.report_cai().has_errors());
   CHECK(doc.is_dirty_cai());

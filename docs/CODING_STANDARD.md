@@ -145,7 +145,7 @@ Rules:
 ## 5. Names
 
 - Use **snake_case** for everything: types, functions, variables, parameters, files, folders and namespaces.
-- Class members start with `m` + snake_case: `m_following`. **Plain data structs** (no behavior) do not use `m_`, so fields match their JSON keys: `leg.target.lat`.
+- Class members start with `m` + snake_case: `m_following`. **Plain data structs** (no behavior) do not use `m_`, so fields match their JSON keys: `leg.target.task`.
 - Constants start with `k` + snake_case: `k_trial_seconds`.
 - Every function written by Claude AI ends with `_cai`. Example: `pilot_axes_cai()`. Functions inside plain data structs do not use `_cai` (for example `value::make_text()`).
 - A `std::variant` type alias ends with `_var`. Example: `task_kind_var`.
@@ -340,12 +340,17 @@ int retry_count{ 3 }; // (4.0.2)
 - When a leg succeeds and its `on_success` has no `start_leg` and no `end_mission`, the **next leg in the list** starts. After the last leg, the mission ends with success.
 - More than one mandatory task in a leg without a `success` rule gives a warning that lists them (all must succeed; the designer checks they do not conflict). Setting `"mandatory": true` on purpose gives no message.
 - `end_mission` in any leg ends the mission there, even when more legs follow.
-- **Positions** (`at`, and `center` of areas and rings) are one of: a point; `"target"` (the leg's own target, inside a leg only); `{"leg_target": id}`; `{"leg": id, "task": id}` (the center of that task's area; for `land_hover`, the leg target); `{"trigger": id}` (the center of that trigger's area). A polygon's position is its center point.
+- **Positions** (`at`, and `center` of areas and rings) are one of: a point; `"target"` (the leg's own target, inside a leg only); `{"leg_target": id}`; `{"leg": id, "task": id}` (the center of that task's area; for `land_hover`, its `at`); `{"trigger": id}` (the center of that trigger's area). A polygon's position is its center point.
 - **Plane position** (`{"plane": true}`): only in `at` of instances and markers (for example, cargo placed next to the plane). Calculated once when the item is created (mission start for mission-level items, leg start for leg items), then fixed and kept in the save file. Without an offset it gives a warning (the object would be inside the plane).
 - **`offset`** works on every position form: `bearing_deg`, `bearing_from` (`"north"` default, or `"plane_heading"`; later `"target_direction"`), `distance_m`, `plus_wing_span` (adds wing spans: 1 = one wing span). This replaces v3's `relative_pos_bearing_deg_distance_mt` expressions.
 - Instances have `heading_from` (`"north"` default, or `"plane_heading"`) next to `heading_deg`.
 - References use ids, never JSON paths: a JSON path silently points elsewhere when items are reordered.
 - A mission-level instance needs a position; `"at": "target"` only works inside a leg.
+- **The leg target is a task (build 14, FIXES D30):** `"target": { "task": "<id>", "name": ..., "icao": ... }`, no lat / lon. The leg's position = that task's position (a location task: its area's center; `land_hover`: its `at`). A task's area must have its own `center` (it cannot use the leg's target: that would point at itself); `land_hover` has a required `at`. "Own target" (markers, instances, a trigger circle without a center) = the target task's position. A leg without a target task is allowed (for example, tasks from a script): no GPS waypoint, an "info" note, and an error for anything that uses its own target or `{"leg_target"}` to it. Deleting the target task makes the next task the target; renaming it follows.
+- **Check levels:** error (blocks), warning, and **info** (build 14, FIXES D33): something is not filled in yet (no title, no start position, no briefer text, a message without text, a leg without a target task). Info never blocks and is not shown to the pilot.
+
+### Flow actions (build 13)
+- `start_leg` (shown in the Designer as **"go to leg"**) and `end_mission` end an action list: at most one of them per list, and it must be the last action. The checks give an error otherwise; the Designer keeps it last. `play_message`, `reveal_leg`, `set_variable` (and later `run_script`) may repeat. Actions run top to bottom.
 
 ### Engine v1 behaviour (core/engine/runner)
 - Timers use the sim clock (`sim/time/total_running_time_sec`): pausing X-Plane pauses holds, time limits and messages.

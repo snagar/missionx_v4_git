@@ -460,12 +460,9 @@ target_info read_target_cai(const json& j, const std::string& path, load_report&
   target_info t;
   if (!expect_object_cai(j, path, rep))
     return t;
-  t.icao     = opt_string_cai(j, "icao", path, rep);
+  t.task     = opt_string_cai(j, "task", path, rep).value_or("");
   t.name     = opt_string_cai(j, "name", path, rep);
-  t.ramp     = opt_string_cai(j, "ramp", path, rep);
-  t.lat      = req_number_cai(j, "lat", path, rep);
-  t.lon      = req_number_cai(j, "lon", path, rep);
-  t.elev_ft  = opt_number_cai(j, "elev_ft", path, rep);
+  t.icao     = opt_string_cai(j, "icao", path, rep);
   t.comments = read_comments_cai(j);
   return t;
 }
@@ -612,6 +609,13 @@ std::optional<task> read_task_cai(const json& j, const std::string& path, load_r
   else if (type == "land_hover")
   {
     task_land_hover lh;
+    if (auto it = j.find("at"); it != j.end())
+    {
+      if (auto c = read_center_cai(*it, child_path_cai(path, "at"), rep))
+        lh.at = std::move(*c);
+    }
+    else
+      rep.add_error(path, "missing required key 'at' (where to land or hover)");
     if (auto it = j.find("hover"); it != j.end())
       lh.hover = read_hover_cai(*it, child_path_cai(path, "hover"), rep);
     if (auto it = j.find("land"); it != j.end())
@@ -758,8 +762,6 @@ std::optional<leg> read_leg_cai(const json& j, const std::string& path, load_rep
 
   if (auto it = j.find("target"); it != j.end())
     l.target = read_target_cai(*it, child_path_cai(path, "target"), rep);
-  else
-    rep.add_error(path, "missing required key 'target'");
 
   l.markers        = read_list_cai<marker>(j, "markers", path, rep, read_marker_cai);
   l.instances      = read_list_cai<instance>(j, "instances", path, rep, read_instance_cai);

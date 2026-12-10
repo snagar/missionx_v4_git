@@ -70,8 +70,8 @@ TEST_CASE("edit_ops: add, move and delete keep the mission valid")
 
   std::string t1, t2;
   doc.apply_cai("add task", [&](mm::mission& m) {
-    t1 = ops::add_task_cai(m, leg_id, ops::new_task_kind::location);
-    t2 = ops::add_task_cai(m, leg_id, ops::new_task_kind::land_hover);
+    t1 = ops::add_task_cai(m, leg_id, ops::new_task_kind::location, sim.plane_cai());
+    t2 = ops::add_task_cai(m, leg_id, ops::new_task_kind::land_hover, sim.plane_cai());
   });
   CHECK(t1 != t2);
   doc.apply_cai("move", [&](mm::mission& m) { CHECK(ops::move_task_cai(m, leg_id, t2, -1)); });
@@ -204,4 +204,94 @@ TEST_CASE("mission_list: folder names for Save as")
   fs::create_directories(dir / "a_mission");
   std::ofstream(dir / "file.json") << "{}";
   CHECK(mx::designer::list_folders_cai(dir) == std::vector<std::string>{ "a_mission", "b_mission" });
+}
+
+TEST_CASE("checks: go to leg / end mission: one per list, and last")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "flow", "Flow");
+  std::string leg2;
+  doc.apply_cai("setup", [&](mm::mission& m) {
+    leg2 = ops::add_leg_cai(m, sim.plane_cai());
+    ops::add_message_cai(m);
+  });
+  auto lmbda_errors_at = [&](const std::string& part) {
+    int n = 0;
+    for (const auto& r : doc.report_cai().results)
+      if (r.level == mx::mission::io::severity::error && r.path.find(part) != std::string::npos && r.text.find("go to leg") != std::string::npos)
+        ++n;
+    return n;
+  };
+  const std::string msg = doc.mission_cai().messages.front().id;
+
+  // good: message, then go to leg (last)
+  doc.apply_cai("good", [&](mm::mission& m) {
+    m.flight_plan.legs.front().on_success = { mm::action{ mm::action_play_message{ msg }, {} }, mm::action{ mm::action_start_leg{ leg2 }, {} } };
+  });
+  CHECK(lmbda_errors_at("on_success") == 0);
+
+  // not last
+  doc.apply_cai("not last", [&](mm::mission& m) {
+    m.flight_plan.legs.front().on_success = { mm::action{ mm::action_start_leg{ leg2 }, {} }, mm::action{ mm::action_play_message{ msg }, {} } };
+  });
+  CHECK(lmbda_errors_at("on_success") == 1);
+
+  // two of them
+  doc.apply_cai("two", [&](mm::mission& m) {
+    m.flight_plan.legs.front().on_success = { mm::action{ mm::action_start_leg{ leg2 }, {} }, mm::action{ mm::action_end_mission{}, {} } };
+  });
+  CHECK(lmbda_errors_at("on_success") == 1);
+}
+
+TEST_CASE("checks: the leg target is a task (D30) and info notes (D33)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "target", "Target");
+  CHECK(doc.mission_cai().flight_plan.legs.front().target.task == "land");
+  CHECK_FALSE(doc.report_cai().has_errors());
+
+  auto lmbda_has = [&](mx::mission::io::severity level, const std::string& part) {
+    for (const auto& r : doc.report_cai().results)
+      if (r.level == level && r.text.find(part) != std::string::npos)
+        return true;
+    return false;
+  };
+
+  // no target task: an info note; a marker at the own target: an error
+  doc.apply_cai("no target", [&](mm::mission& m) {
+    auto& l       = m.flight_plan.legs.front();
+    l.target.task = "";
+    m.objects.push_back({ "flag", "lib/flag.obj", {} });
+    l.markers.push_back(mm::marker{ mm::marker_single{ "flag", mm::center_ref{}, std::nullopt }, {} });
+  });
+  CHECK(lmbda_has(mx::mission::io::severity::info, "has no target task"));
+  CHECK(lmbda_has(mx::mission::io::severity::error, "no target task, so \"own target\""));
+
+  // an unknown target task; a task area without a center
+  doc.apply_cai("bad", [&](mm::mission& m) {
+    auto& l       = m.flight_plan.legs.front();
+    l.markers.clear();
+    l.target.task = "nope";
+    std::get<mm::area_circle>(std::get<mm::task_location>(l.tasks.front().kind).where.shape).center.reset();
+  });
+  CHECK(lmbda_has(mx::mission::io::severity::error, "unknown task 'nope'"));
+  CHECK(lmbda_has(mx::mission::io::severity::error, "needs its own center"));
+
+  // deleting the target task moves the target to the next task; renaming follows
+  doc.apply_cai("two tasks", [&](mm::mission& m) {
+    auto& l = m.flight_plan.legs.front();
+    l.target.task = "land";
+    ops::add_task_cai(m, l.id, ops::new_task_kind::land_hover, sim.plane_cai());
+    CHECK(ops::rename_task_cai(m, l.id, "land", "land_here"));
+    CHECK(l.target.task == "land_here");
+    CHECK(ops::delete_task_cai(m, l.id, "land_here"));
+    CHECK(l.target.task == l.tasks.front().id);
+  });
+
+  // an empty title: info, never an error or a warning
+  doc.apply_cai("no title", [&](mm::mission& m) { m.info.title.clear(); });
+  CHECK(lmbda_has(mx::mission::io::severity::info, "no title"));
+  CHECK(doc.report_cai().info_count() >= 1);
 }
