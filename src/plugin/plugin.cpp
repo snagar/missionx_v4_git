@@ -169,6 +169,8 @@ public:
     m_menu = nullptr;
 
     // Windows first, then the font atlas they use.
+    if (m_designer)
+      m_designer->save_recovery_cai();   // unsaved changes are never lost
     m_inspector_window.reset();
     m_inspector_panel.reset();
     m_outline_window.reset();

@@ -56,6 +56,19 @@ struct row_buttons
   bool remove{ false };
 };
 
+// Set by ui_tree_cai() while the tree is drawn: true when the selected row should scroll into view.
+bool* g_scroll_pending = nullptr;
+
+// Scrolls the last item into view when it is the selected row and the selection is new.
+void scroll_if_selected_cai(bool selected)
+{
+  if (!selected || g_scroll_pending == nullptr || !*g_scroll_pending)
+    return;
+  if (!ImGui::IsItemVisible())
+    ImGui::SetScrollHereY(0.3f);
+  *g_scroll_pending = false;
+}
+
 // The status icon and its colour for a severity.
 void ui_status_icon_cai(std::optional<severity> s)
 {
@@ -102,6 +115,7 @@ void outline_panel_cai::ui_draw_cai()
     return;
   }
   m_session.open_last_cai();
+  m_session.ui_shortcuts_cai();
 
   // step 1: toolbar and search
   ui_toolbar_cai();
@@ -164,6 +178,11 @@ void outline_panel_cai::ui_tree_cai(float height)
   auto&       doc = m_session.doc_cai();
   const auto& m   = doc.mission_cai();
 
+  // step 0: a new selection (from the problems list or the inspector) scrolls into view
+  if (!(doc.selected_cai() == m_seen_selection))
+    m_scroll_pending = true;
+  g_scroll_pending = &m_scroll_pending;
+
   // step 1: the single items at the top
   auto lmbda_single = [&](const char* label, item_kind kind) {
     const item_ref ref{ kind, "", "", 0 };
@@ -172,6 +191,7 @@ void outline_panel_cai::ui_tree_cai(float height)
     ImGui::PushID(label);
     if (ImGui::Selectable("##row", doc.selected_cai() == ref, ImGuiSelectableFlags_AllowOverlap))
       doc.select_cai(ref);
+    scroll_if_selected_cai(doc.selected_cai() == ref);
     ImGui::SameLine(0.0f, 0.0f);
     ui_status_icon_cai(mx::designer::item_severity_cai(m, doc.report_cai(), ref, false));
     ImGui::SameLine();
@@ -199,6 +219,9 @@ void outline_panel_cai::ui_tree_cai(float height)
   ImGui::Separator();
   lmbda_single("End screens", item_kind::end_mission);
 
+  g_scroll_pending  = nullptr;
+  m_scroll_pending  = false;
+  m_seen_selection  = doc.selected_cai();
   ImGui::EndChild();
 }
 
@@ -224,6 +247,7 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
   if (force_open)
     ImGui::SetNextItemOpen(true);
   const bool is_open = ImGui::TreeNodeEx("##node", flags);
+  scroll_if_selected_cai(selected);
   if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
     doc.select_cai(ref);
   if (open != nullptr)
@@ -317,8 +341,10 @@ void outline_panel_cai::ui_legs_cai()
     // step 2: the leg row
     const item_ref leg_ref{ item_kind::leg, l.id, "", 0 };
     bool           open = false;
+    // a new selection inside this leg opens it
+    const bool child_selected = m_scroll_pending && doc.selected_cai().leg == l.id && doc.selected_cai().kind != item_kind::leg;
     const auto     act  = ui_row_cai(doc, leg_ref, leg_text, l.hidden.value_or(false) ? "hidden" : nullptr, { true, true, true }, &open,
-                                     !m_filter.empty());
+                                     !m_filter.empty() || child_selected);
     const std::string leg_id = l.id;   // the leg may move or go away below
     if (act.add)
       ImGui::OpenPopup(("##add_to_" + leg_id).c_str());
@@ -542,11 +568,12 @@ void outline_panel_cai::ui_problems_cai(float height)
     ImGui::SameLine();
     const std::string line = r.path + "  " + r.text;
     const float       w    = ImGui::GetContentRegionAvail().x - side - ImGui::GetStyle().ItemSpacing.x;
+    const float       x    = ImGui::GetCursorPosX();   // the text is drawn over the selectable, from here
     if (ImGui::Selectable(("##p" + std::to_string(i)).c_str(), false, ImGuiSelectableFlags_AllowOverlap, ImVec2(w, 0)))
       doc.select_cai(mx::designer::item_for_path_cai(doc.mission_cai(), r.path));
     if (ImGui::IsItemHovered())
       ui_tooltip_cai(line.c_str());
-    ImGui::SameLine(ImGui::GetCursorPosX() - w - ImGui::GetStyle().ItemSpacing.x);
+    ImGui::SameLine(x);
     ui_text_ellipsis_cai(line, w);
     ImGui::SameLine(ImGui::GetContentRegionMax().x - side);
     if (ui_icon_button_cai("##copy", ICON_FA_COPY, theme::k_button, false, can_copy_cai()))

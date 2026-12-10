@@ -23,7 +23,12 @@
 //   ui_popups_cai()       - draws the Open, New and Save as popups when requested.
 //   request_open_cai(), request_new_cai(), request_save_as_cai(), request_discard_cai()
 //                         - ask for a popup; it opens in the next frame of the window
-//                           that calls ui_popups_cai().
+//                           that calls ui_popups_cai(). Open and New ask first
+//                           ("Unsaved changes") when there are changes.
+//   ui_shortcuts_cai()    - Ctrl+S, Ctrl+Z, Ctrl+Y (Ctrl+Shift+Z), Ctrl+O, Ctrl+N in the
+//                           calling window (not while typing in a text field).
+//   save_recovery_cai()   - unsaved changes at shutdown go to
+//                           <missions folder>/_recovery/<id>_<time>.json (never lost).
 // =====================================================================================
 
 #include <filesystem>
@@ -82,13 +87,19 @@ public:
   bool status_is_error_cai() const { return m_status_error; }
 
   // Ask for a popup; it opens in the next frame.
-  void request_open_cai() { m_want_open = true; }
-  void request_new_cai() { m_want_new = true; }
+  void request_open_cai();
+  void request_new_cai();
   void request_save_as_cai() { m_want_save_as = true; }
   void request_discard_cai() { m_want_discard = true; }
 
   // Draws the Open, New, Save as and Discard popups (call once per frame, from one window).
   void ui_popups_cai();
+
+  // The Designer's keyboard shortcuts, for the window being drawn.
+  void ui_shortcuts_cai();
+
+  // Writes unsaved changes to the recovery folder. Returns the file ("" when nothing to save).
+  std::filesystem::path save_recovery_cai();
 
   // Sets the status line (shown for 5 seconds; errors in red).
   void set_status_cai(std::string text, bool is_error);
@@ -100,6 +111,12 @@ private:
   void ui_new_popup_cai();
   void ui_save_as_popup_cai();
   void ui_discard_popup_cai();
+  void ui_unsaved_popup_cai();
+
+  // What waits behind the "Unsaved changes" popup.
+  enum class pending_action { none, open, new_mission };
+  pending_action m_pending{ pending_action::none };
+  bool           m_want_unsaved{ false };
 
   mx::settings::settings_data&              m_settings;
   const mx::sim::sim_interface_cai&         m_sim;

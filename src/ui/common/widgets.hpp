@@ -26,7 +26,7 @@ void ui_version_line_cai();
 void ui_tooltip_cai(const char* text);
 
 // Disabled "(?)" marker; hovering it shows `desc`, wrapped inside the window.
-void ui_help_marker_cai(const char* desc);
+void ui_help_marker_cai(const char* desc);   // desc nullptr or "" = nothing drawn
 // A small square button that is just its icon, a row high: a background
 // on hover / press, or always when `lit`; grey and not clickable when not `enabled`.
 bool ui_icon_button_cai(const char* id, const char* icon, const ImVec4& color = theme::k_button, bool lit = false,
@@ -38,7 +38,7 @@ std::string ui_fit_text_cai(const std::string& text, float width);
 // An on / off icon button with a tick / cross badge. True when switched (`on` is flipped).
 bool ui_icon_toggle_cai(const char* id, const char* icon, bool& on);
 // "— Title (?) ———": a SeparatorText with a help marker after the title.
-void ui_separator_help_cai(const char* title, const char* help, bool bold = false);   // bold: drawn twice, 1 px apart
+void ui_separator_help_cai(const char* title, const char* help, bool bold = false);   // bold: drawn twice, 1 px apart; help nullptr = no (?)
 
 // Button with its own background colour (hover / pressed shades derived from it), white
 // caption. Disabled = grey, not clickable. Returns true when pressed.

@@ -105,6 +105,8 @@ void ui_tooltip_cai(const char* text)
 // Disabled "(?)" marker; hovering it shows `desc`.
 void ui_help_marker_cai(const char* desc)
 {
+    if (desc == nullptr || *desc == '\0')      // no help text: no marker (PushID(nullptr) would crash)
+        return;
     const float wrap = std::max(ImGui::GetFontSize() * 10.0f,
                                 std::min(ImGui::GetFontSize() * 35.0f,
                                          ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x * 4.0f));
@@ -148,6 +150,7 @@ void ui_help_marker_cai(const char* desc)
 }
 
 // A SeparatorText with a (?) after its title: the line starts after the marker.
+// "help" may be nullptr or empty: no marker, the line starts after the title.
 void ui_separator_help_cai(const char* title, const char* help, bool bold)
 {
     const ImGuiStyle& style = ImGui::GetStyle();
@@ -159,14 +162,17 @@ void ui_separator_help_cai(const char* title, const char* help, bool bold)
     draw->AddLine(ImVec2(left, line_y), ImVec2(left + lead - 6.0f, line_y), line_color, style.SeparatorTextBorderSize);
     ImGui::SetCursorScreenPos(ImVec2(left + lead, ImGui::GetCursorScreenPos().y));
     ImGui::TextUnformatted(title);
+    const bool has_help = help != nullptr && *help != '\0';
     if (bold) {                                   // no bold font loaded: the title again, 1 px to the right
         const ImVec2 at = ImGui::GetItemRectMin();
         draw->AddText(ImVec2(at.x + 1.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), title);
-        ImGui::SameLine(0.0f, 7.0f);
-    } else {
+        if (has_help)
+            ImGui::SameLine(0.0f, 7.0f);
+    } else if (has_help) {
         ImGui::SameLine(0.0f, 6.0f);
     }
-    ui_help_marker_cai(help);
+    if (has_help)
+        ui_help_marker_cai(help);
     const float from = ImGui::GetItemRectMax().x + 6.0f;
     const float to = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
     if (to > from)

@@ -58,8 +58,10 @@ private:
   void ui_objects_cai();
   void ui_mission_instances_cai();
 
-  designer_session_cai& m_session;
-  std::string           m_filter;
+  designer_session_cai&    m_session;
+  std::string              m_filter;
+  mx::designer::item_ref   m_seen_selection;          // the selection in the last frame
+  bool                     m_scroll_pending{ false }; // selection changed: scroll its row into view
 };
 
 } // namespace mx::ui

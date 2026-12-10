@@ -186,7 +186,8 @@ int main(int argc, char** argv)
     glfwSwapBuffers(window);
   }
 
-  // step 6: save the settings, clean up
+  // step 6: unsaved Designer changes to the recovery folder, save the settings, clean up
+  designer.save_recovery_cai();
   if (!settings.save_cai(error))
     std::fprintf(stderr, "test app: %s\n", error.c_str());
   ImGui_ImplOpenGL3_Shutdown();

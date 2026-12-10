@@ -113,6 +113,17 @@ The Designer screen builds missions inside the X-Plane world. The world (3D view
 
 ---
 
+### 5.5 Keys and safety
+- Shortcuts in any Designer window (not while typing in a field): Ctrl+S save, Ctrl+Z undo,
+  Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+O open, Ctrl+N new (Cmd on macOS).
+- Open and New ask first when there are unsaved changes: "Save, then continue",
+  "Continue without saving", "Cancel".
+- Unsaved changes when the plugin stops (X-Plane quits) are written to
+  `<missions folder>/_recovery/<id>_<time>.json` and logged. Nothing is lost.
+- A new selection (from the problems list or the inspector) scrolls into view in the
+  outline and opens its leg.
+- Mockups: `docs/mockups/designer.md`.
+
 ## 6. User screens
 
 - To be defined in the next UI/UX discussion.

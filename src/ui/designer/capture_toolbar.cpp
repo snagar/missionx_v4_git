@@ -67,6 +67,7 @@ void capture_toolbar_cai::ui_draw_cai()
     return;
   }
 
+  m_session.ui_shortcuts_cai();
   auto&      doc      = m_session.doc_cai();
   auto&      settings = m_session.settings_cai();
   const bool imperial = settings.units == mx::settings::unit_system::imperial;

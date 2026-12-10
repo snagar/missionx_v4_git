@@ -226,6 +226,7 @@ void inspector_panel_cai::ui_draw_cai()
     return;
   }
 
+  m_session.ui_shortcuts_cai();
   auto&          doc = m_session.doc_cai();
   const item_ref sel = doc.selected_cai();
   const form_ctx ctx{ doc.mission_cai(), m_session.sim_cai(), m_session.settings_cai().units, sel.leg };

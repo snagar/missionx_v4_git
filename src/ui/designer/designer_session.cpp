@@ -8,6 +8,10 @@
 
 #include "ui/designer/designer_session.hpp"
 
+#include <chrono>
+
+#include "core/mission/io/mission_io.hpp"
+
 #include <system_error>
 
 #include <IconsFontAwesome5.h>
@@ -30,6 +34,7 @@ constexpr const char* k_popup_open     = "Open mission##designer";
 constexpr const char* k_popup_new      = "New mission##designer";
 constexpr const char* k_popup_save_as  = "Save mission as##designer";
 constexpr const char* k_popup_discard  = "Discard changes##designer";
+constexpr const char* k_popup_unsaved  = "Unsaved changes##designer";
 
 // True for a folder or id name made of lowercase letters, digits and _ (as mission ids).
 bool is_plain_name_cai(const std::string& name)
@@ -165,6 +170,77 @@ void designer_session_cai::discard_cai()
   set_status_cai("Changes discarded", false);
 }
 
+// Open: asks first when there are changes.
+void designer_session_cai::request_open_cai()
+{
+  if (m_doc.is_dirty_cai())
+  {
+    m_pending      = pending_action::open;
+    m_want_unsaved = true;
+  }
+  else
+    m_want_open = true;
+}
+
+// New: asks first when there are changes.
+void designer_session_cai::request_new_cai()
+{
+  if (m_doc.is_dirty_cai())
+  {
+    m_pending      = pending_action::new_mission;
+    m_want_unsaved = true;
+  }
+  else
+    m_want_new = true;
+}
+
+// The keyboard shortcuts. See designer_session.hpp.
+void designer_session_cai::ui_shortcuts_cai()
+{
+  const auto& io = ImGui::GetIO();
+  if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || io.WantTextInput)
+    return;
+  if (!(io.KeyCtrl || io.KeySuper))
+    return;
+  if (ImGui::IsKeyPressed(ImGuiKey_S, false))
+    save_cai();
+  else if (ImGui::IsKeyPressed(ImGuiKey_Z, false))
+  {
+    if (io.KeyShift)
+      m_doc.redo_cai();
+    else
+      m_doc.undo_cai();
+  }
+  else if (ImGui::IsKeyPressed(ImGuiKey_Y, false))
+    m_doc.redo_cai();
+  else if (ImGui::IsKeyPressed(ImGuiKey_O, false))
+    request_open_cai();
+  else if (ImGui::IsKeyPressed(ImGuiKey_N, false))
+    request_new_cai();
+}
+
+// Writes unsaved changes to the recovery folder. See designer_session.hpp.
+std::filesystem::path designer_session_cai::save_recovery_cai()
+{
+  if (!m_doc.is_dirty_cai())
+    return {};
+  const auto      folder = missions_folder_cai() / "_recovery";
+  std::error_code ec;
+  std::filesystem::create_directories(folder, ec);
+  const auto now  = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+  const auto name = fmt::format("{}_{}.json", m_doc.mission_cai().info.id.empty() ? "mission" : m_doc.mission_cai().info.id,
+                                static_cast<long long>(now));
+  const auto file = folder / name;
+  const auto r    = mx::mission::io::save_mission_cai(m_doc.mission_cai(), file);
+  if (r.has_errors())
+  {
+    LOG_WARN("designer: recovery save failed: {}", r.results.front().text);
+    return {};
+  }
+  LOG_WARN("designer: unsaved changes written to {}", mx::util::to_utf8_cai(file));
+  return file;
+}
+
 // The status line.
 std::string designer_session_cai::status_cai() const
 {
@@ -197,13 +273,55 @@ void designer_session_cai::ui_popups_cai()
   }
   if (m_want_discard)
     ImGui::OpenPopup(k_popup_discard);
-  m_want_open = m_want_new = m_want_save_as = m_want_discard = false;
+  if (m_want_unsaved)
+    ImGui::OpenPopup(k_popup_unsaved);
+  m_want_open = m_want_new = m_want_save_as = m_want_discard = m_want_unsaved = false;
 
   // step 2: draw them
   ui_open_popup_cai();
   ui_new_popup_cai();
   ui_save_as_popup_cai();
   ui_discard_popup_cai();
+  ui_unsaved_popup_cai();
+}
+
+// "Unsaved changes": save first, continue without saving, or cancel.
+void designer_session_cai::ui_unsaved_popup_cai()
+{
+  ui_popup_center_next_cai();
+  if (!ImGui::BeginPopupModal(k_popup_unsaved, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+    return;
+  ImGui::TextUnformatted("This mission has changes that are not saved.");
+  ImGui::Spacing();
+
+  auto lmbda_continue = [&]() {
+    if (m_pending == pending_action::open)
+      m_want_open = true;
+    else if (m_pending == pending_action::new_mission)
+      m_want_new = true;
+    m_pending = pending_action::none;
+    ImGui::CloseCurrentPopup();
+  };
+
+  const bool has_file = !m_doc.file_cai().empty();
+  if (ui_color_button_cai(ICON_FA_SAVE " Save, then continue", ImVec2(0, 0), theme::k_saved, has_file))
+  {
+    save_cai();
+    if (!m_doc.is_dirty_cai())
+      lmbda_continue();
+  }
+  if (!has_file && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai("A new mission has no file yet: use Save as first, or continue without saving.");
+  ImGui::SameLine();
+  if (ui_color_button_cai("Continue without saving", ImVec2(0, 0), theme::k_error))
+    lmbda_continue();
+  ImGui::SameLine();
+  if (ui_button_cai("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+  {
+    m_pending = pending_action::none;
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
 }
 
 // The Open popup: the missions in the folder, recent files, and any other file.
