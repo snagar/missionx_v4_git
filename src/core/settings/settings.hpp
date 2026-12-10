@@ -59,7 +59,8 @@ struct settings_data
   std::vector<std::string>               recent_missions;   // newest first
   std::map<std::string, window_geometry> windows;           // window id -> geometry
   bool                                   log_to_xplane{ true };
-  bool                                   large_text{ false };     // text +2 px (UI_GUIDELINES 3)
+  std::map<std::string, bool>            outline_sections;        // Designer outline: section id -> open (missing = open)
+  int                                    text_size{ 1 };          // 0 Small 14, 1 Normal 16, 2 Large 18, 3 Extra large 20 px (UI_GUIDELINES 3)
   std::string                            sound_backend{ "xplane" };  // "xplane" (X-Plane's sound) or "miniaudio"
   bool                                   sound_on_com{ false };      // messages on the COM1 radio bus instead of the UI bus
   double                                 sound_volume{ 1.0 };        // 0..1, on top of X-Plane's own volume

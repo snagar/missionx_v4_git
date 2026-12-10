@@ -38,6 +38,9 @@ std::string ui_fit_text_cai(const std::string& text, float width);
 // An on / off icon button with a tick / cross badge. True when switched (`on` is flipped).
 bool ui_icon_toggle_cai(const char* id, const char* icon, bool& on);
 // "— Title (?) ———": a SeparatorText with a help marker after the title.
+// The text size choice (Small / Normal / Large / Extra large). True when it changed.
+bool ui_text_size_combo_cai(const char* id, int& text_size);
+
 void ui_separator_help_cai(const char* title, const char* help, bool bold = false);   // bold: drawn twice, 1 px apart; help nullptr = no (?)
 
 // Button with its own background colour (hover / pressed shades derived from it), white

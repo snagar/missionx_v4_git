@@ -57,21 +57,21 @@ void shutdown_xp_fonts_cai()
 
 // Creates the window from the remembered geometry. See xp_window.hpp.
 xp_window_cai::xp_window_cai(panel_cai& panel, mx::settings::settings_data& settings)
-  : ImgWindow(WindowGeometry::Centered(static_cast<int>(panel.default_size_cai().x * theme::layout_scale_cai(settings.large_text)),
-                                       static_cast<int>(panel.default_size_cai().y * theme::layout_scale_cai(settings.large_text)),
+  : ImgWindow(WindowGeometry::Centered(static_cast<int>(panel.default_size_cai().x * theme::layout_scale_cai(settings.text_size)),
+                                       static_cast<int>(panel.default_size_cai().y * theme::layout_scale_cai(settings.text_size)),
                                        xplm_WindowDecorationRoundRectangle),
               xplm_WindowDecorationRoundRectangle, xplm_WindowLayerFloatingWindows),
     m_panel(panel),
     m_settings(settings),
-    m_large_text(settings.large_text)
+    m_text_size(settings.text_size)
 {
   // step 1: the ImgWindow constructor leaves this window's ImGui context current
   ImGui::GetIO().IniFilename = nullptr;   // no imgui.ini in X-Plane's folder
-  theme::apply_base_style_cai(m_large_text);
+  theme::apply_base_style_cai(m_text_size);
   install_clipboard_cai();
 
   // step 2: limits (scaled with the text size) and title
-  const float  scale    = theme::layout_scale_cai(m_large_text);
+  const float  scale    = theme::layout_scale_cai(m_text_size);
   const ImVec2 min_size = panel.min_size_cai();
   SetWindowResizingLimits(static_cast<int>(min_size.x * scale), header_height_cai(), static_cast<int>(k_max_window_width),
                           static_cast<int>(k_max_window_height));
@@ -114,8 +114,9 @@ ImGuiWindowFlags_ xp_window_cai::beforeBegin()
 // Draws the header and the panel.
 void xp_window_cai::buildInterface()
 {
-  // step 0: follow the "larger text" setting
+  // step 0: follow the text size setting; the size is pushed for this frame (popped at the end)
   follow_text_size_cai();
+  theme::push_text_size_cai(m_text_size);
 
   // step 1: keep the title in step with the panel
   const std::string title = m_panel.title_cai();
@@ -151,6 +152,7 @@ void xp_window_cai::buildInterface()
   if (!m_minimized || !can_minimize)
     m_panel.ui_draw_cai();
 
+  theme::pop_text_size_cai();
   remember_geometry_cai();
 }
 
@@ -169,26 +171,25 @@ void xp_window_cai::toggle_minimized_cai()
   {
     const int h = m_restore_height > header_height_cai()
                     ? m_restore_height
-                    : static_cast<int>(m_panel.default_size_cai().y * theme::layout_scale_cai(m_large_text));
+                    : static_cast<int>(m_panel.default_size_cai().y * theme::layout_scale_cai(m_text_size));
     SetWindowGeometry(left, top, right, top - h);
   }
   m_minimized = !m_minimized;
   remember_geometry_cai();
 }
 
-// Follows the "larger text" setting. See xp_window.hpp.
+// Follows the text size setting. See xp_window.hpp.
 void xp_window_cai::follow_text_size_cai()
 {
-  if (m_settings.large_text == m_large_text)
+  if (m_settings.text_size == m_text_size)
     return;
 
   // step 1: the ratio between the new and the old text size
-  const float ratio = theme::layout_scale_cai(m_settings.large_text) / theme::layout_scale_cai(m_large_text);
-  m_large_text      = m_settings.large_text;
-  theme::apply_text_size_cai(m_large_text);
+  const float ratio = theme::layout_scale_cai(m_settings.text_size) / theme::layout_scale_cai(m_text_size);
+  m_text_size      = m_settings.text_size;
 
   // step 2: new limits, and the window grows / shrinks by the same ratio (top-left stays)
-  const float scale = theme::layout_scale_cai(m_large_text);
+  const float scale = theme::layout_scale_cai(m_text_size);
   SetWindowResizingLimits(static_cast<int>(m_panel.min_size_cai().x * scale), header_height_cai(),
                           static_cast<int>(k_max_window_width), static_cast<int>(k_max_window_height));
   if (!IsInsideSim())

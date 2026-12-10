@@ -23,7 +23,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections",
                                      "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
@@ -92,7 +92,18 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "missions_folder", missions_folder);
     read_if_cai(root, "last_mission", last_mission);
     read_if_cai(root, "log_to_xplane", log_to_xplane);
+    // "text_size" (build 12); older files had "large_text": true = Large
+    bool large_text = false;
     read_if_cai(root, "large_text", large_text);
+    text_size = large_text ? 2 : 1;
+    read_if_cai(root, "text_size", text_size);
+    if (text_size < 0 || text_size > 3)
+      text_size = 1;
+    outline_sections.clear();
+    if (auto it = root.find("outline_sections"); it != root.end() && it->is_object())
+      for (const auto& item : it->items())
+        if (item.value().is_boolean())
+          outline_sections[item.key()] = item.value().get<bool>();
     read_if_cai(root, "sound_backend", sound_backend);
     read_if_cai(root, "sound_on_com", sound_on_com);
     read_if_cai(root, "sound_volume", sound_volume);
@@ -162,7 +173,8 @@ bool settings_data::save_cai(std::string& error) const
                   { "height", g.height }, { "minimized", g.minimized }, { "open", g.open } };
     root["windows"]       = win;
     root["log_to_xplane"] = log_to_xplane;
-    root["large_text"]    = large_text;
+    root["text_size"]     = text_size;
+    root["outline_sections"] = outline_sections;
     root["sound_backend"] = sound_backend;
     root["sound_on_com"]  = sound_on_com;
     root["sound_volume"]  = sound_volume;

@@ -332,7 +332,10 @@ void user_panel_cai::ui_settings_cai()
   ImGui::SameLine();
   if (ImGui::RadioButton("Imperial (ft)", units == 1))
     m_settings.units = mx::settings::unit_system::imperial;
-  ImGui::Checkbox("Larger text (+2 px)", &m_settings.large_text);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Text size");
+  ImGui::SameLine();
+  ui_text_size_combo_cai("##text_size", m_settings.text_size);
 
   ui_separator_help_cai("Sound", nullptr, true);
   bool       sound_changed = false;

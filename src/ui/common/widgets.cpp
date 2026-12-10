@@ -37,13 +37,40 @@ ImVec4 shade_cai(const ImVec4& base_color, float factor)
 } // namespace
 
 // Sets the body text size of the current ImGui context.
-void theme::apply_text_size_cai(bool large_text)
+void theme::push_text_size_cai(int text_size)
 {
-    ImGui::GetStyle().FontSizeBase = body_font_size_cai(large_text);
+    ImGui::PushFont(nullptr, body_font_size_cai(text_size));
+}
+
+void theme::pop_text_size_cai()
+{
+    ImGui::PopFont();
+}
+
+const char* theme::text_size_name_cai(int text_size)
+{
+    static const char* const k_names[] = { "Small (14 px)", "Normal (16 px)", "Large (18 px)", "Extra large (20 px)" };
+    return (text_size >= 0 && text_size < k_text_size_count) ? k_names[text_size] : k_names[k_text_size_normal];
+}
+
+// The text size choice for the settings screens. True when it changed.
+bool ui_text_size_combo_cai(const char* id, int& text_size)
+{
+    bool changed = false;
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+    if (ImGui::BeginCombo(id, theme::text_size_name_cai(text_size))) {
+        for (int i = 0; i < theme::k_text_size_count; ++i)
+            if (ImGui::Selectable(theme::text_size_name_cai(i), i == text_size) && i != text_size) {
+                text_size = i;
+                changed   = true;
+            }
+        ImGui::EndCombo();
+    }
+    return changed;
 }
 
 // Applies the plugin's light style and colours to the current ImGui context.
-void theme::apply_base_style_cai(bool large_text)
+void theme::apply_base_style_cai(int text_size)
 {
     ImGuiStyle& style = ImGui::GetStyle();
     ImGui::StyleColorsLight(&style);
@@ -57,7 +84,7 @@ void theme::apply_base_style_cai(bool large_text)
     style.ChildBorderSize  = 1.0f;
     style.PopupBorderSize  = 2.0f;
     style.ScrollbarSize    = 12.0f;
-    style.FontSizeBase     = body_font_size_cai(large_text);
+    style.FontSizeBase     = body_font_size_cai(text_size);   // the first frame; then push_text_size_cai()
 
     ImVec4* colors = style.Colors;
     colors[ImGuiCol_WindowBg]          = k_panel_bg;

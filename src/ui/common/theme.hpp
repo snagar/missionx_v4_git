@@ -11,8 +11,10 @@
 // Functions:
 //   apply_base_style_cai() - applies the base style to the current ImGui context
 //                            (once per window / context).
-//   apply_text_size_cai()  - sets the body text size (normal 15 px, larger 17 px).
+//   push_text_size_cai() / pop_text_size_cai() - the text size for one window's frame
+//                            (Small 14, Normal 16, Large 18, Extra large 20 px).
 //   body_font_size_cai(), help_font_size_cai(), layout_scale_cai() - text sizes.
+//   text_size_name_cai()   - "Normal (16 px)" for the settings.
 // =====================================================================================
 
 #include <imgui.h>
@@ -48,24 +50,29 @@ inline const ImVec4 k_error_text     = {0.650f, 0.080f, 0.080f, 1.0f};
 inline const ImVec4 k_warn_yellow  = {0.960f, 0.720f, 0.040f, 1.0f};   // the warning triangle
 inline const ImVec4 k_warn_text    = {0.600f, 0.420f, 0.000f, 1.0f};   // warning text, dark enough to read
 
-// Text sizes (UI_GUIDELINES 3). "Larger text" in the settings adds k_large_text_step.
-inline constexpr float k_body_font_size  = 15.0f;   // normal text (was 13: too small in X-Plane)
-inline constexpr float k_help_font_extra = 2.0f;    // help markers, tooltips, messages: body + 2
-inline constexpr float k_large_text_step = 2.0f;    // the "larger text" option: everything + 2
-inline constexpr float k_badge_font_scale = 0.9f;   // badges: 90% of the body size
+// Text sizes (UI_GUIDELINES 3). The settings' "text_size" picks one of k_text_sizes.
+inline constexpr float k_text_sizes[]     = { 14.0f, 16.0f, 18.0f, 20.0f };   // Small, Normal, Large, Extra large
+inline constexpr int   k_text_size_count  = 4;
+inline constexpr int   k_text_size_normal = 1;
+inline constexpr float k_body_font_size   = 16.0f;   // Normal: the size layouts are designed for
+inline constexpr float k_help_font_extra  = 2.0f;    // help markers, tooltips, messages: body + 2
+inline constexpr float k_badge_font_scale = 0.9f;    // badges: 90% of the body size
 
-// The body text size for the "larger text" setting.
-inline float body_font_size_cai(bool large_text)
+// The body text size for a "text_size" setting (0..3; other values = Normal).
+inline float body_font_size_cai(int text_size)
 {
-  return k_body_font_size + (large_text ? k_large_text_step : 0.0f);
+  return (text_size >= 0 && text_size < k_text_size_count) ? k_text_sizes[text_size] : k_body_font_size;
 }
 
-// How much bigger than normal the layout should be (1.0 for normal text). Windows
-// multiply their default and minimum sizes by it.
-inline float layout_scale_cai(bool large_text)
+// How much bigger than Normal the layout should be (1.0 for Normal). Windows multiply
+// their default and minimum sizes by it.
+inline float layout_scale_cai(int text_size)
 {
-  return body_font_size_cai(large_text) / k_body_font_size;
+  return body_font_size_cai(text_size) / k_body_font_size;
 }
+
+// "Normal (16 px)".
+const char* text_size_name_cai(int text_size);
 
 // The help / tooltip / message text size in the current ImGui context (body + 2).
 inline float help_font_size_cai()
@@ -74,9 +81,12 @@ inline float help_font_size_cai()
 }
 
 // Applies the base style to the current ImGui context (once per window).
-void apply_base_style_cai(bool large_text = false);
+void apply_base_style_cai(int text_size = k_text_size_normal);
 
-// Sets the body text size of the current ImGui context (normal / larger).
-void apply_text_size_cai(bool large_text);
+// The text size for one window's frame. Call push after NewFrame (before the window's
+// Begin when the host makes it) and pop at the end. ImGui only takes a size change this
+// way: writing style.FontSizeBase during a frame is undone by the next font change.
+void push_text_size_cai(int text_size);
+void pop_text_size_cai();
 
 } // namespace mx::ui::theme

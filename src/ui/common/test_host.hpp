@@ -10,8 +10,7 @@
 //
 // Functions:
 //   ui_host_panel_cai() - shows one panel for this frame (call every frame).
-// The caller sets the text size once per frame (theme::apply_text_size_cai), as the
-// test app has one ImGui context for all panels.
+// Each panel gets the text size pushed around its window (theme::push_text_size_cai).
 // =====================================================================================
 
 #include <string>
@@ -27,11 +26,11 @@ namespace mx::ui
 
 // Shows "panel" for this frame in an ImGui window; "geometry" is read the first time and
 // updated every frame. Returns false when the window was closed.
-// "large_text": the settings' text size; default and minimum sizes grow with it.
-inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& geometry, bool large_text)
+// "text_size": the settings' text size; default and minimum sizes grow with it.
+inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& geometry, int text_size)
 {
   // step 1: where and how big (the remembered geometry, or the panel's default)
-  const float  scale = theme::layout_scale_cai(large_text);
+  const float  scale = theme::layout_scale_cai(text_size);
   const ImVec2 def(panel.default_size_cai().x * scale, panel.default_size_cai().y * scale);
   const ImVec2 min_size(panel.min_size_cai().x * scale, panel.min_size_cai().y * scale);
   ImGui::SetNextWindowPos(ImVec2(static_cast<float>(geometry.left), static_cast<float>(geometry.top)), ImGuiCond_FirstUseEver);
@@ -43,6 +42,7 @@ inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& g
   // step 2: the window ("###id" keeps it the same window when the title changes)
   bool              open  = true;
   const std::string title = panel.title_cai() + "###" + panel.id_cai();
+  theme::push_text_size_cai(text_size);   // before Begin: the title bar follows too
   const bool        shown = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoSavedSettings);
   if (shown)
     panel.ui_draw_cai();
@@ -60,6 +60,7 @@ inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& g
   }
   geometry.open = open;
   ImGui::End();
+  theme::pop_text_size_cai();
   return open;
 }
 

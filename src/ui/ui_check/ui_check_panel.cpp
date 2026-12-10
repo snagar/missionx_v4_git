@@ -30,10 +30,13 @@ void ui_check_panel_cai::ui_draw_cai()
 
   // step 0: the running build, and the text size option
   ui_version_line_cai();
-  ImGui::Checkbox("Larger text (+2 px)", &m_settings.large_text);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Text size");
   ImGui::SameLine();
-  ui_help_marker_cai("Normal text is 13 px, help and messages 15 px. Larger text adds 2 px to both;\n"
-                     "open windows grow by the same ratio.");
+  ui_text_size_combo_cai("##text_size", m_settings.text_size);
+  ImGui::SameLine();
+  ui_help_marker_cai("Body text: Small 14, Normal 16, Large 18, Extra large 20 px.\n"
+                     "Help, tooltips and messages are 2 px larger; open windows grow by the same ratio.");
 
   // step 1: fonts and icons
   ui_separator_help_cai("Fonts", "Noto Sans Regular / Bold / Bold Italic, and Font Awesome on its own.\n"

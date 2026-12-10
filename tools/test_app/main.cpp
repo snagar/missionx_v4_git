@@ -145,7 +145,7 @@ int main(int argc, char** argv)
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr;
-  mx::ui::theme::apply_base_style_cai(settings.large_text);
+  mx::ui::theme::apply_base_style_cai(settings.text_size);
   const std::string fonts = mx::ui::fonts::load_fonts_cai(*ImGui::GetIO().Fonts,
                                                           mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/libs/fonts"), {});
   std::printf("test app: fonts: %s\n", fonts.c_str());
@@ -190,7 +190,7 @@ int main(int argc, char** argv)
   auto lmbda_host = [&](mx::ui::panel_cai& panel) {
     auto& g = settings.window_cai(panel.id_cai());
     if (g.open)
-      mx::ui::ui_host_panel_cai(panel, g, settings.large_text);
+      mx::ui::ui_host_panel_cai(panel, g, settings.text_size);
   };
 
   // step 5: frame loop
@@ -201,10 +201,9 @@ int main(int argc, char** argv)
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
-    mx::ui::theme::apply_text_size_cai(settings.large_text);
     // the outline is the main window: always open
     settings.window_cai(outline.id_cai()).open = true;
-    mx::ui::ui_host_panel_cai(outline, settings.window_cai(outline.id_cai()), settings.large_text);
+    mx::ui::ui_host_panel_cai(outline, settings.window_cai(outline.id_cai()), settings.text_size);
     lmbda_host(inspector);
     lmbda_host(ui_check);
     lmbda_host(report);
@@ -215,7 +214,7 @@ int main(int argc, char** argv)
     flight.update_cai();
     lmbda_host(user);
     if (flight.runner_cai() != nullptr)
-      mx::ui::ui_host_panel_cai(flight_panel, settings.window_cai(flight_panel.id_cai()), settings.large_text);
+      mx::ui::ui_host_panel_cai(flight_panel, settings.window_cai(flight_panel.id_cai()), settings.text_size);
 
     ImGui::Render();
     int width  = 0;

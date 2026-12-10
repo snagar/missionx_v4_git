@@ -40,7 +40,21 @@ Mark an entry `[x]` when it is done, with the build number.
   (Inspector, Missions, UI check, load report, Fake sim) open from the outline's Windows
   button and remember whether they were open.
 
+- [x] **D11. Text size setting did nothing; text looked small** (build 11 test). Cause: the
+  size was written to `style.FontSizeBase` after NewFrame; ImGui's next font change put it
+  back. Now each window pushes its size (`theme::push_text_size_cai`). The on/off "+2 px"
+  became a choice: Small 14, Normal 16 (default), Large 18, Extra large 20 px
+  (settings `text_size`; an old `large_text: true` reads as Large).
+- [x] **D12. Outline: the top items in two columns** (build 11 test).
+- [x] **D13. Outline: sections open / close and scroll** (build 11 test): each section header
+  opens and closes (remembered in the settings, `outline_sections`); more than 8 rows scroll
+  inside the section; a new selection inside a closed section opens it.
+- [x] **D14. How the Inspector opens** (build 11 test): one click (or a double click) on any
+  row selects it and opens the Inspector, also when the row was selected already; while
+  the Inspector is closed the selected row shows a pencil. The Windows button opens it too.
+
 Done in build 11 (`missionx_20261210_build11_full.zip`): D1-D10.
+Done in build 12 (`missionx_20261210_build11_full_fix1.zip`): D11-D14.
 
 ## User screens / Mission window
 
@@ -53,6 +67,6 @@ Done in build 11 (`missionx_20261210_build11_full.zip`): D1-D10.
 ## Open questions from earlier builds (still to confirm in X-Plane)
 
 - [ ] Q1. Minimize-to-header behaviour of the windows.
-- [ ] Q2. Clipboard copy on Linux (wl-copy / xclip / xsel).
+- [x] Q2. Clipboard copy on Linux (wl-copy / xclip / xsel): works (build 11 test).
 - [ ] Q3. Wing span from `sim/aircraft/view/acf_size_x` (C172 should be about 11 m).
 - [ ] Q4. Larger text (+2 px) visible after a proper deploy.

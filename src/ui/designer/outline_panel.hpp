@@ -14,8 +14,12 @@
 //             Inspector and the other windows). The outline is the Designer's main window:
 //             its popups live here (FIXES D1-D4).
 //   search    filters the tree by id and title
-//   tree      Mission info, Start, Briefer, Variables, Scoring, GPS options, Flight plan (legs > tasks / markers /
-//             instances), Triggers, Messages, 3D objects, Instances, End screens
+//   tree      Mission info, Start, Briefer, Variables, Scoring, GPS options (two columns),
+//             then sections that open and close (remembered; a section with more than
+//             8 rows scrolls inside itself): Flight plan (legs > tasks / markers /
+//             instances), Triggers, Messages, 3D objects, Instances; End screens.
+//             One click on a row selects it and opens the Inspector; while the
+//             Inspector is closed the selected row shows a pencil.
 //   problems  error / warning badges, a scrollable list (click = select, copy button)
 //   status    orange "Not saved yet" + Save / Discard, or green "Saved"
 //
@@ -54,7 +58,16 @@ private:
   void ui_problems_cai(float height);
   void ui_status_cai();
 
-  // The tree's sections.
+  // The remembered open / closed state of a section (missing = open).
+  bool& section_open_cai(const std::string& id)
+  {
+    auto& map = m_session.settings_cai().outline_sections;
+    if (map.find(id) == map.end())
+      map[id] = true;
+    return map[id];
+  }
+
+  // The tree's sections (each opens / closes; more than 8 rows scroll inside it).
   void ui_legs_cai();
   void ui_triggers_cai();
   void ui_messages_cai();

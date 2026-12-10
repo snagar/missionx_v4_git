@@ -15,7 +15,7 @@ It works together with `CODING_STANDARD.md`.
   - **scrolling** when its content does not fit.
 - Windows that are meant to be open together (for example, the Designer outline and inspector) must fit side by side inside 1280×720.
 - Sizes are written in points (ImGui units), not in screen pixels, so they follow X-Plane's UI scale.
-- Default and minimum sizes are given for normal text and multiplied by `theme::layout_scale_cai()` for larger text.
+- Default and minimum sizes are given for normal text and multiplied by `theme::layout_scale_cai()` for the other text sizes.
 
 ---
 
@@ -42,9 +42,9 @@ It works together with `CODING_STANDARD.md`.
 - **Unsaved changes** are shown in the title bar (for example, a `*` after the name).
 - **Closing with unsaved changes** asks first, using the shared "are you sure" popup.
 - **Icons:** Font Awesome 5, always with a text label or a tooltip on desktop. In VR, important buttons have a text label.
-- **Text sizes:** body text 15 px (13 px was too small in X-Plane). Help markers, tooltips and messages 17 px (body + 2, `theme::help_font_size_cai()`). Badges 90% of the body size.
+- **Text sizes:** the settings' "Text size": Small 14, **Normal 16 (default)**, Large 18, Extra large 20 px body text. Help markers, tooltips and messages are body + 2 (`theme::help_font_size_cai()`). Badges 90% of the body size. Each window pushes its size at the start of its frame (`theme::push_text_size_cai()`); never write `style.FontSizeBase` during a frame (ImGui undoes it).
 - **Text colour:** black on the light panels; text fonts are drawn heavier (`fonts::k_text_ink`, ImGui RasterizerMultiply 1.35) so thin glyphs stay dark. Secondary text is dark grey, never light grey.
-- **Larger text** (a setting): everything + 2 px (body 15, help 17). Default and minimum window sizes grow by the same ratio, and open windows grow or shrink when the setting changes. Windows still stay within 1280×720.
+- **Text size changes:** default and minimum window sizes grow by the size ratio (`theme::layout_scale_cai()`), and open windows grow or shrink when the setting changes. Windows still stay within 1280×720.
 - **Text on yellow** (warnings) is dark (`theme::k_text_on_warn`), not white.
 - **Text:** UTF-8 everywhere. Fonts must cover the characters we support.
 - **No right-to-left support.** Text is always drawn left to right.
@@ -84,18 +84,22 @@ The Designer screen builds missions inside the X-Plane world. The world (3D view
 1. **Outline window** (left, tall, narrow): the Designer's **main** window.
    - The Designer menu / command opens this window only.
    - Toolbar: New, Open, Save, Save as, Undo, Redo, Reload, Test fly / Stop; on the right
-     Settings (units, larger text) and Windows (open / close the Inspector, Missions,
+     Settings (units, text size) and Windows (open / close the Inspector, Missions,
      UI check; in the test app also the load report and the Fake sim).
    - The mission tree with a status icon per item (OK, warning, error); add, delete and
      move buttons on the selected row; a search box; the problems list; the status strip.
+   - The top items (Mission info, Start, Briefer, Variables, Scoring, GPS options) in two
+     columns. Each section (legs, triggers, messages, 3D objects, instances) opens and
+     closes (remembered); more than 8 rows scroll inside the section.
    - All Designer popups (Open, New, Save as, Discard, Unsaved changes) live here. A
      request from another window opens the outline first (one ImGui context per X-Plane
      window).
    - Can be minimized to its header, so the world is fully visible.
 
 2. **Inspector window** (one window only), opened **on demand**
-   - Opens on the first selection in the outline (or a click on a problem). Closing it is
-     fine: the next new selection opens it again. It remembers where it was moved.
+   - One click (or a double click) on an outline row selects it and opens the Inspector,
+     also when the row was selected already; a click on a problem does the same. While it
+     is closed the selected row shows a pencil. It remembers where it was moved.
    - Shows the fields of the selected item; selecting another item replaces its content.
    - At the bottom: where the plane and the camera are now (lat, lon, height above
      ground, heading), with copy buttons. The ✈ / 👁 capture buttons are next to the
@@ -147,7 +151,7 @@ reserved names: `random`, `generated`, `saves`, `templates`, and names starting 
     when the scenery there is not loaded: the start ICAO's airport, else a message).
   - Flying: the leg now and the task count, Stop.
   - End: success / fail, the end screen text, time, score, Back to the missions.
-  - Settings: units, larger text, sound player / COM1 / volume (next mission), missions
+  - Settings: units, text size, sound player / COM1 / volume (next mission), missions
     folder, copy warnings to Log.txt.
 - **Mission window** (`ui/flight/flight_panel`): opens when a mission starts. Message box
   (label in its colour, text at the help size, Next), the leg with its tasks

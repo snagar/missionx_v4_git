@@ -80,21 +80,83 @@ void ui_status_icon_cai(std::optional<severity> s)
     ImGui::TextColored(theme::k_warn_text, ICON_FA_EXCLAMATION_TRIANGLE);
 }
 
-// A section title row (not selectable), with an optional "+" button. True when "+" was pressed.
-bool ui_section_cai(const char* title, std::size_t count, bool can_add, const char* add_tip)
+// Set while the tree is drawn: a row was clicked (open the Inspector), and whether the
+// Inspector is closed now (the selected row then shows a pencil hint). FIXES D14.
+bool* g_open_inspector   = nullptr;
+bool  g_inspector_closed = false;
+
+// A click on a row: the Inspector opens (also when the row was selected already).
+void row_clicked_cai()
 {
+  if (g_open_inspector != nullptr)
+    *g_open_inspector = true;
+}
+
+// The pencil hint on the selected row while the Inspector is closed.
+void ui_edit_hint_cai(bool selected)
+{
+  if (!selected || !g_inspector_closed)
+    return;
+  ImGui::SameLine();
+  ImGui::TextColored(theme::k_text_dim, ICON_FA_PEN);
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Click the row to edit it in the Inspector");
+}
+
+// What a section header gives back.
+struct section_state
+{
+  bool open{ false };
+  bool add{ false };
+};
+
+// A section header that opens and closes (remembered in "remembered"), with its count
+// and a "+" button. "force_open": a new selection inside it opens it.
+section_state ui_section_cai(const char* id, const char* title, std::size_t count, const char* add_tip, bool force_open, bool& remembered)
+{
+  section_state out;
+  ImGui::PushID(id);
+  if (force_open)
+    ImGui::SetNextItemOpen(true);
+  else
+    ImGui::SetNextItemOpen(remembered, ImGuiCond_Once);
   ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(theme::k_text_dim, "%s (%zu)", title, count);
-  if (!can_add)
-    return false;
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_dim);
+  out.open = ImGui::TreeNodeEx(fmt::format("{} ({})###section", title, count).c_str(),
+                               ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_NoTreePushOnOpen
+                                 | ImGuiTreeNodeFlags_FramePadding);
+  ImGui::PopStyleColor();
+  remembered = out.open;
   ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f));
-  ImGui::PushID(title);
-  const bool pressed = ui_icon_button_cai("##add", ICON_FA_PLUS);
+  out.add = ui_icon_button_cai("##add", ICON_FA_PLUS);
   if (ImGui::IsItemHovered())
     ui_tooltip_cai(add_tip);
   ImGui::PopID();
-  return pressed;
+  return out;
 }
+
+// A section's rows scroll inside the section when there are more than k_section_rows
+// (FIXES D13). Ends the scroll area when it goes out of scope.
+constexpr std::size_t k_section_rows = 8;
+class section_body
+{
+public:
+  section_body(const char* id, std::size_t rows) : m_child(rows > k_section_rows)
+  {
+    if (m_child)
+      ImGui::BeginChild(id, ImVec2(0, ImGui::GetFrameHeightWithSpacing() * (static_cast<float>(k_section_rows) + 0.5f)), ImGuiChildFlags_None);
+  }
+  ~section_body()
+  {
+    if (m_child)
+      ImGui::EndChild();
+  }
+  section_body(const section_body&)            = delete;
+  section_body& operator=(const section_body&) = delete;
+
+private:
+  bool m_child{ false };
+};
 
 } // namespace
 
@@ -226,7 +288,8 @@ void outline_panel_cai::ui_toolbar_cai()
     ImGui::SameLine();
     if (ImGui::RadioButton("imperial (ft)", settings.units == mx::settings::unit_system::imperial))
       settings.units = mx::settings::unit_system::imperial;
-    ImGui::Checkbox("Larger text (+2 px)", &settings.large_text);
+    ImGui::TextUnformatted("Text size");
+    ui_text_size_combo_cai("##text_size", settings.text_size);
     ImGui::EndPopup();
   }
   if (ImGui::BeginPopup("##designer_windows"))
@@ -261,28 +324,42 @@ void outline_panel_cai::ui_tree_cai(float height)
       m_session.windows_cai()->set_open_cai(designer_session_cai::k_inspector_id, true);
   }
   g_scroll_pending = &m_scroll_pending;
+  bool open_inspector = false;
+  g_open_inspector    = &open_inspector;
+  g_inspector_closed  = m_session.windows_cai() != nullptr && !m_session.windows_cai()->is_open_cai(designer_session_cai::k_inspector_id);
 
-  // step 1: the single items at the top
+  // step 1: the single items at the top, in two columns (FIXES D12)
   auto lmbda_single = [&](const char* label, item_kind kind) {
     const item_ref ref{ kind, "", "", 0 };
     if (!ops::matches_filter_cai(label, m_filter))
       return;
     ImGui::PushID(label);
-    if (ImGui::Selectable("##row", doc.selected_cai() == ref, ImGuiSelectableFlags_AllowOverlap))
+    const bool selected = doc.selected_cai() == ref;
+    if (ImGui::Selectable("##row", selected, ImGuiSelectableFlags_AllowOverlap))
+    {
       doc.select_cai(ref);
-    scroll_if_selected_cai(doc.selected_cai() == ref);
+      row_clicked_cai();
+    }
+    scroll_if_selected_cai(selected);
     ImGui::SameLine(0.0f, 0.0f);
     ui_status_icon_cai(mx::designer::item_severity_cai(m, doc.report_cai(), ref, false));
     ImGui::SameLine();
     ImGui::TextUnformatted(label);
+    ui_edit_hint_cai(selected);
     ImGui::PopID();
   };
-  lmbda_single("Mission info", item_kind::mission_info);
-  lmbda_single("Start", item_kind::start);
-  lmbda_single("Briefer", item_kind::briefer);
-  lmbda_single("Variables", item_kind::variables);
-  lmbda_single("Scoring", item_kind::scoring);
-  lmbda_single("GPS options", item_kind::gps);
+  if (ImGui::BeginTable("##top", 2, ImGuiTableFlags_SizingStretchSame))
+  {
+    const std::pair<const char*, item_kind> k_top[] = { { "Mission info", item_kind::mission_info }, { "Start", item_kind::start },
+                                                        { "Briefer", item_kind::briefer },           { "Variables", item_kind::variables },
+                                                        { "Scoring", item_kind::scoring },           { "GPS options", item_kind::gps } };
+    for (const auto& [label, kind] : k_top)
+    {
+      ImGui::TableNextColumn();
+      lmbda_single(label, kind);
+    }
+    ImGui::EndTable();
+  }
 
   // step 2: the sections
   ImGui::Separator();
@@ -299,9 +376,14 @@ void outline_panel_cai::ui_tree_cai(float height)
   lmbda_single("End screens", item_kind::end_mission);
 
   g_scroll_pending  = nullptr;
+  g_open_inspector  = nullptr;
   m_scroll_pending  = false;
   m_seen_selection  = doc.selected_cai();
   ImGui::EndChild();
+
+  // a click on a row opens the Inspector (also on the row that was selected already)
+  if (open_inspector && m_session.windows_cai() != nullptr && doc.selected_cai().kind != item_kind::none)
+    m_session.windows_cai()->set_open_cai(designer_session_cai::k_inspector_id, true);
 }
 
 namespace
@@ -328,7 +410,10 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
   const bool is_open = ImGui::TreeNodeEx("##node", flags);
   scroll_if_selected_cai(selected);
   if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+  {
     doc.select_cai(ref);
+    row_clicked_cai();
+  }
   if (open != nullptr)
     *open = is_open;
 
@@ -342,6 +427,7 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
     ImGui::SameLine();
     ui_badge_cai(chip, theme::k_text_dim);
   }
+  ui_edit_hint_cai(selected);
 
   // step 3: buttons on the selected row
   if (selected && (buttons.add || buttons.move || buttons.remove))
@@ -402,8 +488,19 @@ void outline_panel_cai::ui_legs_cai()
   const auto& m     = doc.mission_cai();
   const auto  plane = m_session.sim_cai().plane_cai();
 
-  if (ui_section_cai("Flight plan: legs", m.flight_plan.legs.size(), true, "Add a leg (its target starts at the plane)"))
+  const auto& sel      = doc.selected_cai();
+  const bool  in_legs  = m_scroll_pending && !sel.leg.empty()
+                      && (sel.kind == item_kind::leg || sel.kind == item_kind::task || sel.kind == item_kind::marker || sel.kind == item_kind::instance);
+  const auto  sec      = ui_section_cai("legs", "Flight plan: legs", m.flight_plan.legs.size(), "Add a leg (its target starts at the plane)",
+                                        in_legs || !m_filter.empty(), section_open_cai("legs"));
+  if (sec.add)
     doc.apply_cai("add leg", [&](mm::mission& mm_) { doc.select_cai({ item_kind::leg, ops::add_leg_cai(mm_, plane), "", 0 }); });
+  if (!sec.open)
+    return;
+  std::size_t rows = m.flight_plan.legs.size();
+  for (const auto& l : m.flight_plan.legs)
+    rows += l.tasks.size() + l.markers.size() + l.instances.size();
+  const section_body body("##legs_body", rows);
 
   for (const auto& l : m.flight_plan.legs)
   {
@@ -518,8 +615,14 @@ void outline_panel_cai::ui_triggers_cai()
   const auto& m     = doc.mission_cai();
   const auto  plane = m_session.sim_cai().plane_cai();
 
-  if (ui_section_cai("Triggers", m.triggers.size(), true, "Add a trigger (a 1 nm circle around the plane)"))
+  const auto sec = ui_section_cai("triggers", "Triggers", m.triggers.size(), "Add a trigger (a 1 nm circle around the plane)",
+                                  (m_scroll_pending && doc.selected_cai().kind == item_kind::trigger) || !m_filter.empty(),
+                                  section_open_cai("triggers"));
+  if (sec.add)
     doc.apply_cai("add trigger", [&](mm::mission& x) { doc.select_cai({ item_kind::trigger, "", ops::add_trigger_cai(x, plane), 0 }); });
+  if (!sec.open)
+    return;
+  const section_body body("##triggers_body", m.triggers.size());
 
   for (const auto& t : m.triggers)
   {
@@ -544,8 +647,14 @@ void outline_panel_cai::ui_messages_cai()
   auto&       doc = m_session.doc_cai();
   const auto& m   = doc.mission_cai();
 
-  if (ui_section_cai("Messages", m.messages.size(), true, "Add a message"))
+  const auto sec = ui_section_cai("messages", "Messages", m.messages.size(), "Add a message",
+                                  (m_scroll_pending && doc.selected_cai().kind == item_kind::message) || !m_filter.empty(),
+                                  section_open_cai("messages"));
+  if (sec.add)
     doc.apply_cai("add message", [&](mm::mission& x) { doc.select_cai({ item_kind::message, "", ops::add_message_cai(x), 0 }); });
+  if (!sec.open)
+    return;
+  const section_body body("##messages_body", m.messages.size());
 
   for (const auto& msg : m.messages)
   {
@@ -567,8 +676,14 @@ void outline_panel_cai::ui_objects_cai()
   auto&       doc = m_session.doc_cai();
   const auto& m   = doc.mission_cai();
 
-  if (ui_section_cai("3D objects", m.objects.size(), true, "Add a 3D object file"))
+  const auto sec = ui_section_cai("objects", "3D objects", m.objects.size(), "Add a 3D object file",
+                                  (m_scroll_pending && doc.selected_cai().kind == item_kind::object) || !m_filter.empty(),
+                                  section_open_cai("objects"));
+  if (sec.add)
     doc.apply_cai("add 3D object", [&](mm::mission& x) { doc.select_cai({ item_kind::object, "", ops::add_object_cai(x), 0 }); });
+  if (!sec.open)
+    return;
+  const section_body body("##objects_body", m.objects.size());
 
   for (const auto& o : m.objects)
   {
@@ -591,13 +706,21 @@ void outline_panel_cai::ui_mission_instances_cai()
   const auto& m     = doc.mission_cai();
   const auto  plane = m_session.sim_cai().plane_cai();
 
-  if (ui_section_cai("Instances (whole mission)", m.instances.size(), true, "Add an instance at the plane (it stays for the whole mission)"))
+  const auto sec = ui_section_cai("instances", "Instances (whole mission)", m.instances.size(),
+                                  "Add an instance at the plane (it stays for the whole mission)",
+                                  (m_scroll_pending && doc.selected_cai().kind == item_kind::instance && doc.selected_cai().leg.empty())
+                                    || !m_filter.empty(),
+                                  section_open_cai("instances"));
+  if (sec.add)
   {
     const std::string first_object = m.objects.empty() ? std::string{} : m.objects.front().id;
     doc.apply_cai("add instance", [&](mm::mission& x) {
       doc.select_cai({ item_kind::instance, "", ops::add_instance_cai(x, "", first_object, plane), 0 });
     });
   }
+  if (!sec.open)
+    return;
+  const section_body body("##instances_body", m.instances.size());
 
   for (const auto& in : m.instances)
   {

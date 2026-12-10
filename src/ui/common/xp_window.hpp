@@ -89,7 +89,7 @@ private:
   std::string                  m_title;
   bool                         m_minimized{ false };
   int                          m_restore_height{ 0 };   // the height before minimizing
-  bool                         m_large_text{ false };   // the text size this window uses now
+  int                          m_text_size{ 1 };        // the text size this window uses now (settings text_size)
 };
 
 } // namespace mx::ui
