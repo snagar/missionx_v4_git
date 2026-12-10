@@ -50,6 +50,10 @@ struct window_geometry
 
 // settings_data
 // Role: all settings (see the file comment).
+// The Designer problems list height when nothing is saved yet: 0 short, 1 medium, 2 tall.
+// Change it here only; everything else uses this name.
+inline constexpr int k_default_designer_problems_size = 0;
+
 struct settings_data
 {
   bool                                   designer_mode{ false };
@@ -60,9 +64,10 @@ struct settings_data
   std::map<std::string, window_geometry> windows;           // window id -> geometry
   bool                                   log_to_xplane{ true };
   std::map<std::string, bool>            outline_sections;        // Designer outline: section id -> open (missing = open)
-  int                                    text_size{ 1 };
+  int                                    text_size{ 1 };                    // 0 Small 15, 1 Normal 17, 2 Large 19, 3 Extra large 21 px (UI_GUIDELINES 3)
   bool                                   designer_suggest_names{ false };   // Designer: new legs get "Leg <n>" as title
-  bool                                   designer_auto_markers{ false };    // Designer: a marker at a new leg's (location) target          // 0 Small 15, 1 Normal 17, 2 Large 19, 3 Extra large 21 px (UI_GUIDELINES 3)
+  bool                                   designer_auto_markers{ false };    // Designer: a marker at a new leg's (location) target
+  int                                    designer_problems_size{ k_default_designer_problems_size };   // Designer problems list: 0 short, 1 medium, 2 tall
   std::string                            sound_backend{ "xplane" };  // "xplane" (X-Plane's sound) or "miniaudio"
   bool                                   sound_on_com{ false };      // messages on the COM1 radio bus instead of the UI bus
   double                                 sound_volume{ 1.0 };        // 0..1, on top of X-Plane's own volume

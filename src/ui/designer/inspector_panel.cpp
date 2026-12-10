@@ -892,7 +892,7 @@ void inspector_panel_cai::ui_marker_cai(const form_ctx& ctx)
   else if (auto* r = std::get_if<mm::marker_ring>(&e.kind))
   {
     lmbda_object(r->object);
-    ch |= ui_opt_center_ref_cai("##center", r->center, ctx, true);
+    ch |= ui_opt_center_ref_cai("##center", r->center, ctx, true, false);
     ui_label_cai("radius");
     ch |= ui_length_field_cai("##rad", r->radius_m, length_unit::m, ctx.units, 90.0f * ImGui::GetFontSize() / theme::k_body_font_size, "100");
     ui_label_cai("count", "How many markers in the ring (4 to 72).");

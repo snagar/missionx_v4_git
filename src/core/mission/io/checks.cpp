@@ -275,6 +275,9 @@ private:
   // Checks the center of an area (circles only).
   void check_area_links_cai(const area& a, const std::string& path)
   {
+    // one height band only (FIXES D55)
+    if (a.agl_ft && a.elev_ft)
+      m_report.add_error(path, "use one height band (above ground or above sea level), not both");
     if (const auto* circle = std::get_if<area_circle>(&a.shape))
       check_center_cai(circle->center, path + "/center");
   }

@@ -161,7 +161,15 @@ bool ui_length_field_cai(const char* id, std::optional<double>& value, length_un
 {
   // step 1: show it in the designer's unit
   const length_unit shown = shown_unit_cai(file_unit, system);
-  const std::string text  = value ? number_text_cai(convert_length_cai(*value, file_unit, shown)) : std::string{};
+  // a converted value is rounded to 1 decimal ("164 ft", not "164.041995 ft"); the file keeps what was typed
+  std::string text;
+  if (value)
+  {
+    double v = convert_length_cai(*value, file_unit, shown);
+    if (shown != file_unit)
+      v = std::round(v * 10.0) / 10.0;
+    text = number_text_cai(v);
+  }
 
   ImGui::PushID(id);
   std::string edited;

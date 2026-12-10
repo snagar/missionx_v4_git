@@ -14,6 +14,7 @@
 
 #include "ui/designer/outline_panel.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <variant>
 
@@ -205,7 +206,10 @@ void outline_panel_cai::ui_draw_cai()
 
   // step 2: the tree and the problems share the height above the status strip
   const float status_h   = ImGui::GetFrameHeightWithSpacing() * 1.6f + ImGui::GetTextLineHeightWithSpacing();   // + the version line
-  const float problems_h = ImGui::GetTextLineHeightWithSpacing() * 7.0f;
+  // shorter / default / taller: the buttons next to "Problems" (FIXES D57)
+  static constexpr float k_problem_rows[] = { 4.0f, 7.0f, 11.0f };
+  const int              size_index       = std::clamp(m_session.settings_cai().designer_problems_size, 0, 2);
+  const float            problems_h       = ImGui::GetTextLineHeightWithSpacing() * k_problem_rows[size_index];
   const float tree_h     = ImGui::GetContentRegionAvail().y - status_h - problems_h - ImGui::GetStyle().ItemSpacing.y * 2.0f;
   ui_tree_cai(tree_h > 80.0f ? tree_h : 80.0f);
   ui_problems_cai(problems_h);
@@ -858,6 +862,20 @@ void outline_panel_cai::ui_problems_cai(float height)
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("Problems");
   ImGui::SameLine();
+  // shorter / taller, right after the title (FIXES D57)
+  {
+    auto& size = m_session.settings_cai().designer_problems_size;
+    if (ui_icon_button_cai("##shorter", ICON_FA_CHEVRON_DOWN, theme::k_button, false, size > 0))
+      --size;
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai("A shorter problems list (more room for the tree)");
+    ImGui::SameLine(0.0f, 2.0f);   // the two buttons side by side
+    if (ui_icon_button_cai("##taller", ICON_FA_CHEVRON_UP, theme::k_button, false, size < 2))
+      ++size;
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai("A taller problems list");
+    ImGui::SameLine();
+  }
   ui_badge_cai(fmt::format(ICON_FA_TIMES_CIRCLE " {} errors", report.error_count()).c_str(), report.error_count() > 0 ? theme::k_error : theme::k_saved);
   ImGui::SameLine();
   ui_badge_cai(fmt::format(ICON_FA_EXCLAMATION_TRIANGLE " {} warnings", report.warning_count()).c_str(), theme::k_warn_yellow, theme::k_text_on_warn);

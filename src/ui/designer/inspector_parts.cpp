@@ -40,14 +40,7 @@ namespace mm = mx::mission;
 
 constexpr double k_ft_per_m = 3.280839895;
 
-constexpr const char* k_help_agl = "Only inside when the height is in this band, measured from the ground\n"
-                                   "right under the plane (X-Plane's \"height above ground\").\n"
-                                   "Good for \"fly low over the area\" or \"hover at 20 ft\".\n"
-                                   "Saved in feet; shown in your units.";
-constexpr const char* k_help_msl = "Only inside when the altitude is in this band, measured from sea level\n"
-                                   "(the altitude the altimeter / GPS shows).\n"
-                                   "Good for \"cross the area at 3000 to 5000 ft\".\n"
-                                   "Saved in feet; shown in your units.";
+
 
 // The scale for the current text size (1.0 at the normal size).
 float scale_cai()
@@ -590,10 +583,10 @@ bool ui_object_height_cai(const char* id, mm::center_ref& at, std::optional<doub
   return changed;
 }
 
-bool ui_opt_center_ref_cai(const char* id, std::optional<mm::center_ref>& value, const form_ctx& ctx, bool allow_plane)
+bool ui_opt_center_ref_cai(const char* id, std::optional<mm::center_ref>& value, const form_ctx& ctx, bool allow_plane, bool with_elevation)
 {
   mm::center_ref c = value.value_or(mm::center_ref{});
-  if (!ui_center_ref_cai(id, c, ctx, true, allow_plane))
+  if (!ui_center_ref_cai(id, c, ctx, true, allow_plane, with_elevation))
     return false;
   value = c.is_own_target() && c.comments.empty() ? std::nullopt : std::optional<mm::center_ref>(c);
   return true;
@@ -672,12 +665,12 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allo
   if (auto* c = std::get_if<mm::area_circle>(&value.shape))
   {
     if (allow_own_center)
-      changed |= ui_opt_center_ref_cai("##center", c->center, ctx, false);
+      changed |= ui_opt_center_ref_cai("##center", c->center, ctx, false, false);   // an area is flat: no height (FIXES D56)
     else
     {
       // a task's area needs its own center (FIXES D30): "own target" is not offered
       mm::center_ref center = c->center.value_or(mm::center_ref{});
-      if (ui_center_ref_cai("##center", center, ctx, false, false))
+      if (ui_center_ref_cai("##center", center, ctx, false, false, false))
       {
         c->center = center;
         changed   = true;
@@ -746,9 +739,39 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allo
     }
   }
 
-  // step 4: the height bands
-  changed |= ui_range_ft_cai("##agl", "height above ground", value.agl_ft, ctx, k_help_agl);
-  changed |= ui_range_ft_cai("##elev", "height above sea level", value.elev_ft, ctx, k_help_msl);
+  // step 4: one height band (FIXES D55): none, above ground, or above sea level
+  {
+    int         band    = value.agl_ft ? 1 : (value.elev_ft ? 2 : 0);
+    const char* bands[] = { "none (any height)", "above ground", "above sea level" };
+    ui_label_cai("height band", "none: any height counts.\n"
+                                "above ground: measured from the ground right under the subject\n"
+                                "  (\"fly low over the area\", \"hover at 20 ft\").\n"
+                                "above sea level: the altitude (\"cross at 3000 to 5000 ft\").\n"
+                                "Saved in feet; shown in your units.");
+    ImGui::SetNextItemWidth(field_width_cai());
+    if (ImGui::Combo("##band", &band, bands, 3))
+    {
+      auto keep = value.agl_ft ? value.agl_ft : value.elev_ft;   // keep the numbers when switching
+      if (!keep)
+        keep = mm::value_range{ 0.0, 1000.0, {} };
+      value.agl_ft.reset();
+      value.elev_ft.reset();
+      if (band == 1)
+        value.agl_ft = keep;
+      else if (band == 2)
+        value.elev_ft = keep;
+      changed = true;
+    }
+    auto* r = value.agl_ft ? &value.agl_ft : (value.elev_ft ? &value.elev_ft : nullptr);
+    if (r != nullptr)
+    {
+      const float w = 90.0f * scale_cai();
+      ui_label_cai("from .. to");
+      changed |= ui_length_field_cai("##low", (*r)->low, length_unit::ft, ctx.units, w);
+      ImGui::SameLine();
+      changed |= ui_length_field_cai("##high", (*r)->high, length_unit::ft, ctx.units, w);
+    }
+  }
   ImGui::PopID();
   return changed;
 }

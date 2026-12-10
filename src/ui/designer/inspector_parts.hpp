@@ -90,7 +90,8 @@ bool ui_center_ref_cai(const char* id, mx::mission::center_ref& value, const for
 bool ui_object_height_cai(const char* id, mx::mission::center_ref& at, std::optional<double>& above_ground_ft, const form_ctx& ctx);
 
 // An optional center: empty = the own target.
-bool ui_opt_center_ref_cai(const char* id, std::optional<mx::mission::center_ref>& value, const form_ctx& ctx, bool allow_plane);
+bool ui_opt_center_ref_cai(const char* id, std::optional<mx::mission::center_ref>& value, const form_ctx& ctx, bool allow_plane,
+                           bool with_elevation = true);
 
 // An optional low..high band in feet (shown in the unit system).
 bool ui_range_ft_cai(const char* id, const char* label, std::optional<mx::mission::value_range>& value, const form_ctx& ctx,

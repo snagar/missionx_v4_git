@@ -20,7 +20,7 @@ namespace mx::info
 inline constexpr const char* k_plugin_id   = "missionx_v4";
 inline constexpr const char* k_plugin_name = "Mission-X v4";
 inline constexpr const char* k_version     = "4.0.0";
-inline constexpr int         k_build       = 16;
+inline constexpr int         k_build       = 17;
 
 // "v4.0.0 build 1 (abc1234, 2026-12-10 00:55)": version, build, git SHA, build time.
 std::string version_text_cai();

@@ -166,6 +166,21 @@ Done in build 15 (`missionx_20261210_build11_full_fix4.zip`): D36-D49.
 Done in build 16 (`missionx_20261210_build11_full_fix5.zip`): D50-D54. Not compiled or
 tested here (tests only with approval).
 
+### Build 16 test, 2026-12-10 (done in build 17)
+
+- [x] **D55. One height band per area**: a "height band" choice (none / above ground /
+  above sea level) + "from .. to"; the checks give an error when a file has both.
+- [x] **D56. Area centers have no height**: "on the ground" / elevation are not shown for an
+  area's center or a ring's center (an area is flat; the band does the height).
+- [x] **D57. Problems list height: shorter / default / taller** (default = the build 16
+  height); two buttons next to "Problems" (remembered: `designer_problems_size`).
+- [x] **D58. Converted lengths rounded to 1 decimal** ("164 ft", not "164.041995 ft"); the
+  file keeps what was typed.
+
+Done in build 17 (`missionx_20261210_build11_full_fix6.zip`): D55-D58; D57 corrected in
+`missionx_20261210_build11_full_fix7.zip`. Not compiled or
+tested here (tests only with approval).
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO
