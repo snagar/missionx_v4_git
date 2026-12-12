@@ -315,6 +315,11 @@ void outline_panel_cai::ui_toolbar_cai()
     ImGui::TextUnformatted("Text size");
     ui_text_size_combo_cai("##text_size", settings.text_size);
     ImGui::Separator();
+    ImGui::Checkbox("Show the windows when X-Plane starts", &settings.show_windows_on_start);
+    ImGui::SameLine();
+    ui_help_marker_cai("Off (default): the Missions and Designer windows stay hidden until you\n"
+                       "open them from the menu. On: the windows that were open last time open again.");
+    ImGui::Separator();
     ImGui::TextUnformatted("New legs");
     ImGui::Checkbox("Suggest a title (\"Leg 2\")", &settings.designer_suggest_names);
     ImGui::Checkbox("Add a marker at the target", &settings.designer_auto_markers);

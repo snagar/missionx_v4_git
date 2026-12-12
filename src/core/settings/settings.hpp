@@ -54,6 +54,9 @@ struct window_geometry
 // Change it here only; everything else uses this name.
 inline constexpr int k_default_designer_problems_size = 0;
 
+// Open the windows that were open last time when X-Plane starts? Default: no (hide).
+inline constexpr bool k_default_show_windows_on_start = false;
+
 struct settings_data
 {
   bool                                   designer_mode{ false };
@@ -67,6 +70,7 @@ struct settings_data
   int                                    text_size{ 1 };                    // 0 Small 15, 1 Normal 17, 2 Large 19, 3 Extra large 21 px (UI_GUIDELINES 3)
   bool                                   designer_suggest_names{ false };   // Designer: new legs get "Leg <n>" as title
   bool                                   designer_auto_markers{ false };    // Designer: a marker at a new leg's (location) target
+  bool                                   show_windows_on_start{ k_default_show_windows_on_start };   // reopen the Missions / Designer windows at X-Plane start
   int                                    designer_problems_size{ k_default_designer_problems_size };   // Designer problems list: 0 short, 1 medium, 2 tall
   std::string                            sound_backend{ "xplane" };  // "xplane" (X-Plane's sound) or "miniaudio"
   bool                                   sound_on_com{ false };      // messages on the COM1 radio bus instead of the UI bus

@@ -339,6 +339,11 @@ void user_panel_cai::ui_settings_cai()
   ImGui::SameLine();
   ui_text_size_combo_cai("##text_size", m_settings.text_size);
 
+  ImGui::Checkbox("Show the windows when X-Plane starts", &m_settings.show_windows_on_start);
+  ImGui::SameLine();
+  ui_help_marker_cai("Off (default): the windows stay hidden until you open them from the menu.\n"
+                     "On: the windows that were open last time open again.");
+
   ui_separator_help_cai("Sound", nullptr, true);
   bool       sound_changed = false;
   int        backend       = m_settings.sound_backend == "miniaudio" ? 1 : 0;

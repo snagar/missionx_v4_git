@@ -152,7 +152,7 @@ public:
     m_user_panel->on_sound_changed = [this] { m_sound_changed = true; };
     m_user_panel->set_checkpoints_cai(m_plugin_dir / "saves", m_dataref_registry.get());
     m_user_window = std::make_unique<mx::ui::xp_window_cai>(*m_user_panel, m_settings);
-    if (m_settings.window_cai("user").open)
+    if (m_settings.show_windows_on_start && m_settings.window_cai("user").open)   // opt-in (default: hidden)
       m_user_window->show_cai();
     else
       m_user_window->hide_cai();
@@ -179,7 +179,8 @@ public:
     lmbda_add("user", "Missions", m_user_window.get());
     lmbda_add("ui_check", "UI check", m_ui_check_window.get());
     m_designer->set_windows_cai(&m_windows);
-    show_designer_cai(m_settings.designer_mode);
+    // at X-Plane start the windows stay hidden unless the setting says to reopen them
+    show_designer_cai(m_settings.show_windows_on_start && m_settings.designer_mode);
 
     // step 4: the command and the menu
     m_cmd_ui_check = XPLMCreateCommand("missionx_v4/ui_check", "Mission-X v4: show or hide the UI check window");

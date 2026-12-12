@@ -45,8 +45,8 @@ public:
 
   const char* id_cai() const override { return "designer_outline"; }
   std::string title_cai() const override;
-  ImVec2      default_size_cai() const override { return ImVec2(380.0f, 680.0f); }
-  ImVec2      min_size_cai() const override { return ImVec2(300.0f, 340.0f); }
+  ImVec2      default_size_cai() const override { return ImVec2(395.0f, 680.0f); }
+  ImVec2      min_size_cai() const override { return ImVec2(315.0f, 340.0f); }
 
   // Draws the outline.
   void ui_draw_cai() override;
