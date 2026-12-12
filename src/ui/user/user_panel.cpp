@@ -254,7 +254,7 @@ void user_panel_cai::ui_briefing_cai()
     m_note = ok ? "The plane was moved to the start." : "Could not move the plane there (the scenery is not loaded): fly closer or set the start's elevation.";
   }
   ImGui::SameLine();
-  const bool can_start = !report.has_errors();
+  const bool can_start = !report.has_errors() && m_sim.is_ready_cai();   // not before X-Plane loaded the world
   if (ui_color_button_cai(ICON_FA_PLAY " Start the mission", big_cai(200), theme::k_saved, can_start))
     m_flight.start_cai(m, m_file.parent_path(), false, m_file);
   if (!can_start)

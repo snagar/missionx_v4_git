@@ -181,6 +181,16 @@ Done in build 17 (`missionx_20261210_build11_full_fix6.zip`): D55-D58; D57 corre
 `missionx_20261210_build11_full_fix7.zip`. Not compiled or
 tested here (tests only with approval).
 
+### X-Plane test, 2026-12-12
+
+- [x] **X1. Nothing is read from the sim before the world is loaded** (Log.txt: "Sim is not
+  yet started - Position is unset"). `sim_interface_cai::is_ready_cai()`: X-Plane is ready
+  on the first frame (flight loops only run in a running sim) or on
+  XPLM_MSG_SCENERY_LOADED. Until then plane / camera / time / wing span give zeros
+  without any XPLM call, placing the plane is refused, the UI check gets no datarefs,
+  Test fly and "Start the mission" wait, the Inspector shows "Waiting for X-Plane...".
+  (`missionx_20261210_build11_full_fix10.zip`, build 18; not compiled or tested here.)
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO

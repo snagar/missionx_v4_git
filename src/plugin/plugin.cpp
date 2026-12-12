@@ -130,7 +130,7 @@ public:
 
     // step 3: windows (created hidden; shown when they were open last time)
     m_ui_check_panel  = std::make_unique<mx::ui::ui_check_panel_cai>(m_settings);
-    m_ui_check_panel->set_datarefs_cai(m_dataref_registry.get());
+    // (the UI check gets the datarefs once the sim is ready: see frame_loop_cai)
     m_ui_check_window = std::make_unique<mx::ui::xp_window_cai>(*m_ui_check_panel, m_settings);
     if (m_settings.window_cai("ui_check").open)
       m_ui_check_window->show_cai();
@@ -299,6 +299,8 @@ public:
   // The local coordinates moved: put the mission's objects back in place.
   void scenery_loaded_cai()
   {
+    if (m_sim)
+      m_sim->set_ready_cai();
     if (m_flight && m_flight->scene_ptr_cai() != nullptr)
       m_flight->scene_ptr_cai()->reposition_all_cai();
   }
@@ -329,6 +331,14 @@ private:
     auto* app = static_cast<plugin_app_cai*>(ref);
     try
     {
+      // flight loops only run in a running sim: the world is there now
+      if (app->m_sim && !app->m_sim->is_ready_cai())
+      {
+        app->m_sim->set_ready_cai();
+        if (app->m_ui_check_panel)
+          app->m_ui_check_panel->set_datarefs_cai(app->m_dataref_registry.get());
+        LOG_INFO("sim ready: reading the plane, the camera and datarefs from now on");
+      }
       app->m_main_queue.run_pending_cai();
       // a sound setting changed: a new backend once no mission is flown
       if (app->m_sound_changed && app->m_flight && app->m_flight->runner_cai() == nullptr)

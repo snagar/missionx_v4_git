@@ -79,6 +79,10 @@ public:
   // True inside X-Plane; false in the fake sim.
   virtual bool is_live_cai() const = 0;
 
+  // False until the sim has loaded a plane and the world: until then nothing is read from
+  // the sim, and every read gives zero values (X-Plane logs "Position is unset" otherwise).
+  virtual bool is_ready_cai() const { return true; }
+
   // The sim's clock in seconds; it stops while the sim is paused (the engine's timers use it).
   virtual double sim_time_sec_cai() const = 0;
 

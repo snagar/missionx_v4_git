@@ -289,6 +289,11 @@ void inspector_panel_cai::ui_positions_bar_cai()
       ui_tooltip_cai(can_copy_cai() ? "Copy lat, lon" : ("Copying needs " + copy_needs_cai()).c_str());
     ImGui::PopID();
   };
+  if (!sim.is_ready_cai())
+  {
+    ImGui::TextColored(theme::k_text_dim, "Waiting for X-Plane to load the plane and the world...");
+    return;
+  }
   const auto p = sim.plane_cai();
   const auto c = sim.camera_cai();
   lmbda_row("plane", ICON_FA_PLANE, "Plane",

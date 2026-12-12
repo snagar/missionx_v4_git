@@ -346,6 +346,8 @@ bool ui_lat_lon_cai(const char* id, double& lat, double& lon, std::optional<doub
   changed |= ui_coordinate_field_cai("##lon", lon, w);
   ImGui::SameLine();
   auto lmbda_capture = [&](bool camera) {
+    if (!ctx.sim.is_ready_cai())
+      return;   // the world is not loaded yet: nothing to capture
     const auto p = point_from_sim_cai(ctx.sim, camera);
     lat          = round6_cai(p.lat);
     lon          = round6_cai(p.lon);

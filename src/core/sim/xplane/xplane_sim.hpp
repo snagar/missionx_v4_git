@@ -60,6 +60,12 @@ public:
   // Always true.
   bool is_live_cai() const override { return true; }
 
+  // Ready once the world is loaded: the plugin calls set_ready_cai() on the first frame
+  // (flight loops only run in a running sim) or on XPLM_MSG_SCENERY_LOADED. Until then no
+  // dataref, camera, coordinate or probe call is made.
+  bool is_ready_cai() const override { return m_ready; }
+  void set_ready_cai() { m_ready = true; }
+
   // sim/time/total_running_time_sec (stops while paused).
   double sim_time_sec_cai() const override;
 
@@ -75,6 +81,7 @@ public:
 private:
   struct impl;                     // dataref handles and the probe; keeps XPLM out of this header
   std::unique_ptr<impl> m_impl;
+  bool m_ready{ false };
 };
 
 } // namespace mx::sim

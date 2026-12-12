@@ -94,6 +94,8 @@ xplane_sim_cai::~xplane_sim_cai()
 plane_state xplane_sim_cai::plane_cai() const
 {
   plane_state p;
+  if (!m_ready)
+    return p;   // the world is not loaded yet
   p.lat              = get_double_cai(m_impl->lat);
   p.lon              = get_double_cai(m_impl->lon);
   p.elev_m           = get_double_cai(m_impl->elev_m);
@@ -111,6 +113,8 @@ plane_state xplane_sim_cai::plane_cai() const
 camera_state xplane_sim_cai::camera_cai() const
 {
   camera_state c;
+  if (!m_ready)
+    return c;   // the world is not loaded yet
 
   // step 1: the camera in X-Plane's local (OpenGL) coordinates
   XPLMCameraPosition_t cam{};
@@ -136,11 +140,15 @@ camera_state xplane_sim_cai::camera_cai() const
 // with no conversion). To confirm in X-Plane: the C172 should give about 11.
 double xplane_sim_cai::sim_time_sec_cai() const
 {
+  if (!m_ready)
+    return 0.0;
   return get_float_cai(m_impl->sim_time);
 }
 
 bool xplane_sim_cai::place_plane_cai(double lat, double lon, std::optional<double> elev_m, double heading_deg, double speed_mps)
 {
+  if (!m_ready)
+    return false;
   double elev = 0.0;
   if (elev_m)
     elev = *elev_m;
@@ -163,12 +171,16 @@ bool xplane_sim_cai::place_plane_cai(double lat, double lon, std::optional<doubl
 
 bool xplane_sim_cai::place_at_airport_cai(const std::string& icao)
 {
+  if (!m_ready)
+    return false;
   XPLMPlaceUserAtAirport(icao.c_str());
   return true;
 }
 
 double xplane_sim_cai::wing_span_m_cai() const
 {
+  if (!m_ready)
+    return 0.0;
   return get_float_cai(m_impl->wing_span);
 }
 

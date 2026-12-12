@@ -289,6 +289,11 @@ bool designer_session_cai::test_fly_cai()
 {
   if (m_flight == nullptr)
     return false;
+  if (!m_sim.is_ready_cai())
+  {
+    set_status_cai("X-Plane is still loading the world", true);
+    return false;
+  }
   if (m_doc.report_cai().has_errors())
   {
     set_status_cai("Fix the errors first (see Problems)", true);
