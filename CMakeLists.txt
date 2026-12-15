@@ -275,6 +275,9 @@ add_library(mx_core STATIC
     src/core/sound/sound_backend.hpp
     src/core/sound/sound_player.cpp
     src/core/sound/sound_player.hpp
+    src/core/map/map_cues.cpp
+    src/core/map/map_cues.hpp
+    src/core/map/map_cue_source.hpp
     src/core/objects/object_library.cpp
     src/core/objects/object_library.hpp
     src/core/objects/object_browser.cpp
@@ -324,7 +327,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -392,6 +395,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/designer/inspector_panel.cpp
         src/ui/designer/inspector_panel.hpp
         src/ui/designer/object_browser_panel.cpp
+        src/ui/designer/map_cues_panel.cpp
+        src/ui/designer/map_cues_panel.hpp
         src/ui/designer/object_browser_panel.hpp
         src/ui/flight/flight_panel.cpp
         src/ui/flight/flight_panel.hpp
@@ -477,6 +482,8 @@ if(MX_BUILD_PLUGIN)
 
     add_library(${PROJECT_NAME} MODULE
         src/plugin/plugin.cpp
+        src/plugin/xp_map_layer.cpp
+        src/plugin/xp_map_layer.hpp
         src/core/sim/xplane/xplane_sim.cpp
         src/core/sim/xplane/xplane_datarefs.cpp
         src/core/sim/xplane/xplane_datarefs.hpp

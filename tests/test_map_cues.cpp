@@ -1,0 +1,172 @@
+// =====================================================================================
+// tests/test_map_cues.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Unit tests for step 15: the 2D map cue shapes (Designer and pilot), circles,
+//   colours, and the on / off rules of map_cue_source_cai.
+// =====================================================================================
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+
+#include "core/engine/geo.hpp"
+#include "core/map/map_cue_source.hpp"
+#include "core/map/map_cues.hpp"
+#include "core/sim/fake/fake_sim.hpp"
+
+namespace mm = mx::mission;
+namespace me = mx::engine;
+using namespace mx::map;
+
+namespace
+{
+
+// A location task with a circle at a fixed point.
+mm::task circle_task_cai(const std::string& id, double lat, double lon, double radius_m)
+{
+  mm::center_ref c;
+  c.at = mm::point{ lat, lon, {}, {} };
+  mm::area_circle circle;
+  circle.center   = c;
+  circle.radius_m = radius_m;
+  mm::task_location loc;
+  loc.where.shape = circle;
+  mm::task t;
+  t.id   = id;
+  t.kind = loc;
+  return t;
+}
+
+// Two legs, a trigger, a marker, an instance; leg 2 hidden.
+mm::mission sample_cai()
+{
+  mm::mission m;
+  m.start.lat = 32.0;
+  m.start.lon = 35.0;
+  mm::leg a;
+  a.id          = "a";
+  a.title       = "First";
+  a.target.task = "t1";
+  a.tasks.push_back(circle_task_cai("t1", 32.01, 35.01, 100.0));
+  mm::marker_single ms;
+  ms.object = "flag";
+  a.markers.push_back(mm::marker{ ms, {} });   // "at" empty = the leg's target
+  mm::instance in;
+  in.id     = "tent";
+  in.object = "tent";
+  in.at.at  = mm::point{ 32.011, 35.011, {}, {} };
+  a.instances.push_back(in);
+  mm::leg b;
+  b.id          = "b";
+  b.hidden      = true;
+  b.target.task = "t2";
+  b.tasks.push_back(circle_task_cai("t2", 32.05, 35.05, 200.0));
+  m.flight_plan.legs = { a, b };
+  mm::trigger tr;
+  tr.id                 = "warn";
+  tr.when.where.shape   = std::get<mm::task_location>(circle_task_cai("x", 32.02, 35.02, 300.0).kind).where.shape;
+  m.triggers.push_back(tr);
+  return m;
+}
+
+std::size_t count_cai(const std::vector<cue_shape>& v, cue_kind k)
+{
+  return static_cast<std::size_t>(std::count_if(v.begin(), v.end(), [k](const cue_shape& s) { return s.kind == k; }));
+}
+
+} // namespace
+
+TEST_CASE("map cues: circle_points_cai is a ring at the radius")
+{
+  const me::geo_point c{ 32.0, 35.0 };
+  const auto          pts = circle_points_cai(c, 500.0);
+  REQUIRE(pts.size() == static_cast<std::size_t>(k_circle_points));
+  for (const auto& p : pts)
+    CHECK(me::distance_m_cai(c, p) == doctest::Approx(500.0).epsilon(0.01));
+}
+
+TEST_CASE("map cues: the Designer sees everything; the selected leg is bright")
+{
+  mx::sim::fake_sim_cai   sim;
+  me::mission_runner_cai  runner(sample_cai(), sim);
+  cue_options             o;
+  o.mode         = cue_mode::designer;
+  o.selected_leg = "a";
+  const auto cues = build_cues_cai(runner, o);
+  CHECK(count_cai(cues, cue_kind::route) == 1);
+  CHECK(count_cai(cues, cue_kind::start) == 1);
+  CHECK(count_cai(cues, cue_kind::target) == 2);
+  CHECK(count_cai(cues, cue_kind::task_area) == 2);
+  CHECK(count_cai(cues, cue_kind::marker) == 1);
+  CHECK(count_cai(cues, cue_kind::trigger_area) == 1);
+  CHECK(count_cai(cues, cue_kind::instance) == 1);
+  for (const auto& s : cues)
+    if (s.kind == cue_kind::target)
+      CHECK(s.dim == (s.label != "First"));   // leg b (label "b") is dimmed
+  // the route: start + both targets (hidden legs too)
+  for (const auto& s : cues)
+    if (s.kind == cue_kind::route)
+      CHECK(s.points.size() == 3);
+}
+
+TEST_CASE("map cues: the pilot sees the active leg only, no triggers or instances")
+{
+  mx::sim::fake_sim_cai  sim;
+  me::mission_runner_cai runner(sample_cai(), sim);
+  runner.start_cai();
+  cue_options o;
+  o.mode          = cue_mode::pilot;
+  const auto cues = build_cues_cai(runner, o);
+  CHECK(count_cai(cues, cue_kind::target) == 1);
+  CHECK(count_cai(cues, cue_kind::task_area) == 1);
+  CHECK(count_cai(cues, cue_kind::marker) == 1);
+  CHECK(count_cai(cues, cue_kind::trigger_area) == 0);
+  CHECK(count_cai(cues, cue_kind::instance) == 0);
+  CHECK(count_cai(cues, cue_kind::start) == 0);
+  for (const auto& s : cues)
+    if (s.kind == cue_kind::route)
+      CHECK(s.points.size() == 2);   // start + leg a (leg b is hidden)
+}
+
+TEST_CASE("map cues: colours: done is green, dimmed is paler")
+{
+  cue_shape s;
+  s.kind      = cue_kind::task_area;
+  const auto normal = cue_color_cai(s);
+  s.done      = true;
+  const auto done   = cue_color_cai(s);
+  CHECK(done[1] > done[0]);
+  s.dim       = true;
+  CHECK(cue_color_cai(s)[3] < normal[3]);
+}
+
+TEST_CASE("map cues: source: Designer on by default, flight off by default")
+{
+  mx::settings::settings_data settings;
+  CHECK(settings.map_cues_designer == mx::settings::k_default_map_cues_designer);
+  CHECK(settings.map_cues_flight == mx::settings::k_default_map_cues_flight);
+
+  mx::sim::fake_sim_cai sim;
+  const auto            m = sample_cai();
+  map_cue_source_cai    source(settings);
+  cue_inputs            in;
+  in.now_sec        = 1.0;
+  in.designer_shown = true;
+  in.edited         = &m;
+  in.sim            = &sim;
+  source.update_cai(in);
+  if (mx::activation::has_feature_cai(mx::activation::feature::designer))
+  {
+    CHECK(source.designer_context_cai());
+    CHECK_FALSE(source.shapes_cai().empty());
+    const auto [on, context] = source.toggle_cai();
+    CHECK_FALSE(on);
+    in.now_sec = 1.1;   // a toggle rebuilds at once
+    source.update_cai(in);
+    CHECK(source.shapes_cai().empty());
+  }
+  else
+    CHECK(source.shapes_cai().empty());
+}

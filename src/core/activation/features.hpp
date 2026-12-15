@@ -24,6 +24,7 @@ namespace mx::activation
 enum class feature
 {
   designer,   // Pro: the Designer screens
+  map_cues,   // Pro: 2D map cues on X-Plane's map in a normal flight (step 15)
 };
 
 // True when the feature can be used now.
@@ -42,6 +43,7 @@ inline const char* feature_name_cai(feature f)
   switch (f)
   {
     case feature::designer: return "Designer";
+    case feature::map_cues: return "2D map cues";
   }
   return "";
 }

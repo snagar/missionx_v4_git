@@ -319,6 +319,11 @@ void outline_panel_cai::ui_toolbar_cai()
     ImGui::SameLine();
     ui_help_marker_cai("Off (default): the Missions and Designer windows stay hidden until you\n"
                        "open them from the menu. On: the windows that were open last time open again.");
+    ImGui::Checkbox("Show the mission on X-Plane's map", &settings.map_cues_designer);
+    ImGui::SameLine();
+    ui_help_marker_cai("On (default): X-Plane's map shows the mission being edited (the selected leg\n"
+                       "bright), and the flying mission during Test fly. The command\n"
+                       "missionx_v4/toggle_map_cues turns it on and off too.");
     ImGui::Separator();
     ImGui::TextUnformatted("New legs");
     ImGui::Checkbox("Suggest a title (\"Leg 2\")", &settings.designer_suggest_names);

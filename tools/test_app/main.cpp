@@ -42,6 +42,8 @@
 #include "ui/designer/designer_session.hpp"
 #include "ui/designer/inspector_panel.hpp"
 #include "ui/designer/object_browser_panel.hpp"
+#include "ui/designer/map_cues_panel.hpp"
+#include "core/map/map_cue_source.hpp"
 #include "core/objects/object_browser.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
@@ -181,6 +183,9 @@ int main(int argc, char** argv)
   mx::ui::flight_panel_cai       flight_panel(flight);
   flight_panel.set_checkpoints_cai("missionx_test_saves", nullptr);
   designer.set_flight_cai(&flight);
+  // the 2D map cues (step 15): the same shapes the plugin draws on X-Plane's map
+  mx::map::map_cue_source_cai map_cues(settings);
+  mx::ui::map_cues_panel_cai  map_cues_panel(map_cues, settings, sim);
 
   // the windows: only the Designer outline opens at first; the others from its "Windows"
   // button (FIXES D2, D3). Each one remembers whether it was open.
@@ -192,6 +197,7 @@ int main(int argc, char** argv)
   lmbda_add(outline.id_cai(), "Designer outline");
   lmbda_add(inspector.id_cai(), "Inspector");
   lmbda_add(object_browser_panel.id_cai(), "3D object browser");
+  lmbda_add(map_cues_panel.id_cai(), "Map cues (test)");
   lmbda_add(user.id_cai(), "Missions");
   lmbda_add(ui_check.id_cai(), "UI check");
   lmbda_add(report.id_cai(), "Load report");
@@ -225,6 +231,20 @@ int main(int argc, char** argv)
     // the fake sim's clock follows real time; the mission engine runs every frame
     sim.m_time_sec += ImGui::GetIO().DeltaTime;
     flight.update_cai();
+    {
+      mx::map::cue_inputs in;
+      in.now_sec        = ImGui::GetTime();
+      // the outline is always open here: a mission from the Missions window counts as a
+      // normal flight, so the pilot view (opt-in) can be checked too
+      in.designer_shown = flight.runner_cai() == nullptr || flight.is_test_cai();
+      in.edited         = &designer.doc_cai().mission_cai();
+      in.selected_leg   = designer.doc_cai().selected_cai().leg;
+      in.flight         = flight.runner_cai();
+      in.flight_is_test = flight.is_test_cai();
+      in.sim            = &sim;
+      map_cues.update_cai(in);
+    }
+    lmbda_host(map_cues_panel);
     lmbda_host(user);
     if (flight.runner_cai() != nullptr)
       mx::ui::ui_host_panel_cai(flight_panel, settings.window_cai(flight_panel.id_cai()), settings.text_size);

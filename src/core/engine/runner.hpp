@@ -160,6 +160,16 @@ public:
   // The plane's heading when the mission started (for "heading_from": "plane_heading").
   double plane_heading_at_start_cai() const { return m_plane_heading_at_start; }
 
+  // Designer preview (2D map cues, step 15): before start_cai(), {plane:true} positions use
+  // this position and heading (normally the plane now). Ignored once the mission runs.
+  void set_preview_plane_cai(geo_point at, double heading_deg)
+  {
+    if (m_state != run_state::not_started)
+      return;
+    m_plane_at_start         = at;
+    m_plane_heading_at_start = heading_deg;
+  }
+
   // A leg's target point: the position of its target task (nullopt when it has none).
   std::optional<geo_point> leg_target_cai(const std::string& leg_id) const;
 

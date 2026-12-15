@@ -237,6 +237,21 @@ tested here (tests only with approval).
   compiled or tested here.)
 - [ ] **O2. Preview of the chosen object** (step 14b-1 untextured; 14b-2 textures).
 
+### Step 15: 2D map cues (2026-12-15)
+
+- [x] **M1. The mission on X-Plane's map** (a "Mission-X" layer, XPLMMap). Designer
+  context (the Designer shown, or Test fly): on by default (`map_cues_designer`,
+  k_default_map_cues_designer = true): every leg (the selected leg bright, the others
+  dimmed and without labels), task areas, land / hover rings, markers, trigger areas,
+  instances, the start and the route. A normal flight with Pro: off by default, opt-in
+  (`map_cues_flight`, k_default_map_cues_flight = false): the active leg's target, task
+  areas, land / hover rings, markers, and the route through the legs the pilot can see.
+  Done tasks turn green. Command `missionx_v4/toggle_map_cues` (also in the plugin menu)
+  flips the setting of the current context and saves it; also on the Settings page and
+  the Designer's settings popup. Pilots without Pro get no layer. Test app: "Map cues
+  (test)" window draws the same shapes. (`missionx_20261215_step15_build21_map_cues.zip`,
+  build 21; not compiled or tested here.)
+
 ## Open questions from earlier builds (still to confirm in X-Plane)
 
 - [ ] Q1. Minimize-to-header behaviour of the windows.

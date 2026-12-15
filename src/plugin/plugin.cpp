@@ -28,11 +28,14 @@
 #include <memory>
 #include <string>
 
+#include <fmt/format.h>
+
 #include <XPLMMenus.h>
 #include <XPLMPlugin.h>
 #include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
 
+#include "core/activation/features.hpp"
 #include "core/info.hpp"
 #include "core/log/log.hpp"
 #include "core/mission/io/schema_check.hpp"
@@ -50,6 +53,8 @@
 #include "ui/designer/inspector_panel.hpp"
 #include "ui/designer/object_browser_panel.hpp"
 #include "core/objects/object_browser.hpp"
+#include "core/map/map_cue_source.hpp"
+#include "plugin/xp_map_layer.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
 #include "ui/user/user_panel.hpp"
@@ -198,12 +203,20 @@ public:
     XPLMRegisterCommandHandler(m_cmd_missions, command_cai, 1, this);
     m_cmd_designer = XPLMCreateCommand("missionx_v4/designer", "Mission-X v4: show or hide the Designer");
     XPLMRegisterCommandHandler(m_cmd_designer, command_cai, 1, this);
+    m_cmd_map_cues = XPLMCreateCommand("missionx_v4/toggle_map_cues", "Mission-X v4: show or hide the mission on X-Plane's map (Designer / Pro)");
+    XPLMRegisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
+
+    // the 2D map cues (step 15): the layer is added whenever X-Plane's map opens
+    m_map_cues = std::make_unique<mx::map::map_cue_source_cai>(m_settings);
+    m_map_layer = std::make_unique<mx::plugin::xp_map_layer_cai>(*m_map_cues);
+    m_map_layer->create_cai();
 
     const int item = XPLMAppendMenuItem(XPLMFindPluginsMenu(), k_plugin_name, nullptr, 0);
     m_menu         = XPLMCreateMenu(k_plugin_name, XPLMFindPluginsMenu(), item, nullptr, nullptr);
     XPLMAppendMenuItemWithCommand(m_menu, "Missions", m_cmd_missions);
     XPLMAppendMenuItemWithCommand(m_menu, "Designer", m_cmd_designer);
     XPLMAppendMenuItemWithCommand(m_menu, "UI check", m_cmd_ui_check);
+    XPLMAppendMenuItemWithCommand(m_menu, "Map cues on / off", m_cmd_map_cues);
 
     // step 5: the flight loop: once a second (log lines from other threads)
     XPLMRegisterFlightLoopCallback(flight_loop_cai, 1.0f, this);
@@ -222,6 +235,10 @@ public:
       XPLMUnregisterCommandHandler(m_cmd_designer, command_cai, 1, this);
     if (m_cmd_missions != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_missions, command_cai, 1, this);
+    if (m_cmd_map_cues != nullptr)
+      XPLMUnregisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
+    m_map_layer.reset();   // before the source it draws
+    m_map_cues.reset();
     if (m_menu != nullptr)
       XPLMDestroyMenu(m_menu);
     m_menu = nullptr;
@@ -367,6 +384,7 @@ private:
         else if (app->m_flight->runner_cai() == nullptr && app->m_flight_window && app->m_flight_window->GetVisible())
           app->m_flight_window->hide_cai();   // "Close" was pressed
       }
+      app->update_map_cues_cai();
     }
     catch (const std::exception& ex)
     {
@@ -385,6 +403,8 @@ private:
         app->toggle_ui_check_cai();
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_designer)
         app->toggle_designer_cai();
+      else if (phase == xplm_CommandBegin && cmd == app->m_cmd_map_cues)
+        app->toggle_map_cues_cai();
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_missions && app->m_user_window)
       {
         if (app->m_user_window->GetVisible())
@@ -398,6 +418,51 @@ private:
       LOG_ERROR("command: {}", ex.what());
     }
     return 0;   // handled
+  }
+
+  // The 2D map cues: what X-Plane's map shows now (rebuilt twice a second at most).
+  void update_map_cues_cai()
+  {
+    if (!m_map_cues || !m_sim || !m_sim->is_ready_cai())
+      return;
+    mx::map::cue_inputs in;
+    in.now_sec        = static_cast<double>(XPLMGetElapsedTime());
+    in.designer_shown = m_outline_window && m_outline_window->GetVisible();
+    if (m_designer)
+    {
+      in.edited       = &m_designer->doc_cai().mission_cai();
+      in.selected_leg = m_designer->doc_cai().selected_cai().leg;
+    }
+    if (m_flight && m_flight->runner_cai() != nullptr)
+    {
+      in.flight         = m_flight->runner_cai();
+      in.flight_is_test = m_flight->is_test_cai();
+    }
+    in.sim = m_sim.get();
+    m_map_cues->update_cai(in);
+  }
+
+  // missionx_v4/toggle_map_cues: flips the setting of the current context (Designer or
+  // flight). A pilot without Pro gets a short note instead.
+  void toggle_map_cues_cai()
+  {
+    if (!m_map_cues)
+      return;
+    update_map_cues_cai();   // the context now
+    const bool designer = m_map_cues->designer_context_cai();
+    if (!designer && !mx::activation::has_feature_cai(mx::activation::feature::map_cues))
+    {
+      XPLMSpeakString("Mission-X: map cues need a Pro activation code");
+      return;
+    }
+    const auto [on, context] = m_map_cues->toggle_cai();
+    const std::string text   = fmt::format("Mission-X map cues ({}): {}", context, on ? "on" : "off");
+    LOG_INFO("{}", text);
+    if (designer && m_designer)
+      m_designer->set_status_cai(text, false);
+    else
+      XPLMSpeakString(text.c_str());
+    save_settings_cai();   // remembered at once
   }
 
   // X-Plane flight loop: writes log lines other threads left for Log.txt.
@@ -424,6 +489,9 @@ private:
   XPLMCommandRef                              m_cmd_ui_check{ nullptr };
   XPLMCommandRef                              m_cmd_designer{ nullptr };
   XPLMCommandRef                              m_cmd_missions{ nullptr };
+  XPLMCommandRef                              m_cmd_map_cues{ nullptr };
+  std::unique_ptr<mx::map::map_cue_source_cai> m_map_cues;
+  std::unique_ptr<mx::plugin::xp_map_layer_cai> m_map_layer;
   std::unique_ptr<mx::ui::user_panel_cai>     m_user_panel;
   std::unique_ptr<mx::ui::xp_window_cai>      m_user_window;
   bool                                        m_sound_changed{ false };

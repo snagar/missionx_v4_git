@@ -1,0 +1,154 @@
+// =====================================================================================
+// plugin/xp_map_layer.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Draws the 2D map cues on X-Plane's map (see xp_map_layer.hpp).
+// =====================================================================================
+
+#include "plugin/xp_map_layer.hpp"
+
+#include <cstring>
+
+#include <XPLMGraphics.h>
+#include <XPLMMap.h>
+
+#include "SystemGL.h"   // from ImgWindow: <GL/gl.h> or <OpenGL/gl.h>
+#include "core/log/log.hpp"
+
+namespace mx::plugin
+{
+namespace
+{
+
+// Line widths and the point size (in the map's UI units, so the same at any zoom).
+constexpr float k_line_width       = 2.0f;
+constexpr float k_route_line_width = 1.5f;
+constexpr float k_point_half_ui    = 5.0f;
+
+// The hook cannot be removed, so it gets no object pointer: it uses the live layer object
+// (nullptr after destroy_cai, for example while the plugin is disabled).
+xp_map_layer_cai* g_live_layer   = nullptr;
+bool              g_hook_present = false;
+
+} // namespace
+
+void xp_map_layer_cai::create_cai()
+{
+  if (!g_hook_present)
+  {
+    XPLMRegisterMapCreationHook(map_created_cai, nullptr);   // once per X-Plane session
+    g_hook_present = true;
+  }
+  g_live_layer = this;
+  m_hooked     = true;
+  if (XPLMMapExists(XPLM_MAP_USER_INTERFACE) != 0)
+    make_layer_cai();
+}
+
+void xp_map_layer_cai::destroy_cai()
+{
+  m_hooked = false;
+  if (g_live_layer == this)
+    g_live_layer = nullptr;
+  if (m_layer != nullptr)
+    XPLMDestroyMapLayer(m_layer);
+  m_layer = nullptr;
+}
+
+void xp_map_layer_cai::make_layer_cai()
+{
+  if (m_layer != nullptr)
+    return;
+  XPLMCreateMapLayer_t p{};
+  p.structSize            = sizeof(p);
+  p.mapToCreateLayerIn    = XPLM_MAP_USER_INTERFACE;
+  p.layerType             = xplm_MapLayer_Markings;
+  p.willBeDeletedCallback = will_be_deleted_cai;
+  p.prepCacheCallback     = nullptr;
+  p.drawCallback          = draw_cai;
+  p.iconCallback          = nullptr;
+  p.labelCallback         = labels_cai;
+  p.showUiToggle          = 1;
+  p.layerName             = k_map_layer_name;
+  p.refcon                = this;
+  m_layer                 = XPLMCreateMapLayer(&p);
+  if (m_layer == nullptr)
+    LOG_WARN("map cues: X-Plane did not create the map layer");
+}
+
+void xp_map_layer_cai::map_created_cai(const char* map_id, void* /*refcon*/)
+{
+  auto* self = g_live_layer;
+  if (self == nullptr || !self->m_hooked || map_id == nullptr || std::strcmp(map_id, XPLM_MAP_USER_INTERFACE) != 0)
+    return;
+  self->make_layer_cai();
+}
+
+void xp_map_layer_cai::will_be_deleted_cai(void* layer, void* refcon)
+{
+  auto* self = static_cast<xp_map_layer_cai*>(refcon);
+  if (self != nullptr && self->m_layer == layer)
+    self->m_layer = nullptr;   // the map closed; the hook adds a new layer when it opens
+}
+
+void xp_map_layer_cai::draw_cai(void* /*layer*/, const float* /*bounds*/, float /*zoom*/, float ui_units, int /*style*/, void* projection, void* refcon)
+{
+  const auto* self = static_cast<xp_map_layer_cai*>(refcon);
+  if (self == nullptr || self->m_source.shapes_cai().empty())
+    return;
+
+  // step 1: plain lines with alpha, no textures
+  XPLMSetGraphicsState(0, 0, 0, 0, 1, 0, 0);
+  const float half = k_point_half_ui * ui_units;
+
+  // step 2: each shape
+  for (const auto& s : self->m_source.shapes_cai())
+  {
+    const auto c = mx::map::cue_color_cai(s);
+    glColor4f(c[0], c[1], c[2], c[3]);
+    if (s.points.size() == 1)
+    {
+      float x = 0.0f;
+      float y = 0.0f;
+      XPLMMapProject(projection, s.points[0].lat, s.points[0].lon, &x, &y);
+      glBegin(GL_QUADS);
+      glVertex2f(x - half, y - half);
+      glVertex2f(x + half, y - half);
+      glVertex2f(x + half, y + half);
+      glVertex2f(x - half, y + half);
+      glEnd();
+      continue;
+    }
+    glLineWidth(s.kind == mx::map::cue_kind::route ? k_route_line_width : k_line_width);
+    glBegin(s.closed ? GL_LINE_LOOP : GL_LINE_STRIP);
+    for (const auto& p : s.points)
+    {
+      float x = 0.0f;
+      float y = 0.0f;
+      XPLMMapProject(projection, p.lat, p.lon, &x, &y);
+      glVertex2f(x, y);
+    }
+    glEnd();
+  }
+  glLineWidth(1.0f);
+}
+
+void xp_map_layer_cai::labels_cai(void* layer, const float* /*bounds*/, float /*zoom*/, float /*ui_units*/, int /*style*/, void* projection, void* refcon)
+{
+  const auto* self = static_cast<xp_map_layer_cai*>(refcon);
+  if (self == nullptr)
+    return;
+  for (const auto& s : self->m_source.shapes_cai())
+  {
+    if (s.label.empty() || s.dim)
+      continue;   // dimmed legs stay quiet: their labels would clutter the map
+    const auto at = mx::map::cue_label_at_cai(s);
+    float      x  = 0.0f;
+    float      y  = 0.0f;
+    XPLMMapProject(projection, at.lat, at.lon, &x, &y);
+    XPLMDrawMapLabel(layer, s.label.c_str(), x, y, xplm_MapOrientation_UI, 0.0f);
+  }
+}
+
+} // namespace mx::plugin

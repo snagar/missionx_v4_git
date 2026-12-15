@@ -23,7 +23,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight",
                                      "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
@@ -108,6 +108,8 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "designer_auto_markers", designer_auto_markers);
     read_if_cai(root, "designer_problems_size", designer_problems_size);
     read_if_cai(root, "show_windows_on_start", show_windows_on_start);
+    read_if_cai(root, "map_cues_designer", map_cues_designer);
+    read_if_cai(root, "map_cues_flight", map_cues_flight);
     if (designer_problems_size < 0 || designer_problems_size > 2)
       designer_problems_size = k_default_designer_problems_size;
     read_if_cai(root, "sound_backend", sound_backend);
@@ -185,6 +187,8 @@ bool settings_data::save_cai(std::string& error) const
     root["designer_auto_markers"]  = designer_auto_markers;
     root["designer_problems_size"] = designer_problems_size;
     root["show_windows_on_start"]  = show_windows_on_start;
+    root["map_cues_designer"]      = map_cues_designer;
+    root["map_cues_flight"]        = map_cues_flight;
     root["sound_backend"] = sound_backend;
     root["sound_on_com"]  = sound_on_com;
     root["sound_volume"]  = sound_volume;

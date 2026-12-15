@@ -16,6 +16,7 @@
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include "core/activation/features.hpp"
 #include "core/log/log.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/theme.hpp"
@@ -343,6 +344,16 @@ void user_panel_cai::ui_settings_cai()
   ImGui::SameLine();
   ui_help_marker_cai("Off (default): the windows stay hidden until you open them from the menu.\n"
                      "On: the windows that were open last time open again.");
+
+  // 2D map cues in a flight: Pro, opt-in (step 15)
+  if (mx::activation::has_feature_cai(mx::activation::feature::map_cues))
+  {
+    ImGui::Checkbox("Show the mission on X-Plane's map", &m_settings.map_cues_flight);
+    ImGui::SameLine();
+    ui_help_marker_cai("Off (default): X-Plane's map shows nothing of the mission.\n"
+                       "On: the active leg's target, task areas and markers, and the route.\n"
+                       "The command missionx_v4/toggle_map_cues turns it on and off too.");
+  }
 
   ui_separator_help_cai("Sound", nullptr, true);
   bool       sound_changed = false;
