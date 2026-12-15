@@ -326,13 +326,14 @@ public:
     LOG_INFO("plane loaded: datarefs found again");
   }
 
-  // The local coordinates moved: put the mission's objects back in place.
+  // The local coordinates moved: the visible objects probe their ground again and move,
+  // 30 per frame (FIXES E1).
   void scenery_loaded_cai()
   {
     if (m_sim)
       m_sim->set_ready_cai();
     if (m_flight && m_flight->scene_ptr_cai() != nullptr)
-      m_flight->scene_ptr_cai()->reposition_all_cai();
+      m_flight->scene_ptr_cai()->refresh_visible_cai();
   }
 
   void toggle_ui_check_cai()

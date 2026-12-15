@@ -97,25 +97,35 @@ double scene_cai::heading_base_cai(const std::string& leg) const
 
 // ---- items -----------------------------------------------------------------------------
 
-void scene_cai::add_item_cai(const std::string& leg, bool is_marker, const std::string& object_id, const geo_point& where,
-                             std::optional<double> elev_ft, std::optional<double> above_ground_ft, double heading, double pitch, double roll)
+double scene_cai::show_distance_cai(const std::string& object_id, std::optional<double> own_m) const
 {
+  if (own_m)
+    return std::clamp(*own_m, mm::k_show_distance_min_m, mm::k_show_distance_max_m);
+  for (const auto& o : m_runner.mission_cai().objects)
+    if (o.id == object_id && o.show_distance_m)
+      return std::clamp(*o.show_distance_m, mm::k_show_distance_min_m, mm::k_show_distance_max_m);
+  return mm::k_default_show_distance_m;
+}
+
+void scene_cai::add_item_cai(const std::string& leg, bool is_marker, const std::string& object_id, const geo_point& where,
+                             std::optional<double> elev_ft, std::optional<double> above_ground_ft, double heading, double pitch, double roll,
+                             std::optional<double> show_distance_m)
+{
+  // Nothing is probed or created here: update_cai() does that once the item is in range.
   item it;
   it.leg       = leg;
   it.is_marker = is_marker;
+  it.name      = object_id;
   it.file      = file_for_cai(object_id);
   it.failed    = it.file.empty();
   it.pose      = { where.lat, where.lon, 0.0, std::fmod(heading + 360.0, 360.0), pitch, roll };
+  it.show_m    = show_distance_cai(object_id, show_distance_m);
   if (elev_ft)
-    it.pose.elev_m = *elev_ft * k_m_per_ft;
+    it.pose.elev_m = *elev_ft * k_m_per_ft;   // a fixed height: never probed
   else
-  {
-    const auto ground = m_backend.ground_elev_m_cai(where.lat, where.lon);
-    if (!ground)
-      m_problems.push_back("no ground height under " + object_id + " (the scenery is not loaded there yet?)");
-    it.pose.elev_m = ground.value_or(0.0) + above_ground_ft.value_or(0.0) * k_m_per_ft;
-  }
+    it.above_ground_m = above_ground_ft.value_or(0.0) * k_m_per_ft;
   m_items.push_back(it);
+  m_last_range_check = -1.0e9;   // check the ranges in the next update
 }
 
 void scene_cai::add_ring_cai(const std::string& leg, const std::string& object_id, const geo_point& center, double radius_m, int count,
@@ -142,7 +152,7 @@ void scene_cai::place_mission_items_cai()
     const double heading = in.heading_deg.value_or(0.0)
                          + (in.heading_from.value_or(mm::bearing_ref::north) == mm::bearing_ref::plane_heading ? heading_base_cai("") : 0.0);
     add_item_cai("", false, in.object, *at, in.at.at ? in.at.at->elev_ft : std::nullopt, in.above_ground_ft, heading, in.pitch_deg.value_or(0.0),
-                 in.roll_deg.value_or(0.0));
+                 in.roll_deg.value_or(0.0), in.show_distance_m);
   }
   update_cai();
 }
@@ -167,7 +177,7 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
     const double heading = in.heading_deg.value_or(0.0)
                          + (in.heading_from.value_or(mm::bearing_ref::north) == mm::bearing_ref::plane_heading ? heading_base_cai(leg_id) : 0.0);
     add_item_cai(leg_id, false, in.object, *at, in.at.at ? in.at.at->elev_ft : std::nullopt, in.above_ground_ft, heading,
-                 in.pitch_deg.value_or(0.0), in.roll_deg.value_or(0.0));
+                 in.pitch_deg.value_or(0.0), in.roll_deg.value_or(0.0), in.show_distance_m);
   }
 
   // step 2: markers
@@ -223,15 +233,99 @@ void scene_cai::remove_leg_items_cai(const std::string& leg_id)
   m_items.erase(std::remove_if(m_items.begin(), m_items.end(), [&](const item& it) { return it.leg == leg_id; }), m_items.end());
 }
 
-void scene_cai::update_cai()
+void scene_cai::hide_item_cai(item& it)
 {
+  if (it.instance != 0)
+    m_backend.destroy_cai(it.instance);
+  it.instance = 0;
+  it.refresh  = false;
+}
+
+void scene_cai::check_ranges_cai()
+{
+  const auto       plane = m_runner.sim_cai().plane_cai();
+  const geo_point  p{ plane.lat, plane.lon };
   for (auto& it : m_items)
   {
-    if (it.instance != 0 || it.failed || (it.is_marker && !m_markers_visible))
+    const double d     = distance_m_cai(p, { it.pose.lat, it.pose.lon });
+    const double limit = it.instance != 0 ? it.show_m * (1.0 + k_scene_hide_margin) : it.show_m;
+    it.in_range        = d <= limit;
+    if (!it.in_range)
+    {
+      hide_item_cai(it);               // far away: no instance, no probe
+      it.ground_wait_since = -1.0;
+    }
+  }
+}
+
+bool scene_cai::probe_ground_cai(item& it)
+{
+  if (!it.above_ground_m)
+    return true;   // a fixed height
+  const auto ground = m_backend.ground_elev_m_cai(it.pose.lat, it.pose.lon);
+  const double now  = m_runner.sim_cai().sim_time_sec_cai();
+  if (!ground)
+  {
+    if (it.ground_wait_since < 0.0)
+      it.ground_wait_since = now;
+    else if (!it.ground_warned && now - it.ground_wait_since >= k_ground_wait_sec)
+    {
+      it.ground_warned = true;
+      m_problems.push_back("no ground height under " + it.name + " yet (the scenery there is not loaded?): not shown until it is found");
+    }
+    return false;
+  }
+  it.pose.elev_m       = *ground + *it.above_ground_m;
+  it.ground_wait_since = -1.0;
+  return true;
+}
+
+void scene_cai::update_cai()
+{
+  const auto& sim = m_runner.sim_cai();
+  if (!sim.is_ready_cai())
+    return;   // nothing is read before X-Plane is ready (FIXES X1)
+
+  // step 1: which items are in range (twice a second)
+  const double now        = sim.sim_time_sec_cai();
+  const bool   range_tick = now - m_last_range_check >= k_scene_range_check_sec || now < m_last_range_check;
+  if (range_tick)
+  {
+    m_last_range_check = now;
+    check_ranges_cai();
+  }
+
+  // step 2: visible items queued by a scenery load: probe again, move (in batches)
+  int budget = k_scene_batch_size;
+  for (auto& it : m_items)
+  {
+    if (budget <= 0)
+      return;
+    if (!it.refresh || it.instance == 0)
       continue;
+    it.refresh = false;
+    --budget;
+    if (probe_ground_cai(it))
+      m_backend.move_cai(it.instance, it.pose);
+    else
+      hide_item_cai(it);   // the ground is gone for now: wait for it again
+  }
+
+  // step 3: items in range without an instance: load state, ground, create (in batches)
+  for (auto& it : m_items)
+  {
+    if (budget <= 0)
+      return;
+    if (it.instance != 0 || it.failed || !it.in_range || hidden_marker_cai(it))
+      continue;
+    if (it.ground_wait_since >= 0.0 && !range_tick)
+      continue;   // waiting for the ground: probe again twice a second, not every frame
     switch (m_backend.state_cai(it.file))
     {
       case mx::sim::load_state::ready:
+        --budget;
+        if (!probe_ground_cai(it))
+          break;   // tried again in a later frame
         it.instance = m_backend.create_cai(it.file, it.pose);
         it.failed   = it.instance == 0;
         break;
@@ -255,11 +349,11 @@ void scene_cai::clear_cai()
   m_backend.unload_all_cai();
 }
 
-void scene_cai::reposition_all_cai()
+void scene_cai::refresh_visible_cai()
 {
-  for (const auto& it : m_items)
+  for (auto& it : m_items)
     if (it.instance != 0)
-      m_backend.move_cai(it.instance, it.pose);
+      it.refresh = true;
 }
 
 void scene_cai::set_markers_visible_cai(bool visible)
@@ -283,7 +377,21 @@ int scene_cai::shown_count_cai() const
 int scene_cai::waiting_count_cai() const
 {
   return static_cast<int>(std::count_if(m_items.begin(), m_items.end(), [&](const item& it) {
-    return it.instance == 0 && !it.failed && !(it.is_marker && !m_markers_visible);
+    return it.instance == 0 && !it.failed && it.in_range && !hidden_marker_cai(it) && it.ground_wait_since < 0.0;
+  }));
+}
+
+int scene_cai::far_count_cai() const
+{
+  return static_cast<int>(std::count_if(m_items.begin(), m_items.end(), [&](const item& it) {
+    return !it.failed && !it.in_range && !hidden_marker_cai(it);
+  }));
+}
+
+int scene_cai::ground_wait_count_cai() const
+{
+  return static_cast<int>(std::count_if(m_items.begin(), m_items.end(), [&](const item& it) {
+    return it.instance == 0 && !it.failed && it.in_range && !hidden_marker_cai(it) && it.ground_wait_since >= 0.0;
   }));
 }
 

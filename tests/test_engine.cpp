@@ -388,6 +388,72 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   CHECK(objects.m_instances.empty());
 }
 
+TEST_CASE("scene: show distance, ground wait, refresh in batches (FIXES E1)")
+{
+  mx::sim::fake_sim_cai     sim;
+  mx::sim::fake_objects_cai objects;
+  sim.m_plane = { 32.0, 34.8, 100, 0, 90, 0, true };
+  sim.m_virtual_paths.insert("lib/box.obj");
+
+  mm::mission m;
+  m.objects = { { "box", "lib/box.obj", {} } };
+  m.flight_plan.legs = { make_leg_cai("leg_a", 32.5, 34.8) };
+  push_task_cai(m.flight_plan.legs[0], location_task_cai("reach", 300, 0));
+  auto lmbda_instance = [&](const char* id, double lat, std::optional<double> show_m) {
+    mm::instance in;
+    in.id              = id;
+    in.object          = "box";
+    in.at.at           = mm::point{ lat, 34.8, {}, {} };
+    in.above_ground_ft = 10;
+    in.show_distance_m = show_m;
+    m.instances.push_back(in);
+  };
+  lmbda_instance("near", 32.005, std::nullopt);   // ~550 m: default 10 nm -> shown
+  lmbda_instance("far", 32.3, std::nullopt);      // ~33 km: past 10 nm -> not shown
+  lmbda_instance("tight", 32.009, 500.0);         // ~1 km, show within 500 m -> not shown
+
+  mx::engine::flight_session_cai flight(sim, &objects, &sim);
+  flight.start_cai(m, fs::temp_directory_path(), true);
+  auto* scene = flight.scene_ptr_cai();
+  REQUIRE(scene != nullptr);
+  flight.update_cai();
+  CHECK(scene->shown_count_cai() == 1);
+  CHECK(scene->far_count_cai() == 2);
+
+  // the plane flies to the "far" one: "near" and "tight" go, "far" comes
+  sim.m_plane.lat = 32.3;
+  sim.m_time_sec += 1.0;
+  flight.update_cai();
+  CHECK(scene->shown_count_cai() == 1);
+  CHECK(scene->far_count_cai() == 2);
+
+  // back home, but the ground probe misses: "near" waits, no instance
+  objects.m_ground_m = std::nullopt;
+  sim.m_plane.lat    = 32.0;
+  sim.m_time_sec += 1.0;
+  flight.update_cai();
+  CHECK(scene->shown_count_cai() == 0);
+  CHECK(scene->ground_wait_count_cai() == 1);
+  sim.m_time_sec += mx::engine::k_ground_wait_sec + 1.0;
+  flight.update_cai();
+  CHECK_FALSE(scene->problems_cai().empty());
+
+  // the ground comes: shown at ground + 10 ft
+  objects.m_ground_m = 250.0;
+  sim.m_time_sec += 1.0;
+  flight.update_cai();
+  REQUIRE(scene->shown_count_cai() == 1);
+  for (const auto& [id, inst] : objects.m_instances)
+    CHECK(inst.second.elev_m == doctest::Approx(250.0 + 10 * 0.3048));
+
+  // a scenery load: the ground is probed again and the instance moves
+  objects.m_ground_m = 260.0;
+  scene->refresh_visible_cai();
+  flight.update_cai();
+  for (const auto& [id, inst] : objects.m_instances)
+    CHECK(inst.second.elev_m == doctest::Approx(260.0 + 10 * 0.3048));
+}
+
 TEST_CASE("checkpoint: save in flight, load, go on where it was")
 {
   mx::sim::fake_sim_cai sim;

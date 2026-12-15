@@ -160,6 +160,9 @@ public:
   // The plane's heading when the mission started (for "heading_from": "plane_heading").
   double plane_heading_at_start_cai() const { return m_plane_heading_at_start; }
 
+  // The sim this runner reads (the scene uses it for the plane's distance, FIXES E1).
+  const mx::sim::sim_interface_cai& sim_cai() const { return m_sim; }
+
   // Designer preview (2D map cues, step 15): before start_cai(), {plane:true} positions use
   // this position and heading (normally the plane now). Ignored once the mission runs.
   void set_preview_plane_cai(geo_point at, double heading_deg)

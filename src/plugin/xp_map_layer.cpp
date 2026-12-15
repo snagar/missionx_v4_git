@@ -9,6 +9,7 @@
 #include "plugin/xp_map_layer.hpp"
 
 #include <cstring>
+#include <vector>
 
 #include <XPLMGraphics.h>
 #include <XPLMMap.h>
@@ -22,9 +23,7 @@ namespace
 {
 
 // Line widths and the point size (in the map's UI units, so the same at any zoom).
-constexpr float k_line_width       = 2.0f;
-constexpr float k_route_line_width = 1.5f;
-constexpr float k_point_half_ui    = 5.0f;
+constexpr float k_point_half_ui = 5.0f;   // half a point's square, in map UI units
 
 // The hook cannot be removed, so it gets no object pointer: it uses the live layer object
 // (nullptr after destroy_cai, for example while the plugin is disabled).
@@ -92,44 +91,60 @@ void xp_map_layer_cai::will_be_deleted_cai(void* layer, void* refcon)
     self->m_layer = nullptr;   // the map closed; the hook adds a new layer when it opens
 }
 
-void xp_map_layer_cai::draw_cai(void* /*layer*/, const float* /*bounds*/, float /*zoom*/, float ui_units, int /*style*/, void* projection, void* refcon)
+void xp_map_layer_cai::draw_cai(void* /*layer*/, const float* /*bounds*/, float /*zoom*/, float ui_units, int style, void* projection, void* refcon)
 {
   const auto* self = static_cast<xp_map_layer_cai*>(refcon);
   if (self == nullptr || self->m_source.shapes_cai().empty())
     return;
 
-  // step 1: plain lines with alpha, no textures
+  // step 1: plain lines with alpha, no textures; the IFR maps are dark (FIXES M2)
   XPLMSetGraphicsState(0, 0, 0, 0, 1, 0, 0);
-  const float half = k_point_half_ui * ui_units;
+  const bool dark_map = style != xplm_MapStyle_VFR_Sectional;
 
-  // step 2: each shape
+  // step 2: each shape: the edge first, then the colour on top
   for (const auto& s : self->m_source.shapes_cai())
   {
-    const auto c = mx::map::cue_color_cai(s);
-    glColor4f(c[0], c[1], c[2], c[3]);
+    const auto edge  = mx::map::cue_edge_color_cai(s, dark_map);
+    const auto color = mx::map::cue_color_cai(s, dark_map);
     if (s.points.size() == 1)
     {
       float x = 0.0f;
       float y = 0.0f;
       XPLMMapProject(projection, s.points[0].lat, s.points[0].lon, &x, &y);
-      glBegin(GL_QUADS);
-      glVertex2f(x - half, y - half);
-      glVertex2f(x + half, y - half);
-      glVertex2f(x + half, y + half);
-      glVertex2f(x - half, y + half);
-      glEnd();
+      for (int pass = 0; pass < 2; ++pass)
+      {
+        const auto& c    = pass == 0 ? edge : color;
+        const float half = (pass == 0 ? k_point_half_ui + 1.5f : k_point_half_ui) * ui_units;
+        glColor4f(c[0], c[1], c[2], c[3]);
+        glBegin(GL_QUADS);
+        glVertex2f(x - half, y - half);
+        glVertex2f(x + half, y - half);
+        glVertex2f(x + half, y + half);
+        glVertex2f(x - half, y + half);
+        glEnd();
+      }
       continue;
     }
-    glLineWidth(s.kind == mx::map::cue_kind::route ? k_route_line_width : k_line_width);
-    glBegin(s.closed ? GL_LINE_LOOP : GL_LINE_STRIP);
+    std::vector<float> xy;
+    xy.reserve(s.points.size() * 2);
     for (const auto& p : s.points)
     {
       float x = 0.0f;
       float y = 0.0f;
       XPLMMapProject(projection, p.lat, p.lon, &x, &y);
-      glVertex2f(x, y);
+      xy.push_back(x);
+      xy.push_back(y);
     }
-    glEnd();
+    for (int pass = 0; pass < 2; ++pass)
+    {
+      const auto& c = pass == 0 ? edge : color;
+      glColor4f(c[0], c[1], c[2], c[3]);
+      glLineWidth(pass == 0 ? mx::map::k_cue_edge_width : mx::map::k_cue_line_width);
+      glBegin(s.closed ? GL_LINE_LOOP : GL_LINE_STRIP);
+      for (std::size_t k = 0; k + 1 < xy.size(); k += 2)
+        glVertex2f(xy[k], xy[k + 1]);
+      glEnd();
+    }
   }
   glLineWidth(1.0f);
 }
@@ -141,8 +156,8 @@ void xp_map_layer_cai::labels_cai(void* layer, const float* /*bounds*/, float /*
     return;
   for (const auto& s : self->m_source.shapes_cai())
   {
-    if (s.label.empty() || s.dim)
-      continue;   // dimmed legs stay quiet: their labels would clutter the map
+    if (!mx::map::cue_has_label_cai(s))
+      continue;   // targets and tasks only; dimmed legs stay quiet (FIXES M2)
     const auto at = mx::map::cue_label_at_cai(s);
     float      x  = 0.0f;
     float      y  = 0.0f;

@@ -522,6 +522,7 @@ std::optional<instance> read_instance_cai(const json& j, const std::string& path
   in.pitch_deg       = opt_number_cai(j, "pitch_deg", path, rep);
   in.roll_deg        = opt_number_cai(j, "roll_deg", path, rep);
   in.above_ground_ft = opt_number_cai(j, "above_ground_ft", path, rep);
+  in.show_distance_m = opt_number_cai(j, "show_distance_m", path, rep);
   in.comments        = read_comments_cai(j);
   return in;
 }
@@ -874,6 +875,7 @@ void read_objects_cai(const json& j, const std::string& path, mission& out, load
     object_file o;
     o.id       = item.key();
     o.file     = req_string_cai(item.value(), "file", op, rep);
+    o.show_distance_m = opt_number_cai(item.value(), "show_distance_m", op, rep);
     o.comments = read_comments_cai(item.value());
     out.objects.push_back(std::move(o));
   }

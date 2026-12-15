@@ -56,7 +56,7 @@ public:
   }
 
   bool                                                    m_instant{ true };
-  double                                                  m_ground_m{ 100.0 };
+  std::optional<double>                                   m_ground_m{ 100.0 };   // nullopt = the probe misses
   std::set<std::string>                                   m_failing;
   std::map<std::string, load_state>                       m_loads;
   std::map<int, std::pair<std::string, world_pose>>       m_instances;

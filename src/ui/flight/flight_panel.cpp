@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <map>
+#include <string>
 
 #include <IconsFontAwesome5.h>
 #include <fmt/format.h>
@@ -170,8 +171,18 @@ void flight_panel_cai::ui_draw_cai()
     if (ui_icon_toggle_cai("##markers", ICON_FA_FLAG, markers))
       scene->set_markers_visible_cai(markers);
     ImGui::SameLine();
-    ImGui::TextColored(theme::k_text_dim, "%s  3D: %d shown%s", markers ? "markers on" : "markers off", scene->shown_count_cai(),
-                       scene->waiting_count_cai() > 0 ? fmt::format(", {} loading", scene->waiting_count_cai()).c_str() : "");
+    // "3D: 4 shown, 6 far away, 1 waiting for ground, 2 loading" (FIXES E1)
+    std::string state = fmt::format("3D: {} shown", scene->shown_count_cai());
+    if (const int n = scene->far_count_cai(); n > 0)
+      state += fmt::format(", {} far away", n);
+    if (const int n = scene->ground_wait_count_cai(); n > 0)
+      state += fmt::format(", {} waiting for ground", n);
+    if (const int n = scene->waiting_count_cai(); n > 0)
+      state += fmt::format(", {} loading", n);
+    ImGui::TextColored(theme::k_text_dim, "%s  %s", markers ? "markers on" : "markers off", state.c_str());
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("A 3D object is shown while the plane is within its \"show within\" distance (default 10 nm).\n"
+                     "\"waiting for ground\": the scenery under it is not loaded yet.");
     for (const auto& p : scene->problems_cai())
       ImGui::TextColored(theme::k_warn_text, ICON_FA_EXCLAMATION_TRIANGLE " %s", p.c_str());
   }

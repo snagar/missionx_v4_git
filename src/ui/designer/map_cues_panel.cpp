@@ -65,23 +65,28 @@ void map_cues_panel_cai::ui_draw_cai()
   // step 3: the shapes, then their labels
   for (const auto& s : shapes)
   {
-    const auto  c     = mx::map::cue_color_cai(s);
+    // the canvas is dark: drawn like X-Plane's IFR maps
+    const auto  c     = mx::map::cue_color_cai(s, true);
+    const auto  e     = mx::map::cue_edge_color_cai(s, true);
     const ImU32 color = ImGui::ColorConvertFloat4ToU32(ImVec4(c[0], c[1], c[2], c[3]));
+    const ImU32 edge  = ImGui::ColorConvertFloat4ToU32(ImVec4(e[0], e[1], e[2], e[3]));
     if (s.points.size() == 1)
     {
       const ImVec2 p = lmbda_xy(s.points[0].lat, s.points[0].lon);
-      draw->AddRectFilled(ImVec2(p.x - 4, p.y - 4), ImVec2(p.x + 4, p.y + 4), color);
+      draw->AddRectFilled(ImVec2(p.x - 6, p.y - 6), ImVec2(p.x + 6, p.y + 6), edge);
+      draw->AddRectFilled(ImVec2(p.x - 4.5f, p.y - 4.5f), ImVec2(p.x + 4.5f, p.y + 4.5f), color);
       continue;
     }
     std::vector<ImVec2> pts;
     for (const auto& g : s.points)
       pts.push_back(lmbda_xy(g.lat, g.lon));
-    draw->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, s.closed ? ImDrawFlags_Closed : ImDrawFlags_None,
-                      s.kind == mx::map::cue_kind::route ? 1.5f : 2.0f);
+    const ImDrawFlags flags = s.closed ? ImDrawFlags_Closed : ImDrawFlags_None;
+    draw->AddPolyline(pts.data(), static_cast<int>(pts.size()), edge, flags, mx::map::k_cue_edge_width);
+    draw->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, flags, mx::map::k_cue_line_width);
   }
   for (const auto& s : shapes)
   {
-    if (s.label.empty() || s.dim)
+    if (!mx::map::cue_has_label_cai(s))
       continue;
     const auto at = mx::map::cue_label_at_cai(s);
     const auto p  = lmbda_xy(at.lat, at.lon);

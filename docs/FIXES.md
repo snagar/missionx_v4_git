@@ -251,6 +251,20 @@ tested here (tests only with approval).
   the Designer's settings popup. Pilots without Pro get no layer. Test app: "Map cues
   (test)" window draws the same shapes. (`missionx_20261215_step15_build21_map_cues.zip`,
   build 21; not compiled or tested here.)
+- [x] **M2. Brighter map colours**: bright blue / red / purple
+  / green / orange / black, wider lines with a thin dark (VFR) or light (IFR) edge so
+  they pop; fewer labels (targets and tasks only) so they do not overlap; layer name
+  "Mission-X v4" (not to be mixed up with v3's layer).
+- [x] **E1. 3D object visibility.** `show_distance_m` on a 3D object (its instances and
+  markers) and on an instance (wins); default k_default_show_distance_m = 10 nm, allowed
+  100 m .. 50 nm (checks + schema; Inspector "show within", typed in nm). The scene checks
+  the ranges twice a second; out of range (+5%) = no instance and no probe. Above ground =
+  probe (from 10000 m down; the old probe from sea level missed under high ground like
+  Amman) then add, each time an item is shown; a miss waits, a problem after 20 s.
+  XPLM_MSG_SCENERY_LOADED: the visible items probe again and move; creates and refreshes
+  are at most 30 per frame. Mission window: "3D: 4 shown, 6 far away, 1 waiting for
+  ground". M2 + E1: `missionx_20261215_build22_objects_map_colours.zip`, build 22; not
+  compiled or tested here.
 
 ## Open questions from earlier builds (still to confirm in X-Plane)
 

@@ -25,7 +25,7 @@ namespace mx::plugin
 {
 
 // The layer's name in X-Plane's map.
-inline constexpr const char* k_map_layer_name = "Mission-X";
+inline constexpr const char* k_map_layer_name = "Mission-X v4";   // not to be mixed up with v3 (FIXES M2)
 
 // xp_map_layer_cai
 // Role: see the file comment.

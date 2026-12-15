@@ -542,6 +542,32 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
 // The height of a placed object (FIXES D50): "relative to the ground" (default) with the
 // height above ground (empty / 0 = on the ground), or - for a point only - the height
 // above sea level (the point's elev_ft).
+bool ui_show_distance_cai(const char* id, std::optional<double>& value_m, const std::string& inherited_hint)
+{
+  ui_label_cai("show within", "The 3D object is shown while the plane is this close (100 m .. 50 nm).\n"
+                              "Far objects cost nothing: they are not created until the plane comes near.\n"
+                              "Empty: the object's value, else 10 nm. 0.05 nm = about 100 m.");
+  ImGui::PushID(id);
+  std::optional<double> nm = value_m ? std::optional<double>(std::round(*value_m / 1852.0 * 1000.0) / 1000.0) : std::nullopt;
+  const bool changed = ui_number_field_cai("##nm", nm, "nm", 90.0f * scale_cai(), inherited_hint.c_str());
+  if (value_m)
+  {
+    ImGui::SameLine();
+    ImGui::TextColored(theme::k_text_dim, "= %.0f m", *value_m);
+  }
+  ImGui::PopID();
+  if (!changed)
+    return false;
+  value_m = nm ? std::optional<double>(std::round(*nm * 1852.0)) : std::nullopt;
+  return true;
+}
+
+// A hint like "10 nm (default)".
+std::string show_distance_hint_cai(double m, const char* source)
+{
+  return fmt::format("{:g} nm ({})", std::round(m / 1852.0 * 100.0) / 100.0, source);
+}
+
 bool ui_object_height_cai(const char* id, mm::center_ref& at, std::optional<double>& above_ground_ft, const form_ctx& ctx)
 {
   ImGui::PushID(id);

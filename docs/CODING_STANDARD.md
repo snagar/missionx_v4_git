@@ -365,7 +365,7 @@ int retry_count{ 3 }; // (4.0.2)
 - Messages play one at a time; without a sound a message shows for max(3 s, 1.5 s + 0.4 s per word). `on_end` runs when it ends. Messages already queued still show after the mission ended.
 - Scoring samples pitch, roll and g-force twice a second while in the air; each sample gets the weight of the first band (best, good, average) it falls in; the score is the average weight / the best weight. `center_line_m` is not measured yet.
 - `{plane:true}` positions use the plane at leg start (leg items) or mission start (mission items).
-- 3D objects (core/engine/scene): leg instances and markers appear when their leg starts and go when it ends; mission instances stay until the Mission window is closed. Height: a point's `elev_ft` (above sea level) or the ground + `above_ground_ft`. Ring markers face outwards. `land_hover` with `"markers": true` uses the object id `marker` (else the first object): a center marker and a ring of 16 at the landing radius. The pilot can hide all markers. Objects load asynchronously; after a scenery shift every instance is placed again.
+- 3D objects (core/engine/scene): leg instances and markers appear when their leg starts and go when it ends; mission instances stay until the Mission window is closed. Height: a point's `elev_ft` (above sea level) or the ground + `above_ground_ft`. Ring markers face outwards. `land_hover` with `"markers": true` uses the object id `marker` (else the first object): a center marker and a ring of 16 at the landing radius. The pilot can hide all markers. Objects load asynchronously. Show distance (FIXES E1): an item exists only while the plane is within its `show_distance_m` (the instance's, else its object's, else 10 nm; 100 m .. 50 nm); nothing is probed or created out of range. "Above ground" = probe the ground (from 10000 m down) each time the item is shown or refreshed, then add `above_ground_ft`; a miss waits (problem after 20 s). After a scenery load the visible items are probed again and moved, at most 30 items per frame.
 - Main-thread jobs: `mx::util::main_queue_cai` (worker posts, flight loop runs, std::future result, cancelled at shutdown).
 
 ### Leg success groups
@@ -409,7 +409,7 @@ int retry_count{ 3 }; // (4.0.2)
 
 - **`objects`**: the files. One entry per file (id + `file`). Nothing is placed from here.
 - **`instances`**: things placed in the world. Each points to an object; many instances can use one file.
-  - Keys: `id`, `object`, `at` (a point or `"target"`), `heading_deg`, `pitch_deg`, `roll_deg`, `above_ground_ft`.
+  - Keys: `id`, `object`, `at` (a point or `"target"`), `heading_deg`, `pitch_deg`, `roll_deg`, `above_ground_ft`, `show_distance_m` (objects may have it too).
   - Mission-level instances exist for the whole mission. Leg-level instances exist only while that leg is active.
 - **Markers are instances** in a list the user can hide with one button. A ring creates N instances of one object.
 - `object_set` templates (later) are saved groups of instances.

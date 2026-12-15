@@ -89,6 +89,13 @@ bool ui_center_ref_cai(const char* id, mx::mission::center_ref& value, const for
 // The height of a placed object: relative to the ground (default) or above sea level (points).
 bool ui_object_height_cai(const char* id, mx::mission::center_ref& at, std::optional<double>& above_ground_ft, const form_ctx& ctx);
 
+// "10 nm (default)": the hint for an empty "show within".
+std::string show_distance_hint_cai(double m, const char* source);
+
+// "show within" (FIXES E1): typed in nm, kept in meters (show_distance_m). Empty = the
+// inherited value, shown as the hint ("10 nm (default)", "5 nm (the object's)").
+bool ui_show_distance_cai(const char* id, std::optional<double>& value_m, const std::string& inherited_hint);
+
 // An optional center: empty = the own target.
 bool ui_opt_center_ref_cai(const char* id, std::optional<mx::mission::center_ref>& value, const form_ctx& ctx, bool allow_plane,
                            bool with_elevation = true);

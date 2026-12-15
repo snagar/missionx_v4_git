@@ -181,7 +181,10 @@ private:
     auto lmbda_check_instance = [&](const instance& in, const std::string& path) {
       if (!seen_instances.insert(in.id).second)
         m_report.add_error(path + "/id", "duplicate instance id '" + in.id + "'");
+      check_show_distance_cai(in.show_distance_m, path + "/show_distance_m");
     };
+    for (std::size_t i = 0; i < m_mission.objects.size(); ++i)
+      check_show_distance_cai(m_mission.objects[i].show_distance_m, "/objects/" + m_mission.objects[i].id + "/show_distance_m");
     for (std::size_t i = 0; i < m_mission.instances.size(); ++i)
       lmbda_check_instance(m_mission.instances[i], "/instances/" + std::to_string(i));
     for (std::size_t i = 0; i < legs.size(); ++i)
@@ -263,6 +266,13 @@ private:
       if (!found)
         m_report.add_error(path + "/trigger", "unknown trigger '" + *c.trigger + "'");
     }
+  }
+
+  // "show within": 100 m .. 50 nm (FIXES E1).
+  void check_show_distance_cai(const std::optional<double>& v, const std::string& path)
+  {
+    if (v && (*v < k_show_distance_min_m || *v > k_show_distance_max_m))
+      m_report.add_error(path, "\"show within\" must be from 100 m to 50 nm (92600 m)");
   }
 
   // Checks the references of an optional position.

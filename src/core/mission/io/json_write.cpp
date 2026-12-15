@@ -324,6 +324,7 @@ json instance_cai(const instance& in)
   put_opt_cai(w, "pitch_deg", in.pitch_deg);
   put_opt_cai(w, "roll_deg", in.roll_deg);
   put_opt_cai(w, "above_ground_ft", in.above_ground_ft);
+  put_opt_cai(w, "show_distance_m", in.show_distance_m);
   return w.finish_cai(in.comments);
 }
 
@@ -642,6 +643,7 @@ nlohmann::ordered_json write_mission_cai(const mission& m)
     {
       object_writer_cai one;
       one.put_cai("file", o.file);
+      put_opt_cai(one, "show_distance_m", o.show_distance_m);
       ow.put_cai(o.id, one.finish_cai(o.comments));
     }
     w.put_cai("objects", ow.finish_cai(m.objects_comments));

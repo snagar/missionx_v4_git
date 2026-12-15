@@ -190,26 +190,44 @@ std::vector<cue_shape> build_cues_cai(const me::mission_runner_cai& runner, cons
   return std::move(b.out);
 }
 
-std::array<float, 4> cue_color_cai(const cue_shape& shape)
+std::array<float, 4> cue_color_cai(const cue_shape& shape, bool dark_map)
 {
-  std::array<float, 4> c{ 1.0f, 1.0f, 1.0f, 1.0f };
+  // bright, saturated colours (FIXES M2)
+  const std::array<float, 4> black_or_white = dark_map ? std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 1.0f } : std::array<float, 4>{ 0.05f, 0.05f, 0.05f, 1.0f };
+  const std::array<float, 4> green          = { 0.10f, 0.85f, 0.20f, 1.0f };
+  std::array<float, 4>       c              = black_or_white;
   switch (shape.kind)
   {
-    case cue_kind::route:        c = { 0.95f, 0.95f, 0.95f, 0.75f }; break;
-    case cue_kind::start:        c = { 0.25f, 0.60f, 1.00f, 1.0f }; break;
-    case cue_kind::target:       c = { 1.00f, 0.55f, 0.10f, 1.0f }; break;
-    case cue_kind::task_area:    c = { 1.00f, 0.85f, 0.20f, 1.0f }; break;
-    case cue_kind::hover_ring:   c = { 0.30f, 0.90f, 1.00f, 1.0f }; break;
-    case cue_kind::land_ring:    c = { 0.30f, 0.60f, 1.00f, 1.0f }; break;
-    case cue_kind::marker:       c = { 0.95f, 0.35f, 0.85f, 1.0f }; break;
-    case cue_kind::trigger_area: c = { 1.00f, 0.35f, 0.30f, 1.0f }; break;
-    case cue_kind::instance:     c = { 0.75f, 0.75f, 0.75f, 1.0f }; break;
+    case cue_kind::route:        c = black_or_white; break;
+    case cue_kind::start:        c = green; break;
+    case cue_kind::target:       c = { 1.00f, 0.10f, 0.10f, 1.0f }; break;   // red
+    case cue_kind::task_area:    c = { 0.00f, 0.45f, 1.00f, 1.0f }; break;   // blue
+    case cue_kind::land_ring:    c = { 0.10f, 0.55f, 1.00f, 1.0f }; break;   // blue
+    case cue_kind::hover_ring:   c = { 0.60f, 0.20f, 1.00f, 1.0f }; break;   // purple
+    case cue_kind::marker:       c = { 0.90f, 0.10f, 0.90f, 1.0f }; break;   // magenta
+    case cue_kind::trigger_area: c = { 1.00f, 0.55f, 0.00f, 1.0f }; break;   // orange
+    case cue_kind::instance:     c = black_or_white; break;
   }
   if (shape.done)
-    c = { 0.25f, 0.85f, 0.35f, c[3] };
+    c = green;
   if (shape.dim)
-    c[3] *= 0.35f;
+    c[3] = 0.35f;
   return c;
+}
+
+std::array<float, 4> cue_edge_color_cai(const cue_shape& shape, bool dark_map)
+{
+  // dark on the light VFR map, light on the dark IFR maps
+  std::array<float, 4> e = dark_map ? std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 0.8f } : std::array<float, 4>{ 0.0f, 0.0f, 0.0f, 0.6f };
+  if (shape.dim)
+    e[3] = 0.2f;
+  return e;
+}
+
+bool cue_has_label_cai(const cue_shape& shape)
+{
+  return !shape.label.empty() && !shape.dim
+         && (shape.kind == cue_kind::target || shape.kind == cue_kind::task_area || shape.kind == cue_kind::land_ring);
 }
 
 geo_point cue_label_at_cai(const cue_shape& shape)

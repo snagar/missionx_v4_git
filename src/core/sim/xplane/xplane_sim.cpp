@@ -155,7 +155,7 @@ bool xplane_sim_cai::place_plane_cai(double lat, double lon, std::optional<doubl
   else
   {
     double x = 0.0, y = 0.0, z = 0.0;
-    XPLMWorldToLocal(lat, lon, 0.0, &x, &y, &z);
+    XPLMWorldToLocal(lat, lon, k_probe_start_m, &x, &y, &z);   // from above (FIXES E1)
     XPLMProbeInfo_t info{};
     info.structSize = sizeof(info);
     if (m_impl->probe == nullptr

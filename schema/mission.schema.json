@@ -245,6 +245,12 @@
             "file": {
               "type": "string",
               "minLength": 1
+            },
+            "show_distance_m": {
+              "type": "number",
+              "minimum": 100,
+              "maximum": 92600,
+              "description": "Shown while the plane is within this many meters (100 m .. 50 nm). Default: the object's, else 10 nm (18520)."
             }
           },
           "required": [
@@ -871,6 +877,12 @@
         },
         "above_ground_ft": {
           "type": "number"
+        },
+        "show_distance_m": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 92600,
+          "description": "Shown while the plane is within this many meters (100 m .. 50 nm). Default: the object's, else 10 nm (18520)."
         }
       },
       "required": [

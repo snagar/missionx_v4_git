@@ -298,8 +298,9 @@ struct marker
 //       Nothing is placed in the world from here; instances do that.
 struct object_file
 {
-  std::string  id;
-  std::string  file;
+  std::string           id;
+  std::string           file;
+  std::optional<double> show_distance_m;   // its instances and markers show within this (FIXES E1)
   comment_list comments;
 };
 
@@ -317,6 +318,7 @@ struct instance
   std::optional<double>      pitch_deg;
   std::optional<double>      roll_deg;
   std::optional<double>      above_ground_ft;
+  std::optional<double>      show_distance_m;   // shown within this; left out = the object's (FIXES E1)
   comment_list               comments;
 };
 

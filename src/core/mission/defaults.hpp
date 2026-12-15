@@ -15,6 +15,12 @@ namespace mx::mission
 inline constexpr bool   k_default_task_mandatory   = true;    // a task is mandatory unless "mandatory": false
 inline constexpr double k_default_hover_radius_m   = 40.0;    // land_hover: hover area
 inline constexpr double k_default_land_radius_m    = 500.0;   // land_hover: landing area
+
+// 3D objects are shown only while the plane is this close (FIXES E1). An instance's own
+// show_distance_m wins, then its object's, then this default. Allowed: 100 m .. 50 nm.
+inline constexpr double k_default_show_distance_m = 18520.0;   // 10 nm
+inline constexpr double k_show_distance_min_m     = 100.0;
+inline constexpr double k_show_distance_max_m     = 92600.0;   // 50 nm
 inline constexpr double k_default_hover_hold_sec   = 10.0;
 inline constexpr double k_default_land_hold_sec    = 5.0;
 inline constexpr double k_default_hover_agl_low_ft = 0.0;

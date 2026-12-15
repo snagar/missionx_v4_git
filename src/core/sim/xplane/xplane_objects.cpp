@@ -10,7 +10,7 @@
 //   real path    -> XPLMLoadObjectAsync
 //   callback     -> ready (or failed when X-Plane gives no object)
 //   Instances are placed in local coordinates; when X-Plane shifts them (new scenery
-//   area, XPLM_MSG_SCENERY_LOADED) the scene places them again (scene_cai::reposition_all_cai).
+//   area, XPLM_MSG_SCENERY_LOADED) the scene places them again (scene_cai::refresh_visible_cai, in batches).
 //   XPLMInstanceSetAutoShift is not used: it needs a newer X-Plane (SDK 4.2).
 //   A load request lives in a shared_ptr, so a callback that arrives after the
 //   backend was destroyed finds a "dead" flag and only releases the object.
@@ -23,6 +23,7 @@
 #include <XPLMScenery.h>
 
 #include "core/log/log.hpp"
+#include "core/sim/xplane/xplane_sim.hpp"   // k_probe_start_m
 
 namespace mx::sim
 {
@@ -174,8 +175,10 @@ std::optional<double> xplane_objects_cai::ground_elev_m_cai(double lat, double l
 {
   if (m_impl->probe == nullptr)
     return std::nullopt;
+  // Start high above the point: a probe that starts under the terrain (sea level, under
+  // high ground such as Amman at ~770 m) can miss (FIXES E1).
   double x = 0.0, y = 0.0, z = 0.0;
-  XPLMWorldToLocal(lat, lon, 0.0, &x, &y, &z);
+  XPLMWorldToLocal(lat, lon, k_probe_start_m, &x, &y, &z);
   XPLMProbeInfo_t info{};
   info.structSize = sizeof(info);
   if (XPLMProbeTerrainXYZ(m_impl->probe, static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), &info) != xplm_ProbeHitTerrain)

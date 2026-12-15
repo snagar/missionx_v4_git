@@ -980,6 +980,13 @@ void inspector_panel_cai::ui_instance_cai(const form_ctx& ctx)
   ImGui::SameLine();
   ch |= ui_number_field_cai("##roll", e.roll_deg, "deg", w, "0");
   ch |= ui_object_height_cai("##height", e.at, e.above_ground_ft, ctx);
+  {
+    // the inherited value: the object's, else the default (FIXES E1)
+    const auto* obj  = by_id_cai(ctx.mission.objects, e.object);
+    const auto  hint = obj != nullptr && obj->show_distance_m ? show_distance_hint_cai(*obj->show_distance_m, "the object's")
+                                                              : show_distance_hint_cai(mm::k_default_show_distance_m, "default");
+    ch |= ui_show_distance_cai("##show", e.show_distance_m, hint);
+  }
   if (ch)
     doc.apply_cai("edit instance " + inst_id, [&](mm::mission& x) {
       if (auto* p = instance_in_cai(x, leg_id, inst_id))
@@ -1123,7 +1130,9 @@ void inspector_panel_cai::ui_object_cai(const form_ctx& ctx)
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("Browse X-Plane's libraries and Custom Scenery for a 3D object (.obj)");
   }
-  if (edited)
+  // every instance and marker of this object is shown within this (FIXES E1)
+  const bool show_changed = ui_show_distance_cai("##show", e.show_distance_m, show_distance_hint_cai(mm::k_default_show_distance_m, "default"));
+  if (edited || show_changed)
     doc.apply_cai("edit 3D object " + obj_id, [&](mm::mission& x) {
       if (auto* p = by_id_cai(x.objects, obj_id))
         *p = e;

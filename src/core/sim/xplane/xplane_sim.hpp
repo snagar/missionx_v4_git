@@ -34,6 +34,11 @@
 namespace mx::sim
 {
 
+// Terrain probes start this high (meters above sea level) and look down: higher than any
+// terrain, so the probe never starts under the ground (FIXES E1).
+inline constexpr double k_probe_start_m = 10000.0;
+
+
 // xplane_sim_cai
 // Role: the real sim (see the file comment).
 class xplane_sim_cai : public sim_interface_cai, public mx::mission::io::object_finder_cai

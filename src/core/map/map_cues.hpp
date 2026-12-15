@@ -79,8 +79,20 @@ std::vector<cue_shape> build_cues_cai(const mx::engine::mission_runner_cai& runn
 // A circle as k_circle_points points (closed ring).
 std::vector<geo_point> circle_points_cai(const geo_point& center, double radius_m);
 
-// The colour of a shape: RGBA 0..1. Dimmed shapes are paler; done tasks are green.
-std::array<float, 4> cue_color_cai(const cue_shape& shape);
+// The colour of a shape: RGBA 0..1, bright so it pops on X-Plane's map (FIXES M2).
+// "dark_map": the IFR maps (black becomes white). Dimmed shapes are paler; done is green.
+std::array<float, 4> cue_color_cai(const cue_shape& shape, bool dark_map = false);
+
+// The thin edge drawn under every line and point: dark on the light VFR map, light on
+// the dark IFR maps.
+std::array<float, 4> cue_edge_color_cai(const cue_shape& shape, bool dark_map = false);
+
+// Line widths (pixels / map UI units): the colour, and the edge under it.
+inline constexpr float k_cue_line_width = 3.0f;
+inline constexpr float k_cue_edge_width = 5.0f;
+
+// Only leg targets and task areas get a label (the rest would crowd the map, FIXES M2).
+bool cue_has_label_cai(const cue_shape& shape);
 
 // The center of a shape, where its label goes (the point for a point shape).
 geo_point cue_label_at_cai(const cue_shape& shape);
