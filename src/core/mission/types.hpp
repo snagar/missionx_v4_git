@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -32,6 +33,23 @@ namespace mx::mission
 
 // The mission file format this code reads and writes (YYYYMMDD).
 inline constexpr std::uint32_t k_format_version = 20261209;
+
+// An ICAO code in upper case (FIXES D61): a-z become A-Z; other characters stay as they are.
+inline std::string icao_upper_cai(std::string s)
+{
+  for (auto& c : s)
+    if (c >= 'a' && c <= 'z')
+      c = static_cast<char>(c - 'a' + 'A');
+  return s;
+}
+
+// The same for an optional ICAO.
+inline std::optional<std::string> icao_upper_cai(std::optional<std::string> s)
+{
+  if (s)
+    *s = icao_upper_cai(std::move(*s));
+  return s;
+}
 
 
 // -------------------------------------------------------------------------------------

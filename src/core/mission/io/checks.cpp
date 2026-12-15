@@ -273,8 +273,11 @@ private:
   }
 
   // Checks the center of an area (circles only).
-  void check_area_links_cai(const area& a, const std::string& path)
+  void check_area_links_cai(const area& a, const std::string& path, const std::optional<bool>& on_ground = std::nullopt)
   {
+    // on the ground: there is no height to check (FIXES D59)
+    if (on_ground.value_or(false) && (a.agl_ft || a.elev_ft))
+      m_report.add_error(path, "on the ground and a height band cannot both be set: remove the height band");
     // one height band only (FIXES D55)
     if (a.agl_ft && a.elev_ft)
       m_report.add_error(path, "use one height band (above ground or above sea level), not both");
@@ -321,7 +324,7 @@ private:
         }
         if (const auto* loc = std::get_if<task_location>(&t.kind))
         {
-          check_area_links_cai(loc->where, tp + "/area");
+          check_area_links_cai(loc->where, tp + "/area", loc->on_ground);
           // a task's area needs its own center: the leg's target comes from a task (FIXES D30)
           if (const auto* circle = std::get_if<area_circle>(&loc->where.shape); circle != nullptr && !circle->center)
             m_report.add_error(tp + "/area", "a task's area needs its own center (a point, a leg's target, a task's area or a trigger's area)");
@@ -405,7 +408,7 @@ private:
     {
       const auto&       t  = m_mission.triggers[i];
       const std::string tp = "/triggers/" + std::to_string(i);
-      check_area_links_cai(t.when.where, tp + "/when/area");
+      check_area_links_cai(t.when.where, tp + "/when/area", t.when.on_ground);
       if (t.actions.empty())
         m_report.add_warning(tp, "trigger '" + t.id + "' has no actions, so it does nothing");
       for (std::size_t k = 0; k < t.active_in_legs.size(); ++k)

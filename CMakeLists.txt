@@ -275,6 +275,10 @@ add_library(mx_core STATIC
     src/core/sound/sound_backend.hpp
     src/core/sound/sound_player.cpp
     src/core/sound/sound_player.hpp
+    src/core/objects/object_library.cpp
+    src/core/objects/object_library.hpp
+    src/core/objects/object_browser.cpp
+    src/core/objects/object_browser.hpp
     src/core/designer/item_ref.cpp
     src/core/designer/item_ref.hpp
     src/core/designer/document.cpp
@@ -320,7 +324,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -387,6 +391,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/designer/inspector_parts.hpp
         src/ui/designer/inspector_panel.cpp
         src/ui/designer/inspector_panel.hpp
+        src/ui/designer/object_browser_panel.cpp
+        src/ui/designer/object_browser_panel.hpp
         src/ui/flight/flight_panel.cpp
         src/ui/flight/flight_panel.hpp
         src/ui/user/user_panel.cpp

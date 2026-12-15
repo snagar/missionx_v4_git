@@ -110,6 +110,7 @@ public:
   // The window ids the Designer uses.
   static constexpr const char* k_outline_id   = "designer_outline";
   static constexpr const char* k_inspector_id = "designer_inspector";
+  static constexpr const char* k_object_browser_id = "object_browser";   // step 14a
 
   // Draws the Open, New, Save as and Discard popups (call once per frame, from one window).
   void ui_popups_cai();

@@ -14,6 +14,7 @@
 //   add_cai()      - a window: id, label, "is it open?", "open / close it".
 //   is_open_cai()  - false for an unknown id.
 //   set_open_cai() - does nothing for an unknown id.
+//   has_cai()      - true when the host added that window.
 //   entries_cai()  - for the menu, in the order they were added.
 //   clear_cai()    - forgets them all (before the host destroys the windows).
 // =====================================================================================
@@ -48,6 +49,14 @@ public:
     for (const auto& e : m_entries)
       if (e.id == id && e.is_open)
         return e.is_open();
+    return false;
+  }
+
+  bool has_cai(const std::string& id) const
+  {
+    for (const auto& e : m_entries)
+      if (e.id == id)
+        return true;
     return false;
   }
 

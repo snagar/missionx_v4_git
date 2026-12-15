@@ -627,7 +627,7 @@ bool ui_range_ft_cai(const char* id, const char* label, std::optional<mm::value_
 
 // ---- areas -----------------------------------------------------------------------------
 
-bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allow_own_center)
+bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allow_own_center, bool on_ground)
 {
   ImGui::PushID(id);
   bool changed = false;
@@ -741,7 +741,9 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allo
     }
   }
 
-  // step 4: one height band (FIXES D55): none, above ground, or above sea level
+  // step 4: one height band (FIXES D55): none, above ground, or above sea level.
+  // Hidden on the ground (FIXES D59), unless one is still set.
+  if (!on_ground || value.agl_ft || value.elev_ft)
   {
     int         band    = value.agl_ft ? 1 : (value.elev_ft ? 2 : 0);
     const char* bands[] = { "none (any height)", "above ground", "above sea level" };

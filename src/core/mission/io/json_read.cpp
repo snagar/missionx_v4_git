@@ -462,7 +462,7 @@ target_info read_target_cai(const json& j, const std::string& path, load_report&
     return t;
   t.task     = opt_string_cai(j, "task", path, rep).value_or("");
   t.name     = opt_string_cai(j, "name", path, rep);
-  t.icao     = opt_string_cai(j, "icao", path, rep);
+  t.icao     = icao_upper_cai(opt_string_cai(j, "icao", path, rep));   // FIXES D61
   t.comments = read_comments_cai(j);
   return t;
 }
@@ -937,7 +937,7 @@ void read_start_cai(const json& j, const std::string& path, start_location& s, l
 {
   if (!expect_object_cai(j, path, rep))
     return;
-  s.icao          = opt_string_cai(j, "icao", path, rep);
+  s.icao          = icao_upper_cai(opt_string_cai(j, "icao", path, rep));   // FIXES D61
   s.name          = opt_string_cai(j, "name", path, rep);
   s.lat           = req_number_cai(j, "lat", path, rep);
   s.lon           = req_number_cai(j, "lon", path, rep);

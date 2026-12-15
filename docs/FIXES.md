@@ -191,6 +191,21 @@ tested here (tests only with approval).
   Test fly and "Start the mission" wait, the Inspector shows "Waiting for X-Plane...".
   (`missionx_20261210_build11_full_fix10.zip`, build 18; not compiled or tested here.)
 
+### Build 20 (agreed 2026-12-15)
+
+- [x] **D59. "On the ground" hides the height band.** Task forms with "on ground" =
+  "On the ground": the height band row is hidden and a band set before is cleared in the
+  same edit (one undo). Checks: on the ground + a band = error (the row then shows so it
+  can be cleared). Also: the "hold" field a little wider, hint "0 = at once".
+- [x] **D60. Save button in the Inspector.** A disk icon at the top right, the same as the
+  outline's Save (Ctrl+S): lit when there are unsaved changes; a mission never saved opens
+  "Save as" (in the outline window, opened if needed).
+- [x] **D61. ICAO in upper case only.** Every ICAO field (leg target, start, ...) turns
+  letters to upper case as you type and takes only letters and digits. A lower-case ICAO
+  in a hand-edited file is turned to upper case when it is read.
+  (D59-D61: `missionx_20261210_build11_full_fix12.zip`, build 20, on top of step 14a; not
+  compiled or tested here.)
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO
@@ -202,7 +217,25 @@ tested here (tests only with approval).
 
 ## Engine / 3D objects / sound
 
-(none yet)
+### Step 14a: 3D object browser (2026-12-15)
+
+- [x] **O1. 3D object browser window** ("3D object browser", from the Inspector's
+  search button next to a 3D object's file, or the outline's Windows list).
+  Packs: X-Plane's own libraries ("X-Plane: <folder>", only those with a library.txt),
+  then Custom Scenery in scenery_packs.ini order ("(disabled)" shown, dimmed), then
+  folders the .ini does not list. A pack with a library shows its exported .obj virtual
+  names as a folder tree (EXPORT, EXPORT_EXTEND, EXPORT_RATIO, EXPORT_BACKUP; .agp and
+  .fac are left out). A pack without one is marked "(no library: physical files)"; opening
+  it searches its .obj files on a worker thread (count + Cancel), cached in
+  `<plugin>/cache/objects.json` until the folder changes. Packs with no objects are
+  hidden unless "empty packs" is ticked. The search box filters the opened packs (300
+  results at most). "Use for the selected 3D object" / "Add as a new 3D object" (double
+  click does the same). A virtual name is written as is; a physical file relative to the
+  mission folder (full path when the mission is not saved: a warning says to save first).
+  Test app: X-Plane's folder from the MX_XPLANE_ROOT environment variable, or typed in
+  the window. (`missionx_20261215_step14a_build19_object_browser.zip`, build 19; not
+  compiled or tested here.)
+- [ ] **O2. Preview of the chosen object** (step 14b-1 untextured; 14b-2 textures).
 
 ## Open questions from earlier builds (still to confirm in X-Plane)
 

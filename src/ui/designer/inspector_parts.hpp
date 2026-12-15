@@ -100,7 +100,9 @@ bool ui_range_ft_cai(const char* id, const char* label, std::optional<mx::missio
 // An area: circle or polygon, and the height bands.
 // "allow_own_center": a circle may leave its center out (triggers: the active leg's
 // target). A task's area may not (the leg's target comes from a task, FIXES D30).
-bool ui_area_cai(const char* id, mx::mission::area& value, const form_ctx& ctx, bool allow_own_center);
+// "on_ground": the subject must be on the ground: the height band row is hidden, unless a
+// band is still set (an old file): then it shows so it can be removed (FIXES D59).
+bool ui_area_cai(const char* id, mx::mission::area& value, const form_ctx& ctx, bool allow_own_center, bool on_ground = false);
 
 // A list of actions.
 bool ui_actions_cai(const char* id, mx::mission::action_list& value, const form_ctx& ctx);

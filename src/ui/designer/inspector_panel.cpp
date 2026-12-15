@@ -118,6 +118,20 @@ bool ui_on_ground_cai(std::optional<bool>& value)
   return ui_optional_bool_cai("##ground", value, "Any (does not matter)", "On the ground", "In the air", field_width_cai());
 }
 
+// "On the ground" with its area: choosing it removes the height band in the same edit
+// (one undo brings both back, FIXES D59).
+bool ui_on_ground_cai(std::optional<bool>& value, mm::area& where)
+{
+  if (!ui_on_ground_cai(value))
+    return false;
+  if (value.value_or(false))
+  {
+    where.agl_ft.reset();
+    where.elev_ft.reset();
+  }
+  return true;
+}
+
 // A heading field with a ✈ capture button.
 bool ui_heading_cai(const char* id, std::optional<double>& value, const form_ctx& ctx)
 {
@@ -318,6 +332,17 @@ void inspector_panel_cai::ui_header_cai(const char* kind_name, const std::string
   }
   ImGui::PopFont();
 
+  // Save, at the right of the header row (FIXES D60): the same as the outline's Save
+  // (Ctrl+S); lit while there are unsaved changes; a new mission opens "Save as".
+  {
+    const bool dirty = doc.is_dirty_cai() || doc.file_cai().empty();
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f));
+    if (ui_icon_button_cai("##save", ICON_FA_SAVE, theme::k_button, dirty, dirty))
+      m_session.save_cai();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(!dirty ? "Saved (no changes)" : (doc.file_cai().empty() ? "Save (a new mission: choose its folder)" : "Save (Ctrl+S)"));
+  }
+
   const auto results = mx::designer::item_results_cai(doc.mission_cai(), doc.report_cai(), doc.selected_cai());
   for (std::size_t i = 0; i < results.size(); ++i)
   {
@@ -410,7 +435,7 @@ void inspector_panel_cai::ui_start_cai(const form_ctx& ctx)
   auto e  = ctx.mission.start;
   bool ch = false;
   ui_label_cai("ICAO", "The airport, when the mission starts at one.");
-  ch |= ui_opt_text_cai("##icao", e.icao, field_width_cai(), "optional, e.g. KCHA");
+  ch |= ui_icao_field_cai("##icao", e.icao, field_width_cai(), "optional, e.g. KCHA");
   ui_label_cai("name");
   ch |= ui_opt_text_cai("##name", e.name, field_width_cai() * 1.5f, "shown to the pilot");
   ch |= ui_lat_lon_cai("##pos", e.lat, e.lon, &e.elev_ft, ctx);
@@ -644,7 +669,7 @@ void inspector_panel_cai::ui_leg_cai(const form_ctx& ctx)
   ch |= ui_opt_text_cai("##tname", e.target.name, field_width_cai() * 1.5f, "shown to the pilot");
   ui_label_cai("ICAO", "Optional: the airport code when the target is at an airport (for example KCHA).\n"
                        "Shown to the pilot and used for the GPS waypoint.");
-  ch |= ui_opt_text_cai("##ticao", e.target.icao, field_width_cai(), "optional, e.g. KCHA");
+  ch |= ui_icao_field_cai("##ticao", e.target.icao, field_width_cai(), "optional, e.g. KCHA");
 
   // the leg's tasks: click = select (FIXES D31)
   ui_section_title_cai("Tasks");
@@ -794,11 +819,11 @@ void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
     ui_label_cai("who");
     ch |= ui_subject_cai("##subj", loc->subject);
     ui_label_cai("on ground");
-    ch |= ui_on_ground_cai(loc->on_ground);
+    ch |= ui_on_ground_cai(loc->on_ground, loc->where);
     ui_label_cai("hold", "Stay inside for this long. Empty = done at once.");
-    ch |= ui_number_field_cai("##hold", loc->hold_sec, "sec", 90.0f * ImGui::GetFontSize() / theme::k_body_font_size, "0 = done at once");
+    ch |= ui_number_field_cai("##hold", loc->hold_sec, "sec", 110.0f * ImGui::GetFontSize() / theme::k_body_font_size, "0 = at once");
     ui_section_title_cai("Area");
-    ch |= ui_area_cai("##area", loc->where, ctx, false);
+    ch |= ui_area_cai("##area", loc->where, ctx, false, loc->on_ground.value_or(false));
   }
   else if (auto* lh = std::get_if<mm::task_land_hover>(&e.kind))
   {
@@ -986,7 +1011,7 @@ void inspector_panel_cai::ui_trigger_cai(const form_ctx& ctx)
   ui_label_cai("who");
   ch |= ui_subject_cai("##subj", e.when.subject);
   ui_label_cai("on ground");
-  ch |= ui_on_ground_cai(e.when.on_ground);
+  ch |= ui_on_ground_cai(e.when.on_ground, e.when.where);
   bool repeat = e.repeat.value_or(false);
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width_cai());
   if (ImGui::Checkbox("repeat", &repeat))
@@ -1014,7 +1039,7 @@ void inspector_panel_cai::ui_trigger_cai(const form_ctx& ctx)
   ImGui::EndGroup();
 
   ui_section_title_cai("Area");
-  ch |= ui_area_cai("##area", e.when.where, ctx, true);
+  ch |= ui_area_cai("##area", e.when.where, ctx, true, e.when.on_ground.value_or(false));
   ui_section_title_cai("Actions");
   ch |= ui_actions_cai("##acts", e.actions, ctx);
 
@@ -1088,7 +1113,17 @@ void inspector_panel_cai::ui_object_cai(const form_ctx& ctx)
                        "  3. a physical path, relative to the mission folder (for example ../shared/tent.obj)\n"
                        "A full path (C:/... or /home/...) works too, but gives a warning:\n"
                        "it breaks when the mission is shared.");
-  if (ui_text_field_cai("##file", e.file, -1.0f))
+  const bool can_browse = m_session.windows_cai() != nullptr && m_session.windows_cai()->has_cai(designer_session_cai::k_object_browser_id);
+  const bool edited     = ui_text_field_cai("##file", e.file, can_browse ? -(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x) : -1.0f, "virtual path or file .obj");
+  if (can_browse)
+  {
+    ImGui::SameLine();
+    if (ui_icon_button_cai("##browse_obj", ICON_FA_SEARCH))
+      m_session.windows_cai()->set_open_cai(designer_session_cai::k_object_browser_id, true);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Browse X-Plane's libraries and Custom Scenery for a 3D object (.obj)");
+  }
+  if (edited)
     doc.apply_cai("edit 3D object " + obj_id, [&](mm::mission& x) {
       if (auto* p = by_id_cai(x.objects, obj_id))
         *p = e;

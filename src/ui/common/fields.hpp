@@ -16,6 +16,7 @@
 //   ui_length_field_cai()    - an optional length (empty field = not set).
 //   ui_number_field_cai()    - an optional plain number (seconds, degrees, ...).
 //   ui_text_field_cai()      - a text.
+//   ui_icao_field_cai()      - an ICAO code (upper case, letters and digits).
 //   ui_optional_bool_cai()   - a three-way choice for an optional bool
 //                              (for example: Any / On ground / In the air).
 //
@@ -64,6 +65,10 @@ bool ui_coordinate_field_cai(const char* id, double& value, float width);
 
 // A text. Returns true when committed.
 bool ui_text_field_cai(const char* id, std::string& value, float width, const char* hint = nullptr);
+
+// An optional ICAO code: letters become upper case as typed; other characters are not
+// taken (FIXES D61). Empty = left out. Returns true when committed and changed.
+bool ui_icao_field_cai(const char* id, std::optional<std::string>& value, float width, const char* hint = nullptr);
 
 // A three-way choice: empty / true / false, with a label for each. Returns true when changed.
 bool ui_optional_bool_cai(const char* id, std::optional<bool>& value, const char* when_empty,

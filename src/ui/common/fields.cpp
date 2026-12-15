@@ -13,6 +13,8 @@
 
 #include "ui/common/fields.hpp"
 
+#include "core/mission/types.hpp"
+
 #include <charconv>
 #include <cmath>
 #include <map>
@@ -70,7 +72,8 @@ std::optional<double> parse_number_cai(const std::string& text)
 
 // Draws a text input whose buffer is refreshed from "shown" while it is not active.
 // Returns true when the edit is finished, with the edited text in "out".
-bool committed_input_cai(const char* id, const std::string& shown, float width, std::string& out, const char* hint = nullptr)
+bool committed_input_cai(const char* id, const std::string& shown, float width, std::string& out, const char* hint = nullptr,
+                         ImGuiInputTextFlags flags = 0, ImGuiInputTextCallback lmbda_filter = nullptr)
 {
   const ImGuiID key = ImGui::GetID(id);
   auto&         buf = buffers_cai()[key];
@@ -82,11 +85,11 @@ bool committed_input_cai(const char* id, const std::string& shown, float width, 
   {
     // empty = left out; the hint is a light grey so it never looks like a value (FIXES D54)
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, theme::k_hint_text);
-    ImGui::InputTextWithHint(id, hint, &buf);
+    ImGui::InputTextWithHint(id, hint, &buf, flags, lmbda_filter);
     ImGui::PopStyleColor();
   }
   else
-    ImGui::InputText(id, &buf);
+    ImGui::InputText(id, &buf, flags, lmbda_filter);
   if (ImGui::IsItemDeactivatedAfterEdit())
   {
     out = buf;
@@ -229,6 +232,28 @@ bool ui_text_field_cai(const char* id, std::string& value, float width, const ch
   if (!committed_input_cai(id, value, width, edited, hint) || edited == value)
     return false;
   value = edited;
+  return true;
+}
+
+// An ICAO code: upper case, letters and digits only (FIXES D61). See fields.hpp.
+bool ui_icao_field_cai(const char* id, std::optional<std::string>& value, float width, const char* hint)
+{
+  auto lmbda_filter = [](ImGuiInputTextCallbackData* data) -> int {
+    const ImWchar c = data->EventChar;
+    if (c >= 'a' && c <= 'z')
+    {
+      data->EventChar = static_cast<ImWchar>(c - 'a' + 'A');
+      return 0;
+    }
+    return ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) ? 0 : 1;   // 1 = drop the character
+  };
+  std::string edited;
+  if (!committed_input_cai(id, value.value_or(""), width, edited, hint, ImGuiInputTextFlags_CallbackCharFilter, lmbda_filter))
+    return false;
+  edited = mx::mission::icao_upper_cai(edited);   // pasted text too
+  if (edited == value.value_or(""))
+    return false;
+  value = edited.empty() ? std::nullopt : std::optional<std::string>(edited);
   return true;
 }
 

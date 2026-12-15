@@ -19,6 +19,7 @@
 //   Settings: missionx_test_app.json in the current folder (window positions, units).
 // =====================================================================================
 
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 
@@ -40,6 +41,8 @@
 #include "ui/common/window_list.hpp"
 #include "ui/designer/designer_session.hpp"
 #include "ui/designer/inspector_panel.hpp"
+#include "ui/designer/object_browser_panel.hpp"
+#include "core/objects/object_browser.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
 #include "ui/user/user_panel.hpp"
@@ -164,6 +167,11 @@ int main(int argc, char** argv)
   mx::ui::designer_session_cai   designer(settings, sim, checker, &sim, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
   mx::ui::outline_panel_cai      outline(designer);
   mx::ui::inspector_panel_cai    inspector(designer);
+  // the 3D object browser (step 14a): X-Plane's folder from MX_XPLANE_ROOT, else the window asks
+  mx::objects::object_browser_cai   object_browser("missionx_test_cache/objects.json");
+  if (const char* root = std::getenv("MX_XPLANE_ROOT"); root != nullptr && *root != '\0')
+    object_browser.set_root_cai(mx::util::from_utf8_cai(root));
+  mx::ui::object_browser_panel_cai  object_browser_panel(designer, object_browser);
   mx::sim::fake_objects_cai      fake_objects;   // 3D objects "load" at once; the Mission window shows the count
   mx::sound::fake_sound_cai      fake_sound;     // "plays" 4 s per sound (declared before "flight": it outlives it)
   mx::engine::flight_session_cai flight(sim, &fake_objects, &sim);
@@ -183,6 +191,7 @@ int main(int argc, char** argv)
   };
   lmbda_add(outline.id_cai(), "Designer outline");
   lmbda_add(inspector.id_cai(), "Inspector");
+  lmbda_add(object_browser_panel.id_cai(), "3D object browser");
   lmbda_add(user.id_cai(), "Missions");
   lmbda_add(ui_check.id_cai(), "UI check");
   lmbda_add(report.id_cai(), "Load report");
@@ -208,6 +217,7 @@ int main(int argc, char** argv)
     settings.window_cai(outline.id_cai()).open = true;
     mx::ui::ui_host_panel_cai(outline, settings.window_cai(outline.id_cai()), settings.text_size);
     lmbda_host(inspector);
+    lmbda_host(object_browser_panel);
     lmbda_host(ui_check);
     lmbda_host(report);
     lmbda_host(fake_sim_panel);

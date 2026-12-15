@@ -48,6 +48,8 @@
 #include "ui/common/window_list.hpp"
 #include "ui/designer/designer_session.hpp"
 #include "ui/designer/inspector_panel.hpp"
+#include "ui/designer/object_browser_panel.hpp"
+#include "core/objects/object_browser.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
 #include "ui/user/user_panel.hpp"
@@ -164,6 +166,12 @@ public:
     m_inspector_panel  = std::make_unique<mx::ui::inspector_panel_cai>(*m_designer);
     m_inspector_window = std::make_unique<mx::ui::xp_window_cai>(*m_inspector_panel, m_settings);
     m_inspector_window->hide_cai();   // opens on the first selection (FIXES D3)
+    // the 3D object browser (step 14a): packs are listed now, a pack is read when opened
+    m_object_browser = std::make_unique<mx::objects::object_browser_cai>(m_plugin_dir / "cache" / "objects.json");
+    m_object_browser->set_root_cai(mx::util::from_utf8_cai(sys));
+    m_object_browser_panel  = std::make_unique<mx::ui::object_browser_panel_cai>(*m_designer, *m_object_browser);
+    m_object_browser_window = std::make_unique<mx::ui::xp_window_cai>(*m_object_browser_panel, m_settings);
+    m_object_browser_window->hide_cai();   // opened from the Inspector or the Windows list
 
     // the windows the Designer's "Windows" button opens and closes
     auto lmbda_add = [this](const char* id, const char* label, mx::ui::xp_window_cai* w) {
@@ -176,6 +184,7 @@ public:
     };
     lmbda_add(mx::ui::designer_session_cai::k_outline_id, "Designer outline", m_outline_window.get());
     lmbda_add(mx::ui::designer_session_cai::k_inspector_id, "Inspector", m_inspector_window.get());
+    lmbda_add(mx::ui::designer_session_cai::k_object_browser_id, "3D object browser", m_object_browser_window.get());
     lmbda_add("user", "Missions", m_user_window.get());
     lmbda_add("ui_check", "UI check", m_ui_check_window.get());
     m_designer->set_windows_cai(&m_windows);
@@ -227,6 +236,9 @@ public:
     m_flight_panel.reset();
     m_user_window.reset();
     m_user_panel.reset();
+    m_object_browser_window.reset();
+    m_object_browser_panel.reset();
+    m_object_browser.reset();   // waits for a running scan to stop
     m_inspector_window.reset();
     m_inspector_panel.reset();
     m_outline_window.reset();
@@ -427,6 +439,9 @@ private:
   std::unique_ptr<mx::ui::xp_window_cai>        m_flight_window;
   std::unique_ptr<mx::ui::inspector_panel_cai>  m_inspector_panel;
   std::unique_ptr<mx::ui::xp_window_cai>        m_inspector_window;
+  std::unique_ptr<mx::objects::object_browser_cai>   m_object_browser;
+  std::unique_ptr<mx::ui::object_browser_panel_cai>  m_object_browser_panel;
+  std::unique_ptr<mx::ui::xp_window_cai>             m_object_browser_window;
   XPLMMenuID                                  m_menu{ nullptr };
 };
 
