@@ -82,6 +82,12 @@ void ui_step_title_cai(int number, const char* title, bool done, bool current, c
 // Width that makes `count` items fill the rest of the line.
 float ui_fill_width_cai(int count, float reserve = 0.0f);
 
+// The room the window's own minimize button takes at the top right of the first row
+// (FIXES D62): a panel puts its own top-right buttons left of it. 0 when there is none
+// (the test app, VR, popped out, minimized). xp_window sets it around each panel draw.
+float ui_top_right_reserve_cai();
+void  set_top_right_reserve_cai(float width);
+
 // A small rounded label with a coloured background (category / grade chip).
 void ui_chip_cai(const char* text, const ImVec4& bg);
 

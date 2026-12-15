@@ -206,6 +206,16 @@ tested here (tests only with approval).
   (D59-D61: `missionx_20261210_build11_full_fix12.zip`, build 20, on top of step 14a; not
   compiled or tested here.)
 
+### Build 23 (reported 2026-12-16)
+
+- [x] **D62. The minimize button covers buttons at the top right.** xp_window draws the
+  minimize button at the top right of the content, and the panel's first row starts on the
+  same line: the outline's Windows button (and the Inspector's Save button from D60) sit
+  under it. Fix: the window tells the panel how much room the button takes
+  (`ui_top_right_reserve_cai()`, 0 in the test app, in VR and popped out); the outline's
+  Settings / Windows buttons and the Inspector's Save button move left by that much.
+  (build 23, `missionx_20261216_build23_settings_map_cues.zip`)
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO
@@ -268,6 +278,14 @@ tested here (tests only with approval).
 
 ## Open questions from earlier builds (still to confirm in X-Plane)
 
+- [x] **M3. Map cue options** (build 23, `missionx_20261216_build23_settings_map_cues.zip`; not compiled or tested here): no route line by
+  default; a "Map cues" section in a shared Settings window, one column for the Designer
+  and one for the pilot (targets, mandatory / optional task areas, land-hover rings,
+  markers, 3D instances, trigger areas (Designer only), lines from the plane to the tasks
+  that can be done now, route between legs); line width setting, default 2 px (edge
+  +1 px each side). Settings keys `map_cue_show.designer` / `.pilot`; defaults
+  k_default_map_cue_designer / k_default_map_cue_pilot. The old Settings page of the
+  Missions window and the Designer's ⚙ popup moved into the Settings window.
 - [ ] Q1. Minimize-to-header behaviour of the windows.
 - [x] Q2. Clipboard copy on Linux (wl-copy / xclip / xsel): works (build 11 test).
 - [ ] Q3. Wing span from `sim/aircraft/view/acf_size_x` (C172 should be about 11 m).

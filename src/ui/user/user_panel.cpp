@@ -16,7 +16,6 @@
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
-#include "core/activation/features.hpp"
 #include "core/log/log.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/theme.hpp"
@@ -97,25 +96,17 @@ void user_panel_cai::ui_draw_cai()
   // step 1: follow the flight (a Test fly from the Designer shows here too)
   if (auto* r = m_flight.runner_cai())
   {
-    if (m_page != page::settings)
-      m_page = r->is_finished_cai() ? page::end : page::flying;
+    m_page = r->is_finished_cai() ? page::end : page::flying;
   }
   else if (m_page == page::flying || m_page == page::end)
     m_page = page::missions;
 
   // step 2: the top row
-  if (m_page != page::settings)
-  {
-    if (ui_button_cai(ICON_FA_COG " Settings", big_cai(110)))
-    {
-      m_before_settings = m_page;
-      m_page            = page::settings;
-      m_folder_edit     = mx::util::to_utf8_cai(missions_folder_cai());
-    }
-    ImGui::SameLine();
-    ui_version_line_cai();
-    ImGui::Separator();
-  }
+  if (ui_button_cai(ICON_FA_COG " Settings", big_cai(110), static_cast<bool>(on_open_settings)))
+    on_open_settings();   // the shared Settings window (FIXES M3)
+  ImGui::SameLine();
+  ui_version_line_cai();
+  ImGui::Separator();
 
   switch (m_page)
   {
@@ -123,7 +114,6 @@ void user_panel_cai::ui_draw_cai()
     case page::briefing: ui_briefing_cai(); break;
     case page::flying:   ui_flying_cai(); break;
     case page::end:      ui_end_cai(); break;
-    case page::settings: ui_settings_cai(); break;
   }
 }
 
@@ -321,82 +311,5 @@ void user_panel_cai::ui_end_cai()
   }
 }
 
-void user_panel_cai::ui_settings_cai()
-{
-  if (ui_button_cai(ICON_FA_ARROW_LEFT " Back", big_cai(110)))
-  {
-    m_page = m_before_settings;
-    return;
-  }
-  ui_separator_help_cai("Display", nullptr, true);
-  int units = m_settings.units == mx::settings::unit_system::imperial ? 1 : 0;
-  if (ImGui::RadioButton("Metric (m)", units == 0))
-    m_settings.units = mx::settings::unit_system::metric;
-  ImGui::SameLine();
-  if (ImGui::RadioButton("Imperial (ft)", units == 1))
-    m_settings.units = mx::settings::unit_system::imperial;
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Text size");
-  ImGui::SameLine();
-  ui_text_size_combo_cai("##text_size", m_settings.text_size);
-
-  ImGui::Checkbox("Show the windows when X-Plane starts", &m_settings.show_windows_on_start);
-  ImGui::SameLine();
-  ui_help_marker_cai("Off (default): the windows stay hidden until you open them from the menu.\n"
-                     "On: the windows that were open last time open again.");
-
-  // 2D map cues in a flight: Pro, opt-in (step 15)
-  if (mx::activation::has_feature_cai(mx::activation::feature::map_cues))
-  {
-    ImGui::Checkbox("Show the mission on X-Plane's map", &m_settings.map_cues_flight);
-    ImGui::SameLine();
-    ui_help_marker_cai("Off (default): X-Plane's map shows nothing of the mission.\n"
-                       "On: the active leg's target, task areas and markers, and the route.\n"
-                       "The command missionx_v4/toggle_map_cues turns it on and off too.");
-  }
-
-  ui_separator_help_cai("Sound", nullptr, true);
-  bool       sound_changed = false;
-  int        backend       = m_settings.sound_backend == "miniaudio" ? 1 : 0;
-  const char* backends[]   = { "X-Plane's sound (.wav)", "miniaudio (not in this build yet)" };
-  ImGui::SetNextItemWidth(280.0f);
-  if (ImGui::Combo("Player", &backend, backends, 2))
-  {
-    m_settings.sound_backend = backend == 1 ? "miniaudio" : "xplane";
-    sound_changed            = true;
-  }
-  sound_changed |= ImGui::Checkbox("Play messages on the COM1 radio", &m_settings.sound_on_com);
-  float vol = static_cast<float>(m_settings.sound_volume);
-  ImGui::SetNextItemWidth(280.0f);
-  if (ImGui::SliderFloat("Volume", &vol, 0.0f, 1.0f, "%.2f"))
-  {
-    m_settings.sound_volume = vol;
-    sound_changed           = true;
-  }
-  if (sound_changed && on_sound_changed)
-    on_sound_changed();
-  ImGui::TextColored(theme::k_text_dim, "Sound changes apply to the next mission.");
-
-  ui_separator_help_cai("Missions folder", nullptr, true);
-  ImGui::SetNextItemWidth(-90.0f);
-  ImGui::InputText("##folder", &m_folder_edit);
-  ImGui::SameLine();
-  if (ui_button_cai("Use", ImVec2(80, 0)))
-  {
-    const auto f               = mx::util::from_utf8_cai(m_folder_edit);
-    m_settings.missions_folder = f == m_default_folder ? std::string{} : m_folder_edit;
-    m_listed                   = false;
-  }
-  if (ui_button_cai("Default folder"))
-  {
-    m_settings.missions_folder.clear();
-    m_folder_edit = mx::util::to_utf8_cai(m_default_folder);
-    m_listed      = false;
-  }
-
-  ui_separator_help_cai("Log", nullptr, true);
-  if (ImGui::Checkbox("Copy warnings to X-Plane's Log.txt", &m_settings.log_to_xplane))
-    mx::log::set_mirror_to_xplane_cai(m_settings.log_to_xplane);
-}
 
 } // namespace mx::ui

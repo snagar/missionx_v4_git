@@ -336,7 +336,7 @@ void inspector_panel_cai::ui_header_cai(const char* kind_name, const std::string
   // (Ctrl+S); lit while there are unsaved changes; a new mission opens "Save as".
   {
     const bool dirty = doc.is_dirty_cai() || doc.file_cai().empty();
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f));
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f) - ui_top_right_reserve_cai());   // FIXES D62
     if (ui_icon_button_cai("##save", ICON_FA_SAVE, theme::k_button, dirty, dirty))
       m_session.save_cai();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))

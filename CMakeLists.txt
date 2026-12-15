@@ -394,6 +394,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/designer/inspector_parts.hpp
         src/ui/designer/inspector_panel.cpp
         src/ui/designer/inspector_panel.hpp
+        src/ui/common/settings_panel.cpp
+        src/ui/common/settings_panel.hpp
         src/ui/designer/object_browser_panel.cpp
         src/ui/designer/map_cues_panel.cpp
         src/ui/designer/map_cues_panel.hpp

@@ -87,15 +87,16 @@ TEST_CASE("map cues: circle_points_cai is a ring at the radius")
     CHECK(me::distance_m_cai(c, p) == doctest::Approx(500.0).epsilon(0.01));
 }
 
-TEST_CASE("map cues: the Designer sees everything; the selected leg is bright")
+TEST_CASE("map cues: Designer defaults: everything but the route and task lines; the selected leg is bright")
 {
-  mx::sim::fake_sim_cai   sim;
-  me::mission_runner_cai  runner(sample_cai(), sim);
-  cue_options             o;
+  mx::sim::fake_sim_cai  sim;
+  me::mission_runner_cai runner(sample_cai(), sim);
+  cue_options            o;
   o.mode         = cue_mode::designer;
   o.selected_leg = "a";
-  const auto cues = build_cues_cai(runner, o);
-  CHECK(count_cai(cues, cue_kind::route) == 1);
+  o.show         = mx::settings::k_default_map_cue_designer;
+  auto cues      = build_cues_cai(runner, o);
+  CHECK(count_cai(cues, cue_kind::route) == 0);
   CHECK(count_cai(cues, cue_kind::start) == 1);
   CHECK(count_cai(cues, cue_kind::target) == 2);
   CHECK(count_cai(cues, cue_kind::task_area) == 2);
@@ -105,29 +106,64 @@ TEST_CASE("map cues: the Designer sees everything; the selected leg is bright")
   for (const auto& s : cues)
     if (s.kind == cue_kind::target)
       CHECK(s.dim == (s.label != "First"));   // leg b (label "b") is dimmed
-  // the route: start + both targets (hidden legs too)
+
+  // the route on: start + both targets (hidden legs too)
+  o.show.route = true;
+  cues         = build_cues_cai(runner, o);
   for (const auto& s : cues)
     if (s.kind == cue_kind::route)
       CHECK(s.points.size() == 3);
 }
 
-TEST_CASE("map cues: the pilot sees the active leg only, no triggers or instances")
+TEST_CASE("map cues: pilot defaults: the active leg's target and mandatory areas only")
 {
   mx::sim::fake_sim_cai  sim;
   me::mission_runner_cai runner(sample_cai(), sim);
   runner.start_cai();
   cue_options o;
   o.mode          = cue_mode::pilot;
-  const auto cues = build_cues_cai(runner, o);
+  o.show          = mx::settings::k_default_map_cue_pilot;
+  auto cues       = build_cues_cai(runner, o);
   CHECK(count_cai(cues, cue_kind::target) == 1);
   CHECK(count_cai(cues, cue_kind::task_area) == 1);
-  CHECK(count_cai(cues, cue_kind::marker) == 1);
-  CHECK(count_cai(cues, cue_kind::trigger_area) == 0);
+  CHECK(count_cai(cues, cue_kind::marker) == 0);
   CHECK(count_cai(cues, cue_kind::instance) == 0);
+  CHECK(count_cai(cues, cue_kind::trigger_area) == 0);
+  CHECK(count_cai(cues, cue_kind::route) == 0);
   CHECK(count_cai(cues, cue_kind::start) == 0);
+
+  // opt-ins: the route skips the hidden leg; triggers stay hidden even when asked
+  o.show.route    = true;
+  o.show.triggers = true;
+  cues            = build_cues_cai(runner, o);
+  CHECK(count_cai(cues, cue_kind::trigger_area) == 0);
   for (const auto& s : cues)
     if (s.kind == cue_kind::route)
       CHECK(s.points.size() == 2);   // start + leg a (leg b is hidden)
+}
+
+TEST_CASE("map cues: task lines go from the plane to the tasks that can be done now")
+{
+  mx::sim::fake_sim_cai sim;
+  auto                  m = sample_cai();
+  auto                  t3 = circle_task_cai("t3", 32.03, 35.03, 100.0);
+  t3.depends_on = { "t1" };   // waits for t1: no line yet
+  m.flight_plan.legs[0].tasks.push_back(t3);
+  me::mission_runner_cai runner(m, sim);
+  cue_options            o;
+  o.mode            = cue_mode::designer;
+  o.selected_leg    = "a";
+  o.show            = mx::settings::k_default_map_cue_designer;
+  o.show.task_lines = true;
+  o.plane           = me::geo_point{ 32.0, 35.0 };
+  const auto cues   = build_cues_cai(runner, o);
+  CHECK(count_cai(cues, cue_kind::task_line) == 1);   // to t1 only (leg b is dimmed: no lines)
+  for (const auto& s : cues)
+    if (s.kind == cue_kind::task_line)
+    {
+      CHECK(s.points.size() == 2);
+      CHECK(s.points[1].lat == doctest::Approx(32.01));
+    }
 }
 
 TEST_CASE("map cues: colours: done is green, dimmed is paler")

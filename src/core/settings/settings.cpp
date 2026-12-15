@@ -8,6 +8,7 @@
 
 #include "core/settings/settings.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <system_error>
@@ -23,7 +24,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show",
                                      "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
@@ -57,6 +58,40 @@ void read_if_cai(const json& j, const char* key, T& out)
     if (it->is_string())
       out = it->get<std::string>();
   }
+}
+
+// map_cue_show <-> JSON (FIXES M3). Missing keys keep the defaults.
+void read_cue_show_cai(const json& j, map_cue_show& s)
+{
+  if (!j.is_object())
+    return;
+  read_if_cai(j, "targets", s.targets);
+  read_if_cai(j, "mandatory_tasks", s.mandatory_tasks);
+  read_if_cai(j, "optional_tasks", s.optional_tasks);
+  read_if_cai(j, "rings", s.rings);
+  read_if_cai(j, "markers", s.markers);
+  read_if_cai(j, "instances", s.instances);
+  read_if_cai(j, "triggers", s.triggers);
+  read_if_cai(j, "task_lines", s.task_lines);
+  read_if_cai(j, "route", s.route);
+  read_if_cai(j, "line_px", s.line_px);
+  s.line_px = std::clamp(s.line_px, k_map_cue_line_px_min, k_map_cue_line_px_max);
+}
+
+json write_cue_show_cai(const map_cue_show& s)
+{
+  json j          = json::object();
+  j["targets"]         = s.targets;
+  j["mandatory_tasks"] = s.mandatory_tasks;
+  j["optional_tasks"]  = s.optional_tasks;
+  j["rings"]           = s.rings;
+  j["markers"]         = s.markers;
+  j["instances"]       = s.instances;
+  j["triggers"]        = s.triggers;
+  j["task_lines"]      = s.task_lines;
+  j["route"]           = s.route;
+  j["line_px"]         = s.line_px;
+  return j;
 }
 
 } // namespace
@@ -110,6 +145,13 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "show_windows_on_start", show_windows_on_start);
     read_if_cai(root, "map_cues_designer", map_cues_designer);
     read_if_cai(root, "map_cues_flight", map_cues_flight);
+    if (auto it = root.find("map_cue_show"); it != root.end() && it->is_object())
+    {
+      if (auto d = it->find("designer"); d != it->end())
+        read_cue_show_cai(*d, map_cue_designer);
+      if (auto p = it->find("pilot"); p != it->end())
+        read_cue_show_cai(*p, map_cue_pilot);
+    }
     if (designer_problems_size < 0 || designer_problems_size > 2)
       designer_problems_size = k_default_designer_problems_size;
     read_if_cai(root, "sound_backend", sound_backend);
@@ -189,6 +231,7 @@ bool settings_data::save_cai(std::string& error) const
     root["show_windows_on_start"]  = show_windows_on_start;
     root["map_cues_designer"]      = map_cues_designer;
     root["map_cues_flight"]        = map_cues_flight;
+    root["map_cue_show"]           = { { "designer", write_cue_show_cai(map_cue_designer) }, { "pilot", write_cue_show_cai(map_cue_pilot) } };
     root["sound_backend"] = sound_backend;
     root["sound_on_com"]  = sound_on_com;
     root["sound_volume"]  = sound_volume;

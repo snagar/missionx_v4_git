@@ -9,13 +9,15 @@
 //   The plugin draws them on X-Plane's map (plugin/xp_map_layer); the test app draws them
 //   in its "Map cues" window. No XPLM and no UI here, so it has unit tests.
 //
-// What is drawn (see cue_mode):
-//   designer  everything: every leg (the selected leg bright, the others dimmed; all bright
-//             when no leg is selected), task areas, land / hover rings, markers, trigger
-//             areas, instances, the route (start -> each leg's target, in order).
-//   pilot     the active leg only: its target, task areas, land / hover rings, markers,
-//             and the route through the legs the pilot can see (hidden legs left out).
-//             Never trigger areas or instances (often surprises).
+// What is drawn: what cue_options.show allows (settings map_cue_designer / map_cue_pilot,
+// FIXES M3), and:
+//   designer  every leg (the selected leg bright, the others dimmed; all bright when no leg
+//             is selected), trigger areas, mission instances, the start.
+//   pilot     the active leg only (and mission instances); never trigger areas. The route
+//             goes through the legs the pilot can see (hidden legs left out).
+//   task lines: from the plane to each task that can be done now (a running leg: its
+//             active / holding tasks; a leg not started: tasks that depend on nothing).
+//             No line between tasks: they often have no order.
 //   A task that is done is marked done (drawn green).
 //
 // Functions:
@@ -31,6 +33,7 @@
 
 #include "core/engine/geo.hpp"
 #include "core/engine/runner.hpp"
+#include "core/settings/settings.hpp"
 
 namespace mx::map
 {
@@ -50,7 +53,8 @@ enum class cue_kind
   land_ring,      // land_hover: the landing radius
   marker,         // a marker (a point) or a marker ring
   trigger_area,   // a trigger's circle or polygon (Designer only)
-  instance,       // a scenery instance (a point, Designer only)
+  instance,       // a scenery instance (a point)
+  task_line,      // from the plane to a task that can be done now
 };
 
 enum class cue_mode { designer, pilot };
@@ -69,8 +73,10 @@ struct cue_shape
 
 struct cue_options
 {
-  cue_mode    mode{ cue_mode::designer };
-  std::string selected_leg;   // Designer: the leg to draw bright ("" = all bright)
+  cue_mode                   mode{ cue_mode::designer };
+  std::string                selected_leg;   // Designer: the leg to draw bright ("" = all bright)
+  mx::settings::map_cue_show show{ mx::settings::k_default_map_cue_designer };
+  std::optional<geo_point>   plane;          // for task lines (none = no task lines)
 };
 
 // The shapes for the runner's mission now.
@@ -87,9 +93,9 @@ std::array<float, 4> cue_color_cai(const cue_shape& shape, bool dark_map = false
 // the dark IFR maps.
 std::array<float, 4> cue_edge_color_cai(const cue_shape& shape, bool dark_map = false);
 
-// Line widths (pixels / map UI units): the colour, and the edge under it.
-inline constexpr float k_cue_line_width = 3.0f;
-inline constexpr float k_cue_edge_width = 5.0f;
+// The edge drawn under a line adds this much on each side (pixels / map UI units). The
+// line width itself is a setting (map_cue_show.line_px, default 2).
+inline constexpr float k_cue_edge_extra = 1.0f;
 
 // Only leg targets and task areas get a label (the rest would crowd the map, FIXES M2).
 bool cue_has_label_cai(const cue_shape& shape);

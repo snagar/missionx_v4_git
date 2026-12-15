@@ -620,4 +620,19 @@ void ui_popup_message_cai(const char* id, const std::string& message, const char
     }
 }
 
+namespace
+{
+float g_top_right_reserve = 0.0f;   // see ui_top_right_reserve_cai()
+} // namespace
+
+float ui_top_right_reserve_cai()
+{
+  return g_top_right_reserve;
+}
+
+void set_top_right_reserve_cai(float width)
+{
+  g_top_right_reserve = width;
+}
+
 } // namespace mx::ui

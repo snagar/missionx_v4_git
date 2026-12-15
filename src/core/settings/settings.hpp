@@ -62,6 +62,28 @@ inline constexpr bool k_default_show_windows_on_start = false;
 inline constexpr bool k_default_map_cues_designer = true;
 inline constexpr bool k_default_map_cues_flight   = false;
 
+// map_cue_show
+// Role: what the 2D map cues draw (FIXES M3): one set for the Designer, one for the
+//       pilot. "triggers" is never drawn for the pilot (often surprises).
+struct map_cue_show
+{
+  bool targets{ true };           // leg targets: a point and the leg's name
+  bool mandatory_tasks{ true };   // mandatory task areas
+  bool optional_tasks{ true };    // optional task areas
+  bool rings{ true };             // land / hover rings
+  bool markers{ true };
+  bool instances{ true };         // 3D scenery instances
+  bool triggers{ true };          // trigger areas (Designer only)
+  bool task_lines{ false };       // lines from the plane to the tasks that can be done now
+  bool route{ false };            // a line from the start through the legs' targets
+  int  line_px{ 2 };              // line width, 1..4 (the edge adds 1 px each side)
+};
+
+inline constexpr int          k_map_cue_line_px_min     = 1;
+inline constexpr int          k_map_cue_line_px_max     = 4;
+inline constexpr map_cue_show k_default_map_cue_designer = { true, true, true, true, true, true, true, false, false, 2 };
+inline constexpr map_cue_show k_default_map_cue_pilot    = { true, true, false, true, false, false, false, false, false, 2 };
+
 struct settings_data
 {
   bool                                   designer_mode{ false };
@@ -79,6 +101,8 @@ struct settings_data
   int                                    designer_problems_size{ k_default_designer_problems_size };   // Designer problems list: 0 short, 1 medium, 2 tall
   bool                                   map_cues_designer{ k_default_map_cues_designer };   // 2D map cues while the Designer is active
   bool                                   map_cues_flight{ k_default_map_cues_flight };       // 2D map cues in a normal flight (Pro, opt-in)
+  map_cue_show                           map_cue_designer{ k_default_map_cue_designer };    // what the Designer's map cues draw
+  map_cue_show                           map_cue_pilot{ k_default_map_cue_pilot };          // what the pilot's map cues draw
   std::string                            sound_backend{ "xplane" };  // "xplane" (X-Plane's sound) or "miniaudio"
   bool                                   sound_on_com{ false };      // messages on the COM1 radio bus instead of the UI bus
   double                                 sound_volume{ 1.0 };        // 0..1, on top of X-Plane's own volume

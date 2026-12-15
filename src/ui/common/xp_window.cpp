@@ -148,9 +148,11 @@ void xp_window_cai::buildInterface()
       ImGui::SetCursorPosY(ImGui::GetStyle().WindowPadding.y);   // the panel starts at the top, next to the button
   }
 
-  // step 3: the content
+  // step 3: the content; the panel keeps the minimize button's corner free (FIXES D62)
+  set_top_right_reserve_cai(can_minimize && !m_minimized ? ImGui::GetFontSize() + 8.0f + ImGui::GetStyle().ItemSpacing.x : 0.0f);
   if (!m_minimized || !can_minimize)
     m_panel.ui_draw_cai();
+  set_top_right_reserve_cai(0.0f);
 
   theme::pop_text_size_cai();
   remember_geometry_cai();

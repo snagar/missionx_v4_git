@@ -152,8 +152,13 @@ reserved names: `random`, `generated`, `saves`, `templates`, and names starting 
     when the scenery there is not loaded: the start ICAO's airport, else a message).
   - Flying: the leg now and the task count, Stop.
   - End: success / fail, the end screen text, time, score, Back to the missions.
-  - Settings: units, text size, sound player / COM1 / volume (next mission), missions
-    folder, copy warnings to Log.txt.
+  - Settings: the Settings button opens the shared **Settings window**
+    (`ui/common/settings_panel`, FIXES M3), also opened from the Designer's ⚙ button. Tabs:
+    General (units, text size, windows at start, missions folder, Log.txt), Map cues (a
+    Designer and a Pilot column: what X-Plane's map shows, line width), Sound, Designer.
+- **Top-right corner:** in X-Plane the window draws its minimize button there; a panel
+  that puts buttons at the top right of its first row moves them left by
+  `ui_top_right_reserve_cai()` (FIXES D62).
 - **Mission window** (`ui/flight/flight_panel`): opens when a mission starts. Message box
   (label in its colour, text at the help size, Next), the leg with its tasks
   (✔ done, ⏳ holding, ○ open, grey = waits for other tasks), time left, markers on/off,

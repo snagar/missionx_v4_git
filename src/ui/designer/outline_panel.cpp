@@ -26,6 +26,7 @@
 #include "core/activation/features.hpp"
 #include "core/designer/edit_ops.hpp"
 #include "ui/common/clipboard.hpp"
+#include "ui/common/settings_panel.hpp"
 #include "ui/common/severity_style.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
@@ -292,48 +293,18 @@ void outline_panel_cai::ui_toolbar_cai()
 
   // Settings and Windows (right side)
   const float side = ImGui::GetFontSize() + 8.0f;
-  ImGui::SameLine(ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * 2.0f);
-  if (ui_icon_button_cai("##settings", ICON_FA_COG))
-    ImGui::OpenPopup("##designer_settings");
-  if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Settings: units, text size");
+  ImGui::SameLine(ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * 2.0f - ui_top_right_reserve_cai());
+  const bool has_settings = m_session.windows_cai() != nullptr && m_session.windows_cai()->has_cai(settings_panel_cai::k_id);
+  if (ui_icon_button_cai("##settings", ICON_FA_COG, theme::k_button, false, has_settings))
+    m_session.windows_cai()->set_open_cai(settings_panel_cai::k_id, true);   // the shared Settings window (FIXES M3)
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai("Settings: units, text size, map cues, sound, new legs");
   ImGui::SameLine();
   if (ui_icon_button_cai("##windows", ICON_FA_WINDOW_RESTORE, theme::k_button, false, m_session.windows_cai() != nullptr))
     ImGui::OpenPopup("##designer_windows");
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Open or close the other windows");
 
-  if (ImGui::BeginPopup("##designer_settings"))
-  {
-    auto& settings = m_session.settings_cai();
-    ImGui::TextUnformatted("Units");
-    if (ImGui::RadioButton("metric (m)", settings.units == mx::settings::unit_system::metric))
-      settings.units = mx::settings::unit_system::metric;
-    ImGui::SameLine();
-    if (ImGui::RadioButton("imperial (ft)", settings.units == mx::settings::unit_system::imperial))
-      settings.units = mx::settings::unit_system::imperial;
-    ImGui::TextUnformatted("Text size");
-    ui_text_size_combo_cai("##text_size", settings.text_size);
-    ImGui::Separator();
-    ImGui::Checkbox("Show the windows when X-Plane starts", &settings.show_windows_on_start);
-    ImGui::SameLine();
-    ui_help_marker_cai("Off (default): the Missions and Designer windows stay hidden until you\n"
-                       "open them from the menu. On: the windows that were open last time open again.");
-    ImGui::Checkbox("Show the mission on X-Plane's map", &settings.map_cues_designer);
-    ImGui::SameLine();
-    ui_help_marker_cai("On (default): X-Plane's map shows the mission being edited (the selected leg\n"
-                       "bright), and the flying mission during Test fly. The command\n"
-                       "missionx_v4/toggle_map_cues turns it on and off too.");
-    ImGui::Separator();
-    ImGui::TextUnformatted("New legs");
-    ImGui::Checkbox("Suggest a title (\"Leg 2\")", &settings.designer_suggest_names);
-    ImGui::Checkbox("Add a marker at the target", &settings.designer_auto_markers);
-    ImGui::SameLine();
-    ui_help_marker_cai("One marker at the leg's target when the leg is made, or when its target\n"
-                       "task (a location task) is picked. Once per leg: a marker you deleted\n"
-                       "does not come back. Land / hover tasks always get their markers.");
-    ImGui::EndPopup();
-  }
   if (ImGui::BeginPopup("##designer_windows"))
   {
     if (const auto* windows = m_session.windows_cai())

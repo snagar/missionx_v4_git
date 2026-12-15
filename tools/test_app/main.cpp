@@ -43,6 +43,7 @@
 #include "ui/designer/inspector_panel.hpp"
 #include "ui/designer/object_browser_panel.hpp"
 #include "ui/designer/map_cues_panel.hpp"
+#include "ui/common/settings_panel.hpp"
 #include "core/map/map_cue_source.hpp"
 #include "core/objects/object_browser.hpp"
 #include "ui/designer/outline_panel.hpp"
@@ -180,6 +181,10 @@ int main(int argc, char** argv)
   flight.set_sound_cai(&fake_sound, settings.sound_volume);
   mx::ui::user_panel_cai         user(settings, flight, sim, checker, &sim, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
   user.set_checkpoints_cai("missionx_test_saves", nullptr);
+  // the shared Settings window (FIXES M3)
+  mx::ui::settings_panel_cai settings_panel(settings, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
+  settings_panel.on_missions_folder_changed = [&user] { user.reload_missions_cai(); };
+  user.on_open_settings = [&settings, &settings_panel] { settings.window_cai(settings_panel.id_cai()).open = true; };
   mx::ui::flight_panel_cai       flight_panel(flight);
   flight_panel.set_checkpoints_cai("missionx_test_saves", nullptr);
   designer.set_flight_cai(&flight);
@@ -199,6 +204,7 @@ int main(int argc, char** argv)
   lmbda_add(object_browser_panel.id_cai(), "3D object browser");
   lmbda_add(map_cues_panel.id_cai(), "Map cues (test)");
   lmbda_add(user.id_cai(), "Missions");
+  lmbda_add(settings_panel.id_cai(), "Settings");
   lmbda_add(ui_check.id_cai(), "UI check");
   lmbda_add(report.id_cai(), "Load report");
   lmbda_add(fake_sim_panel.id_cai(), "Fake sim (plane and camera)");
@@ -224,6 +230,7 @@ int main(int argc, char** argv)
     mx::ui::ui_host_panel_cai(outline, settings.window_cai(outline.id_cai()), settings.text_size);
     lmbda_host(inspector);
     lmbda_host(object_browser_panel);
+    lmbda_host(settings_panel);
     lmbda_host(ui_check);
     lmbda_host(report);
     lmbda_host(fake_sim_panel);

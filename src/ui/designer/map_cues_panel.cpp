@@ -81,8 +81,9 @@ void map_cues_panel_cai::ui_draw_cai()
     for (const auto& g : s.points)
       pts.push_back(lmbda_xy(g.lat, g.lon));
     const ImDrawFlags flags = s.closed ? ImDrawFlags_Closed : ImDrawFlags_None;
-    draw->AddPolyline(pts.data(), static_cast<int>(pts.size()), edge, flags, mx::map::k_cue_edge_width);
-    draw->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, flags, mx::map::k_cue_line_width);
+    const float px = m_source.line_px_cai();
+    draw->AddPolyline(pts.data(), static_cast<int>(pts.size()), edge, flags, px + 2.0f * mx::map::k_cue_edge_extra);
+    draw->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, flags, px);
   }
   for (const auto& s : shapes)
   {

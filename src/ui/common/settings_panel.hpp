@@ -1,0 +1,68 @@
+#pragma once
+// =====================================================================================
+// ui/common/settings_panel.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The one "Settings" window (FIXES M3), opened from the Missions window's Settings
+//   button and from the Designer's ⚙ button. Free feature; works in VR (no hover-only
+//   information, big controls).
+//
+// Tabs:
+//   General   units, text size, show the windows at X-Plane start, missions folder, log
+//   Map cues  the on/off switches and what X-Plane's map shows: a Designer column
+//             (Designer feature) and a Pilot column (Pro "map_cues" feature); line width
+//   Sound     player, COM1, volume (next mission)
+//   Designer  new-leg helpers (Designer feature)
+//
+// Callbacks (set by the host):
+//   on_sound_changed            - a sound setting changed (the plugin makes a new player)
+//   on_missions_folder_changed  - the missions folder changed (the Missions list reloads)
+// Settings are saved by the host (plugin: at disable; the toggle command saves at once).
+// =====================================================================================
+
+#include <filesystem>
+#include <functional>
+#include <string>
+
+#include "core/settings/settings.hpp"
+#include "ui/common/panel.hpp"
+
+namespace mx::ui
+{
+
+// settings_panel_cai
+// Role: see the file comment.
+class settings_panel_cai : public panel_cai
+{
+public:
+  settings_panel_cai(mx::settings::settings_data& settings, std::filesystem::path default_missions_folder)
+    : m_settings(settings), m_default_folder(std::move(default_missions_folder))
+  {
+  }
+
+  static constexpr const char* k_id = "settings";
+
+  const char* id_cai() const override { return k_id; }
+  std::string title_cai() const override { return "Mission-X Settings"; }
+  ImVec2      default_size_cai() const override { return ImVec2(560.0f, 560.0f); }
+  ImVec2      min_size_cai() const override { return ImVec2(420.0f, 360.0f); }
+
+  void ui_draw_cai() override;
+
+  std::function<void()> on_sound_changed;
+  std::function<void()> on_missions_folder_changed;
+
+private:
+  void ui_general_cai();
+  void ui_map_cues_cai();
+  void ui_sound_cai();
+  void ui_designer_cai();
+
+  mx::settings::settings_data& m_settings;
+  std::filesystem::path        m_default_folder;
+  std::string                  m_folder_edit;
+  bool                         m_folder_loaded{ false };
+};
+
+} // namespace mx::ui

@@ -100,6 +100,7 @@ void xp_map_layer_cai::draw_cai(void* /*layer*/, const float* /*bounds*/, float 
   // step 1: plain lines with alpha, no textures; the IFR maps are dark (FIXES M2)
   XPLMSetGraphicsState(0, 0, 0, 0, 1, 0, 0);
   const bool dark_map = style != xplm_MapStyle_VFR_Sectional;
+  const float line_px  = self->m_source.line_px_cai();   // a setting, default 2 (FIXES M3)
 
   // step 2: each shape: the edge first, then the colour on top
   for (const auto& s : self->m_source.shapes_cai())
@@ -139,7 +140,7 @@ void xp_map_layer_cai::draw_cai(void* /*layer*/, const float* /*bounds*/, float 
     {
       const auto& c = pass == 0 ? edge : color;
       glColor4f(c[0], c[1], c[2], c[3]);
-      glLineWidth(pass == 0 ? mx::map::k_cue_edge_width : mx::map::k_cue_line_width);
+      glLineWidth(pass == 0 ? line_px + 2.0f * mx::map::k_cue_edge_extra : line_px);
       glBegin(s.closed ? GL_LINE_LOOP : GL_LINE_STRIP);
       for (std::size_t k = 0; k + 1 < xy.size(); k += 2)
         glVertex2f(xy[k], xy[k + 1]);

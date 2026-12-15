@@ -57,6 +57,7 @@
 #include "plugin/xp_map_layer.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
+#include "ui/common/settings_panel.hpp"
 #include "ui/user/user_panel.hpp"
 #include "core/engine/flight_session.hpp"
 #include "core/util/main_queue.hpp"
@@ -156,7 +157,16 @@ public:
     // the pilot's window
     m_user_panel  = std::make_unique<mx::ui::user_panel_cai>(m_settings, *m_flight, *m_sim, m_schema, m_sim.get(),
                                                              mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys)));
-    m_user_panel->on_sound_changed = [this] { m_sound_changed = true; };
+    // the shared Settings window (FIXES M3): from the Missions window and the Designer's ⚙
+    m_settings_panel  = std::make_unique<mx::ui::settings_panel_cai>(m_settings, mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys)));
+    m_settings_window = std::make_unique<mx::ui::xp_window_cai>(*m_settings_panel, m_settings);
+    m_settings_window->hide_cai();
+    m_settings_panel->on_sound_changed           = [this] { m_sound_changed = true; };
+    m_settings_panel->on_missions_folder_changed = [this] {
+      if (m_user_panel)
+        m_user_panel->reload_missions_cai();
+    };
+    m_user_panel->on_open_settings = [this] { m_settings_window->show_cai(); };
     m_user_panel->set_checkpoints_cai(m_plugin_dir / "saves", m_dataref_registry.get());
     m_user_window = std::make_unique<mx::ui::xp_window_cai>(*m_user_panel, m_settings);
     if (m_settings.show_windows_on_start && m_settings.window_cai("user").open)   // opt-in (default: hidden)
@@ -191,6 +201,7 @@ public:
     lmbda_add(mx::ui::designer_session_cai::k_inspector_id, "Inspector", m_inspector_window.get());
     lmbda_add(mx::ui::designer_session_cai::k_object_browser_id, "3D object browser", m_object_browser_window.get());
     lmbda_add("user", "Missions", m_user_window.get());
+    lmbda_add(mx::ui::settings_panel_cai::k_id, "Settings", m_settings_window.get());
     lmbda_add("ui_check", "UI check", m_ui_check_window.get());
     m_designer->set_windows_cai(&m_windows);
     // at X-Plane start the windows stay hidden unless the setting says to reopen them
@@ -251,6 +262,8 @@ public:
     m_windows.clear_cai();   // its functions point at the windows below
     m_flight_window.reset();
     m_flight_panel.reset();
+    m_settings_window.reset();
+    m_settings_panel.reset();
     m_user_window.reset();
     m_user_panel.reset();
     m_object_browser_window.reset();
@@ -494,6 +507,8 @@ private:
   std::unique_ptr<mx::map::map_cue_source_cai> m_map_cues;
   std::unique_ptr<mx::plugin::xp_map_layer_cai> m_map_layer;
   std::unique_ptr<mx::ui::user_panel_cai>     m_user_panel;
+  std::unique_ptr<mx::ui::settings_panel_cai> m_settings_panel;
+  std::unique_ptr<mx::ui::xp_window_cai>      m_settings_window;
   std::unique_ptr<mx::ui::xp_window_cai>      m_user_window;
   bool                                        m_sound_changed{ false };
   std::unique_ptr<mx::ui::designer_session_cai> m_designer;

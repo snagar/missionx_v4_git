@@ -86,6 +86,12 @@ public:
     cue_options options;
     options.mode         = m_designer_context ? cue_mode::designer : cue_mode::pilot;
     options.selected_leg = in.selected_leg;
+    options.show         = m_designer_context ? m_settings.map_cue_designer : m_settings.map_cue_pilot;
+    if (in.sim != nullptr && in.sim->is_ready_cai())
+    {
+      const auto p  = in.sim->plane_cai();
+      options.plane = geo_point{ p.lat, p.lon };
+    }
     if (in.flight != nullptr)
     {
       m_preview.reset();
@@ -107,6 +113,13 @@ public:
   }
 
   const std::vector<cue_shape>& shapes_cai() const { return m_shapes; }
+
+  // The line width of the current context (pixels / map UI units, FIXES M3).
+  float line_px_cai() const
+  {
+    const auto& show = m_designer_context ? m_settings.map_cue_designer : m_settings.map_cue_pilot;
+    return static_cast<float>(show.line_px);
+  }
   bool                          designer_context_cai() const { return m_designer_context; }
 
   // Flips the current context's setting. Returns { on, "Designer" or "flight" }.

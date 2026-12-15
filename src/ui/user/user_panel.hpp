@@ -13,7 +13,7 @@
 //               [Move the plane to the start] [Start the mission]
 //   flying    - the leg now, [Stop]; tasks and messages are in the Mission window
 //   end       - success / fail, the end screen text, the score, [Back to the missions]
-//   settings  - units, larger text, sound, missions folder, log
+//   (Settings: the shared Settings window, ui/common/settings_panel; FIXES M3)
 //
 // Functions:
 //   ui_draw_cai()   - the page.
@@ -51,7 +51,10 @@ public:
 
   void ui_draw_cai() override;
 
-  std::function<void()> on_sound_changed;
+  std::function<void()> on_open_settings;   // the Settings button (the host opens the Settings window)
+
+  // The missions folder changed: list it again next frame.
+  void reload_missions_cai() { m_listed = false; }
 
   // Where checkpoints are, and the datarefs to restore (registry may be nullptr).
   void set_checkpoints_cai(std::filesystem::path saves_folder, mx::sim::dataref_registry_cai* datarefs)
@@ -61,13 +64,12 @@ public:
   }
 
 private:
-  enum class page { missions, briefing, flying, end, settings };
+  enum class page { missions, briefing, flying, end };
 
   void ui_missions_cai();
   void ui_briefing_cai();
   void ui_flying_cai();
   void ui_end_cai();
-  void ui_settings_cai();
 
   std::filesystem::path missions_folder_cai() const;
   void                  refresh_cai();
@@ -82,13 +84,11 @@ private:
   std::filesystem::path                     m_default_folder;
 
   page                                      m_page{ page::missions };
-  page                                      m_before_settings{ page::missions };
   bool                                      m_listed{ false };
   std::vector<mx::designer::mission_entry>  m_list;
   std::filesystem::path                     m_file;
   std::optional<mx::mission::io::load_result> m_loaded;
   std::string                               m_note;          // the result of "Move the plane"
-  std::string                               m_folder_edit;
   std::filesystem::path                     m_saves_folder;
   mx::sim::dataref_registry_cai*            m_datarefs{ nullptr };
   std::vector<mx::engine::checkpoint_entry> m_saves;

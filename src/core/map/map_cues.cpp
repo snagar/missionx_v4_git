@@ -61,12 +61,25 @@ struct builder
       add_cai(kind, { *p }, false, dim, false, std::move(label));
   }
 
+  // The center of an area: a circle's center (the leg target without one), a polygon's average.
+  std::optional<geo_point> area_center_cai(const mm::area& a, const std::string& leg_id) const
+  {
+    if (const auto* c = std::get_if<mm::area_circle>(&a.shape))
+      return c->center ? runner.resolve_cai(*c->center, leg_id) : runner.leg_target_cai(leg_id);
+    std::vector<geo_point> pts;
+    for (const auto& p : std::get<mm::area_polygon>(a.shape).points)
+      pts.push_back({ p.lat, p.lon });
+    if (pts.empty())
+      return std::nullopt;
+    return me::polygon_center_cai(pts);
+  }
+
   // An area: its circle or polygon. A circle without a center is around the leg's target.
   void add_area_cai(cue_kind kind, const mm::area& a, const std::string& leg_id, bool dim, bool done, const std::string& label)
   {
     if (const auto* c = std::get_if<mm::area_circle>(&a.shape))
     {
-      const auto   center   = c->center ? runner.resolve_cai(*c->center, leg_id) : runner.leg_target_cai(leg_id);
+      const auto   center   = area_center_cai(a, leg_id);
       const double radius_m = c->radius_m ? *c->radius_m : c->radius_nm.value_or(0.0) * me::k_m_per_nm;
       if (center && radius_m > 0.0)
         add_cai(kind, circle_points_cai(*center, radius_m), true, dim, done, label);
@@ -80,47 +93,85 @@ struct builder
       add_cai(kind, std::move(pts), true, dim, done, label);
   }
 
-  // One leg: target, task areas, land / hover rings, markers (and instances: Designer).
+  // A task's position (for its line from the plane).
+  std::optional<geo_point> task_position_cai(const mm::task& t, const std::string& leg_id) const
+  {
+    if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
+      return area_center_cai(loc->where, leg_id);
+    if (const auto* lh = std::get_if<mm::task_land_hover>(&t.kind))
+      return runner.resolve_cai(lh->at, leg_id);
+    return std::nullopt;
+  }
+
+  // True when the task can be done now: a running leg says so; a leg not started yet:
+  // the task depends on nothing.
+  static bool task_open_cai(const mm::task& t, const me::leg_status* ls)
+  {
+    if (ls != nullptr && ls->state == me::leg_state::active)
+    {
+      for (const auto& ts : ls->tasks)
+        if (ts.id == t.id)
+          return ts.state == me::task_state::active || ts.state == me::task_state::holding;
+      return false;
+    }
+    if (ls != nullptr && ls->state != me::leg_state::waiting)
+      return false;   // the leg is over
+    return t.depends_on.empty();
+  }
+
+  // One leg: tasks, task lines, target, markers, instances (each as "show" allows).
   void add_leg_cai(const mm::leg& l, bool dim)
   {
-    const auto* ls = status_of_cai(runner, l.id);
+    const auto& show = options.show;
+    const auto* ls   = status_of_cai(runner, l.id);
 
     // step 1: the tasks
     for (const auto& t : l.tasks)
     {
-      const bool done = task_done_cai(ls, t.id);
+      const bool done      = task_done_cai(ls, t.id);
+      const bool mandatory = t.mandatory.value_or(mm::k_default_task_mandatory);
       if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
-        add_area_cai(cue_kind::task_area, loc->where, l.id, dim, done, t.id);
-      else if (const auto* lh = std::get_if<mm::task_land_hover>(&t.kind))
       {
-        const auto at = runner.resolve_cai(lh->at, l.id);
-        if (!at)
-          continue;
-        const double hover_m = lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : mm::k_default_hover_radius_m;
-        const double land_m  = lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m;
-        add_cai(cue_kind::land_ring, circle_points_cai(*at, land_m), true, dim, done, t.id);
-        add_cai(cue_kind::hover_ring, circle_points_cai(*at, hover_m), true, dim, done, "");
+        if (mandatory ? show.mandatory_tasks : show.optional_tasks)
+          add_area_cai(cue_kind::task_area, loc->where, l.id, dim, done, t.id);
       }
+      else if (const auto* lh = std::get_if<mm::task_land_hover>(&t.kind); lh != nullptr && show.rings)
+      {
+        if (const auto at = runner.resolve_cai(lh->at, l.id))
+        {
+          const double hover_m = lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : mm::k_default_hover_radius_m;
+          const double land_m  = lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m;
+          add_cai(cue_kind::land_ring, circle_points_cai(*at, land_m), true, dim, done, t.id);
+          add_cai(cue_kind::hover_ring, circle_points_cai(*at, hover_m), true, dim, done, "");
+        }
+      }
+
+      // a line from the plane to each task that can be done now (bright legs only)
+      if (show.task_lines && options.plane && !dim && !done && task_open_cai(t, ls))
+        if (const auto at = task_position_cai(t, l.id))
+          add_cai(cue_kind::task_line, { *options.plane, *at }, false, false, false, "");
     }
 
     // step 2: the target (on top of its task)
-    add_point_cai(cue_kind::target, runner.leg_target_cai(l.id), dim, l.title.value_or(l.id));
+    if (show.targets)
+      add_point_cai(cue_kind::target, runner.leg_target_cai(l.id), dim, l.title.value_or(l.id));
 
     // step 3: markers
-    for (const auto& m : l.markers)
-    {
-      if (const auto* single = std::get_if<mm::marker_single>(&m.kind))
-        add_point_cai(cue_kind::marker, runner.resolve_cai(single->at, l.id), dim, "");
-      else if (const auto* ring = std::get_if<mm::marker_ring>(&m.kind))
+    if (show.markers)
+      for (const auto& m : l.markers)
       {
-        const auto center = ring->center ? runner.resolve_cai(*ring->center, l.id) : runner.leg_target_cai(l.id);
-        if (center && ring->radius_m > 0.0)
-          add_cai(cue_kind::marker, circle_points_cai(*center, ring->radius_m), true, dim, false, "");
+        if (const auto* single = std::get_if<mm::marker_single>(&m.kind))
+          add_point_cai(cue_kind::marker, runner.resolve_cai(single->at, l.id), dim, "");
+        else if (const auto* ring = std::get_if<mm::marker_ring>(&m.kind))
+        {
+          const auto center = ring->center ? runner.resolve_cai(*ring->center, l.id) : runner.leg_target_cai(l.id);
+          if (center && ring->radius_m > 0.0)
+            add_cai(cue_kind::marker, circle_points_cai(*center, ring->radius_m), true, dim, false, "");
+        }
       }
-    }
 
-    // step 4: instances (Designer only)
-    if (options.mode == cue_mode::designer)
+    // step 4: the leg's instances
+    if (show.instances)
       for (const auto& in : l.instances)
         add_point_cai(cue_kind::instance, runner.resolve_cai(in.at, l.id), dim, in.id);
   }
@@ -141,25 +192,31 @@ std::vector<cue_shape> build_cues_cai(const me::mission_runner_cai& runner, cons
 {
   builder     b{ runner, options, {} };
   const auto& m        = runner.mission_cai();
+  const auto& show     = options.show;
   const bool  designer = options.mode == cue_mode::designer;
+  const bool  has_start = m.start.lat != 0.0 || m.start.lon != 0.0;
 
-  // step 1: the route: the start, then each leg's target in order (the pilot: visible legs)
-  std::vector<geo_point> route;
-  if (m.start.lat != 0.0 || m.start.lon != 0.0)
-    route.push_back({ m.start.lat, m.start.lon });
-  for (const auto& l : m.flight_plan.legs)
+  // step 1: the route (opt-in): the start, then each leg's target in order (the pilot:
+  // the legs it can see)
+  if (show.route)
   {
-    const auto* ls = status_of_cai(runner, l.id);
-    if (!designer && ls != nullptr && !ls->revealed)
-      continue;
-    if (const auto t = runner.leg_target_cai(l.id))
-      route.push_back(*t);
+    std::vector<geo_point> route;
+    if (has_start)
+      route.push_back({ m.start.lat, m.start.lon });
+    for (const auto& l : m.flight_plan.legs)
+    {
+      const auto* ls = status_of_cai(runner, l.id);
+      if (!designer && ls != nullptr && !ls->revealed)
+        continue;
+      if (const auto t = runner.leg_target_cai(l.id))
+        route.push_back(*t);
+    }
+    if (route.size() >= 2)
+      b.add_cai(cue_kind::route, route, false, false, false, "");
   }
-  if (route.size() >= 2)
-    b.add_cai(cue_kind::route, route, false, false, false, "");
 
-  // step 2: the start (Designer)
-  if (designer && !route.empty() && (m.start.lat != 0.0 || m.start.lon != 0.0))
+  // step 2: the start (Designer, with the targets)
+  if (designer && show.targets && has_start)
     b.add_point_cai(cue_kind::start, geo_point{ m.start.lat, m.start.lon }, false, m.start.icao.value_or("start"));
 
   // step 3: the legs
@@ -175,18 +232,17 @@ std::vector<cue_shape> build_cues_cai(const me::mission_runner_cai& runner, cons
         b.add_leg_cai(l, false);
   }
 
-  // step 4: triggers and mission instances (Designer only)
-  if (designer)
-  {
+  // step 4: triggers (Designer only) and mission instances
+  if (designer && show.triggers)
     for (const auto& t : m.triggers)
     {
       const auto& legs = t.active_in_legs;
       const bool  dim  = !options.selected_leg.empty() && !legs.empty() && std::find(legs.begin(), legs.end(), options.selected_leg) == legs.end();
       b.add_area_cai(cue_kind::trigger_area, t.when.where, options.selected_leg, dim, false, t.id);
     }
+  if (show.instances)
     for (const auto& in : m.instances)
       b.add_point_cai(cue_kind::instance, runner.resolve_cai(in.at, options.selected_leg), false, in.id);
-  }
   return std::move(b.out);
 }
 
@@ -207,6 +263,7 @@ std::array<float, 4> cue_color_cai(const cue_shape& shape, bool dark_map)
     case cue_kind::marker:       c = { 0.90f, 0.10f, 0.90f, 1.0f }; break;   // magenta
     case cue_kind::trigger_area: c = { 1.00f, 0.55f, 0.00f, 1.0f }; break;   // orange
     case cue_kind::instance:     c = black_or_white; break;
+    case cue_kind::task_line:    c = { 0.00f, 0.45f, 1.00f, 0.9f }; break;   // blue, like the task areas
   }
   if (shape.done)
     c = green;
