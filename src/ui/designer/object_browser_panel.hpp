@@ -8,7 +8,9 @@
 //   a tree; pick a .obj and put it in the mission.
 //
 // Layout:
-//   top     search, "show packs without objects", Refresh
+//   top     search (all packs; applied 0.3 s after the last key; ✕ clears), expand all,
+//           collapse all, "empty packs", Refresh; while the search loads packs not loaded
+//           yet: "searching packs: N of M" + Stop
 //   tree    one row per pack: name, "(disabled)", "(no library: physical files)", count.
 //           Opening a pack loads it (see core/objects/object_browser.hpp); a library shows
 //           its virtual names as folders, a pack without one its .obj files. While a pack
@@ -51,7 +53,7 @@ public:
   void set_preview_cai(object_preview_cai* preview) { m_preview = preview; }
 
 private:
-  void ui_tree_cai(std::size_t pack, const mx::objects::tree_node& node);
+  void ui_tree_cai(std::size_t pack, const mx::objects::tree_node& node, int fold);
   void ui_object_row_cai(std::size_t pack, const std::string& label, const std::string& full);
   void ui_bottom_cai();
 
@@ -61,7 +63,8 @@ private:
 
   designer_session_cai&            m_session;
   mx::objects::object_browser_cai& m_browser;
-  std::string                      m_filter;
+  std::string                      m_filter;                    // as typed
+  double                           m_filter_typed_at{ -1.0e9 };  // ImGui time of the last key
   std::string                      m_root_edit;
   bool                             m_show_empty{ false };
   bool                             m_has_choice{ false };

@@ -182,10 +182,14 @@ void file_sink_close_cai(void*)
     }
 }
 
-// loguru: the name shown for the Debug level ("DBG"); nullptr = loguru's default.
+// loguru: the name shown for the Debug / Trace levels ("DBG" / "TRC"); nullptr = loguru's default.
 const char* verbosity_name_cai(loguru::Verbosity verbosity)
 {
-    return verbosity == static_cast<loguru::Verbosity>(level::debug) ? "DBG" : nullptr;
+    if (verbosity == static_cast<loguru::Verbosity>(level::debug))
+        return "DBG";
+    if (verbosity == static_cast<loguru::Verbosity>(level::trace))
+        return "TRC";
+    return nullptr;
 }
 
 // loguru sink: copies a message to X-Plane's Log.txt when mirroring is on.
@@ -297,6 +301,72 @@ level default_level_cai()
 }
 // True when messages of `level` are written.
 bool is_enabled_cai(level lvl) { return static_cast<int>(lvl) <= g_level.load(); }
+
+// --- trace categories ------------------------------------------------------------------
+namespace
+{
+std::atomic<unsigned> g_trace_mask{ k_trace_all };
+} // namespace
+
+void     set_trace_categories_cai(unsigned mask) { g_trace_mask.store(mask & k_trace_all); }
+unsigned trace_categories_cai() { return g_trace_mask.load(); }
+
+bool trace_on_cai(trace_cat cat)
+{
+    return g_level.load(std::memory_order_relaxed) >= static_cast<int>(level::trace)
+           && (g_trace_mask.load(std::memory_order_relaxed) & static_cast<unsigned>(cat)) != 0;
+}
+
+const char* trace_cat_name_cai(trace_cat cat)
+{
+    switch (cat)
+    {
+        case trace_cat::objects:       return "3D objects";
+        case trace_cat::mission_files: return "Mission files";
+        case trace_cat::engine:        return "Flight engine";
+        case trace_cat::sound:         return "Sound";
+        case trace_cat::map_cues:      return "Map cues";
+        case trace_cat::network:       return "Networking";
+        case trace_cat::ui:            return "UI and windows";
+    }
+    return "?";
+}
+
+const char* trace_cat_key_cai(trace_cat cat)
+{
+    switch (cat)
+    {
+        case trace_cat::objects:       return "objects";
+        case trace_cat::mission_files: return "mission_files";
+        case trace_cat::engine:        return "engine";
+        case trace_cat::sound:         return "sound";
+        case trace_cat::map_cues:      return "map_cues";
+        case trace_cat::network:       return "network";
+        case trace_cat::ui:            return "ui";
+    }
+    return "?";
+}
+
+const char* level_key_cai(level lvl)
+{
+    switch (lvl)
+    {
+        case level::error:   return "error";
+        case level::warning: return "warning";
+        case level::info:    return "info";
+        case level::debug:   return "debug";
+        case level::trace:   return "trace";
+    }
+    return "info";
+}
+
+level level_from_key_cai(const std::string& key)
+{
+    for (const level l : { level::error, level::warning, level::info, level::debug, level::trace })
+        if (key == level_key_cai(l))
+            return l;
+    return level::info;
+}
 
 // The log file in use.
 fs::path log_file_path_cai()

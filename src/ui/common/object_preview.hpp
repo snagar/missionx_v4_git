@@ -62,13 +62,15 @@ private:
 
   // what is asked for now
   std::string                m_file;
-  std::filesystem::path      m_real;
+  std::filesystem::path      m_real;         // the file to draw (given, or found by resolve_main)
+  std::filesystem::path      m_real_given;   // what the caller gave: the "new object?" test
   std::filesystem::path      m_mission_dir;
   mx::objects::preview_view  m_view;
   int                        m_width{ 0 };
   int                        m_height{ 0 };
   std::uint64_t              m_waiting{ 0 };   // the generation not back yet (0 = none)
   std::uint64_t              m_floor{ 0 };     // results before this are for another object
+  double                     m_sent_at{ 0.0 }; // ImGui time of the last request (the "loading" seconds)
 
   // what is shown
   bool                        m_has_picture{ false };

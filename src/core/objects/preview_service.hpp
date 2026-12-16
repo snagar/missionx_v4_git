@@ -18,6 +18,10 @@
 //   2. the worker resolver (the test app: library.txt files), for a virtual path;
 //   3. <mission folder>/obj/<file>, then <mission folder>/<file>, then <file> itself.
 //
+// Trace (Settings > General > Log level "trace", category "3D objects"): one line per
+// step: the request, the file found, the read time, the triangles, the draw time, and
+// each answer dropped as out of date.
+//
 // Functions:
 //   client_cai()      - a new client id.
 //   request_cai()     - draw "file" with "view" at width x height (pick_px: a double-click:
@@ -47,6 +51,8 @@ namespace mx::objects
 inline constexpr std::size_t k_preview_cache_size = 8;
 // A double-click zooms in this much on the point clicked.
 inline constexpr double k_preview_pick_zoom = 2.0;
+// The pane says the worker did not answer after this many seconds.
+inline constexpr double k_preview_timeout_sec = 10.0;
 
 struct preview_request
 {
@@ -87,6 +93,9 @@ public:
   preview_service_cai& operator=(const preview_service_cai&) = delete;
 
   int                           client_cai();
+  // What the worker is doing for the client now ("" = nothing): "finding the file",
+  // "reading balloon.obj", "drawing". For the pane's "loading: ..." line.
+  std::string                   stage_cai(int client);
   std::uint64_t                 request_cai(int client, preview_request request);
   std::optional<preview_result> take_result_cai(int client);
 
@@ -99,6 +108,7 @@ private:
   };
 
   void                                  loop_cai();
+  void                                  set_stage_cai(int client, std::string stage);
   preview_result                        work_cai(const job& j);
   std::filesystem::path                 find_file_cai(const preview_request& r) const;
   std::shared_ptr<const obj8_result>    load_cai(const std::filesystem::path& file);
@@ -112,6 +122,7 @@ private:
   std::map<int, job>                            m_pending;   // per client: the latest request
   std::map<int, std::uint64_t>                  m_latest;    // per client: the latest generation
   std::map<int, preview_result>                 m_results;   // per client: the newest picture
+  std::map<int, std::string>                    m_stage;     // per client: what the worker does now
   // the cache (worker thread only): file -> mesh, most recent first
   std::list<std::pair<std::string, std::shared_ptr<const obj8_result>>> m_cache;
   std::thread                                   m_thread;    // last: starts after the members above

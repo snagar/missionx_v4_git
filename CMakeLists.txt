@@ -253,6 +253,8 @@ add_library(mx_core STATIC
     src/core/mission/io/checks.cpp
     src/core/mission/io/checks.hpp
     src/core/util/utf8_path.hpp
+    src/core/util/number_parse.cpp
+    src/core/util/number_parse.hpp
     src/core/sim/sim_interface.hpp
     src/core/sim/fake/fake_sim.hpp
     src/core/sim/fake/fake_datarefs.hpp

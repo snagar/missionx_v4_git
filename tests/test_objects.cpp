@@ -148,13 +148,18 @@ TEST_CASE("objects: physical_path_for_mission_cai is relative to the mission fol
   CHECK(fs::path(full).is_absolute());   // not saved yet: the full path (the checks warn)
 }
 
-TEST_CASE("objects: object_browser_cai loads a library pack at once")
+TEST_CASE("objects: object_browser_cai loads a library pack on the worker")
 {
   const auto         root = fake_root_cai("mx_test_xp_browser");
   object_browser_cai browser(root / "cache" / "objects.json");
   browser.set_root_cai(root);
   REQUIRE(browser.size_cai() == 4);
-  browser.request_cai(1);   // Pack One: library
+  browser.request_cai(1);   // Pack One: library, read on a worker thread (build 25)
+  for (int i = 0; i < 200 && browser.pack_cai(1).load != pack_load::loaded; ++i)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    browser.update_cai();
+  }
   CHECK(browser.pack_cai(1).load == pack_load::loaded);
   CHECK(browser.pack_cai(1).paths.at(0) == "my/tent.obj");
   CHECK(browser.file_of_cai(1, "my/tent.obj") == root / "Custom Scenery" / "Pack One" / "tent.obj");
@@ -167,5 +172,52 @@ TEST_CASE("objects: object_browser_cai loads a library pack at once")
   }
   CHECK(browser.pack_cai(2).paths.size() == 2);
   CHECK(fs::exists(root / "cache" / "objects.json"));
+  fs::remove_all(root);
+}
+
+TEST_CASE("objects: build_tree_cai makes no empty folder for '//' or a leading '/'")
+{
+  const auto tree = build_tree_cai({ "/lib//a/box.obj" });
+  CHECK(tree.folders.count("") == 0);
+  REQUIRE(tree.folders.count("lib") == 1);
+  CHECK(tree.folders.at("lib").folders.at("a").objects.size() == 1);
+}
+
+TEST_CASE("objects: search words and matching")
+{
+  const auto words = search_words_cai("  Police\tCAR ");
+  REQUIRE(words.size() == 2);
+  CHECK(words[0] == "police");
+  CHECK(words[1] == "car");
+  CHECK(path_matches_cai("lib/cars/police_car.obj", words));
+  CHECK_FALSE(path_matches_cai("lib/cars/taxi.obj", words));
+  CHECK(path_matches_cai("anything", {}));
+}
+
+TEST_CASE("objects: the search reaches packs not opened, on the worker, and filters the tree")
+{
+  const auto         root = fake_root_cai("mx_test_xp_search");
+  object_browser_cai browser(root / "cache" / "objects.json");
+  browser.set_root_cai(root);
+  browser.set_filter_cai("TENT");
+  CHECK(browser.total_matches_cai() == 0);   // nothing loaded yet
+  browser.search_all_cai();
+  for (int i = 0; i < 300 && browser.searching_cai(); ++i)
+  {
+    browser.update_cai();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  browser.update_cai();
+  CHECK_FALSE(browser.searching_cai());
+  CHECK(browser.search_done_cai() == browser.search_total_cai());
+  CHECK(browser.total_matches_cai() == 1);
+  CHECK(browser.pack_cai(1).matches == 1);   // Pack One: my/tent.obj
+  CHECK(browser.pack_cai(1).filtered.folders.at("my").objects.size() == 1);
+  CHECK(browser.pack_cai(2).matches == 0);   // Pack Two: hut, tower
+
+  browser.set_filter_cai("");                // cleared: no filtered trees
+  CHECK_FALSE(browser.filter_active_cai());
+  CHECK(browser.pack_cai(1).matches == 0);
+  CHECK(browser.pack_cai(1).paths.size() == 1);   // still loaded
   fs::remove_all(root);
 }

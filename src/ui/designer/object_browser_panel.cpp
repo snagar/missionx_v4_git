@@ -29,13 +29,8 @@ namespace
 namespace mm = mx::mission;
 using mx::designer::item_kind;
 
-constexpr std::size_t k_max_search_results = 300;
-
-std::string lower_cai(std::string s)
-{
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  return s;
-}
+// The search is applied this long after the last key (no work on every key press).
+constexpr double k_browser_search_delay_sec = 0.3;
 
 } // namespace
 
@@ -55,56 +50,77 @@ void object_browser_panel_cai::ui_draw_cai()
     return;
   }
 
-  // step 1: search, empty packs, refresh
+  // step 1: search (all packs, applied k_browser_search_delay_sec after the last key),
+  // clear, expand / collapse all, empty packs, refresh
   ImGui::PushStyleColor(ImGuiCol_TextDisabled, theme::k_hint_text);
-  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
-  ImGui::InputTextWithHint("##search", ICON_FA_SEARCH "  Search opened packs", &m_filter);
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+  if (ImGui::InputTextWithHint("##search", ICON_FA_SEARCH "  Search all packs", &m_filter))
+    m_filter_typed_at = ImGui::GetTime();
   ImGui::PopStyleColor();
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##clear", ICON_FA_TIMES, theme::k_button, false, !m_filter.empty()))
+  {
+    m_filter.clear();
+    m_filter_typed_at = -1.0e9;   // at once
+  }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Clear the search");
+  if (m_filter != m_browser.filter_cai() && ImGui::GetTime() - m_filter_typed_at >= k_browser_search_delay_sec)
+  {
+    m_browser.set_filter_cai(m_filter);
+    if (m_browser.filter_active_cai())
+      m_browser.search_all_cai();   // the packs not loaded yet, in the background
+    else
+      m_browser.stop_search_cai();
+  }
+  const bool searching = m_browser.filter_active_cai();
+  ImGui::SameLine();
+  int fold = 0;   // this frame: 1 = open every loaded pack and folder, -1 = close them all
+  if (ui_icon_button_cai("##expand", ICON_FA_EXPAND_ALT, theme::k_button, false, !searching))
+    fold = 1;
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai("Expand all (the packs already loaded)");
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##collapse", ICON_FA_COMPRESS_ALT, theme::k_button, false, !searching))
+    fold = -1;
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai("Collapse all");
   ImGui::SameLine();
   ImGui::Checkbox("empty packs", &m_show_empty);
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Also show packs that have no 3D objects (meshes, photos)");
   ImGui::SameLine();
   if (ui_icon_button_cai("##refresh", ICON_FA_SYNC_ALT))
+  {
     m_browser.set_root_cai(m_browser.root_cai());
+    if (searching)
+      m_browser.search_all_cai();
+  }
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Read the scenery packs again (after you installed new scenery)");
 
-  // step 2: the packs
+  // the search's progress over the packs not loaded yet
+  if (searching && m_browser.searching_cai())
+  {
+    ImGui::TextColored(theme::k_text_dim, ICON_FA_SPINNER "  searching packs: %d of %d", m_browser.search_done_cai(), m_browser.search_total_cai());
+    ImGui::SameLine();
+    if (ui_button_cai("Stop"))
+      m_browser.stop_search_cai();
+  }
+
+  // step 2: the packs: the whole tree, or (searching) only what matches, opened
   const float bottom_h  = ImGui::GetFrameHeightWithSpacing() * 2.6f;
   const bool  previewed = m_preview != nullptr && m_has_choice;
   const float preview_h = previewed ? std::max(ImGui::GetContentRegionAvail().y / 3.0f, 8.0f * ImGui::GetFrameHeight()) : 0.0f;
   ImGui::BeginChild("##packs", ImVec2(0, -(bottom_h + preview_h)), ImGuiChildFlags_Borders);
-  const std::string filter = lower_cai(m_filter);
-  std::size_t       shown  = 0;
+  ImGui::PushID(searching ? "search" : "tree");   // the search's open states do not touch the tree's
   for (std::size_t i = 0; i < m_browser.size_cai(); ++i)
   {
     const auto& p = m_browser.pack_cai(i);
-    if (p.load == mx::objects::pack_load::loaded && p.paths.empty() && !m_show_empty)
+    if (searching && p.matches == 0)
       continue;
-
-    // with a search text: the matches of loaded packs, flat
-    if (!filter.empty())
-    {
-      if (p.load != mx::objects::pack_load::loaded)
-        continue;
-      bool header = false;
-      for (const auto& path : p.paths)
-      {
-        if (shown >= k_max_search_results || lower_cai(path).find(filter) == std::string::npos)
-          continue;
-        if (!header)
-        {
-          ImGui::TextColored(theme::k_text_dim, "%s", p.pack.name.c_str());
-          header = true;
-        }
-        ImGui::PushID(static_cast<int>(i));
-        ui_object_row_cai(i, path, path);
-        ImGui::PopID();
-        ++shown;
-      }
+    if (!searching && p.load == mx::objects::pack_load::loaded && p.paths.empty() && !m_show_empty)
       continue;
-    }
 
     // the pack row
     std::string label = p.pack.name;
@@ -112,9 +128,15 @@ void object_browser_panel_cai::ui_draw_cai()
       label += "  (disabled)";
     if (!p.pack.has_library)
       label += "  (no library: physical files)";
-    if (p.load == mx::objects::pack_load::loaded)
+    if (searching)
+      label += fmt::format("  ({})", p.matches);
+    else if (p.load == mx::objects::pack_load::loaded)
       label += fmt::format("  [{}]", p.paths.size());
     ImGui::PushID(static_cast<int>(i));
+    if (searching)
+      ImGui::SetNextItemOpen(true, ImGuiCond_Appearing);
+    else if (fold == -1 || (fold == 1 && p.load == mx::objects::pack_load::loaded))
+      ImGui::SetNextItemOpen(fold == 1, ImGuiCond_Always);
     if (p.pack.disabled)
       ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_dim);
     const bool open = ImGui::TreeNodeEx(fmt::format("{}###pack", label).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
@@ -122,29 +144,35 @@ void object_browser_panel_cai::ui_draw_cai()
       ImGui::PopStyleColor();
     if (open)
     {
-      m_browser.request_cai(i);   // loads it the first time
-      if (p.load == mx::objects::pack_load::loading)
+      if (searching)
+        ui_tree_cai(i, p.filtered, 2);
+      else
       {
-        ImGui::TextColored(theme::k_text_dim, ICON_FA_SPINNER "  searching... %d found", p.found.load());
-        ImGui::SameLine();
-        if (ui_button_cai("Cancel"))
-          m_browser.cancel_cai(i);
-      }
-      else if (p.load == mx::objects::pack_load::loaded)
-      {
-        if (p.paths.empty())
-          ImGui::TextColored(theme::k_text_dim, "(no 3D objects)");
-        else
-          ui_tree_cai(i, p.tree);
+        m_browser.request_cai(i);   // loads it the first time
+        if (p.load == mx::objects::pack_load::loading)
+        {
+          ImGui::TextColored(theme::k_text_dim, ICON_FA_SPINNER "  loading... %d found", p.found.load());
+          ImGui::SameLine();
+          if (ui_button_cai("Cancel"))
+            m_browser.cancel_cai(i);
+        }
+        else if (p.load == mx::objects::pack_load::loaded)
+        {
+          if (p.paths.empty())
+            ImGui::TextColored(theme::k_text_dim, "(no 3D objects)");
+          else
+            ui_tree_cai(i, p.tree, fold);
+        }
       }
       ImGui::TreePop();
     }
     ImGui::PopID();
   }
-  if (!filter.empty() && shown == 0)
-    ImGui::TextColored(theme::k_text_dim, "Nothing found in the opened packs. Open a pack to search it too.");
-  if (shown >= k_max_search_results)
-    ImGui::TextColored(theme::k_text_dim, "Only the first %zu results: type more to narrow it down.", k_max_search_results);
+  ImGui::PopID();
+  if (searching && m_browser.total_matches_cai() == 0)
+    ImGui::TextColored(theme::k_text_dim, "%s", m_browser.searching_cai() ? "Nothing found yet..." : "Nothing found.");
+  if (searching && m_browser.more_matches_cai())
+    ImGui::TextColored(theme::k_text_dim, "More than %zu found: type more to narrow it down.", mx::objects::k_browser_max_matches);
   ImGui::EndChild();
 
   // step 3: the chosen object, drawn (the real file is known here: no lookup)
@@ -156,13 +184,19 @@ void object_browser_panel_cai::ui_draw_cai()
   ui_bottom_cai();
 }
 
-void object_browser_panel_cai::ui_tree_cai(std::size_t pack, const mx::objects::tree_node& node)
+// fold: 1 = open every folder, -1 = close them, 2 = open when first shown (search), 0 = as left
+void object_browser_panel_cai::ui_tree_cai(std::size_t pack, const mx::objects::tree_node& node, int fold)
 {
   for (const auto& [name, sub] : node.folders)
   {
-    if (ImGui::TreeNodeEx(fmt::format(ICON_FA_FOLDER "  {}  ({})###{}", name, sub.count, name).c_str()))
+    if (fold == 2)
+      ImGui::SetNextItemOpen(true, ImGuiCond_Appearing);
+    else if (fold != 0)
+      ImGui::SetNextItemOpen(fold == 1, ImGuiCond_Always);
+    // "###dir_" + name: never an empty id (it clashed with the pack's row, fix5)
+    if (ImGui::TreeNodeEx(fmt::format(ICON_FA_FOLDER "  {}  ({})###dir_{}", name, sub.count, name).c_str()))
     {
-      ui_tree_cai(pack, sub);
+      ui_tree_cai(pack, sub, fold);
       ImGui::TreePop();
     }
   }

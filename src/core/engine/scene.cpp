@@ -263,6 +263,7 @@ bool scene_cai::probe_ground_cai(item& it)
   if (!it.above_ground_m)
     return true;   // a fixed height
   const auto ground = m_backend.ground_elev_m_cai(it.pose.lat, it.pose.lon);
+  LOG_TRACE(objects, "ground under {}: {}", it.name, ground ? fmt::format("{:.1f} m", *ground) : std::string("missed"));
   const double now  = m_runner.sim_cai().sim_time_sec_cai();
   if (!ground)
   {
@@ -328,6 +329,8 @@ void scene_cai::update_cai()
           break;   // tried again in a later frame
         it.instance = m_backend.create_cai(it.file, it.pose);
         it.failed   = it.instance == 0;
+        LOG_TRACE(objects, "{} ({}): {} at {:.6f}, {:.6f}, {:.1f} m", it.name, it.file, it.failed ? "create failed" : "shown", it.pose.lat, it.pose.lon,
+                  it.pose.elev_m);
         break;
       case mx::sim::load_state::failed:
         it.failed = true;

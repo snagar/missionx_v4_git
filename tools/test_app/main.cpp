@@ -130,6 +130,7 @@ int main(int argc, char** argv)
   std::string                 error;
   if (!settings.load_cai("missionx_test_app.json", error))
     std::fprintf(stderr, "test app: %s\n", error.c_str());
+  mx::settings::apply_log_cai(settings);   // the log level and trace categories
 
   // step 3: window and OpenGL 3.3 context
   if (!glfwInit())

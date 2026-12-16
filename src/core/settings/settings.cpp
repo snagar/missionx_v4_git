@@ -13,6 +13,7 @@
 #include <sstream>
 #include <system_error>
 
+#include "core/log/log.hpp"
 #include "core/util/utf8_path.hpp"
 
 namespace mx::settings
@@ -24,7 +25,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "log_level", "trace_categories",
                                      "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
@@ -146,6 +147,14 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "map_cues_designer", map_cues_designer);
     read_if_cai(root, "map_cues_flight", map_cues_flight);
     read_if_cai(root, "designer_preview_open", designer_preview_open);
+    read_if_cai(root, "log_level", log_level);
+    if (auto it = root.find("trace_categories"); it != root.end() && it->is_array())
+    {
+      trace_categories.clear();
+      for (const auto& c : *it)
+        if (c.is_string())
+          trace_categories.push_back(c.get<std::string>());
+    }
     if (auto it = root.find("map_cue_show"); it != root.end() && it->is_object())
     {
       if (auto d = it->find("designer"); d != it->end())
@@ -233,6 +242,8 @@ bool settings_data::save_cai(std::string& error) const
     root["map_cues_designer"]      = map_cues_designer;
     root["map_cues_flight"]        = map_cues_flight;
     root["designer_preview_open"]  = designer_preview_open;
+    root["log_level"]              = log_level;
+    root["trace_categories"]       = trace_categories;
     root["map_cue_show"]           = { { "designer", write_cue_show_cai(map_cue_designer) }, { "pilot", write_cue_show_cai(map_cue_pilot) } };
     root["sound_backend"] = sound_backend;
     root["sound_on_com"]  = sound_on_com;
@@ -282,6 +293,20 @@ void settings_data::add_recent_cai(const std::string& mission_file)
   if (recent_missions.size() > k_recent_limit)
     recent_missions.resize(k_recent_limit);
   last_mission = mission_file;
+}
+
+void apply_log_cai(const settings_data& s)
+{
+  auto lvl = mx::log::level_from_key_cai(s.log_level);
+  if (static_cast<int>(lvl) < static_cast<int>(mx::log::default_level_cai()))
+    lvl = mx::log::default_level_cai();   // a Debug build keeps "debug"
+  mx::log::set_level_cai(lvl);
+  unsigned mask = 0;
+  for (const auto& key : s.trace_categories)
+    for (const auto cat : mx::log::k_trace_cats)
+      if (key == mx::log::trace_cat_key_cai(cat))
+        mask |= static_cast<unsigned>(cat);
+  mx::log::set_trace_categories_cai(mask);
 }
 
 } // namespace mx::settings

@@ -222,6 +222,34 @@ tested here (tests only with approval).
   leg's target task's id, cut at 16 characters ("target (not set yet)" without one);
   "a leg's target" is now "another leg's target". Labels only: the file does not change.
 
+### Build 24 fix3 (2026-12-16)
+
+- [x] **D64. The UI check window does not open by itself at the next start.** It is a
+  developer tool: opened from the menu or the command only, whatever its state was when
+  X-Plane closed.
+
+- [x] **O2 fix4. Crash when the preview picture was drawn in X-Plane.** Our ImgWindow
+  draws through X-Plane's Panel Graphics API (XPLMDrawCalls), where an ImTextureID must
+  be a Panel Graphics texture handle; the preview gave it a GL texture number, and
+  X-Plane crashed validating it. The plugin now makes the preview textures with
+  ImgWindow::CreateTexture / DeleteTexture (a new texture per picture; the old one is
+  destroyed by ImgWindow a few frames later). The test app keeps plain OpenGL.
+
+- [x] **O1 fix5. ImGui "conflicting ID" warning in the 3D object browser.** A library path
+  with a leading "/" or "//" made a folder with an empty name; its tree id ("###") clashed
+  with the pack's row. Empty folder names are skipped, and folder ids are "###dir_<name>".
+
+### Build 25 (2026-12-16)
+
+- [x] **O5. 3D object browser: search all packs, expand / collapse all.** The search
+  reaches every pack, opened or not: the packs not loaded yet are loaded in the
+  background, one at a time ("searching packs: N of M", Stop); the tree keeps its shape
+  and hides what does not match; matching packs and folders open, with their match count.
+  Every word must appear (case-insensitive), 500 matches at most in all, applied 0.3 s
+  after the last key; ✕ clears and brings back the tree as it was. Library packs are now
+  read on a worker thread too. Expand all / Collapse all (the loaded packs). Tested here:
+  the browser tests (10 cases). `missionx_20261216_build25_browser_search.zip`.
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO
@@ -264,6 +292,19 @@ tested here (tests only with approval).
   texture calls in the plugin). Drag turns, the wheel and + / − zoom (0.2x .. 20x),
   double-click zooms in on the point clicked, ◀ ▶ turn, Reset. Shows width x length x
   height, triangles, LOD / animation notes.
+- [x] **O2 fix1 (build 24, `..._step14b1_build24_object_preview_fix1.zip`):** trace
+  logging (level "trace" + categories, Settings > General), the preview's steps traced
+  ("3D objects"), the pane shows "loading: <step> (N s)" and, past 10 s, that the worker
+  did not answer. The OBJ8 reader reads the whole file and parses numbers in place
+  (core/util/number_parse: locale-free, no std::from_chars), accepts a UTF-8 BOM and a
+  copyright after 800 (as WED does). Animation stays as written (a later step). Tested
+  here: the preview tests (8 cases) and a headless run of the pane with a cube and a
+  60 000-triangle object: the picture comes in the first frames.
+- [x] **O2 fix2:** the pane compared the caller's file ("" in the Inspector) with the path
+  X-Plane's library lookup found, saw a new object every frame, asked again and dropped
+  every answer (the trace showed #4589 requests in 40 s). It now compares with what the
+  caller gave. Checked here with a headless run that uses the lookup: 1 request.
+- [ ] **O4. Animation in the preview** (later): ANIM_trans / ANIM_rotate at a chosen value.
 - [ ] **O3. Textures in the preview** (step 14b-2: PNG via stb_image, DDS DXT1/3/5).
 
 ### Step 15: 2D map cues (2026-12-15)

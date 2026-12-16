@@ -535,3 +535,16 @@ Every result has a **severity** (`error` or `warning`), a JSON path and a text. 
 2. Designer screen v1: capture positions, edit points and triggers, save, reload, error list. (medium)
 3. Map layer: show areas on the 2D map. (medium)
 4. 3D object placement and `object_set` templates. (high, later)
+
+## Logging levels and trace (build 24 fix1)
+
+- Levels: `LOG_ERROR`, `LOG_WARN`, `LOG_INFO`, `LOG_DEBUG`, and `LOG_TRACE(category, ...)`.
+  The level is the setting `log_level` (default "info"; Settings > General); a Debug build
+  never goes below "debug".
+- `LOG_TRACE` writes only when the level is "trace" **and** its category is ticked
+  (`trace_categories`): `objects` (3D objects), `mission_files`, `engine`, `sound`,
+  `map_cues`, `network`, `ui`. It costs one atomic read when off. Write the category
+  without the enum name: `LOG_TRACE(objects, "read {} in {} ms", file, ms);`
+- Add trace lines one per step (what was asked, what was found, how long it took), in the
+  category of the area. New areas get a new category in `mx::log::trace_cat`.
+

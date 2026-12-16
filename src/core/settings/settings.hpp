@@ -59,6 +59,10 @@ inline constexpr bool k_default_show_windows_on_start = false;
 
 // 2D map cues on X-Plane's map (step 15). Designer: on (opt-out); Pro pilot in a normal
 // flight: off (opt-in). The command missionx_v4/toggle_map_cues flips the one in use.
+// The log level ("error", "warning", "info", "debug", "trace") and the trace categories
+// (mx::log::trace_cat keys). Trace writes only the ticked categories.
+inline constexpr const char* k_default_log_level = "info";
+
 // The Inspector's 3D object preview section starts open (step 14b-1).
 inline constexpr bool k_default_designer_preview_open = true;
 
@@ -102,6 +106,8 @@ struct settings_data
   bool                                   designer_auto_markers{ false };    // Designer: a marker at a new leg's (location) target
   bool                                   show_windows_on_start{ k_default_show_windows_on_start };   // reopen the Missions / Designer windows at X-Plane start
   int                                    designer_problems_size{ k_default_designer_problems_size };   // Designer problems list: 0 short, 1 medium, 2 tall
+  std::string                            log_level{ k_default_log_level };                // see k_default_log_level
+  std::vector<std::string>               trace_categories{ "objects", "mission_files", "engine", "sound", "map_cues", "network", "ui" };   // all ticked
   bool                                   designer_preview_open{ k_default_designer_preview_open };   // Inspector: the 3D object preview open
   bool                                   map_cues_designer{ k_default_map_cues_designer };   // 2D map cues while the Designer is active
   bool                                   map_cues_flight{ k_default_map_cues_flight };       // 2D map cues in a normal flight (Pro, opt-in)
@@ -126,5 +132,9 @@ struct settings_data
   std::filesystem::path  file;    // where load_cai() read from
   nlohmann::ordered_json extra;   // keys this version does not know, kept as they are
 };
+
+// Applies log_level and trace_categories to the log (at start and when changed). A Debug
+// build never goes below "debug".
+void apply_log_cai(const settings_data& s);
 
 } // namespace mx::settings

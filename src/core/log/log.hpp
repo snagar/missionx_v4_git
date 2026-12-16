@@ -52,7 +52,39 @@ enum class level : int
   warning = -1,
   info    = 0,
   debug   = 1,
+  trace   = 2,   // step by step; only for the ticked trace categories (LOG_TRACE)
 };
+
+// Trace categories (a bit each): LOG_TRACE(category, ...) writes only when the level is
+// trace AND its category is ticked (Settings > General). One atomic read when off.
+enum class trace_cat : unsigned
+{
+  objects       = 1u << 0,   // 3D objects: browser, preview, scene placement, ground probes
+  mission_files = 1u << 1,   // load, save, checks, the converter
+  engine        = 1u << 2,   // legs, tasks, triggers, messages
+  sound         = 1u << 3,
+  map_cues      = 1u << 4,
+  network       = 1u << 5,   // Pro activation code, downloads
+  ui            = 1u << 6,   // windows and panels
+};
+inline constexpr unsigned k_trace_all = 0x7Fu;
+
+// The name shown in the log and in Settings ("3D objects"), and the settings key ("objects").
+const char* trace_cat_name_cai(trace_cat cat);
+const char* trace_cat_key_cai(trace_cat cat);
+inline constexpr trace_cat k_trace_cats[] = { trace_cat::objects, trace_cat::mission_files, trace_cat::engine, trace_cat::sound,
+                                              trace_cat::map_cues, trace_cat::network, trace_cat::ui };
+
+// The ticked categories (bits of trace_cat).
+void     set_trace_categories_cai(unsigned mask);
+unsigned trace_categories_cai();
+
+// True when LOG_TRACE(cat) writes: the level is trace and the category is ticked.
+bool trace_on_cai(trace_cat cat);
+
+// "error" / "warning" / "info" / "debug" / "trace" <-> level (unknown text = info).
+const char* level_key_cai(level lvl);
+level       level_from_key_cai(const std::string& key);
 
 // Starts logging into <directory>/<plugin_name>.log. Safe to call more than once.
 bool init_cai(std::string_view plugin_name, const std::filesystem::path& directory);
@@ -117,6 +149,15 @@ void format_cai(level lvl, const char* file, unsigned line, const char* func, fm
 #define LOG_WARN(format, ...)  MX_LOG_IMPL(::mx::log::level::warning, __func__, format __VA_OPT__(, ) __VA_ARGS__)
 #define LOG_INFO(format, ...)  MX_LOG_IMPL(::mx::log::level::info, __func__, format __VA_OPT__(, ) __VA_ARGS__)
 #define LOG_DEBUG(format, ...) MX_LOG_IMPL(::mx::log::level::debug, __func__, format __VA_OPT__(, ) __VA_ARGS__)
+
+// LOG_TRACE(objects, "read {} in {} ms", file, ms): the category without "trace_cat::".
+// Nothing is formatted unless trace_on_cai(category).
+#define LOG_TRACE(cat, format, ...)                                                                        \
+  do                                                                                                       \
+  {                                                                                                        \
+    if (::mx::log::trace_on_cai(::mx::log::trace_cat::cat))                                                \
+      MX_LOG_IMPL(::mx::log::level::trace, __func__, "[" #cat "] " format __VA_OPT__(, ) __VA_ARGS__);     \
+  } while (false)
 
 // For lambdas: pass the lambda's name ("lmbda_...") instead of __func__.
 #define LOG_ERROR_AS(name, format, ...) MX_LOG_IMPL(::mx::log::level::error, name, format __VA_OPT__(, ) __VA_ARGS__)

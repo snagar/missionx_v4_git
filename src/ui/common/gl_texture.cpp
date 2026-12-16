@@ -29,44 +29,48 @@ namespace mx::ui
 namespace
 {
 
-gen_texture_fn  g_gen  = nullptr;
-bind_texture_fn g_bind = nullptr;
+create_texture_fn  g_create  = nullptr;
+destroy_texture_fn g_destroy = nullptr;
 
-void bind_cai(unsigned int id)
+GLuint gl_id_cai(ImTextureID tex)
 {
-  if (g_bind != nullptr)
-    g_bind(static_cast<int>(id), 0);
-  else
-    glBindTexture(GL_TEXTURE_2D, id);
+  return static_cast<GLuint>(static_cast<std::intptr_t>(tex));
 }
 
 } // namespace
 
-void set_texture_hooks_cai(gen_texture_fn gen, bind_texture_fn bind)
+void set_texture_hooks_cai(create_texture_fn create, destroy_texture_fn destroy)
 {
-  g_gen  = gen;
-  g_bind = bind;
+  g_create  = create;
+  g_destroy = destroy;
 }
 
 void gl_texture_cai::upload_cai(const std::vector<std::uint8_t>& rgba, int width, int height)
 {
   if (width <= 0 || height <= 0 || rgba.size() < static_cast<std::size_t>(width) * height * 4)
     return;
-  const bool fresh = m_id == 0 || width != m_width || height != m_height;
-  if (m_id == 0)
+
+  // X-Plane (ImgWindow / Panel Graphics): a new texture each time, the old one handed back
+  if (g_create != nullptr)
   {
-    int id = 0;
-    if (g_gen != nullptr)
-      g_gen(&id, 1);
-    else
-    {
-      GLuint gl_id = 0;
-      glGenTextures(1, &gl_id);
-      id = static_cast<int>(gl_id);
-    }
-    m_id = static_cast<unsigned int>(id);
+    const ImTextureID old = m_tex;
+    m_tex                 = g_create(rgba.data(), width, height);
+    if (old != ImTextureID{} && g_destroy != nullptr)
+      g_destroy(old);
+    m_width  = width;
+    m_height = height;
+    return;
   }
-  bind_cai(m_id);
+
+  // the test app: plain OpenGL 1.1, refilled in place when the size is the same
+  const bool fresh = m_tex == ImTextureID{} || width != m_width || height != m_height;
+  if (m_tex == ImTextureID{})
+  {
+    GLuint gl_id = 0;
+    glGenTextures(1, &gl_id);
+    m_tex = static_cast<ImTextureID>(static_cast<std::intptr_t>(gl_id));
+  }
+  glBindTexture(GL_TEXTURE_2D, gl_id_cai(m_tex));
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   if (fresh)
   {
@@ -84,12 +88,20 @@ void gl_texture_cai::upload_cai(const std::vector<std::uint8_t>& rgba, int width
 
 void gl_texture_cai::release_cai()
 {
-  if (m_id != 0)
+  if (m_tex != ImTextureID{})
   {
-    const GLuint gl_id = m_id;
-    glDeleteTextures(1, &gl_id);
+    if (g_create != nullptr)
+    {
+      if (g_destroy != nullptr)
+        g_destroy(m_tex);
+    }
+    else
+    {
+      const GLuint gl_id = gl_id_cai(m_tex);
+      glDeleteTextures(1, &gl_id);
+    }
   }
-  m_id     = 0;
+  m_tex    = ImTextureID{};
   m_width  = 0;
   m_height = 0;
 }

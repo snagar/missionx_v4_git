@@ -14,6 +14,7 @@
 #include <IconsFontAwesome5.h>
 #include <fmt/format.h>
 
+#include "core/log/log.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
 
@@ -34,6 +35,7 @@ void object_preview_cai::send_cai(std::optional<std::pair<int, int>> pick)
   r.height      = m_height;
   r.pick_px     = pick;
   m_waiting     = m_service.request_cai(m_client, std::move(r));
+  m_sent_at     = ImGui::GetTime();
 }
 
 void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, const std::filesystem::path& real,
@@ -47,6 +49,7 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
   {
     m_file.clear();
     m_real.clear();
+    m_real_given.clear();
     m_has_picture = false;
     ui_wrapped_text_cai("Select a 3D object, a scenery instance or a marker to see it here.", &theme::k_text_dim);
     ImGui::EndChild();
@@ -56,10 +59,13 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
 
   // step 2: a new object: a fresh view; the main-thread lookup (X-Plane's library)
   bool changed = false;
-  if (file != m_file || real != m_real || mission_dir != m_mission_dir)
+  // compare with what the caller gave ("real" may be ""), not with the path the lookup
+  // found: comparing with that saw a "new object" every frame (fix2)
+  if (file != m_file || real != m_real_given || mission_dir != m_mission_dir)
   {
     m_file        = file;
     m_mission_dir = mission_dir;
+    m_real_given  = real;
     m_real        = real;
     if (m_real.empty() && resolve_main && !file.empty())
       m_real = resolve_main(file);
@@ -88,9 +94,13 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
   }
 
   // step 4: a finished picture
-  if (auto r = m_service.take_result_cai(m_client); r && r->generation >= m_floor)
+  auto taken = m_service.take_result_cai(m_client);
+  if (taken && taken->generation < m_floor)
+    LOG_TRACE(objects, "pane {}: answer #{} dropped: for the object shown before", m_client, taken->generation);
+  if (auto& r = taken; r && r->generation >= m_floor)
   {
     const bool latest = r->generation == m_waiting;   // older: the view moved on since (dragging)
+    LOG_TRACE(objects, "pane {}: answer #{} ({}){}", m_client, r->generation, r->ok ? "picture" : r->error, latest ? "" : ", not the latest: view kept");
     if (latest)
       m_waiting = 0;
     if (r->ok)
@@ -119,8 +129,19 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
     draw->AddRectFilled(p0, p1, IM_COL32(40, 45, 53, 255));
   if (!m_has_picture)
   {
-    const bool        failed = m_waiting == 0 && !m_last.ok && m_last.generation != 0;
-    const std::string text   = failed ? m_last.error : std::string("loading...");
+    // loading: what the worker is doing and for how long; past the timeout, say so
+    const bool   failed  = m_waiting == 0 && !m_last.ok && m_last.generation != 0;
+    const double waited  = ImGui::GetTime() - m_sent_at;
+    std::string  stage   = m_service.stage_cai(m_client);
+    if (stage.empty())
+      stage = "waiting for the worker";
+    std::string text;
+    if (failed)
+      text = m_last.error;
+    else if (waited > mo::k_preview_timeout_sec)
+      text = fmt::format("No answer after {:.0f} s (last step: {}).\nTurn on Log level \"trace\" (3D objects) in Settings and try again.", waited, stage);
+    else
+      text = fmt::format("loading: {} ({:.0f} s)", stage, waited);
     draw->AddText(ImVec2(p0.x + 10, p0.y + 10), failed ? IM_COL32(255, 190, 90, 255) : IM_COL32(220, 220, 220, 255), text.c_str());
   }
   else if (m_waiting != 0)

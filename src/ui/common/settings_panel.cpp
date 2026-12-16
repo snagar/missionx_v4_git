@@ -131,6 +131,65 @@ void settings_panel_cai::ui_general_cai()
   ui_separator_help_cai("Log", nullptr, true);
   if (ImGui::Checkbox("Copy warnings to X-Plane's Log.txt", &m_settings.log_to_xplane))
     mx::log::set_mirror_to_xplane_cai(m_settings.log_to_xplane);
+
+  // the level, and with "trace" the categories to trace (applied at once)
+  namespace ml = mx::log;
+  const ml::level levels[] = { ml::level::error, ml::level::warning, ml::level::info, ml::level::debug, ml::level::trace };
+  const char*     names[]  = { "error", "warning", "info (default)", "debug", "trace" };
+  const auto      current  = ml::level_from_key_cai(m_settings.log_level);
+  int             index    = 2;
+  for (int i = 0; i < 5; ++i)
+    if (levels[i] == current)
+      index = i;
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Log level");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(200.0f);
+  if (ImGui::Combo("##log_level", &index, names, 5))
+  {
+    m_settings.log_level = ml::level_key_cai(levels[index]);
+    ms::apply_log_cai(m_settings);
+  }
+  ImGui::SameLine();
+  ui_help_marker_cai("info: the normal log. debug: more detail.\n"
+                     "trace: step by step, only for the ticked areas below. Trace makes the log\n"
+                     "large: turn it back to info when you are done.");
+  if (current == ml::level::trace)
+  {
+    bool changed = false;
+    if (ui_button_cai("All"))
+    {
+      m_settings.trace_categories.clear();
+      for (const auto cat : ml::k_trace_cats)
+        m_settings.trace_categories.emplace_back(ml::trace_cat_key_cai(cat));
+      changed = true;
+    }
+    ImGui::SameLine();
+    if (ui_button_cai("None"))
+    {
+      m_settings.trace_categories.clear();
+      changed = true;
+    }
+    auto& list = m_settings.trace_categories;
+    int   n    = 0;
+    for (const auto cat : ml::k_trace_cats)
+    {
+      const std::string key = ml::trace_cat_key_cai(cat);
+      bool              on  = std::find(list.begin(), list.end(), key) != list.end();
+      if (n++ % 2 == 1)
+        ImGui::SameLine(ImGui::GetFontSize() * 14.0f);   // two columns
+      if (ImGui::Checkbox(ml::trace_cat_name_cai(cat), &on))
+      {
+        if (on)
+          list.push_back(key);
+        else
+          list.erase(std::remove(list.begin(), list.end(), key), list.end());
+        changed = true;
+      }
+    }
+    if (changed)
+      ms::apply_log_cai(m_settings);
+  }
 }
 
 void settings_panel_cai::ui_map_cues_cai()

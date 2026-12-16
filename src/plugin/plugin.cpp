@@ -117,6 +117,7 @@ public:
     if (!m_settings.load_cai(settings_file, error))
       LOG_WARN("{}", error);
     mx::log::set_mirror_to_xplane_cai(m_settings.log_to_xplane);
+    mx::settings::apply_log_cai(m_settings);   // the log level and trace categories
     LOG_INFO("settings: {}", mx::util::to_utf8_cai(settings_file));
 
     // step 4: the schema (the file next to the plugin first, the built-in copy second)
@@ -145,10 +146,7 @@ public:
     m_ui_check_panel  = std::make_unique<mx::ui::ui_check_panel_cai>(m_settings);
     // (the UI check gets the datarefs once the sim is ready: see frame_loop_cai)
     m_ui_check_window = std::make_unique<mx::ui::xp_window_cai>(*m_ui_check_panel, m_settings);
-    if (m_settings.window_cai("ui_check").open)
-      m_ui_check_window->show_cai();
-    else
-      m_ui_check_window->hide_cai();
+    m_ui_check_window->hide_cai();   // a developer tool: never opens by itself at start (D64)
 
     // step 3b: the Designer (outline + tools); missions in <X-Plane>/Custom Scenery/missionx_v4
     m_designer = std::make_unique<mx::ui::designer_session_cai>(m_settings, *m_sim, m_schema, m_sim.get(),
@@ -192,8 +190,9 @@ public:
     m_object_browser_panel  = std::make_unique<mx::ui::object_browser_panel_cai>(*m_designer, *m_object_browser);
 
     // the 3D object preview (step 14b-1): one worker thread; panes in the Inspector and
-    // the browser. Textures through X-Plane, so its texture state stays right.
-    mx::ui::set_texture_hooks_cai(XPLMGenerateTextureNumbers, XPLMBindTexture2d);
+    // the browser. Textures through ImgWindow: with Panel Graphics an ImTextureID is a
+    // Panel Graphics handle, never a GL number (a GL number crashed X-Plane, fix4).
+    mx::ui::set_texture_hooks_cai(&ImgWindow::CreateTexture, &ImgWindow::DeleteTexture);
     m_preview_service   = std::make_unique<mx::objects::preview_service_cai>();
     m_inspector_preview = std::make_unique<mx::ui::object_preview_cai>(*m_preview_service);
     m_browser_preview   = std::make_unique<mx::ui::object_preview_cai>(*m_preview_service);
@@ -471,13 +470,14 @@ private:
       lat          = p.lat;
       lon          = p.lon;
     }
-    XPLMLookupObjects(path.c_str(), static_cast<float>(lat), static_cast<float>(lon), lmbda_each, &found);
+    const int count = XPLMLookupObjects(path.c_str(), static_cast<float>(lat), static_cast<float>(lon), lmbda_each, &found);
     if (!found.empty() && found.is_relative())
     {
       char sys[2048] = {};
       XPLMGetSystemPath(sys);
       found = mx::util::from_utf8_cai(sys) / found;
     }
+    LOG_TRACE(objects, "X-Plane library '{}': {} file(s), first {}", path, count, mx::util::to_utf8_cai(found));
     return found;
   }
 
