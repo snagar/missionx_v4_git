@@ -31,6 +31,7 @@
 #include "core/mission/io/mission_io.hpp"
 #include "core/settings/settings.hpp"
 #include "ui/common/panel.hpp"
+#include "ui/common/settings_panel.hpp"
 
 namespace mx::ui
 {
@@ -51,7 +52,8 @@ public:
 
   void ui_draw_cai() override;
 
-  std::function<void()> on_open_settings;   // the Settings button (the host opens the Settings window)
+  // The Settings page drawn in this window while Settings is on (build 26). nullptr = no button.
+  void set_settings_page_cai(settings_panel_cai* settings_page) { m_settings_page = settings_page; }
 
   // The missions folder changed: list it again next frame.
   void reload_missions_cai() { m_listed = false; }
@@ -93,6 +95,8 @@ private:
   mx::sim::dataref_registry_cai*            m_datarefs{ nullptr };
   std::vector<mx::engine::checkpoint_entry> m_saves;
   bool                                      m_saves_listed{ false };
+  settings_panel_cai* m_settings_page{ nullptr };
+  bool                m_show_settings{ false };   // the Settings toggle is on
 };
 
 } // namespace mx::ui

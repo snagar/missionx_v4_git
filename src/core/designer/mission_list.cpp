@@ -130,4 +130,21 @@ std::string folder_name_problem_cai(const std::string& name)
   return {};
 }
 
+std::vector<mission_entry> recent_missions_cai(const std::vector<std::string>& files, std::size_t limit)
+{
+  std::vector<mission_entry> out;
+  for (const auto& f : files)
+  {
+    if (out.size() >= limit)
+      break;
+    std::error_code ec;
+    const auto      file = mx::util::from_utf8_cai(f);
+    if (!std::filesystem::is_regular_file(file, ec))
+      continue;   // moved or deleted: left out
+    const bool single = file.filename() != "mission.json";
+    out.push_back(read_entry_cai(file, mx::util::to_utf8_cai(single ? file.filename() : file.parent_path().filename())));
+  }
+  return out;
+}
+
 } // namespace mx::designer

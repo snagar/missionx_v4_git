@@ -30,7 +30,9 @@
 #include <string>
 
 #include "ui/common/panel.hpp"
+#include "ui/common/settings_panel.hpp"
 #include "ui/designer/designer_session.hpp"
+#include "ui/designer/start_page.hpp"
 
 namespace mx::ui
 {
@@ -41,7 +43,10 @@ class outline_panel_cai : public panel_cai
 {
 public:
   // "session" must live longer than the panel.
-  explicit outline_panel_cai(designer_session_cai& session) : m_session(session) {}
+  explicit outline_panel_cai(designer_session_cai& session) : m_session(session), m_start(session) {}
+
+  // The Settings page drawn in this window while ⚙ is on (build 26). nullptr = no ⚙.
+  void set_settings_page_cai(settings_panel_cai* settings_page) { m_settings_page = settings_page; }
 
   const char* id_cai() const override { return "designer_outline"; }
   std::string title_cai() const override;
@@ -75,6 +80,9 @@ private:
   void ui_mission_instances_cai();
 
   designer_session_cai&    m_session;
+  start_page_cai           m_start;                   // no mission open (build 26)
+  settings_panel_cai*      m_settings_page{ nullptr };
+  bool                     m_show_settings{ false };  // ⚙ is on: the Settings page instead of the tree
   std::string              m_filter;
   mx::designer::item_ref   m_seen_selection;          // the selection in the last frame
   bool                     m_scroll_pending{ false }; // selection changed: scroll its row into view

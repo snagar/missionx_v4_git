@@ -67,6 +67,12 @@ public:
   // Opens a mission file. Returns false when it could not be read at all.
   bool open_cai(const std::filesystem::path& file);
 
+  // True once a mission was made or opened (build 26): before that the Designer shows its
+  // start page and everything that edits is disabled. close_cai() goes back to it.
+  bool has_mission_cai() const { return m_has_mission; }
+  void request_close_cai();   // asks first when there are changes
+  void close_cai();
+
   // Opens the last mission once (the first time the Designer is shown). When there is
   // none, starts a new mission at the plane.
   void open_last_cai();
@@ -158,8 +164,9 @@ private:
   std::set<std::string>  m_auto_marked;   // legs that got their auto marker (never again)
 
   // What waits behind the "Unsaved changes" popup.
-  enum class pending_action { none, open, new_mission };
+  enum class pending_action { none, open, new_mission, close };
   pending_action m_pending{ pending_action::none };
+  bool           m_has_mission{ false };   // a mission is open (else: the start page)
   bool           m_want_unsaved{ false };
 
   mx::settings::settings_data&              m_settings;

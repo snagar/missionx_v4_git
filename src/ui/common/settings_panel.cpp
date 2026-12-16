@@ -27,6 +27,9 @@ namespace
 
 namespace ms = mx::settings;
 
+// Narrower than this (the outline window), the map cue options are stacked, not a table.
+constexpr float k_settings_wide_px = 480.0f;
+
 // One row of the map cue table: a label (with help) and a checkbox per column.
 // "designer" / "pilot" nullptr = that column has no such choice ("-").
 void ui_cue_row_cai(const char* label, const char* help, bool* designer, bool* pilot, bool show_designer, bool show_pilot)
@@ -156,6 +159,7 @@ void settings_panel_cai::ui_general_cai()
                      "large: turn it back to info when you are done.");
   if (current == ml::level::trace)
   {
+    ImGui::TextColored(ImVec4(0.75f, 0.05f, 0.05f, 1.0f), ICON_FA_EXCLAMATION_TRIANGLE " Trace writes a lot and slows the sim. Turn it off when you are done.");
     bool changed = false;
     if (ui_button_cai("All"))
     {
@@ -206,53 +210,94 @@ void settings_panel_cai::ui_map_cues_cai()
 
   auto& d = m_settings.map_cue_designer;
   auto& p = m_settings.map_cue_pilot;
-  const int columns = 1 + (show_designer ? 1 : 0) + (show_pilot ? 1 : 0);
-  if (!ImGui::BeginTable("##cues", columns, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp))
-    return;
-  ImGui::TableSetupColumn("Show on the map", ImGuiTableColumnFlags_WidthStretch, 3.0f);
-  if (show_designer)
-    ImGui::TableSetupColumn("Designer", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-  if (show_pilot)
-    ImGui::TableSetupColumn("Pilot", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-  ImGui::TableHeadersRow();
-
-  ui_cue_row_cai("Map cues on", "The master switch (the command flips it).\nDesigner: on by default. Pilot: off until you turn it on.",
-                 &m_settings.map_cues_designer, &m_settings.map_cues_flight, show_designer, show_pilot);
-  ui_cue_row_cai("Leg targets", "A point and the leg's name.", &d.targets, &p.targets, show_designer, show_pilot);
-  ui_cue_row_cai("Mandatory task areas", nullptr, &d.mandatory_tasks, &p.mandatory_tasks, show_designer, show_pilot);
-  ui_cue_row_cai("Optional task areas", nullptr, &d.optional_tasks, &p.optional_tasks, show_designer, show_pilot);
-  ui_cue_row_cai("Land / hover rings", nullptr, &d.rings, &p.rings, show_designer, show_pilot);
-  ui_cue_row_cai("Markers", nullptr, &d.markers, &p.markers, show_designer, show_pilot);
-  ui_cue_row_cai("3D instances", nullptr, &d.instances, &p.instances, show_designer, show_pilot);
-  ui_cue_row_cai("Trigger areas", "Designer only: triggers are often surprises for the pilot.", &d.triggers, nullptr, show_designer, show_pilot);
-  ui_cue_row_cai("Lines to the open tasks", "A line from the plane to each task that can be done now.\n"
-                                            "Tasks that wait for other tasks get their line later.",
-                 &d.task_lines, &p.task_lines, show_designer, show_pilot);
-  ui_cue_row_cai("Route between legs", "A line from the start through each leg's target, in order.\n"
-                                       "The pilot's route leaves out hidden legs.",
-                 &d.route, &p.route, show_designer, show_pilot);
-
-  // the line width, per column
-  ImGui::TableNextRow();
-  ImGui::TableNextColumn();
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Line width (px)");
+  struct cue_row
+  {
+    const char* label;
+    const char* help;
+    bool*       designer;   // nullptr: not a choice for that column
+    bool*       pilot;
+  };
+  const cue_row rows[] = {
+    { "Map cues on", "The master switch (the command flips it).\nDesigner: on by default. Pilot: off until you turn it on.",
+      &m_settings.map_cues_designer, &m_settings.map_cues_flight },
+    { "Leg targets", "A point and the leg's name.", &d.targets, &p.targets },
+    { "Mandatory task areas", nullptr, &d.mandatory_tasks, &p.mandatory_tasks },
+    { "Optional task areas", nullptr, &d.optional_tasks, &p.optional_tasks },
+    { "Land / hover rings", nullptr, &d.rings, &p.rings },
+    { "Markers", nullptr, &d.markers, &p.markers },
+    { "3D instances", nullptr, &d.instances, &p.instances },
+    { "Trigger areas", "Designer only: triggers are often surprises for the pilot.", &d.triggers, nullptr },
+    { "Lines to the open tasks", "A line from the plane to each task that can be done now.\nTasks that wait for other tasks get their line later.",
+      &d.task_lines, &p.task_lines },
+    { "Route between legs", "A line from the start through each leg's target, in order.\nThe pilot's route leaves out hidden legs.", &d.route,
+      &p.route },
+  };
   auto lmbda_width = [](const char* id, int& px) {
-    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::SetNextItemWidth(std::min(220.0f, ImGui::GetContentRegionAvail().x));
     ImGui::SliderInt(id, &px, ms::k_map_cue_line_px_min, ms::k_map_cue_line_px_max);
     px = std::clamp(px, ms::k_map_cue_line_px_min, ms::k_map_cue_line_px_max);
   };
-  if (show_designer)
+
+  // narrow (the Designer's outline window): one section per column, stacked
+  if (ImGui::GetContentRegionAvail().x < k_settings_wide_px)
   {
-    ImGui::TableNextColumn();
-    lmbda_width("##dw", d.line_px);
+    auto lmbda_section = [&](const char* title, bool designer_column, int& line_px) {
+      ui_separator_help_cai(title, nullptr, true);
+      for (const auto& r : rows)
+      {
+        bool* v = designer_column ? r.designer : r.pilot;
+        if (v == nullptr)
+          continue;
+        ImGui::PushID(designer_column ? "d" : "p");
+        ImGui::Checkbox(r.label, v);
+        ImGui::PopID();
+        if (r.help != nullptr)
+        {
+          ImGui::SameLine();
+          ui_help_marker_cai(r.help);
+        }
+      }
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("Line width (px)");
+      ImGui::SameLine();
+      lmbda_width(designer_column ? "##dw" : "##pw", line_px);
+    };
+    if (show_designer)
+      lmbda_section("Designer", true, d.line_px);
+    if (show_pilot)
+      lmbda_section("Pilot (Pro)", false, p.line_px);
   }
-  if (show_pilot)
+  else
   {
-    ImGui::TableNextColumn();
-    lmbda_width("##pw", p.line_px);
+    // wide (the Missions window): a table, one column each
+    const int columns = 1 + (show_designer ? 1 : 0) + (show_pilot ? 1 : 0);
+    if (ImGui::BeginTable("##cues", columns, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp))
+    {
+      ImGui::TableSetupColumn("Show on the map", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+      if (show_designer)
+        ImGui::TableSetupColumn("Designer", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+      if (show_pilot)
+        ImGui::TableSetupColumn("Pilot", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+      ImGui::TableHeadersRow();
+      for (const auto& r : rows)
+        ui_cue_row_cai(r.label, r.help, r.designer, r.pilot, show_designer, show_pilot);
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("Line width (px)");
+      if (show_designer)
+      {
+        ImGui::TableNextColumn();
+        lmbda_width("##dw", d.line_px);
+      }
+      if (show_pilot)
+      {
+        ImGui::TableNextColumn();
+        lmbda_width("##pw", p.line_px);
+      }
+      ImGui::EndTable();
+    }
   }
-  ImGui::EndTable();
 
   if (ui_button_cai("Back to the defaults"))
   {

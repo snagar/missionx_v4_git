@@ -183,8 +183,30 @@ void outline_panel_cai::ui_draw_cai()
   m_session.open_last_cai();
   m_session.ui_shortcuts_cai();
 
-  // step 1: toolbar and search
+  // step 1: the toolbar; then the Settings page (⚙ on), the start page (no mission), or
+  // the mission (build 26)
   ui_toolbar_cai();
+  if (m_show_settings && m_settings_page != nullptr)
+  {
+    if (ui_button_cai(ICON_FA_ARROW_LEFT " Back"))
+      m_show_settings = false;
+    ImGui::BeginChild("##settings_page", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_None);
+    m_settings_page->ui_draw_cai();
+    ImGui::EndChild();
+    ui_version_line_cai();
+    m_session.ui_popups_cai();
+    return;
+  }
+  if (!m_session.has_mission_cai())
+  {
+    ImGui::BeginChild("##start_page", ImVec2(0, -(ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing())), ImGuiChildFlags_None);
+    m_start.ui_draw_cai();
+    ImGui::EndChild();
+    ui_status_cai();
+    ui_version_line_cai();
+    m_session.ui_popups_cai();
+    return;
+  }
   ImGui::SetNextItemWidth(-1.0f);
   {
     // search, then collapse all / expand all (FIXES D53)
@@ -216,6 +238,16 @@ void outline_panel_cai::ui_draw_cai()
   ui_problems_cai(problems_h);
   ui_status_cai();
   ui_version_line_cai();   // which build runs (FIXES D43)
+  // Close mission: back to the start page (build 26), at the right of the version line
+  {
+    const char* label = ICON_FA_TIMES_CIRCLE " Close mission";
+    const float w     = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - w));
+    if (ImGui::SmallButton(label))
+      m_session.request_close_cai();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Close this mission and go back to the start page (asks to save changes first)");
+  }
 
   // step 3: the popups (Open, New, Save as, Discard) belong to this window
   m_session.ui_popups_cai();
@@ -236,30 +268,32 @@ void outline_panel_cai::ui_toolbar_cai()
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Open a mission");
   ImGui::SameLine();
-  if (ui_icon_button_cai("##save", ICON_FA_SAVE, theme::k_button, false, doc.is_dirty_cai() || doc.file_cai().empty()))
+  const bool has_mission = m_session.has_mission_cai();   // no mission: only New, Open, Settings, Windows
+  if (ui_icon_button_cai("##save", ICON_FA_SAVE, theme::k_button, false, has_mission && (doc.is_dirty_cai() || doc.file_cai().empty())))
     m_session.save_cai();
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Save");
   ImGui::SameLine();
-  if (ui_icon_button_cai("##saveas", ICON_FA_COPY))
+  if (ui_icon_button_cai("##saveas", ICON_FA_COPY, theme::k_button, false, has_mission))
     m_session.request_save_as_cai();
-  if (ImGui::IsItemHovered())
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai("Save as (a new folder in the missions folder)");
 
-  ImGui::SameLine(0.0f, 16.0f);
-  if (ui_icon_button_cai("##undo", ICON_FA_UNDO, theme::k_button, false, doc.can_undo_cai()))
+
+  ui_toolbar_divider_cai();   // files | edit (FIXES D66)
+  if (ui_icon_button_cai("##undo", ICON_FA_UNDO, theme::k_button, false, has_mission && doc.can_undo_cai()))
     doc.undo_cai();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(doc.can_undo_cai() ? ("Undo: " + doc.undo_label_cai()).c_str() : "Nothing to undo");
   ImGui::SameLine();
-  if (ui_icon_button_cai("##redo", ICON_FA_REDO, theme::k_button, false, doc.can_redo_cai()))
+  if (ui_icon_button_cai("##redo", ICON_FA_REDO, theme::k_button, false, has_mission && doc.can_redo_cai()))
     doc.redo_cai();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(doc.can_redo_cai() ? ("Redo: " + doc.redo_label_cai()).c_str() : "Nothing to redo");
 
   // Reload (was in the tools window, FIXES D1)
   ImGui::SameLine();
-  if (ui_icon_button_cai("##reload", ICON_FA_SYNC_ALT, theme::k_button, false, !doc.file_cai().empty()))
+  if (ui_icon_button_cai("##reload", ICON_FA_SYNC_ALT, theme::k_button, false, has_mission && !doc.file_cai().empty()))
   {
     if (doc.is_dirty_cai())
       m_session.request_discard_cai();
@@ -272,11 +306,11 @@ void outline_panel_cai::ui_toolbar_cai()
   // Test fly / Stop
   if (auto* flight = m_session.flight_cai())
   {
-    ImGui::SameLine(0.0f, 16.0f);
+    ui_toolbar_divider_cai();   // edit | run
     const bool flying = flight->runner_cai() != nullptr && !flight->runner_cai()->is_finished_cai();
     if (!flying)
     {
-      const bool ok = !doc.report_cai().has_errors();
+      const bool ok = has_mission && !doc.report_cai().has_errors();
       if (ui_icon_button_cai("##fly", ICON_FA_PLAY, theme::k_saved, false, ok))
         m_session.test_fly_cai();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -292,13 +326,17 @@ void outline_panel_cai::ui_toolbar_cai()
   }
 
   // Settings and Windows (right side)
-  const float side = ImGui::GetFontSize() + 8.0f;
-  ImGui::SameLine(ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * 2.0f - ui_top_right_reserve_cai());
-  const bool has_settings = m_session.windows_cai() != nullptr && m_session.windows_cai()->has_cai(settings_panel_cai::k_id);
-  if (ui_icon_button_cai("##settings", ICON_FA_COG, theme::k_button, false, has_settings))
-    m_session.windows_cai()->set_open_cai(settings_panel_cai::k_id, true);   // the shared Settings window (FIXES M3)
+  // a divider before them: right-aligned when there is room, else right after the run group
+  const float side       = ImGui::GetFontSize() + 8.0f;
+  const float settings_x = ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * 2.0f - ui_top_right_reserve_cai();
+  ImGui::SameLine(0.0f, 0.0f);
+  const float natural_x = ImGui::GetCursorPosX();   // right after the run group
+  ui_toolbar_divider_cai(std::max(natural_x, settings_x - ui_toolbar_divider_width_cai()));   // run | tools (FIXES D66)
+  // ⚙: a toggle (lit while the Settings page shows, build 26)
+  if (ui_icon_button_cai("##settings", ICON_FA_COG, theme::k_button, m_show_settings, m_settings_page != nullptr))
+    m_show_settings = !m_show_settings;
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai("Settings: units, text size, map cues, sound, new legs");
+    ui_tooltip_cai(m_show_settings ? "Back to the mission" : "Settings: units, text size, map cues, sound, new legs");
   ImGui::SameLine();
   if (ui_icon_button_cai("##windows", ICON_FA_WINDOW_RESTORE, theme::k_button, false, m_session.windows_cai() != nullptr))
     ImGui::OpenPopup("##designer_windows");

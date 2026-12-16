@@ -22,7 +22,7 @@ namespace mx::ui
 {
 namespace mo = mx::objects;
 
-void object_preview_cai::send_cai(std::optional<std::pair<int, int>> pick)
+void object_preview_cai::send_cai(std::optional<std::pair<int, int>> pick, bool low)
 {
   if (m_width <= 0 || m_height <= 0 || (m_file.empty() && m_real.empty()))
     return;
@@ -31,10 +31,12 @@ void object_preview_cai::send_cai(std::optional<std::pair<int, int>> pick)
   r.real        = m_real;
   r.mission_dir = m_mission_dir;
   r.view        = m_view;
-  r.width       = m_width;
-  r.height      = m_height;
+  r.width       = low ? std::max(16, static_cast<int>(m_width * k_preview_drag_scale)) : m_width;
+  r.height      = low ? std::max(16, static_cast<int>(m_height * k_preview_drag_scale)) : m_height;
   r.pick_px     = pick;
   m_waiting     = m_service.request_cai(m_client, std::move(r));
+  if (pick)
+    m_pick_generation = m_waiting;
   m_sent_at     = ImGui::GetTime();
 }
 
@@ -105,9 +107,13 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
       m_waiting = 0;
     if (r->ok)
     {
+      const double t0 = ImGui::GetTime();
       m_texture.upload_cai(r->image.rgba, r->image.width, r->image.height);
-      if (latest)
-        m_view = r->view;   // after a double-click: the zoomed-in view
+      m_shown_low = r->image.width < m_width;
+      LOG_TRACE(objects, "pane {}: picture #{} {}x{} uploaded in {:.2f} ms", m_client, r->generation, r->image.width, r->image.height,
+                (ImGui::GetTime() - t0) * 1000.0);
+      if (r->generation == m_pick_generation)
+        m_view = r->view;   // a double-click: the zoomed-in view (other answers keep the view the user moved to)
       m_has_picture = true;
     }
     else
@@ -124,7 +130,7 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
   ImDrawList* draw    = ImGui::GetWindowDrawList();
   const ImVec2 p1(p0.x + pic_w, p0.y + pic_h);
   if (m_has_picture && m_texture.valid_cai())
-    draw->AddImage(ImTextureRef(m_texture.id_cai()), p0, ImVec2(p0.x + m_texture.width_cai(), p0.y + m_texture.height_cai()));
+    draw->AddImage(ImTextureRef(m_texture.id_cai()), p0, p1);   // a low-resolution picture is scaled up
   else
     draw->AddRectFilled(p0, p1, IM_COL32(40, 45, 53, 255));
   if (!m_has_picture)
@@ -147,6 +153,20 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
   else if (m_waiting != 0)
     draw->AddText(ImVec2(p0.x + 8, p0.y + 6), IM_COL32(220, 220, 220, 200), "...");
 
+  // trace on for 3D objects: a red chip (trace slows the preview, fix2)
+  if (mx::log::trace_on_cai(mx::log::trace_cat::objects))
+  {
+    const char*  chip = "TRACE";
+    const ImVec2 ts   = ImGui::CalcTextSize(chip);
+    const ImVec2 c0(p1.x - ts.x - 14.0f, p0.y + 6.0f);
+    const ImVec2 c1(p1.x - 6.0f, p0.y + 8.0f + ts.y);
+    draw->AddRectFilled(c0, c1, IM_COL32(200, 30, 30, 235), 4.0f);
+    draw->AddText(ImVec2(c0.x + 4.0f, c0.y + 1.0f), IM_COL32(255, 255, 255, 255), chip);
+    if (ImGui::IsMouseHoveringRect(c0, c1))
+      ui_tooltip_cai("Trace logging is on for 3D objects: it writes a lot and slows the preview.\n"
+                     "Set the log level back to info in Settings when you are done.");
+  }
+
   if (m_has_picture)
   {
     bool again = false;
@@ -162,6 +182,21 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
       m_view.zoom = std::clamp(m_view.zoom * std::pow(k_preview_zoom_step, ImGui::GetIO().MouseWheel), mo::k_preview_zoom_min, mo::k_preview_zoom_max);
       again       = true;
     }
+    // drag and wheel: rate-limited, at low resolution (D65); full size once the mouse rests
+    const double now = ImGui::GetTime();
+    if (again)
+    {
+      m_moved_at     = now;
+      m_move_pending = true;
+      again          = false;
+    }
+    if (m_move_pending && now - m_sent_at >= 1.0 / k_preview_drag_fps)
+    {
+      send_cai(std::nullopt, true);
+      m_move_pending = false;
+    }
+    else if (!m_move_pending && m_shown_low && m_waiting == 0 && now - m_moved_at >= k_preview_settle_sec)
+      send_cai();   // the full-size picture
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
     {
       const ImVec2 m = ImGui::GetIO().MousePos;
@@ -175,29 +210,42 @@ void object_preview_cai::ui_draw_cai(const char* id, const std::string& file, co
   // step 6: the buttons (VR: no wheel, no drag needed)
   const ImVec2 btn(ImGui::GetFrameHeight() * 1.4f, 0.0f);
   bool         again = false;
-  if (ui_button_cai(ICON_FA_CARET_LEFT "##l", btn, m_has_picture))
-  {
-    m_view.yaw_deg += k_preview_turn_step_deg;
-    again = true;
-  }
+  // a click: one step; held past k_preview_hold_after_sec: continuous, the same smooth
+  // path as dragging (fix2)
+  auto lmbda_hold = [&](const char* label, auto step, auto hold) {
+    const bool clicked = ui_button_cai(label, btn, m_has_picture);
+    if (ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[0] >= k_preview_hold_after_sec)
+    {
+      hold(static_cast<double>(ImGui::GetIO().DeltaTime));
+      m_moved_at     = ImGui::GetTime();
+      m_move_pending = true;
+      m_hold_used    = true;
+    }
+    if (clicked)
+    {
+      if (!m_hold_used)
+      {
+        step();
+        again = true;
+      }
+      m_hold_used = false;
+    }
+  };
+  lmbda_hold(
+    ICON_FA_CARET_LEFT "##l", [&] { m_view.yaw_deg += k_preview_turn_step_deg; },
+    [&](double dt) { m_view.yaw_deg += k_preview_hold_deg_per_sec * dt; });
   ImGui::SameLine();
-  if (ui_button_cai(ICON_FA_CARET_RIGHT "##r", btn, m_has_picture))
-  {
-    m_view.yaw_deg -= k_preview_turn_step_deg;
-    again = true;
-  }
+  lmbda_hold(
+    ICON_FA_CARET_RIGHT "##r", [&] { m_view.yaw_deg -= k_preview_turn_step_deg; },
+    [&](double dt) { m_view.yaw_deg -= k_preview_hold_deg_per_sec * dt; });
   ImGui::SameLine();
-  if (ui_button_cai(ICON_FA_PLUS "##in", btn, m_has_picture))
-  {
-    m_view.zoom = std::min(m_view.zoom * k_preview_zoom_step, mo::k_preview_zoom_max);
-    again       = true;
-  }
+  lmbda_hold(
+    ICON_FA_PLUS "##in", [&] { m_view.zoom = std::min(m_view.zoom * k_preview_zoom_step, mo::k_preview_zoom_max); },
+    [&](double dt) { m_view.zoom = std::min(m_view.zoom * std::pow(k_preview_hold_zoom_per_sec, dt), mo::k_preview_zoom_max); });
   ImGui::SameLine();
-  if (ui_button_cai(ICON_FA_MINUS "##out", btn, m_has_picture))
-  {
-    m_view.zoom = std::max(m_view.zoom / k_preview_zoom_step, mo::k_preview_zoom_min);
-    again       = true;
-  }
+  lmbda_hold(
+    ICON_FA_MINUS "##out", [&] { m_view.zoom = std::max(m_view.zoom / k_preview_zoom_step, mo::k_preview_zoom_min); },
+    [&](double dt) { m_view.zoom = std::max(m_view.zoom / std::pow(k_preview_hold_zoom_per_sec, dt), mo::k_preview_zoom_min); });
   ImGui::SameLine();
   if (ui_button_cai("Reset", ImVec2(0, 0), m_has_picture))
   {

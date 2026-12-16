@@ -312,3 +312,25 @@ TEST_CASE("edit_ops: a marker at the leg target, never twice (D40)")
     CHECK(m.flight_plan.legs.front().markers.size() == 1);
   });
 }
+
+TEST_CASE("mission list: recent missions: existing files only, newest first, at most the limit (build 26)")
+{
+  const auto dir = fs::temp_directory_path() / "mx_test_recent";
+  fs::remove_all(dir);
+  fs::create_directories(dir / "alpha");
+  fs::create_directories(dir / "beta");
+  std::ofstream(dir / "alpha" / "mission.json") << R"({ "format": 20261209, "mission": { "id": "alpha", "title": "Alpha" }, "flight_plan": { "legs": [] } })";
+  std::ofstream(dir / "beta" / "mission.json") << R"({ "format": 20261209, "mission": { "id": "beta", "title": "Beta" }, "flight_plan": { "legs": [] } })";
+  std::ofstream(dir / "single.json") << R"({ "format": 20261209, "mission": { "id": "s", "title": "Single" }, "flight_plan": { "legs": [] } })";
+  const std::vector<std::string> files = { (dir / "beta" / "mission.json").string(), (dir / "gone" / "mission.json").string(),
+                                           (dir / "alpha" / "mission.json").string(), (dir / "single.json").string() };
+  const auto list = mx::designer::recent_missions_cai(files, 2);
+  REQUIRE(list.size() == 2);   // "gone" is left out; the limit is 2
+  CHECK(list[0].name == "beta");
+  CHECK(list[0].title == "Beta");
+  CHECK(list[1].name == "alpha");
+  const auto all = mx::designer::recent_missions_cai(files, 5);
+  REQUIRE(all.size() == 3);
+  CHECK(all[2].name == "single.json");   // a single file: its file name
+  fs::remove_all(dir);
+}

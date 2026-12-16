@@ -17,6 +17,8 @@
 //   default_missions_folder_cai() - <X-Plane>/Custom Scenery/missionx_v4
 //   list_missions_cai()           - the missions found, sorted by folder / file name.
 //   list_folders_cai()            - the sub-folders of the missions folder (for Save as).
+//   recent_missions_cai()         - the recent files that still exist, newest first, at most
+//                                   "limit" (the Designer's start page, build 26).
 //   folder_name_problem_cai()     - why a name cannot be a mission folder ("" = it can):
 //                                   lowercase letters, digits and _ only; not a reserved
 //                                   name (random, generated, saves, templates) and not
@@ -48,6 +50,10 @@ std::filesystem::path default_missions_folder_cai(const std::filesystem::path& x
 
 // The missions in "folder", sorted by name. A missing folder gives an empty list.
 std::vector<mission_entry> list_missions_cai(const std::filesystem::path& folder);
+
+// The recent mission files (newest first) that still exist, read like list_missions_cai()
+// (name: the folder name, or the file name for a single file), at most "limit".
+std::vector<mission_entry> recent_missions_cai(const std::vector<std::string>& files, std::size_t limit);
 
 // The sub-folder names of "folder", sorted. A missing folder gives an empty list.
 std::vector<std::string> list_folders_cai(const std::filesystem::path& folder);

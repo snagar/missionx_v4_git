@@ -214,7 +214,9 @@ int main(int argc, char** argv)
   // the shared Settings window (FIXES M3)
   mx::ui::settings_panel_cai settings_panel(settings, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
   settings_panel.on_missions_folder_changed = [&user] { user.reload_missions_cai(); };
-  user.on_open_settings = [&settings, &settings_panel] { settings.window_cai(settings_panel.id_cai()).open = true; };
+  // build 26: a page inside the Missions window and the Designer's outline (no window)
+  user.set_settings_page_cai(&settings_panel);
+  outline.set_settings_page_cai(&settings_panel);
   mx::ui::flight_panel_cai       flight_panel(flight);
   flight_panel.set_checkpoints_cai("missionx_test_saves", nullptr);
   designer.set_flight_cai(&flight);
@@ -234,7 +236,6 @@ int main(int argc, char** argv)
   lmbda_add(object_browser_panel.id_cai(), "3D object browser");
   lmbda_add(map_cues_panel.id_cai(), "Map cues (test)");
   lmbda_add(user.id_cai(), "Missions");
-  lmbda_add(settings_panel.id_cai(), "Settings");
   lmbda_add(ui_check.id_cai(), "UI check");
   lmbda_add(report.id_cai(), "Load report");
   lmbda_add(fake_sim_panel.id_cai(), "Fake sim (plane and camera)");
@@ -260,7 +261,6 @@ int main(int argc, char** argv)
     mx::ui::ui_host_panel_cai(outline, settings.window_cai(outline.id_cai()), settings.text_size);
     lmbda_host(inspector);
     lmbda_host(object_browser_panel);
-    lmbda_host(settings_panel);
     lmbda_host(ui_check);
     lmbda_host(report);
     lmbda_host(fake_sim_panel);
@@ -274,7 +274,8 @@ int main(int argc, char** argv)
       // the outline is always open here: a mission from the Missions window counts as a
       // normal flight, so the pilot view (opt-in) can be checked too
       in.designer_shown = flight.runner_cai() == nullptr || flight.is_test_cai();
-      in.edited         = &designer.doc_cai().mission_cai();
+      if (designer.has_mission_cai())   // build 26: no mission open, no cues
+        in.edited = &designer.doc_cai().mission_cai();
       in.selected_leg   = designer.doc_cai().selected_cai().leg;
       in.flight         = flight.runner_cai();
       in.flight_is_test = flight.is_test_cai();

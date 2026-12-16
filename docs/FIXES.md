@@ -250,6 +250,40 @@ tested here (tests only with approval).
   read on a worker thread too. Expand all / Collapse all (the loaded packs). Tested here:
   the browser tests (10 cases). `missionx_20261216_build25_browser_search.zip`.
 
+### Build 25 fix1 (2026-12-16)
+
+- [x] **D65. Smoother preview, less load on X-Plane while turning.** X-Plane makes (and
+  later destroys) a texture for every picture, so a picture per frame cost FPS. While
+  dragging / zooming: at most k_preview_drag_fps (30) pictures a second, at half size
+  (k_preview_drag_scale), scaled up in the pane; one full-size picture once the mouse
+  rests k_preview_settle_sec (0.15 s). Only a double-click's answer changes the view
+  (other answers no longer pull the view back). Trace: the upload time per picture.
+- [x] **D66. Dividers in the outline's toolbar:** files | edit | test fly | settings and
+  windows (ui_toolbar_divider_cai).
+
+### Build 25 fix2 (2026-12-16)
+
+- [x] **D67. Trace is hard to miss:** a red "TRACE" chip in the 3D object preview (trace on
+  for 3D objects), a red "trace on" chip beside the version line (any category), a red
+  line under the log level in Settings.
+- [x] **D68. Hold the preview buttons:** ◀ ▶ turn 90°/s and + − zoom 2x/s while held
+  (after 0.25 s), on the smooth drag path; a click still makes one step.
+
+### Build 26 (2026-12-16)
+
+- [x] **D69. Settings is a page, not a window.** The Designer's ⚙ is a toggle (lit while on)
+  and the Missions window's Settings button opens the same page in place ("← Back"). The
+  separate Settings window is gone. In the narrow outline the map cue options are stacked
+  (a Designer section, then a Pilot section); wide, a table. Designer options need the
+  Designer feature, Pilot map cues the Pro map cues feature.
+- [x] **D70. The Designer starts on a start page.** Nothing opens by itself: a short
+  explanation, New mission / Open..., and Recent missions (the last 5 that still exist:
+  title, folder, date; the one open when X-Plane closed is marked "last open"). Until a
+  mission is open: no tree, the Inspector says "No mission open", the browser's Use / Add,
+  Save, Save as, Undo, Redo, Reload, Test fly and the keyboard shortcuts are off, and no
+  map cues are drawn. "Close mission" (at the right of the version line) goes back to it,
+  asking to save changes first. Tested here: recent_missions_cai (test_edit_ops, 10 cases).
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO

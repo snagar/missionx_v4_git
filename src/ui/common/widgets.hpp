@@ -82,6 +82,14 @@ void ui_step_title_cai(int number, const char* title, bool done, bool current, c
 // Width that makes `count` items fill the rest of the line.
 float ui_fill_width_cai(int count, float reserve = 0.0f);
 
+// A thin vertical line between groups of icon buttons on one row (FIXES D66): call it
+// after a button; the next button follows on the same row. k_toolbar_divider_gap on each
+// side of the line. "at_x" >= 0: the divider starts there (window x), e.g. to push the
+// next group to the right; ui_toolbar_divider_width_cai() is its whole width.
+inline constexpr float k_toolbar_divider_gap = 7.0f;
+void ui_toolbar_divider_cai(float at_x = -1.0f);
+inline float ui_toolbar_divider_width_cai() { return 2.0f * k_toolbar_divider_gap + 1.0f; }
+
 // The room the window's own minimize button takes at the top right of the first row
 // (FIXES D62): a panel puts its own top-right buttons left of it. 0 when there is none
 // (the test app, VR, popped out, minimized). xp_window sets it around each panel draw.

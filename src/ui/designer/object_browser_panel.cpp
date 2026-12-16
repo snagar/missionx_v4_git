@@ -234,7 +234,7 @@ std::string object_browser_panel_cai::mission_path_cai() const
 void object_browser_panel_cai::use_cai(bool as_new)
 {
   const std::string path = mission_path_cai();
-  if (path.empty())
+  if (path.empty() || !m_session.has_mission_cai())
     return;
   auto&       doc = m_session.doc_cai();
   const auto  sel = doc.selected_cai();
@@ -268,12 +268,13 @@ void object_browser_panel_cai::ui_bottom_cai()
   ui_text_ellipsis_cai(chosen ? path : std::string("(click an object)"), ImGui::GetContentRegionAvail().x);
 
   const bool object_selected = m_session.doc_cai().selected_cai().kind == item_kind::object;
-  if (ui_button_cai(ICON_FA_CHECK " Use for the selected 3D object", ImVec2(0, 0), chosen && object_selected))
+  const bool has_mission = m_session.has_mission_cai();   // build 26: nothing to add to before a mission is open
+  if (ui_button_cai(ICON_FA_CHECK " Use for the selected 3D object", ImVec2(0, 0), has_mission && chosen && object_selected))
     use_cai(false);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !object_selected)
     ui_tooltip_cai("Select a 3D object in the outline first");
   ImGui::SameLine();
-  if (ui_button_cai(ICON_FA_PLUS " Add as a new 3D object", ImVec2(0, 0), chosen))
+  if (ui_button_cai(ICON_FA_PLUS " Add as a new 3D object", ImVec2(0, 0), has_mission && chosen))
     use_cai(true);
   if (chosen && !m_browser.pack_cai(m_pack).pack.has_library && m_session.doc_cai().file_cai().empty())
     ImGui::TextColored(theme::k_warn_text, ICON_FA_EXCLAMATION_TRIANGLE " Save the mission first: the file is then written relative to it.");

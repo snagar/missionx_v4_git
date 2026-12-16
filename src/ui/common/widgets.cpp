@@ -16,6 +16,7 @@
 #include <fmt/format.h>
 #include <imgui_internal.h>   // PushItemFlag: a (?) marker works in a disabled block
 
+#include "core/log/log.hpp"
 #include "ui/common/clipboard.hpp"
 #include "ui/common/links.hpp"
 #include "core/info.hpp"
@@ -126,6 +127,21 @@ void ui_version_line_cai()
 {
     static const std::string text = mx::info::version_text_cai();
     ImGui::TextColored(theme::k_text_dim, "%s", text.c_str());
+
+    // trace on (any category): a red chip, so it is not forgotten (fix2)
+    if (mx::log::is_enabled_cai(mx::log::level::trace) && mx::log::trace_categories_cai() != 0)
+    {
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.12f, 0.12f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.12f, 0.12f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.78f, 0.12f, 0.12f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        ImGui::SmallButton("trace on");
+        ImGui::PopStyleColor(4);
+        if (ImGui::IsItemHovered())
+            ui_tooltip_cai("Trace logging is on: it writes a lot and can slow the sim.\n"
+                           "Set the log level back to info in Settings when you are done.");
+    }
 }
 
 // A tooltip with the help font size, wrapped.
@@ -633,6 +649,20 @@ float ui_top_right_reserve_cai()
 void set_top_right_reserve_cai(float width)
 {
   g_top_right_reserve = width;
+}
+
+void ui_toolbar_divider_cai(float at_x)
+{
+  if (at_x >= 0.0f)
+    ImGui::SameLine(at_x + k_toolbar_divider_gap);
+  else
+    ImGui::SameLine(0.0f, k_toolbar_divider_gap);
+  const ImVec2 p0 = ImGui::GetCursorScreenPos();
+  const float  h  = ImGui::GetFrameHeight();
+  ImGui::GetWindowDrawList()->AddLine(ImVec2(p0.x, p0.y + h * 0.15f), ImVec2(p0.x, p0.y + h * 0.85f),
+                                      ImGui::GetColorU32(ImGuiCol_Separator), 1.0f);
+  ImGui::Dummy(ImVec2(1.0f, h));
+  ImGui::SameLine(0.0f, k_toolbar_divider_gap);
 }
 
 } // namespace mx::ui

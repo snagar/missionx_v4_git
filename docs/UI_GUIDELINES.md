@@ -152,10 +152,14 @@ reserved names: `random`, `generated`, `saves`, `templates`, and names starting 
     when the scenery there is not loaded: the start ICAO's airport, else a message).
   - Flying: the leg now and the task count, Stop.
   - End: success / fail, the end screen text, time, score, Back to the missions.
-  - Settings: the Settings button opens the shared **Settings window**
-    (`ui/common/settings_panel`, FIXES M3), also opened from the Designer's ⚙ button. Tabs:
-    General (units, text size, windows at start, missions folder, Log.txt), Map cues (a
-    Designer and a Pilot column: what X-Plane's map shows, line width), Sound, Designer.
+  - Settings: a **page** (`ui/common/settings_panel`, build 26), drawn in place of the
+    window's content while its Settings toggle is on: the Missions window's Settings
+    button and the Designer's ⚙ (lit while on); "← Back" returns. No Settings window.
+    Tabs: General, Map cues (a table when wide; stacked Designer / Pilot sections in the
+    narrow outline), Sound, Designer. Pro parts show only with their feature.
+- **Designer start page** (build 26): while no mission is open, the outline shows a short
+  explanation, New mission / Open..., and the last 5 recent missions; everything that
+  edits is off until a mission is open. "Close mission" goes back to it.
 - **Top-right corner:** in X-Plane the window draws its minimize button there; a panel
   that puts buttons at the top right of its first row moves them left by
   `ui_top_right_reserve_cai()` (FIXES D62).

@@ -102,8 +102,19 @@ void user_panel_cai::ui_draw_cai()
     m_page = page::missions;
 
   // step 2: the top row
-  if (ui_button_cai(ICON_FA_COG " Settings", big_cai(110), static_cast<bool>(on_open_settings)))
-    on_open_settings();   // the shared Settings window (FIXES M3)
+  // Settings: a toggle; the Settings page replaces the page while it is on (build 26)
+  if (m_show_settings && m_settings_page != nullptr)
+  {
+    if (ui_button_cai(ICON_FA_ARROW_LEFT " Back", big_cai(110)))
+      m_show_settings = false;
+    ImGui::SameLine();
+    ui_version_line_cai();
+    ImGui::Separator();
+    m_settings_page->ui_draw_cai();
+    return;
+  }
+  if (ui_button_cai(ICON_FA_COG " Settings", big_cai(110), m_settings_page != nullptr))
+    m_show_settings = true;
   ImGui::SameLine();
   ui_version_line_cai();
   ImGui::Separator();

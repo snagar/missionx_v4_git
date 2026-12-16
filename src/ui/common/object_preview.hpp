@@ -39,6 +39,17 @@ inline constexpr double k_preview_turn_step_deg = 15.0;
 inline constexpr double k_preview_zoom_step     = 1.25;
 // Degrees turned per pixel dragged.
 inline constexpr double k_preview_drag_deg_per_px = 0.5;
+// While dragging / zooming (D65): at most this many new pictures a second, at this scale
+// of the pane (fewer and smaller textures: X-Plane makes a new texture for each); one
+// full-size picture once the mouse rests this long.
+inline constexpr double k_preview_drag_fps    = 30.0;
+inline constexpr double k_preview_drag_scale  = 0.5;
+inline constexpr double k_preview_settle_sec  = 0.15;
+// A button held this long turns / zooms continuously (fix2): degrees a second, and the
+// zoom factor a second.
+inline constexpr double k_preview_hold_after_sec   = 0.25;
+inline constexpr double k_preview_hold_deg_per_sec = 90.0;
+inline constexpr double k_preview_hold_zoom_per_sec = 2.0;
 
 // object_preview_cai
 // Role: see the file comment.
@@ -54,7 +65,7 @@ public:
   std::function<std::filesystem::path(const std::string&)> resolve_main;
 
 private:
-  void send_cai(std::optional<std::pair<int, int>> pick = std::nullopt);
+  void send_cai(std::optional<std::pair<int, int>> pick = std::nullopt, bool low = false);
 
   mx::objects::preview_service_cai& m_service;
   int                               m_client{ 0 };
@@ -71,6 +82,11 @@ private:
   std::uint64_t              m_waiting{ 0 };   // the generation not back yet (0 = none)
   std::uint64_t              m_floor{ 0 };     // results before this are for another object
   double                     m_sent_at{ 0.0 }; // ImGui time of the last request (the "loading" seconds)
+  double                     m_moved_at{ -1.0e9 };   // the last drag / wheel step
+  bool                       m_move_pending{ false }; // a drag / wheel step not sent yet (rate limit)
+  bool                       m_shown_low{ false };    // the picture shown is a low-resolution one
+  bool                       m_hold_used{ false };    // a button was held: its release is not also a click
+  std::uint64_t              m_pick_generation{ 0 };  // the double-click request (its answer brings a new view)
 
   // what is shown
   bool                        m_has_picture{ false };

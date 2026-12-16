@@ -4,9 +4,12 @@
 // Developer: Snagar.Dev
 //
 // Role:
-//   The one "Settings" window (FIXES M3), opened from the Missions window's Settings
-//   button and from the Designer's ⚙ button. Free feature; works in VR (no hover-only
-//   information, big controls).
+//   The Settings page (FIXES M3; build 26: a page, not a window). The Designer's outline
+//   and the Missions window draw it in place of their content while their ⚙ / Settings
+//   toggle is on ("← Back" returns). Works in VR (big controls). Narrow (the outline), the
+//   map cue options are stacked: a Designer section, then a Pilot section.
+//   Pro: the Designer tab and the Designer map cue options need the Designer feature, the
+//   Pilot map cue options the Pro "map_cues" feature.
 //
 // Tabs:
 //   General   units, text size, show the windows at X-Plane start, missions folder, log

@@ -242,6 +242,12 @@ void inspector_panel_cai::ui_draw_cai()
     ui_wrapped_text_cai("The Designer is a Pro feature.");
     return;
   }
+  if (!m_session.has_mission_cai())
+  {
+    // build 26: nothing to edit before a mission is open
+    ui_wrapped_text_cai("No mission open. Use New mission or Open... in the Designer window to start.", &theme::k_text_dim);
+    return;
+  }
 
   m_session.ui_shortcuts_cai();
   auto&          doc = m_session.doc_cai();

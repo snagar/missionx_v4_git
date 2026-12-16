@@ -78,10 +78,12 @@ bool designer_session_cai::open_cai(const std::filesystem::path& file)
   {
     set_status_cai("Could not read " + mx::util::to_utf8_cai(file.filename()) + ": " + report.results.front().text, true);
     LOG_WARN("designer: open {}: {}", name, report.results.front().text);
+    m_has_mission = false;   // nothing usable: back to the start page
     return false;
   }
 
   m_settings.add_recent_cai(name);
+  m_has_mission = true;
   set_status_cai(fmt::format("Opened {} ({} errors, {} warnings)", mx::util::to_utf8_cai(file.filename()), report.error_count(),
                              report.warning_count()),
                  false);
@@ -89,19 +91,37 @@ bool designer_session_cai::open_cai(const std::filesystem::path& file)
   return true;
 }
 
-// Opens the last mission once.
+// Build 26: nothing is opened by itself; the start page offers the last mission first
+// (marked "last open") with the recent ones.
 void designer_session_cai::open_last_cai()
 {
-  if (m_opened_last)
-    return;
   m_opened_last = true;
+}
 
-  std::error_code ec;
-  const auto      last = mx::util::from_utf8_cai(m_settings.last_mission);
-  if (!m_settings.last_mission.empty() && std::filesystem::is_regular_file(last, ec))
-    open_cai(last);
+// Close: asks first when there are changes.
+void designer_session_cai::request_close_cai()
+{
+  if (!m_has_mission)
+    return;
+  show_popup_host_cai();
+  if (m_doc.is_dirty_cai())
+  {
+    m_pending      = pending_action::close;
+    m_want_unsaved = true;
+  }
   else
-    new_mission_cai("my_mission", "My mission");
+    close_cai();
+}
+
+// Back to the start page. The last mission is forgotten, so it is not marked "last open".
+void designer_session_cai::close_cai()
+{
+  m_has_mission = false;
+  m_settings.last_mission.clear();
+  m_doc.new_mission_cai(m_sim.plane_cai(), "my_mission", "My mission");   // an empty, unseen document
+  m_auto_marked.clear();
+  set_status_cai("Mission closed", false);
+  LOG_INFO("designer: mission closed");
 }
 
 // A new mission at the plane.
@@ -115,6 +135,7 @@ void designer_session_cai::new_mission_cai(const std::string& id, const std::str
         after_new_leg_cai(m, m.flight_plan.legs.front().id);
     });
   m_opened_last = true;
+  m_has_mission = true;
   set_status_cai("New mission at the plane's position", false);
   LOG_INFO("designer: new mission '{}'", id);
 }
@@ -151,6 +172,8 @@ void designer_session_cai::after_target_change_cai(mx::mission::mission& m, cons
 // Saves to the current file.
 void designer_session_cai::save_cai()
 {
+  if (!m_has_mission)
+    return;
   if (m_doc.file_cai().empty())
   {
     request_save_as_cai();
@@ -241,8 +264,8 @@ void designer_session_cai::request_new_cai()
 void designer_session_cai::ui_shortcuts_cai()
 {
   const auto& io = ImGui::GetIO();
-  if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || io.WantTextInput)
-    return;
+  if (!m_has_mission || !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || io.WantTextInput)
+    return;   // no mission open: nothing to save or undo
   if (!(io.KeyCtrl || io.KeySuper))
     return;
   if (ImGui::IsKeyPressed(ImGuiKey_S, false))
@@ -287,7 +310,7 @@ std::filesystem::path designer_session_cai::save_recovery_cai()
 // Test fly. See designer_session.hpp.
 bool designer_session_cai::test_fly_cai()
 {
-  if (m_flight == nullptr)
+  if (m_flight == nullptr || !m_has_mission)
     return false;
   if (!m_sim.is_ready_cai())
   {
@@ -364,6 +387,8 @@ void designer_session_cai::ui_unsaved_popup_cai()
       m_want_open = true;
     else if (m_pending == pending_action::new_mission)
       m_want_new = true;
+    else if (m_pending == pending_action::close)
+      close_cai();
     m_pending = pending_action::none;
     ImGui::CloseCurrentPopup();
   };
