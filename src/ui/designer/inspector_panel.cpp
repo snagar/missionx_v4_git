@@ -249,7 +249,14 @@ void inspector_panel_cai::ui_draw_cai()
   const form_ctx ctx{ doc.mission_cai(), m_session.sim_cai(), m_session.settings_cai().units, sel.leg };
 
   const float bar_h = (ImGui::GetFrameHeightWithSpacing()) * 2.0f + ImGui::GetStyle().ItemSpacing.y * 2.0f;
-  ImGui::BeginChild("##form", ImVec2(0, -bar_h), ImGuiChildFlags_None);
+  // the 3D object preview: about a third of the window when open, a header when closed
+  const bool  show_preview = m_preview != nullptr && !selected_object_file_cai().empty();
+  const float header_h     = ImGui::GetFrameHeightWithSpacing();
+  const float preview_h    = !show_preview ? 0.0f
+                             : m_session.settings_cai().designer_preview_open
+                                 ? std::max(ImGui::GetContentRegionAvail().y / 3.0f, 8.0f * ImGui::GetFrameHeight()) + header_h
+                                 : header_h;
+  ImGui::BeginChild("##form", ImVec2(0, -(bar_h + preview_h)), ImGuiChildFlags_None);
   switch (sel.kind)
   {
     case item_kind::none:
@@ -272,7 +279,56 @@ void inspector_panel_cai::ui_draw_cai()
   }
   ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize() * 1.5f));   // room after the last row (FIXES D48)
   ImGui::EndChild();
+  if (show_preview)
+    ui_preview_cai(preview_h - header_h);
   ui_positions_bar_cai();
+}
+
+std::string inspector_panel_cai::selected_object_file_cai() const
+{
+  const auto& doc = m_session.doc_cai();
+  const auto& m   = doc.mission_cai();
+  const auto  sel = doc.selected_cai();
+  std::string object_id;
+  switch (sel.kind)
+  {
+    case item_kind::object: object_id = sel.id; break;
+    case item_kind::instance:
+      if (const auto* in = instance_in_cai(m, sel.leg, sel.id))
+        object_id = in->object;
+      break;
+    case item_kind::marker:
+      if (const auto* mk = marker_in_cai(m, sel.leg, sel.index))
+      {
+        if (const auto* single = std::get_if<mm::marker_single>(&mk->kind))
+          object_id = single->object;
+        else if (const auto* ring = std::get_if<mm::marker_ring>(&mk->kind))
+          object_id = ring->object;
+      }
+      break;
+    default: break;
+  }
+  if (object_id.empty())
+    return {};
+  for (const auto& o : m.objects)
+    if (o.id == object_id)
+      return o.file;
+  return {};
+}
+
+// The 3D object preview (step 14b-1): its open / closed state is a setting.
+void inspector_panel_cai::ui_preview_cai(float height)
+{
+  auto& settings = m_session.settings_cai();
+  ImGui::SetNextItemOpen(settings.designer_preview_open, ImGuiCond_Always);
+  const bool open = ui_collapsing_header_cai(ICON_FA_CUBE " Preview");
+  if (open != settings.designer_preview_open)
+    settings.designer_preview_open = open;
+  if (!open || m_preview == nullptr)
+    return;
+  const auto& file = m_session.doc_cai().file_cai();
+  m_preview->ui_draw_cai("##inspector_preview", selected_object_file_cai(), {}, file.empty() ? std::filesystem::path{} : file.parent_path(),
+                         ImVec2(0.0f, std::max(height, 4.0f * ImGui::GetFrameHeight())));
 }
 
 std::string position_text_cai(double lat, double lon)
@@ -634,7 +690,7 @@ void inspector_panel_cai::ui_leg_cai(const form_ctx& ctx)
   ui_section_title_cai("Target");
   // the leg's target is one of its tasks: its position comes from that task (FIXES D30)
   ui_label_cai("target task", "The task whose position is this leg's target (where the GPS points,\n"
-                              "what \"own target\" means for markers and instances).\n"
+                              "what \"target\" means for markers and instances).\n"
                               "(none): a leg without a place, for example tasks decided by a script.");
   {
     std::vector<std::string> task_ids;
@@ -827,7 +883,7 @@ void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
   }
   else if (auto* lh = std::get_if<mm::task_land_hover>(&e.kind))
   {
-    ui_label_cai("where", "Where to land or hover: its own position (a point, a leg's target,\n"
+    ui_label_cai("where", "Where to land or hover: its own position (a point, another leg's target,\n"
                           "a task's area center or a trigger's area center), with an optional offset.");
     ImGui::NewLine();
     ch |= ui_center_ref_cai("##lhat", lh->at, ctx, false, false);

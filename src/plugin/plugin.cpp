@@ -30,7 +30,9 @@
 
 #include <fmt/format.h>
 
+#include <XPLMGraphics.h>
 #include <XPLMMenus.h>
+#include <XPLMScenery.h>
 #include <XPLMPlugin.h>
 #include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
@@ -55,6 +57,9 @@
 #include "core/objects/object_browser.hpp"
 #include "core/map/map_cue_source.hpp"
 #include "plugin/xp_map_layer.hpp"
+#include "core/objects/preview_service.hpp"
+#include "ui/common/gl_texture.hpp"
+#include "ui/common/object_preview.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
 #include "ui/common/settings_panel.hpp"
@@ -185,6 +190,16 @@ public:
     m_object_browser = std::make_unique<mx::objects::object_browser_cai>(m_plugin_dir / "cache" / "objects.json");
     m_object_browser->set_root_cai(mx::util::from_utf8_cai(sys));
     m_object_browser_panel  = std::make_unique<mx::ui::object_browser_panel_cai>(*m_designer, *m_object_browser);
+
+    // the 3D object preview (step 14b-1): one worker thread; panes in the Inspector and
+    // the browser. Textures through X-Plane, so its texture state stays right.
+    mx::ui::set_texture_hooks_cai(XPLMGenerateTextureNumbers, XPLMBindTexture2d);
+    m_preview_service   = std::make_unique<mx::objects::preview_service_cai>();
+    m_inspector_preview = std::make_unique<mx::ui::object_preview_cai>(*m_preview_service);
+    m_browser_preview   = std::make_unique<mx::ui::object_preview_cai>(*m_preview_service);
+    m_inspector_preview->resolve_main = [this](const std::string& path) { return lookup_object_cai(path); };
+    m_inspector_panel->set_preview_cai(m_inspector_preview.get());
+    m_object_browser_panel->set_preview_cai(m_browser_preview.get());
     m_object_browser_window = std::make_unique<mx::ui::xp_window_cai>(*m_object_browser_panel, m_settings);
     m_object_browser_window->hide_cai();   // opened from the Inspector or the Windows list
 
@@ -268,6 +283,11 @@ public:
     m_user_panel.reset();
     m_object_browser_window.reset();
     m_object_browser_panel.reset();
+    if (m_inspector_panel)
+      m_inspector_panel->set_preview_cai(nullptr);
+    m_inspector_preview.reset();
+    m_browser_preview.reset();
+    m_preview_service.reset();   // stops the worker thread
     m_object_browser.reset();   // waits for a running scan to stop
     m_inspector_window.reset();
     m_inspector_panel.reset();
@@ -434,6 +454,33 @@ private:
     return 0;   // handled
   }
 
+  // A virtual path through X-Plane's library (main thread): the first real file, or "".
+  // X-Plane gives paths from its own folder; a relative one is made full here.
+  std::filesystem::path lookup_object_cai(const std::string& path)
+  {
+    std::filesystem::path found;
+    auto lmbda_each = [](const char* file, void* ref) {
+      auto* out = static_cast<std::filesystem::path*>(ref);
+      if (out->empty() && file != nullptr)
+        *out = mx::util::from_utf8_cai(file);
+    };
+    double lat = 0.0, lon = 0.0;
+    if (m_sim && m_sim->is_ready_cai())
+    {
+      const auto p = m_sim->plane_cai();
+      lat          = p.lat;
+      lon          = p.lon;
+    }
+    XPLMLookupObjects(path.c_str(), static_cast<float>(lat), static_cast<float>(lon), lmbda_each, &found);
+    if (!found.empty() && found.is_relative())
+    {
+      char sys[2048] = {};
+      XPLMGetSystemPath(sys);
+      found = mx::util::from_utf8_cai(sys) / found;
+    }
+    return found;
+  }
+
   // The 2D map cues: what X-Plane's map shows now (rebuilt twice a second at most).
   void update_map_cues_cai()
   {
@@ -526,6 +573,9 @@ private:
   std::unique_ptr<mx::objects::object_browser_cai>   m_object_browser;
   std::unique_ptr<mx::ui::object_browser_panel_cai>  m_object_browser_panel;
   std::unique_ptr<mx::ui::xp_window_cai>             m_object_browser_window;
+  std::unique_ptr<mx::objects::preview_service_cai>  m_preview_service;
+  std::unique_ptr<mx::ui::object_preview_cai>        m_inspector_preview;
+  std::unique_ptr<mx::ui::object_preview_cai>        m_browser_preview;
   XPLMMenuID                                  m_menu{ nullptr };
 };
 

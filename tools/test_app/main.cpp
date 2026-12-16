@@ -20,6 +20,9 @@
 // =====================================================================================
 
 #include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <map>
 #include <cstdio>
 #include <string>
 
@@ -45,6 +48,8 @@
 #include "ui/designer/map_cues_panel.hpp"
 #include "ui/common/settings_panel.hpp"
 #include "core/map/map_cue_source.hpp"
+#include "ui/common/object_preview.hpp"
+#include "core/objects/preview_service.hpp"
 #include "core/objects/object_browser.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
@@ -175,6 +180,30 @@ int main(int argc, char** argv)
   if (const char* root = std::getenv("MX_XPLANE_ROOT"); root != nullptr && *root != '\0')
     object_browser.set_root_cai(mx::util::from_utf8_cai(root));
   mx::ui::object_browser_panel_cai  object_browser_panel(designer, object_browser);
+
+  // the 3D object preview (step 14b-1): virtual paths through the library.txt files of
+  // MX_XPLANE_ROOT, read once on the worker thread (the test app has no X-Plane library)
+  std::filesystem::path preview_root;
+  if (const char* root = std::getenv("MX_XPLANE_ROOT"); root != nullptr && *root != '\0')
+    preview_root = mx::util::from_utf8_cai(root);
+  auto library_index = std::make_shared<std::map<std::string, std::filesystem::path>>();
+  auto index_built   = std::make_shared<bool>(false);
+  mx::objects::preview_service_cai preview_service([preview_root, library_index, index_built](const std::string& path) {
+    if (!*index_built && !preview_root.empty())   // worker thread only
+    {
+      for (const auto& pack : mx::objects::list_packs_cai(preview_root))
+        if (pack.has_library && !pack.disabled)
+          for (const auto& e : mx::objects::read_library_cai(pack.folder / "library.txt"))
+            library_index->emplace(e.virtual_path, pack.folder / mx::util::from_utf8_cai(e.real_file));
+      *index_built = true;
+    }
+    const auto it = library_index->find(path);
+    return it == library_index->end() ? std::filesystem::path{} : it->second;
+  });
+  mx::ui::object_preview_cai inspector_preview(preview_service);
+  mx::ui::object_preview_cai browser_preview(preview_service);
+  inspector.set_preview_cai(&inspector_preview);
+  object_browser_panel.set_preview_cai(&browser_preview);
   mx::sim::fake_objects_cai      fake_objects;   // 3D objects "load" at once; the Mission window shows the count
   mx::sound::fake_sound_cai      fake_sound;     // "plays" 4 s per sound (declared before "flight": it outlives it)
   mx::engine::flight_session_cai flight(sim, &fake_objects, &sim);

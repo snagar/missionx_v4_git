@@ -393,6 +393,7 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
   bool changed = false;
 
   // step 1: the mode
+  constexpr std::size_t k_target_label_chars = 16;
   enum mode_index { own = 0, at_point, at_leg_target, at_task, at_trigger, at_plane };
   int mode = own;
   if (value.at)
@@ -407,11 +408,20 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
     mode = at_plane;
 
   const char* plane_name = ctx.leg.empty() ? "the plane when the mission starts" : "the plane when this leg starts";
-  const char* names[]    = { "own target", "a point", "a leg's target", "a task's area center", "a trigger's area center", plane_name };
+  // "target: land" names this leg's target task, cut at k_target_label_chars (FIXES D63)
+  std::string own_name = "target (not set yet)";
+  for (const auto& l : ctx.mission.flight_plan.legs)
+    if (l.id == ctx.leg && !l.target.task.empty())
+    {
+      own_name = "target: " + l.target.task;
+      if (l.target.task.size() > k_target_label_chars)
+        own_name = "target: " + l.target.task.substr(0, k_target_label_chars) + "\xE2\x80\xA6";   // "..."
+    }
+  const char* names[] = { own_name.c_str(), "a point", "another leg's target", "a task's area center", "a trigger's area center", plane_name };
   ui_label_cai("at", "Where it is:\n"
-                     "  own target      - this leg's target.\n"
+                     "  target          - this leg's target (its target task).\n"
                      "  a point         - lat / lon you type or capture.\n"
-                     "  a leg's target  - the target of the leg you choose.\n"
+                     "  another leg's target - the target of the leg you choose.\n"
                      "  a task's area center    - the center of that task's area (a circle's center,\n"
                      "                            the middle of a polygon; land / hover: its leg's target).\n"
                      "  a trigger's area center - the same, for a trigger's area.\n"

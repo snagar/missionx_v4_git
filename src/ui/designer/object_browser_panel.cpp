@@ -71,8 +71,10 @@ void object_browser_panel_cai::ui_draw_cai()
     ui_tooltip_cai("Read the scenery packs again (after you installed new scenery)");
 
   // step 2: the packs
-  const float bottom_h = ImGui::GetFrameHeightWithSpacing() * 2.6f;
-  ImGui::BeginChild("##packs", ImVec2(0, -bottom_h), ImGuiChildFlags_Borders);
+  const float bottom_h  = ImGui::GetFrameHeightWithSpacing() * 2.6f;
+  const bool  previewed = m_preview != nullptr && m_has_choice;
+  const float preview_h = previewed ? std::max(ImGui::GetContentRegionAvail().y / 3.0f, 8.0f * ImGui::GetFrameHeight()) : 0.0f;
+  ImGui::BeginChild("##packs", ImVec2(0, -(bottom_h + preview_h)), ImGuiChildFlags_Borders);
   const std::string filter = lower_cai(m_filter);
   std::size_t       shown  = 0;
   for (std::size_t i = 0; i < m_browser.size_cai(); ++i)
@@ -145,7 +147,12 @@ void object_browser_panel_cai::ui_draw_cai()
     ImGui::TextColored(theme::k_text_dim, "Only the first %zu results: type more to narrow it down.", k_max_search_results);
   ImGui::EndChild();
 
-  // step 3: the chosen object and what to do with it
+  // step 3: the chosen object, drawn (the real file is known here: no lookup)
+  if (previewed)
+    m_preview->ui_draw_cai("##browser_preview", m_path, m_browser.file_of_cai(m_pack, m_path), {},
+                           ImVec2(0.0f, preview_h - ImGui::GetStyle().ItemSpacing.y));
+
+  // step 4: what to do with it
   ui_bottom_cai();
 }
 

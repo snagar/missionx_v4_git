@@ -14,6 +14,7 @@
 //           its virtual names as folders, a pack without one its .obj files. While a pack
 //           is searched: "searching... N found" + Cancel.
 //           With a search text: the matching objects of the loaded packs, flat (300 at most).
+//   preview the chosen object, drawn (step 14b-1), about a third of the window
 //   bottom  the chosen object, "Use for the selected 3D object", "Add as a new 3D object".
 //           A double click = "Use..." when a 3D object is selected, else "Add...".
 //
@@ -25,6 +26,7 @@
 #include <string>
 
 #include "core/objects/object_browser.hpp"
+#include "ui/common/object_preview.hpp"
 #include "ui/common/panel.hpp"
 #include "ui/designer/designer_session.hpp"
 
@@ -45,6 +47,9 @@ public:
 
   void ui_draw_cai() override;
 
+  // The 3D object preview at the bottom (step 14b-1). Without it, no preview.
+  void set_preview_cai(object_preview_cai* preview) { m_preview = preview; }
+
 private:
   void ui_tree_cai(std::size_t pack, const mx::objects::tree_node& node);
   void ui_object_row_cai(std::size_t pack, const std::string& label, const std::string& full);
@@ -62,6 +67,7 @@ private:
   bool                             m_has_choice{ false };
   std::size_t                      m_pack{ 0 };
   std::string                      m_path;
+  object_preview_cai*              m_preview{ nullptr };
 };
 
 } // namespace mx::ui

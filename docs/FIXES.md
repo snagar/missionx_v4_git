@@ -216,6 +216,12 @@ tested here (tests only with approval).
   Settings / Windows buttons and the Inspector's Save button move left by that much.
   (build 23, `missionx_20261216_build23_settings_map_cues.zip`)
 
+### Build 24 (2026-12-16)
+
+- [x] **D63. "own target" is now "target: <task>"** in every "at" / "center" choice: this
+  leg's target task's id, cut at 16 characters ("target (not set yet)" without one);
+  "a leg's target" is now "another leg's target". Labels only: the file does not change.
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO
@@ -245,7 +251,20 @@ tested here (tests only with approval).
   Test app: X-Plane's folder from the MX_XPLANE_ROOT environment variable, or typed in
   the window. (`missionx_20261215_step14a_build19_object_browser.zip`, build 19; not
   compiled or tested here.)
-- [ ] **O2. Preview of the chosen object** (step 14b-1 untextured; 14b-2 textures).
+- [x] **O2. 3D object preview, untextured** (step 14b-1, build 24,
+  `missionx_20261216_step14b1_build24_object_preview.zip`; not compiled or tested here).
+  A "Preview" section at the bottom of the Inspector (about a third; open / closed is the
+  setting `designer_preview_open`, default open) for a selected 3D object, scenery
+  instance or marker, and the same pane at the bottom of the 3D object browser. One
+  worker thread (core/objects/preview_service) finds the file (X-Plane's library lookup
+  on the main thread in the plugin; library.txt of MX_XPLANE_ROOT in the test app; then
+  <mission>/obj/, <mission>/), reads the OBJ8 (obj8_reader: first LOD, rest pose), keeps
+  the last 8, and draws the picture on the CPU (soft_render: flat shading, depth
+  buffer); the main thread only uploads it (ui/common/gl_texture, OpenGL 1.1; X-Plane's
+  texture calls in the plugin). Drag turns, the wheel and + / − zoom (0.2x .. 20x),
+  double-click zooms in on the point clicked, ◀ ▶ turn, Reset. Shows width x length x
+  height, triangles, LOD / animation notes.
+- [ ] **O3. Textures in the preview** (step 14b-2: PNG via stb_image, DDS DXT1/3/5).
 
 ### Step 15: 2D map cues (2026-12-15)
 

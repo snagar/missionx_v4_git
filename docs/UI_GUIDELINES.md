@@ -170,3 +170,12 @@ reserved names: `random`, `generated`, `saves`, `templates`, and names starting 
 ## 7. Open items
 
 - The user screen list and layout.
+
+## 3D object preview (step 14b-1)
+
+- One pane (`ui/common/object_preview`), used at the bottom of the Inspector and of the 3D
+  object browser; no popup window. Everything heavy (finding, reading, drawing) is on the
+  preview worker thread; the UI never waits for it ("loading..." meanwhile).
+- Controls work without a mouse wheel (VR): ◀ ▶ + − Reset buttons beside drag, wheel and
+  double-click.
+

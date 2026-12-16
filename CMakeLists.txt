@@ -278,6 +278,12 @@ add_library(mx_core STATIC
     src/core/map/map_cues.cpp
     src/core/map/map_cues.hpp
     src/core/map/map_cue_source.hpp
+    src/core/objects/obj8_reader.cpp
+    src/core/objects/obj8_reader.hpp
+    src/core/objects/soft_render.cpp
+    src/core/objects/soft_render.hpp
+    src/core/objects/preview_service.cpp
+    src/core/objects/preview_service.hpp
     src/core/objects/object_library.cpp
     src/core/objects/object_library.hpp
     src/core/objects/object_browser.cpp
@@ -327,7 +333,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -394,6 +400,10 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/designer/inspector_parts.hpp
         src/ui/designer/inspector_panel.cpp
         src/ui/designer/inspector_panel.hpp
+        src/ui/common/gl_texture.cpp
+        src/ui/common/gl_texture.hpp
+        src/ui/common/object_preview.cpp
+        src/ui/common/object_preview.hpp
         src/ui/common/settings_panel.cpp
         src/ui/common/settings_panel.hpp
         src/ui/designer/object_browser_panel.cpp
@@ -404,7 +414,7 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/flight/flight_panel.hpp
         src/ui/user/user_panel.cpp
         src/ui/user/user_panel.hpp)
-    target_link_libraries(mx_ui PUBLIC mx_core mx_imgui mx_fonts)
+    target_link_libraries(mx_ui PUBLIC mx_core mx_imgui mx_fonts OpenGL::GL)   # gl_texture: OpenGL 1.1 calls
     mx_set_warnings(mx_ui)
     if(WIN32)
         target_link_libraries(mx_ui PRIVATE shell32)   # links.cpp: ShellExecute (Donate opens the browser)

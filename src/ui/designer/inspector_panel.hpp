@@ -29,6 +29,7 @@
 #include <string>
 
 #include "ui/common/panel.hpp"
+#include "ui/common/object_preview.hpp"
 #include "ui/designer/designer_session.hpp"
 #include "ui/designer/inspector_parts.hpp"
 
@@ -45,6 +46,9 @@ class inspector_panel_cai : public panel_cai
 public:
   explicit inspector_panel_cai(designer_session_cai& session) : m_session(session) {}
 
+  // The 3D object preview at the bottom (step 14b-1). Without it, no preview section.
+  void set_preview_cai(object_preview_cai* preview) { m_preview = preview; }
+
   const char* id_cai() const override { return "designer_inspector"; }
   std::string title_cai() const override { return "Inspector"; }
   ImVec2      default_size_cai() const override { return ImVec2(560.0f, 640.0f); }
@@ -55,6 +59,12 @@ public:
 private:
   // The bottom bar: plane and camera positions.
   void ui_positions_bar_cai();
+
+  // The 3D object preview section (collapsible, about a third of the window).
+  void ui_preview_cai(float height);
+
+  // The .obj of the selection: a 3D object, an instance's or a marker's object ("" = none).
+  std::string selected_object_file_cai() const;
 
   // The header: kind, id and the item's problems.
   void ui_header_cai(const char* kind_name, const std::string& id);
@@ -81,6 +91,7 @@ private:
   bool ui_id_field_cai(const std::string& id, const char* label, Fn lmbda_rename);
 
   designer_session_cai& m_session;
+  object_preview_cai*   m_preview{ nullptr };
 };
 
 } // namespace mx::ui
