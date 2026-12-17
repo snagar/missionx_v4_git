@@ -49,6 +49,11 @@ public:
   // The 3D object preview at the bottom (step 14b-1). Without it, no preview section.
   void set_preview_cai(object_preview_cai* preview) { m_preview = preview; }
 
+private:
+  void ui_top_bar_cai();
+
+public:
+
   const char* id_cai() const override { return "designer_inspector"; }
   std::string title_cai() const override { return "Inspector"; }
   ImVec2      default_size_cai() const override { return ImVec2(560.0f, 640.0f); }
@@ -92,6 +97,10 @@ private:
 
   designer_session_cai& m_session;
   object_preview_cai*   m_preview{ nullptr };
+  std::string           m_icao_find_note;   // build 37: the ICAO button's result ("" = none)
+  bool                  m_icao_find_failed{ false };
+  std::string           m_header_kind;   // the fixed bar's title (set by the form's ui_header_cai)
+  std::string           m_header_id;
 };
 
 } // namespace mx::ui

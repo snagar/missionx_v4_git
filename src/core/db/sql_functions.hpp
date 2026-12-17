@@ -30,6 +30,9 @@
 //       v4: an optional 7th argument makes the pick repeatable (a mission seed).
 //   mx_parse_geom(geom [, nodes])                                        "lat,lon|lat,lon|..." (7 decimals)
 //
+//   Aggregates (M1a-2): median(x), stdev(x), variance(x) (sample, n - 1, as v3); NULLs skipped;
+//   median of nothing = NULL, stdev / variance of one value or nothing = 0.
+//
 // The maths is also available to C++ (geo_*_cai, below).
 // =====================================================================================
 

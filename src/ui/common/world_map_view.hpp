@@ -24,6 +24,7 @@
 //   + / - / whole world. The position under the mouse shows at the bottom.
 // =====================================================================================
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -48,6 +49,10 @@ inline constexpr float k_map_min_step_px    = 1.5f;
 inline constexpr double k_map_max_lat       = 90.0;
 inline constexpr float k_map_local_scale_ppd   = 12.0f;   // below: no east-west scaling (build 32)
 inline constexpr double k_map_local_scale_max_lat = 60.0;
+inline constexpr int    k_map_coord_decimals   = 8;      // build 37: as in WorldEditor, signed
+inline constexpr float  k_map_long_press_s     = 1.5f;   // build 37: hold this long (without moving) to copy the position
+inline constexpr float  k_map_long_press_move_px = 6.0f; // more movement is a pan (VR pointers shake a little)
+inline constexpr float  k_map_copied_note_s    = 5.0f;   // "Copied" shown this long
 
 // Things a host draws on the map (build 32): lines, rings, stars, the plane, dots. Sizes in
 // pixels (they keep their size at every zoom).
@@ -87,6 +92,30 @@ public:
   // What the host draws on top (kept until set again).
   void set_overlay_cai(std::vector<map_overlay_item> items) { m_overlay = std::move(items); }
 
+  // build 36: extra buttons on the tool row (drawn after "World"); the host's own toggles.
+  std::function<void()> ui_extra_tools;
+
+  // build 36: the plane (nullopt = not shown). Drawn as a symbol; at close zoom to scale
+  // (its wing span), pointing along its heading.
+  struct plane_marker
+  {
+    double lat{ 0.0 }, lon{ 0.0 };
+    float  heading_deg{ 0.0f };
+    float  span_m{ 0.0f };   // 0 = always the fixed-size symbol
+  };
+  void set_plane_cai(std::optional<plane_marker> plane) { m_plane = plane; }
+
+  // build 37: the host's toggles. show_overlay = the mission markers (stars, start plane);
+  // show_labels = their text.
+  bool show_overlay{ true };
+  bool show_labels{ true };
+
+  // build 37: a long press copies "lat, lon" through this (true = copied). Not set = no copy.
+  std::function<bool(const std::string&)> copy_text;
+
+  // "-19.20000000, -45.60000000"
+  static std::string coord_text_cai(double lat, double lon);
+
   void                                center_on_cai(double lat, double lon, std::optional<float> ppd = std::nullopt);
   [[nodiscard]] const map_view_state& state_cai() const { return m_state; }
   void                                set_state_cai(const map_view_state& state);
@@ -118,6 +147,12 @@ private:
   bool                            m_limited{ false };
   std::optional<std::pair<double, double>> m_mouse;
   std::vector<map_overlay_item>            m_overlay;
+  std::optional<plane_marker>              m_plane;
+  void                                     draw_plane_cai(ImDrawList* dl);
+  void                                     long_press_cai(ImDrawList* dl, bool hovered, bool active);
+  bool                                     m_press_done{ false };   // this press already copied
+  double                                   m_copied_at{ -100.0 };   // ImGui time of the last copy
+  bool                                     m_copy_failed{ false };
 };
 
 } // namespace mx::ui

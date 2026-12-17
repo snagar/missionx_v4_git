@@ -238,8 +238,8 @@ TEST_CASE("designer: the fake sim's library is used for 3D objects")
   doc.new_mission_cai(sim.plane_cai(), "m", "M");
   doc.save_as_cai(designer_temp_cai("library") / "mission.json");
   doc.apply_cai("add objects", [](mx::mission::mission& m) {
-    m.objects.push_back({ "tent", "lib/tent.obj", {} });
-    m.objects.push_back({ "box", "box.obj", {} });
+    m.objects.push_back({ "tent", "lib/tent.obj", {}, {} });
+    m.objects.push_back({ "box", "box.obj", {}, {} });
   });
 
   CHECK_FALSE(item_severity_cai(doc.mission_cai(), doc.report_cai(), { item_kind::object, "", "tent", 0 }, false)

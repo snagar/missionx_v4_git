@@ -169,6 +169,11 @@ bool xp_data_writer::begin_cai(bool fast_build)
   m_ins_freq = {};
   m_ins_navaid = {};
   m_ins_navaid_rtree = {};
+  m_ins_pack = {};
+  m_ins_country = {};
+  m_pack_ids.clear();
+  m_country_ids.clear();
+  m_file_countries.clear();
   if (fast_build)
     m_db.exec_cai("PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -65536;");
   m_stats         = {};
@@ -189,7 +194,7 @@ bool xp_data_writer::begin_cai(bool fast_build)
 bool xp_data_writer::prepare_cai()
 {
   m_ins_airport = m_db.prepare_cai(
-    "insert into xp_airports (icao_id, icao, ident, name, ap_type, elev_ft, lat, lon, is_custom, pack, city, country, region_code, iata, boundary,"
+    "insert into xp_airports (icao_id, icao, ident, name, ap_type, elev_ft, lat, lon, is_custom, pack_id, city, country_id, region_code, iata, boundary,"
     " rw_count, rw_min_m, rw_max_m, rw_max_width_m, rw_hard, rw_dirt_gravel, rw_grass, rw_water, rw_other, helipads, is_oilrig,"
     " ramp_count, ramp_helos, ramp_planes, ramp_props, ramp_turboprops, ramp_jet_heavy, ramp_fighters, ramp_terminal, ramp_cargo, ramp_military,"
     " ramp_max_width_code, rank, rw_land_max_m, rw_hard_max_m)"
@@ -209,9 +214,45 @@ bool xp_data_writer::prepare_cai()
     "insert into xp_navaids (nav_id, code, type, lat, lon, elev_ft, freq, range_nm, bearing_deg, glide_deg, ident, icao, region, name)"
     " values (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)");
   m_ins_navaid_rtree = m_db.prepare_cai("insert into xp_navaids_rtree (id, min_lat, max_lat, min_lon, max_lon) values (?1, ?2, ?2, ?3, ?3)");
+  m_ins_country      = m_db.prepare_cai("insert into xp_countries (country_id, name) values (?1, ?2)");
+  m_ins_pack         = m_db.prepare_cai("insert into xp_packs (pack_id, name, is_custom, priority) values (?1, ?2, ?3, ?1)");
 
   return m_ins_airport.valid_cai() && m_ins_airport_rtree.valid_cai() && m_ins_runway.valid_cai() && m_ins_helipad.valid_cai() &&
-         m_ins_ramp.valid_cai() && m_ins_meta.valid_cai() && m_ins_freq.valid_cai() && m_ins_navaid.valid_cai() && m_ins_navaid_rtree.valid_cai();
+         m_ins_ramp.valid_cai() && m_ins_meta.valid_cai() && m_ins_freq.valid_cai() && m_ins_navaid.valid_cai() && m_ins_navaid_rtree.valid_cai() &&
+         m_ins_pack.valid_cai() && m_ins_country.valid_cai();
+}
+
+// One xp_packs row per pack, in the order the files are added (= priority).
+std::int64_t xp_data_writer::pack_id_cai(const apt_source& src)
+{
+  const auto it = m_pack_ids.find(src.pack);
+  if (it != m_pack_ids.end())
+    return it->second;
+  const auto id = static_cast<std::int64_t>(m_pack_ids.size()) + 1;
+  m_ins_pack.bind_int_cai(1, id).bind_text_cai(2, src.pack).bind_int_cai(3, src.is_custom ? 1 : 0);
+  m_ins_pack.exec_cai();
+  m_pack_ids.emplace(src.pack, id);
+  return id;
+}
+
+// One xp_countries row per country name (build 36).
+std::optional<std::int64_t> xp_data_writer::country_id_cai(std::string_view name)
+{
+  if (name.empty())
+    return std::nullopt;
+  const std::string key(name);
+  const auto        it = m_country_ids.find(key);
+  if (it != m_country_ids.end())
+    return it->second;
+  std::int64_t id = 1;
+  for (const auto& [n, v] : m_country_ids)
+    id = std::max(id, v + 1);
+  m_ins_country.bind_int_cai(1, id).bind_text_cai(2, key);
+  if (!m_ins_country.exec_cai())
+    return std::nullopt;
+  m_country_ids.emplace(key, id);
+  m_file_countries.push_back(key);
+  return id;
 }
 
 bool xp_data_writer::is_duplicate_cai(const std::string& icao, double lat, double lon) const
@@ -255,8 +296,12 @@ bool xp_data_writer::write_airport_cai(apt_airport&& a, const apt_source& src)
   auto& st = m_ins_airport;
   st.bind_int_cai(1, id).bind_text_cai(2, icao).bind_text_cai(3, a.ident).bind_text_or_null_cai(4, a.name);
   st.bind_int_cai(5, static_cast<int>(a.type)).bind_int_cai(6, a.elev_ft).bind_double_cai(7, a.lat).bind_double_cai(8, a.lon);
-  st.bind_int_cai(9, src.is_custom ? 1 : 0).bind_text_or_null_cai(10, src.pack);
-  st.bind_text_or_null_cai(11, a.meta_value_cai("city")).bind_text_or_null_cai(12, a.meta_value_cai("country"));
+  st.bind_int_cai(9, src.is_custom ? 1 : 0).bind_int_cai(10, pack_id_cai(src));
+  st.bind_text_or_null_cai(11, a.meta_value_cai("city"));
+  if (const auto cid = country_id_cai(a.meta_value_cai("country")))
+    st.bind_int_cai(12, *cid);
+  else
+    st.bind_null_cai(12);
   st.bind_text_or_null_cai(13, a.meta_value_cai("region_code")).bind_text_or_null_cai(14, a.meta_value_cai("iata_code"));
   st.bind_text_or_null_cai(15, a.boundary);
   st.bind_int_cai(16, s.rw_count);
@@ -335,6 +380,8 @@ bool xp_data_writer::add_apt_dat_file_cai(const apt_source& src, const std::atom
   const double         write_start = m_stats.write_ms;
   const xp_build_stats before      = m_stats;
   m_file_icaos.clear();
+  m_file_countries.clear();
+  pack_id_cai(src);   // the pack's row is written outside the file's transaction (a failed file keeps it)
   transaction    tx(m_db);
   apt_read_stats rs;
   bool           write_ok = true;
@@ -376,6 +423,9 @@ void xp_data_writer::undo_file_cai(const xp_build_stats& before)
       it->second.pop_back();
   }
   m_file_icaos.clear();
+  for (const auto& c : m_file_countries)   // their rows went with the file's transaction
+    m_country_ids.erase(c);
+  m_file_countries.clear();
   if (m_live)
   {
     m_live->airports -= m_stats.airports_written - before.airports_written;
@@ -394,6 +444,7 @@ bool xp_data_writer::add_apt_dat_text_cai(std::string_view text, const apt_sourc
 {
   if (!m_ready)
     return false;
+  pack_id_cai(src);
   transaction    tx(m_db);
   apt_read_stats rs;
   bool           write_ok = true;

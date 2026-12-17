@@ -8,6 +8,11 @@
 
 #include "ui/designer/start_page.hpp"
 
+#include <algorithm>
+
+#include "core/db/xp_db_service.hpp"
+#include "ui/common/settings_panel.hpp"
+
 #include <chrono>
 #include <ctime>
 
@@ -78,6 +83,15 @@ void start_page_cai::ui_draw_cai()
     m_session.request_open_cai();
   ImGui::Spacing();
 
+  // step 3b (M1a-2): the airport database, the same line as the Missions window
+  if (m_session.database != nullptr)
+  {
+    const auto  stage = m_session.database->status_cai().stage;
+    const auto& color = stage == mx::db::build_stage::failed ? theme::k_error_text : theme::k_text_dim;
+    ui_wrapped_text_cai(database_status_line_cai(*m_session.database), &color);
+    ImGui::Spacing();
+  }
+
   // step 4: the recent missions
   ui_separator_help_cai("Recent missions", nullptr, true);
   if (m_recent.empty())
@@ -102,6 +116,11 @@ void start_page_cai::ui_draw_cai()
     const bool   clicked = ImGui::InvisibleButton("##recent", ImVec2(ImGui::GetContentRegionAvail().x, row_h));
     const bool   hovered = ImGui::IsItemHovered();
     const ImVec2 p1      = ImGui::GetItemRectMax();
+    // build 37: the trash area is part of the row (no second item on top: ImGui gave the click to the row, FIXES D78)
+    const float  side    = ImGui::GetFontSize() + 8.0f;
+    const ImVec2 t0(p1.x - side - 8.0f, p0.y + (row_h - side) * 0.5f);
+    const ImVec2 t1(t0.x + side, t0.y + side);
+    const bool   on_trash = hovered && ImGui::IsMouseHoveringRect(t0, t1);
     draw->AddRectFilled(p0, p1, ImGui::GetColorU32(hovered ? ImGuiCol_HeaderHovered : ImGuiCol_FrameBg), 6.0f);
     draw->AddText(ImVec2(p0.x + 10.0f, p0.y + 5.0f), ImGui::GetColorU32(ImGuiCol_Text), title.c_str());
     if (is_last)
@@ -110,11 +129,30 @@ void start_page_cai::ui_draw_cai()
       draw->AddText(ImVec2(tx, p0.y + 5.0f), ImGui::ColorConvertFloat4ToU32(theme::k_saved), "last open");
     }
     draw->AddText(ImVec2(p0.x + 10.0f, p0.y + 7.0f + line), ImGui::ColorConvertFloat4ToU32(theme::k_text_dim), sub.c_str());
+    bool removed = false;
     if (hovered)
-      ui_tooltip_cai(mx::util::to_utf8_cai(e.file).c_str());
-    if (clicked && !m_session.open_cai(e.file))
+    {
+      // remove it from the list (not the file), shown while the row is pointed at
+      if (on_trash)
+        draw->AddRectFilled(t0, t1, ImGui::GetColorU32(theme::k_error), 4.0f);
+      const ImVec2 isz = ImGui::CalcTextSize(ICON_FA_TRASH);
+      draw->AddText(ImVec2(t0.x + (side - isz.x) * 0.5f, t0.y + (side - isz.y) * 0.5f),
+                    ImGui::GetColorU32(on_trash ? theme::k_text_on_color : theme::k_text), ICON_FA_TRASH);
+      ui_tooltip_cai(on_trash ? "Remove from this list (the mission file stays where it is)" : mx::util::to_utf8_cai(e.file).c_str());
+      if (clicked && on_trash)
+      {
+        auto&      list = m_session.settings_cai().recent_missions;
+        const auto me   = mx::util::to_utf8_cai(e.file);
+        list.erase(std::remove(list.begin(), list.end(), me), list.end());
+        removed      = true;
+        m_seen_frame = -10;   // read the list again
+      }
+    }
+    if (clicked && !removed && !m_session.open_cai(e.file))
       m_seen_frame = -10;   // read the list again (the file may be gone)
     ImGui::PopID();
+    if (removed)
+      break;   // the list changed: draw it again next frame
   }
 }
 

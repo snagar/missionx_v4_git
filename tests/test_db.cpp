@@ -321,7 +321,7 @@ TEST_CASE("writer: tables, fixes, duplicates, R-tree search, navaids, meta")
   CHECK(s.navaids == 4);
 
   // icao_code fix, custom flag, pack, city
-  statement a = db.prepare_cai("select icao, ident, is_custom, pack, city, rank, rw_count, ramp_max_width_code from xp_airports where ident = 'XTST' and is_custom = 1");
+  statement a = db.prepare_cai("select icao, ident, is_custom, pack, city, rank, rw_count, ramp_max_width_code from airports_vu where ident = 'XTST' and is_custom = 1");
   REQUIRE(a.step_cai() == step_result::row);
   CHECK(a.column_text_cai(0) == "LTST");
   CHECK(a.column_text_cai(1) == "XTST");
@@ -348,6 +348,10 @@ TEST_CASE("writer: tables, fixes, duplicates, R-tree search, navaids, meta")
   CHECK(db.query_int_cai("select count(*) from xp_navaids_rtree where min_lat <= 32.3 and max_lat >= 32.0").value_or(0) == 4);
   CHECK(get_meta_cai(db, "xp_schema").value_or("") == std::to_string(k_xp_schema_version));
   CHECK(get_meta_cai(db, "xp_airports").value_or("") == "4");
+  CHECK(db.query_int_cai("select count(*) from xp_packs").value_or(0) == 2);
+  CHECK(db.query_text_cai("select country from airports_vu where icao = 'LTST'").value_or("") == "Testland");
+  CHECK(db.query_int_cai("select count(*) from xp_countries").value_or(0) == 1);
+  CHECK(db.query_int_cai("select pack_priority from airports_vu where ident = 'XTST' and is_custom = 0").value_or(0) == 2);
 
   // A second begin_cai() starts clean (open reads would lock the tables: finish them).
   a.reset_cai();
@@ -475,7 +479,7 @@ TEST_CASE("service: build, up to date, rebuild keeps other tables")
     CHECK(db.query_int_cai("select a from stats_test").value_or(0) == 42);
     CHECK(db.query_int_cai("select count(*) from xp_airports").value_or(0) == 4);
     CHECK(db.query_int_cai("select count(*) from xp_airports_rtree").value_or(0) == 4);
-    CHECK(db.query_text_cai("select pack from xp_airports where icao = 'LTST'").value_or("") == "My Custom Pack");
+    CHECK(db.query_text_cai("select pack from airports_vu where icao = 'LTST'").value_or("") == "My Custom Pack");
     CHECK(get_meta_cai(db, "xp_version").value_or("") == "12");
     CHECK_FALSE(get_meta_cai(db, "xp_sources_hash").value_or("").empty());
   }
@@ -644,6 +648,32 @@ TEST_CASE("queries: by ICAO, the map box, runways, ramps, ILS")
   CHECK(ils[0].freq == 10990);
 }
 
+TEST_CASE("queries: the airport a point is at (build 37: boundary, runway, heliport)")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+
+  const auto in_boundary = q.airport_at_cai(32.02, 34.845);
+  REQUIRE(in_boundary.has_value());
+  CHECK(in_boundary->row.icao == "LTST");
+  CHECK(in_boundary->how == 1);
+
+  const auto on_runway = q.airport_at_cai(32.0001, 34.88);   // outside the triangle, on runway 08/26
+  REQUIRE(on_runway.has_value());
+  CHECK(on_runway->row.icao == "LTST");
+  CHECK(on_runway->how == 2);
+
+  const auto rig = q.airport_by_icao_cai("RIG1");
+  REQUIRE(rig.has_value());
+  const auto at_rig = q.airport_at_cai(rig->lat, rig->lon);
+  REQUIRE(at_rig.has_value());
+  CHECK(at_rig->row.icao == "RIG1");
+  CHECK(at_rig->how == 3);
+
+  CHECK_FALSE(q.airport_at_cai(10.0, 10.0).has_value());
+}
+
 TEST_CASE("queries: a reader on the real file while the service owns it")
 {
   const fs::path root    = make_fake_xplane_cai();
@@ -791,4 +821,21 @@ TEST_CASE("sql functions: OSM way geometry (decode, in range, pick)")
   const auto b = sql_text_cai(db, "select mx_way_pick_node(geom, nodes, 32.0, 34.0, 0, 100, 42) from ways");
   CHECK(a == b);
   CHECK(db.query_int_cai("select mx_way_pick_node(geom, nodes, 40, 40, 0, 1) is null from ways").value_or(0) == 1);
+}
+
+TEST_CASE("sql functions: median, stdev, variance")
+{
+  database db;
+  REQUIRE(db.open_cai(":memory:"));
+  REQUIRE(db.exec_cai("create table v (g integer, x real); insert into v values (1, 2), (1, 4), (1, 4), (1, 4), (1, 5), (1, 5), (1, 7), (1, 9),"
+                      " (2, 1), (2, 3), (2, null), (3, null);"));
+  CHECK(sql_double_cai(db, "select median(x) from v where g = 1") == doctest::Approx(4.5));
+  CHECK(sql_double_cai(db, "select median(x) from v where g = 2") == doctest::Approx(2.0));
+  CHECK(sql_double_cai(db, "select variance(x) from v where g = 1") == doctest::Approx(32.0 / 7.0));
+  CHECK(sql_double_cai(db, "select stdev(x) from v where g = 1") == doctest::Approx(std::sqrt(32.0 / 7.0)));
+  CHECK(db.query_int_cai("select median(x) is null from v where g = 3").value_or(0) == 1);
+  CHECK(sql_double_cai(db, "select stdev(x) from v where g = 3") == doctest::Approx(0.0));
+  statement grouped = db.prepare_cai("select g, median(x) from v group by g order by g");
+  REQUIRE(grouped.step_cai() == step_result::row);
+  CHECK(grouped.column_double_cai(1) == doctest::Approx(4.5));
 }

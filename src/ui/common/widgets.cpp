@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <vector>
 
 #include <IconsFontAwesome5.h>
 #include <fmt/format.h>
@@ -147,9 +148,15 @@ void ui_version_line_cai()
 // A tooltip with the help font size, wrapped.
 void ui_tooltip_cai(const char* text)
 {
+    // build 36: never wider than the window it belongs to (less its scrollbar and padding),
+    // and at most about 30 characters wide
+    const ImGuiWindow* host  = ImGui::GetCurrentWindowRead();
+    const ImGuiWindow* root  = host != nullptr ? host->RootWindow : nullptr;
+    float              room  = root != nullptr ? root->Size.x - root->ScrollbarSizes.x : 600.0f;
+    room -= ImGui::GetStyle().WindowPadding.x * 4.0f;
     ImGui::BeginTooltip();
     ImGui::PushFont(nullptr, theme::help_font_size_cai());
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+    ImGui::PushTextWrapPos(std::max(ImGui::GetFontSize() * 10.0f, std::min(ImGui::GetFontSize() * 30.0f, room)));
     ImGui::TextUnformatted(text);
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
@@ -262,7 +269,9 @@ bool ui_icon_button_cai(const char* id, const char* icon, const ImVec4& color, b
     if (hovered && !held)                           // pointed at: an outline only (never looks "on")
         draw->AddRect(pos, ImVec2(pos.x + w, pos.y + side), ImGui::GetColorU32(color), 4.0f, 0, 1.5f);
     const ImVec2 icon_size = ImGui::CalcTextSize(icon);
-    const ImVec4& icon_color = !enabled ? theme::k_text_dim : bg.w > 0.0f ? theme::k_text_on_color : theme::k_text;
+    ImVec4 icon_color = bg.w > 0.0f ? theme::k_text_on_color : theme::k_text;
+    if (!enabled)
+        icon_color.w *= k_disabled_icon_alpha;   // build 36: clearly off, not just a shade lighter
     draw->AddText(ImVec2(pos.x + (w - icon_size.x) * 0.5f, pos.y + (side - icon_size.y) * 0.5f),
                   ImGui::GetColorU32(icon_color), icon);
     return pressed;
@@ -671,6 +680,48 @@ void ui_toolbar_divider_cai(float at_x)
                                             ImGui::GetColorU32(ImGuiCol_Text, 0.5f));
   ImGui::Dummy(ImVec2(k_toolbar_divider_thick, h));
   ImGui::SameLine(0.0f, k_toolbar_divider_gap);
+}
+
+namespace
+{
+struct group_box_frame
+{
+  ImVec2 start;
+};
+std::vector<group_box_frame> g_group_boxes;   // nested boxes (UI thread only)
+} // namespace
+
+void ui_group_box_begin_cai()
+{
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->ChannelsSplit(2);
+  dl->ChannelsSetCurrent(1);   // the fields on top
+  ImGui::Dummy(ImVec2(0.0f, 2.0f));
+  g_group_boxes.push_back({ ImGui::GetCursorScreenPos() });
+  ImGui::Indent(6.0f);
+}
+
+void ui_group_box_end_cai()
+{
+  ImGui::Unindent(6.0f);
+  if (g_group_boxes.empty())
+    return;
+  const auto  box = g_group_boxes.back();
+  g_group_boxes.pop_back();
+  ImDrawList* dl  = ImGui::GetWindowDrawList();
+  const float pad = 4.0f;
+  const ImVec2 min(box.start.x - pad, box.start.y - pad);
+  const ImVec2 max(ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x, ImGui::GetCursorScreenPos().y + pad - ImGui::GetStyle().ItemSpacing.y);
+  dl->ChannelsSetCurrent(0);   // the box behind
+  ImVec4 fill = theme::k_button;
+  fill.w      = 0.08f;
+  ImVec4 edge = theme::k_button;
+  edge.w      = 0.55f;
+  dl->AddRectFilled(min, max, ImGui::GetColorU32(fill), 5.0f);
+  dl->AddRect(min, max, ImGui::GetColorU32(edge), 5.0f, 0, 1.0f);
+  dl->AddRectFilled(min, ImVec2(min.x + 3.0f, max.y), ImGui::GetColorU32(edge), 5.0f, ImDrawFlags_RoundCornersLeft);
+  dl->ChannelsMerge();
+  ImGui::Dummy(ImVec2(0.0f, pad));
 }
 
 } // namespace mx::ui

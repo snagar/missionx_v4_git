@@ -82,6 +82,13 @@ bool add_target_marker_cai(mx::mission::mission& m, const std::string& leg_id);
 // mission has none (build 32).
 std::string ensure_marker_object_cai(mx::mission::mission& m);
 
+// A marker at a location task (build 36): the leg's marker can be added there, moved
+// there (the leg's first single marker: only its place changes, its object and height stay),
+// or it is there already.
+enum class task_marker_state { not_location, can_add, can_move, already_here };
+task_marker_state task_marker_state_cai(const mx::mission::mission& m, const std::string& leg_id, const std::string& task_id);
+bool              place_task_marker_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& task_id);
+
 bool delete_marker_cai(mx::mission::mission& m, const std::string& leg_id, std::size_t index);
 
 // Adds an instance. In a leg ("leg_id" set) it stands at the leg target; at the mission

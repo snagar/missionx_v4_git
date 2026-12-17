@@ -20,6 +20,7 @@
 #include "core/map/world_data.hpp"
 #include "core/settings/settings.hpp"
 #include "core/sim/sim_interface.hpp"
+#include "ui/common/clipboard.hpp"
 #include "ui/common/panel.hpp"
 #include "ui/common/world_map_view.hpp"
 #include "ui/designer/designer_session.hpp"
@@ -35,6 +36,8 @@ public:
   map_panel_cai(mx::map::world_data_loader_cai& loader, designer_session_cai* session, const mx::sim::sim_interface_cai* sim)
     : m_view(loader), m_session(session), m_sim(sim), m_cues(m_cue_settings)
   {
+    m_view.ui_extra_tools = [this] { ui_plane_tools_cai(); };   // build 36: plane / follow toggles (build 37: markers, labels)
+    m_view.copy_text      = [](const std::string& text) { return copy_cai(text); };   // build 37: long press
   }
 
   const char* id_cai() const override { return designer_session_cai::k_map_id; }
@@ -50,6 +53,8 @@ public:
 
 private:
   void update_overlay_cai();
+  void update_plane_cai();
+  void ui_plane_tools_cai();
 
   world_map_view_cai                m_view;
   designer_session_cai*             m_session{ nullptr };

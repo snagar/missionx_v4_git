@@ -30,12 +30,12 @@ namespace mx::db
 
 class database;
 
-inline constexpr int k_xp_schema_version = 2;   // 2: rw_land_max_m, rw_hard_max_m (DB2)   // raise when an xp_ table changes: forces a rebuild
+inline constexpr int k_xp_schema_version = 4;   // 2: rw_land_max_m, rw_hard_max_m (DB2); 3: xp_packs + pack_id, airports_vu (M1a-2); 4: xp_countries   // raise when an xp_ table changes: forces a rebuild
 
 // Tables (and virtual tables) of the xp_ group, in drop order.
 inline constexpr const char* k_xp_tables[] = { "xp_airports_rtree", "xp_navaids_rtree", "xp_airports", "xp_runways", "xp_helipads",
-                                               "xp_ramps",          "xp_ap_meta",       "xp_ap_freq",  "xp_navaids" };
-inline constexpr const char* k_xp_views[]  = { "ramps_vu" };
+                                               "xp_ramps",          "xp_ap_meta",       "xp_ap_freq",  "xp_navaids", "xp_packs", "xp_countries" };
+inline constexpr const char* k_xp_views[]  = { "ramps_vu", "airports_vu" };
 
 bool create_xp_tables_cai(database& db);
 bool create_xp_indexes_cai(database& db);

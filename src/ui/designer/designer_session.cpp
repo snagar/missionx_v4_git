@@ -9,6 +9,9 @@
 #include "ui/designer/designer_session.hpp"
 
 #include "core/mission/io/paths.hpp"
+
+#include <algorithm>
+#include <cfloat>
 #include "core/designer/edit_ops.hpp"
 
 #include <chrono>
@@ -517,19 +520,25 @@ void designer_session_cai::ui_new_popup_cai()
 // The Save as popup: the folder name inside the missions folder.
 void designer_session_cai::ui_save_as_popup_cai()
 {
+  // build 36: the popup fits the window it opens from (the Designer window can be narrow)
+  const float host_w = ImGui::GetWindowWidth();
+  const float wrap_w = std::max(ImGui::GetFontSize() * 14.0f, std::min(ImGui::GetFontSize() * 30.0f, host_w - ImGui::GetStyle().WindowPadding.x * 4.0f));
   ui_popup_center_next_cai();
+  ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(wrap_w + ImGui::GetStyle().WindowPadding.x * 2.0f, FLT_MAX));
   if (!ImGui::BeginPopupModal(k_popup_save_as, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     return;
 
-  // step 1: what happens
+  // step 1: what happens (wrapped)
   const std::string root = mx::util::to_utf8_cai(missions_folder_cai());
-  ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
-  ImGui::TextUnformatted("Each mission has its own folder. The name you type is the folder's name:");
-  ImGui::TextColored(theme::k_text_dim, "%s/%s/mission/%s.json", root.c_str(), m_save_folder.empty() ? "<name>" : m_save_folder.c_str(),
-                     m_save_folder.empty() ? "<name>" : m_save_folder.c_str());
-  ImGui::TextUnformatted("The folder is created when it does not exist yet. Put the mission's sounds, 3D objects, "
-                         "images and texts in its sound/, obj/, images/ and text/ folders: paths in the mission start at "
-                         "this folder (\"obj/car.obj\").");
+  const std::string name = m_save_folder.empty() ? "<name>" : m_save_folder;
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap_w);
+  ImGui::TextWrapped("Each mission has its own folder. The name you type is the folder's name:");
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_dim);
+  ImGui::TextWrapped("%s/%s/mission/%s.json", root.c_str(), name.c_str(), name.c_str());
+  ImGui::PopStyleColor();
+  ImGui::TextWrapped("The folder is created when it does not exist yet. Put the mission's sounds, 3D objects, "
+                     "images and texts in its sound/, obj/, images/ and text/ folders: paths in the mission start at "
+                     "this folder (\"obj/car.obj\").");
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
 
@@ -557,7 +566,7 @@ void designer_session_cai::ui_save_as_popup_cai()
   // step 3: the folders that exist (click = use the name)
   ImGui::Spacing();
   ImGui::TextColored(theme::k_text_dim, "Folders in the missions folder (%zu):", m_save_folders.size());
-  ImGui::BeginChild("##folders", ImVec2(ImGui::GetFontSize() * 30.0f, ImGui::GetTextLineHeightWithSpacing() * 6.0f), ImGuiChildFlags_Borders);
+  ImGui::BeginChild("##folders", ImVec2(wrap_w, ImGui::GetTextLineHeightWithSpacing() * 6.0f), ImGuiChildFlags_Borders);
   if (m_save_folders.empty())
     ImGui::TextColored(theme::k_text_dim, "(none yet)");
   for (const auto& f : m_save_folders)
@@ -570,7 +579,9 @@ void designer_session_cai::ui_save_as_popup_cai()
   }
   ImGui::EndChild();
 
-  if (ui_button_cai(exists ? "Replace" : "Save", ImVec2(100.0f, 0), ok))
+  // build 37: the button says what it does (FIXES D79)
+  const char* save_label = exists ? ICON_FA_SAVE " Replace the mission" : (folder_there ? ICON_FA_SAVE " Save into this folder" : ICON_FA_FOLDER_PLUS " Create folder and save");
+  if (ui_button_cai(save_label, ImVec2(0, 0), ok))
   {
     if (save_as_cai(m_save_folder))
       ImGui::CloseCurrentPopup();

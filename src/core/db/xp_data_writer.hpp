@@ -24,6 +24,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -142,8 +143,13 @@ private:
   // ICAO -> positions already written (duplicate check).
   std::unordered_map<std::string, std::vector<std::pair<double, double>>> m_written;
   std::vector<std::string> m_file_icaos;   // written from the current file (undo_file_cai)
+  std::unordered_map<std::string, std::int64_t> m_pack_ids;   // pack name -> xp_packs.pack_id
+  std::int64_t pack_id_cai(const apt_source& src);
+  std::unordered_map<std::string, std::int64_t> m_country_ids;     // country name -> xp_countries.country_id
+  std::vector<std::string>                      m_file_countries;  // added by the current file (undo_file_cai)
+  std::optional<std::int64_t> country_id_cai(std::string_view name);
 
-  statement m_ins_airport, m_ins_airport_rtree, m_ins_runway, m_ins_helipad, m_ins_ramp, m_ins_meta, m_ins_freq, m_ins_navaid, m_ins_navaid_rtree;
+  statement m_ins_airport, m_ins_airport_rtree, m_ins_runway, m_ins_helipad, m_ins_ramp, m_ins_meta, m_ins_freq, m_ins_navaid, m_ins_navaid_rtree, m_ins_pack, m_ins_country;
 };
 
 } // namespace mx::db

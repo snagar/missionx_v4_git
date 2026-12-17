@@ -37,6 +37,7 @@
 #include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
 
+#include "core/util/assets.hpp"
 #include "core/activation/features.hpp"
 #include "core/info.hpp"
 #include "core/log/log.hpp"
@@ -126,7 +127,7 @@ public:
 
     // step 4: the schema (the file next to the plugin first, the built-in copy second)
     mx::mission::io::load_report report;
-    m_schema.load_cai(m_plugin_dir / "schema" / "mission.schema.json", report);
+    m_schema.load_cai(mx::util::asset_path_cai(m_plugin_dir, "schema/mission.schema.json"), report);   // M1a-2: assets/schema
     LOG_INFO("schema: {}", m_schema.source_cai());
     for (const auto& r : report.results)
       LOG_WARN("schema: {}", r.text);
@@ -144,7 +145,7 @@ public:
     char sys[2048] = {};
     XPLMGetSystemPath(sys);
     const auto xplane_fonts = mx::util::from_utf8_cai(sys) / "Resources" / "fonts";
-    LOG_INFO("fonts: {}", mx::ui::initialize_xp_fonts_cai(m_plugin_dir / "fonts", xplane_fonts));
+    LOG_INFO("fonts: {}", mx::ui::initialize_xp_fonts_cai(mx::util::asset_path_cai(m_plugin_dir, "fonts"), xplane_fonts));   // M1a-2: assets/fonts
 
     // step 3: windows (created hidden; shown when they were open last time)
     m_ui_check_panel  = std::make_unique<mx::ui::ui_check_panel_cai>(m_settings);
@@ -191,6 +192,7 @@ public:
       m_db_service->start_cai(false);
       m_settings_panel->set_database_cai(m_db_service.get());
       m_user_panel->set_database_cai(m_db_service.get());
+      m_designer->database = m_db_service.get();   // M1a-2: the start page's line
       LOG_INFO("database: {} (X-Plane {}, version {})", mx::util::to_utf8_cai(m_db_service->db_file_cai()), xp_major, xp_version);
     }
     // build 26: a page inside the Missions window and the Designer's outline (no window)
@@ -233,7 +235,7 @@ public:
     {
       const auto missions = m_settings.missions_folder.empty() ? mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys))
                                                               : mx::util::from_utf8_cai(m_settings.missions_folder);
-      m_random_pack = std::make_unique<mx::mission::io::random_pack_keeper_cai>(m_plugin_dir / "assets" / mx::mission::io::k_random_pack_zip, missions);
+      m_random_pack = std::make_unique<mx::mission::io::random_pack_keeper_cai>(mx::util::asset_path_cai(m_plugin_dir, mx::mission::io::k_random_pack_zip), missions);
       m_random_pack->ensure_async_cai();
       m_designer->before_mission_use = [this] { m_random_pack->ensure_async_cai(); };
       m_user_panel->before_mission_use = [this] { m_random_pack->ensure_async_cai(); };
@@ -242,7 +244,7 @@ public:
     // step M1a-1: the world map (assets/world/world.bin, read on a worker thread) and the
     // Designer's Map window
     m_world_loader = std::make_unique<mx::map::world_data_loader_cai>();
-    m_world_loader->start_cai(m_plugin_dir / "assets" / "world" / "world.bin");
+    m_world_loader->start_cai(mx::util::asset_path_cai(m_plugin_dir, "world/world.bin"));
     m_map_panel  = std::make_unique<mx::ui::map_panel_cai>(*m_world_loader, m_designer.get(), m_sim.get());
     m_map_window = std::make_unique<mx::ui::xp_window_cai>(*m_map_panel, m_settings);
     m_map_window->hide_cai();   // opened from the toolbar, a leg's Map icon or the Windows list
@@ -332,6 +334,8 @@ public:
     }
     if (m_settings_panel)
       m_settings_panel->set_database_cai(nullptr);
+    if (m_designer)
+      m_designer->database = nullptr;
     m_db_service.reset();   // stops a running build (the real database is never half written) and joins
     if (m_outline_panel)
       m_outline_panel->set_settings_page_cai(nullptr);

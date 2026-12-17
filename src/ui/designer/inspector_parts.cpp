@@ -527,6 +527,7 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
                        "plus wing span: adds this many wing spans to the distance.");
     if (value.offset)
     {
+      ui_group_box_begin_cai();   // build 36: the offset's fields in one box
       auto& o = *value.offset;
       ui_label_cai("bearing");
       changed |= ui_number_field_cai("##brg", o.bearing_deg, "deg", 80.0f * scale_cai(), "0 (north)");
@@ -543,6 +544,7 @@ bool ui_center_ref_cai(const char* id, mm::center_ref& value, const form_ctx& ct
       changed |= ui_length_field_cai("##dist", o.distance_m, length_unit::m, ctx.units, 100.0f * scale_cai(), "0 m");
       ui_label_cai("plus wing span");
       changed |= ui_number_field_cai("##ws", o.plus_wing_span, "x", 80.0f * scale_cai(), "0 (none)");
+      ui_group_box_end_cai();
     }
   }
   ImGui::PopID();
@@ -791,6 +793,8 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allo
         value.agl_ft.reset();
         value.elev_ft.reset();
       }
+      else if (!value.agl_ft && !value.elev_ft)   // "In the air": above sea level by default (build 36)
+        value.elev_ft = mm::value_range{ 0.0, 1000.0, {} };
     }
   }
   const bool in_the_air = on_ground == nullptr || (on_ground->has_value() && !**on_ground);
@@ -799,8 +803,9 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allo
   // Only for "In the air" (build 34), unless one is still set.
   if (in_the_air || value.agl_ft || value.elev_ft)
   {
-    int         band    = value.agl_ft ? 1 : (value.elev_ft ? 2 : 0);
-    const char* bands[] = { "none (any height)", "above ground", "above sea level" };
+    // build 36: above sea level first (the default for "In the air"), none last
+    int         band    = value.elev_ft ? 0 : (value.agl_ft ? 1 : 2);
+    const char* bands[] = { "above sea level", "above ground", "none (any height)" };
     ui_label_cai("height band", "none: any height counts.\n"
                                 "above ground: measured from the ground right under the subject\n"
                                 "  (\"fly low over the area\", \"hover at 20 ft\").\n"
@@ -814,10 +819,10 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allo
         keep = mm::value_range{ 0.0, 1000.0, {} };
       value.agl_ft.reset();
       value.elev_ft.reset();
-      if (band == 1)
-        value.agl_ft = keep;
-      else if (band == 2)
+      if (band == 0)
         value.elev_ft = keep;
+      else if (band == 1)
+        value.agl_ft = keep;
       changed = true;
     }
     auto* r = value.agl_ft ? &value.agl_ft : (value.elev_ft ? &value.elev_ft : nullptr);

@@ -13,7 +13,11 @@
 
 #include <imgui.h>
 
+#include <IconsFontAwesome5.h>
+
 #include "core/log/log.hpp"
+#include "ui/common/theme.hpp"
+#include "ui/common/widgets.hpp"
 
 namespace mx::ui
 {
@@ -137,9 +141,62 @@ void map_panel_cai::update_overlay_cai()
   }
 }
 
+// build 36: the plane on the map: read every frame (the map is drawn every frame anyway),
+// shown when the setting is on; "follow" keeps the map centred on it.
+void map_panel_cai::update_plane_cai()
+{
+  if (m_session == nullptr || m_sim == nullptr || !m_sim->is_ready_cai() || !m_session->settings_cai().map_show_plane)
+  {
+    m_view.set_plane_cai(std::nullopt);
+    return;
+  }
+  const auto                       p = m_sim->plane_cai();
+  world_map_view_cai::plane_marker pm;
+  pm.lat         = p.lat;
+  pm.lon         = p.lon;
+  pm.heading_deg = static_cast<float>(p.heading_deg);
+  pm.span_m      = static_cast<float>(m_sim->wing_span_m_cai());
+  m_view.set_plane_cai(pm);
+  if (m_session->settings_cai().map_follow_plane)
+    m_view.center_on_cai(p.lat, p.lon);
+}
+
+void map_panel_cai::ui_plane_tools_cai()
+{
+  if (m_session == nullptr)
+    return;
+  auto& s = m_session->settings_cai();
+  if (ui_icon_button_cai("##show_plane", ICON_FA_PLANE, theme::k_button, s.map_show_plane))
+    s.map_show_plane = !s.map_show_plane;
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(s.map_show_plane ? "Hide the plane" : "Show the plane (to scale when zoomed in close)");
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##follow_plane", ICON_FA_CROSSHAIRS, theme::k_button, s.map_follow_plane, s.map_show_plane))
+    s.map_follow_plane = !s.map_follow_plane;
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(s.map_follow_plane ? "Stop following the plane" : "Follow the plane: keep it in the centre");
+  ImGui::SameLine();
+  // build 37: the mission markers and their labels
+  if (ui_icon_button_cai("##show_markers", ICON_FA_MAP_MARKER_ALT, theme::k_button, s.map_show_markers))
+    s.map_show_markers = !s.map_show_markers;
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(s.map_show_markers ? "Hide the mission markers (target, tasks, start)" : "Show the mission markers (target, tasks, start)");
+  ImGui::SameLine();
+  if (ui_icon_button_cai("##show_labels", ICON_FA_TAG, theme::k_button, s.map_show_labels, s.map_show_markers))
+    s.map_show_labels = !s.map_show_labels;
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(s.map_show_labels ? "Hide the labels" : "Show the labels");
+}
+
 void map_panel_cai::ui_draw_cai()
 {
   update_overlay_cai();
+  update_plane_cai();
+  if (m_session != nullptr)
+  {
+    m_view.show_overlay = m_session->settings_cai().map_show_markers;
+    m_view.show_labels  = m_session->settings_cai().map_show_labels;
+  }
   m_view.ui_draw_cai("designer_map");
 }
 

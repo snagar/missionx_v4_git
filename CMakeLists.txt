@@ -25,8 +25,8 @@
 #     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 #     cmake --build build --config Release -j
 #  Result: <out>/missionx_v4/<lin_x64|win_x64|mac_x64>/missionx_v4.xpl
-#          <out>/missionx_v4/schema/mission.schema.json
-#          <out>/missionx_v4/fonts/NotoSans-*.ttf
+#          <out>/missionx_v4/assets/schema/mission.schema.json
+#          <out>/missionx_v4/assets/fonts/NotoSans-*.ttf
 #          X-Plane loads <folder>/<platform>/<folder>.xpl, so the folder and the .xpl both use the
 #          project name. "missionx_v4" keeps Mission-X v3 (folder "missionx") untouched.
 #          <out>/tools/missionx_tests, <out>/tools/missionx_test_app
@@ -256,6 +256,8 @@ add_library(mx_core STATIC
     src/core/mission/io/checks.hpp
     src/core/util/utf8_path.hpp
     src/core/util/number_parse.cpp
+    src/core/util/assets.cpp
+    src/core/util/assets.hpp
     src/core/util/zip_reader.cpp
     src/core/util/zip_reader.hpp
     src/core/util/number_parse.hpp
@@ -574,7 +576,7 @@ if(MX_BUILD_PLUGIN)
     install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION "${PROJECT_NAME}/${MX_PLATFORM_DIR}")
 
     # --- schema/ next to the plugin (the external schema, read first) ----------------
-    set(_mx_schema_out "${MX_OUT_DIR}/${PROJECT_NAME}/schema/mission.schema.json")
+    set(_mx_schema_out "${MX_OUT_DIR}/${PROJECT_NAME}/assets/schema/mission.schema.json")
     add_custom_command(OUTPUT "${_mx_schema_out}"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MX_SCHEMA_FILE}" "${_mx_schema_out}"
         DEPENDS "${MX_SCHEMA_FILE}"
@@ -582,13 +584,13 @@ if(MX_BUILD_PLUGIN)
         VERBATIM)
     add_custom_target(${PROJECT_NAME}_schema ALL DEPENDS "${_mx_schema_out}")
     add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_schema)
-    install(FILES "${MX_SCHEMA_FILE}" DESTINATION "${PROJECT_NAME}/schema")
+    install(FILES "${MX_SCHEMA_FILE}" DESTINATION "${PROJECT_NAME}/assets/schema")
 
     # --- fonts/ next to the plugin ----------------------------------------------------
     set(_mx_fonts_out "")
     foreach(_font IN LISTS MX_FONT_FILES)
         get_filename_component(_font_name "${_font}" NAME)
-        set(_out "${MX_OUT_DIR}/${PROJECT_NAME}/fonts/${_font_name}")
+        set(_out "${MX_OUT_DIR}/${PROJECT_NAME}/assets/fonts/${_font_name}")
         add_custom_command(OUTPUT "${_out}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_font}" "${_out}"
             DEPENDS "${_font}"
@@ -598,7 +600,7 @@ if(MX_BUILD_PLUGIN)
     endforeach()
     add_custom_target(${PROJECT_NAME}_fonts ALL DEPENDS ${_mx_fonts_out})
     add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_fonts)
-    install(FILES ${MX_FONT_FILES} DESTINATION "${PROJECT_NAME}/fonts")
+    install(FILES ${MX_FONT_FILES} DESTINATION "${PROJECT_NAME}/assets/fonts")
 
     # --- assets/world/world.bin next to the plugin (step M1a-1) -------------------------
     # The repository keeps it at assets/world/world.bin (or assets/world.bin); the plugin
@@ -644,7 +646,7 @@ if(MX_BUILD_PLUGIN)
     endif()
 
     # --- Deploy into local X-Plane installations (after every build) ----------------
-    # Copies the plugin, schema/, fonts/ and assets/world/world.bin to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
+    # Copies the plugin and assets/ (schema, fonts, world.bin, random_pack.zip) to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
     # MX_DEPLOY_XP_ROOTS that exists. -DMX_DEPLOY=OFF to disable.
     option(MX_DEPLOY "Copy the plugin into local X-Plane installations after each build" ON)
     if(WIN32)
@@ -676,11 +678,11 @@ foreach(_root IN LISTS XP_ROOTS)
         file(MAKE_DIRECTORY "${_dest}")
         configure_file("${PLUGIN_FILE}" "${_dest}/${_name}.tmp" COPYONLY)
         file(RENAME "${_dest}/${_name}.tmp" "${_dest}/${_name}")
-        configure_file("${SCHEMA_FILE}" "${_plugins}/${PLUGIN_NAME}/schema/mission.schema.json" COPYONLY)
+        configure_file("${SCHEMA_FILE}" "${_plugins}/${PLUGIN_NAME}/assets/schema/mission.schema.json" COPYONLY)
         string(REPLACE "|" ";" _fonts "${FONT_FILES}")
         foreach(_font IN LISTS _fonts)
             get_filename_component(_font_name "${_font}" NAME)
-            configure_file("${_font}" "${_plugins}/${PLUGIN_NAME}/fonts/${_font_name}" COPYONLY)
+            configure_file("${_font}" "${_plugins}/${PLUGIN_NAME}/assets/fonts/${_font_name}" COPYONLY)
         endforeach()
         if(RANDOM_PACK_ZIP AND EXISTS "${RANDOM_PACK_ZIP}")   # build 33
             configure_file("${RANDOM_PACK_ZIP}" "${_plugins}/${PLUGIN_NAME}/assets/random_pack.zip" COPYONLY)

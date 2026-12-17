@@ -442,6 +442,17 @@ tested here (tests only with approval).
   SQLITE_ENABLE_MATH_FUNCTIONS (radians, acos, ... as v3 relied on). Not ported: the
   generic extras (atn2, sign, square, cot, cosh, coth, difference, string padding,
   stdev / median aggregates); ask if a query needs one. Tested: test_db 20 cases, 350 checks.
+- [x] **DB4 / M1a-2. Database version 3 and the rest of M1a-2 (build 35).** `xp_packs`
+  (pack_id, name, is_custom, priority) and `xp_airports.pack_id` instead of the pack text;
+  `airports_vu` is back as a view (the airport + pack name + pack priority). Schema 3:
+  one automatic rebuild at the first start. SQL aggregates median, stdev, variance
+  (sample, as v3). Assets: fonts and the schema are read from assets/fonts and
+  assets/schema (core/util/assets: asset_path_cai, the old place still works with a
+  warning); CMake copies them there (build, install, deploy). The Designer start page
+  shows the airport database line. Not run here (tests waiting for approval).
+- [x] **DB5. Countries normalized (build 36).** `xp_countries` (country_id, name) and
+  `xp_airports.country_id`; `airports_vu` gives `country` as text. Schema 4: one rebuild.
+  region_code stays a column. Not run here (tests waiting for approval).
 
 ## World map
 
@@ -479,6 +490,24 @@ tested here (tests only with approval).
   choice is in the Area section, right above the height band; the height band shows only
   for "In the air" (or while one is still set); choosing Any or On the ground clears it in
   the same edit (one undo brings both back).
+- [x] **D74. Designer toolbar room (build 35).** Redo and Reload moved into a small ▾ menu
+  next to Undo (Ctrl+Y / Ctrl+Shift+Z still redo).
+- [x] **D75. Inspector top bar (build 35).** The item's kind / id and Save are a fixed bar
+  above the form; the form (and its scrollbar) starts below it, so the scrollbar no
+  longer splits the bar or touches the minimize button. The item's problems stay at the
+  top of the form.
+- [x] **D76. Build 36 Designer polish.** Save as popup wraps to the window it opens from
+  (text, path, folder list). Location task page: "Add a marker at this task" / "Move the
+  leg's marker here" (only its place changes: object and height stay) / "The marker is at
+  this task". Disabled icon buttons at 30% (k_disabled_icon_alpha). The offset's bearing /
+  distance / wing span sit in a light box (ui_group_box_*). Height band order: above sea
+  level, above ground, none; "In the air" presets above sea level (0 - 1000 ft). Recent
+  missions on the start page: a trash button on the pointed row removes it from the list
+  (not the file). Every tooltip wraps to at most ~30 characters and never wider than its
+  window (less the scrollbar).
+- [x] **M1a-3. The plane on the map (build 36).** Read every frame; a plane symbol along its
+  heading, drawn to scale (wing span) when zoomed in close. Tool-row toggles: show the plane,
+  follow it (settings map_show_plane / map_follow_plane).
 
 ## Mission packs
 
@@ -525,3 +554,11 @@ tested here (tests only with approval).
 - [x] Q2. Clipboard copy on Linux (wl-copy / xclip / xsel): works (build 11 test).
 - [ ] Q3. Wing span from `sim/aircraft/view/acf_size_x` (C172 should be about 11 m).
 - [ ] Q4. Larger text (+2 px) visible after a proper deploy.
+
+- **D77 (build 36 fix1):** crash (ImGui assert in `EndChild`) on the Designer start page: the recent-missions trash button moved the cursor back without a following item. A `Dummy` is now submitted after the move.
+
+## Build 37
+- **D78:** the trash button on the recent missions did nothing. ImGui gave the click to the row under it. The trash area is now part of the row (one item, hit-tested by hand).
+- **D79:** the first save showed two Save buttons. The Save as popup's button now says what it does ("Create folder and save", "Save into this folder", "Replace the mission"), and the status bar hides Save / Discard while a popup is open.
+- **M1a-4:** the map: the plane is bright orange-red; toggles for the mission markers and their labels (settings `map_show_markers`, `map_show_labels`); coordinates with 8 decimals, signed (`k_map_coord_decimals`); hold the mouse 1.5 s without moving to copy "lat, lon" (`k_map_long_press_s`), "Copied" in yellow for 5 s (`k_map_copied_note_s`). Works with the VR laser (mouse down / up). A pan now starts after 6 px (`k_map_long_press_move_px`).
+- **DB6:** `xp_queries_cai::airport_at_cai()`: the airport a point is at (inside its boundary, else on a runway, else within `k_default_airport_find_radius_m` of a heliport / seaplane base). The Start form's ICAO label is a button that uses it with the plane's position.

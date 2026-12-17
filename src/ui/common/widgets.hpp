@@ -29,6 +29,13 @@ void ui_tooltip_cai(const char* text);
 void ui_help_marker_cai(const char* desc);   // desc nullptr or "" = nothing drawn
 // A small square button that is just its icon, a row high: a background
 // on hover / press, or always when `lit`; grey and not clickable when not `enabled`.
+// A light rounded box around the fields a checkbox reveals (build 36: the offset's bearing /
+// distance / wing span), so they read as one group. begin ... end draw the box behind.
+void ui_group_box_begin_cai();
+void ui_group_box_end_cai();
+
+inline constexpr float k_disabled_icon_alpha = 0.3f;   // a disabled icon button's glyph (build 36)
+
 // The width ui_icon_button_cai() uses for "icon": square, or wider for two glyphs (build 34).
 float ui_icon_button_width_cai(const char* icon);
 bool ui_icon_button_cai(const char* id, const char* icon, const ImVec4& color = theme::k_button, bool lit = false,

@@ -232,6 +232,7 @@ int main(int argc, char** argv)
     db_service->start_cai(false);
     settings_panel.set_database_cai(db_service.get());
     user.set_database_cai(db_service.get());
+    designer.database = db_service.get();
   }
   mx::ui::flight_panel_cai       flight_panel(flight);
   flight_panel.set_checkpoints_cai("missionx_test_saves", nullptr);

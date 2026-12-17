@@ -328,7 +328,7 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   sim.m_virtual_paths.insert("lib/box.obj");
 
   mm::mission m;
-  m.objects = { { "marker", "lib/marker.obj", {} }, { "box", "lib/box.obj", {} }, { "missing", "nope.obj", {} } };
+  m.objects = { { "marker", "lib/marker.obj", {}, {} }, { "box", "lib/box.obj", {}, {} }, { "missing", "nope.obj", {}, {} } };
   auto leg1 = make_leg_cai("leg_a", 32.01, 34.8);
   push_task_cai(leg1, location_task_cai("reach", 300, 0));
   mm::marker_ring ring{ "marker", std::nullopt, 100.0, 8, std::nullopt };
@@ -396,7 +396,7 @@ TEST_CASE("scene: show distance, ground wait, refresh in batches (FIXES E1)")
   sim.m_virtual_paths.insert("lib/box.obj");
 
   mm::mission m;
-  m.objects = { { "box", "lib/box.obj", {} } };
+  m.objects = { { "box", "lib/box.obj", {}, {} } };
   m.flight_plan.legs = { make_leg_cai("leg_a", 32.5, 34.8) };
   push_task_cai(m.flight_plan.legs[0], location_task_cai("reach", 300, 0));
   auto lmbda_instance = [&](const char* id, double lat, std::optional<double> show_m) {

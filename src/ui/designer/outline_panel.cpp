@@ -287,23 +287,28 @@ void outline_panel_cai::ui_toolbar_cai()
     doc.undo_cai();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(doc.can_undo_cai() ? ("Undo: " + doc.undo_label_cai()).c_str() : "Nothing to undo");
-  ImGui::SameLine();
-  if (ui_icon_button_cai("##redo", ICON_FA_REDO, theme::k_button, false, has_mission && doc.can_redo_cai()))
-    doc.redo_cai();
+  // build 35: Redo and Reload in a small menu next to Undo (frees room on the toolbar)
+  ImGui::SameLine(0.0f, 2.0f);
+  if (ui_icon_button_cai("##edit_menu", ICON_FA_CARET_DOWN, theme::k_button, false, has_mission))
+    ImGui::OpenPopup("##designer_edit");
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(doc.can_redo_cai() ? ("Redo: " + doc.redo_label_cai()).c_str() : "Nothing to redo");
-
-  // Reload (was in the tools window, FIXES D1)
-  ImGui::SameLine();
-  if (ui_icon_button_cai("##reload", ICON_FA_SYNC_ALT, theme::k_button, false, has_mission && !doc.file_cai().empty()))
+    ui_tooltip_cai("Redo, Reload");
+  if (ImGui::BeginPopup("##designer_edit"))
   {
-    if (doc.is_dirty_cai())
-      m_session.request_discard_cai();
-    else
-      m_session.open_cai(doc.file_cai());
+    const std::string redo = doc.can_redo_cai() ? "Redo: " + doc.redo_label_cai() : std::string("Redo");
+    if (ImGui::MenuItem((ICON_FA_REDO "  " + redo).c_str(), "Ctrl+Y", false, doc.can_redo_cai()))
+      doc.redo_cai();
+    if (ImGui::MenuItem(ICON_FA_SYNC_ALT "  Reload the file", nullptr, false, !doc.file_cai().empty()))
+    {
+      if (doc.is_dirty_cai())
+        m_session.request_discard_cai();
+      else
+        m_session.open_cai(doc.file_cai());
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(doc.file_cai().empty() ? "A new mission has no file yet" : "Picks up edits made in a text editor");
+    ImGui::EndPopup();
   }
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(doc.file_cai().empty() ? "A new mission has no file yet" : "Reload the file (picks up edits made in a text editor)");
 
   // Test fly / Stop
   if (auto* flight = m_session.flight_cai())
@@ -981,18 +986,23 @@ void outline_panel_cai::ui_status_cai()
   auto&             doc    = m_session.doc_cai();
   const std::string status = m_session.status_cai();
   const float       btn_w  = 80.0f;
-  const float       strip  = ImGui::GetContentRegionAvail().x - (doc.is_dirty_cai() ? (btn_w + ImGui::GetStyle().ItemSpacing.x) * 2.0f : 0.0f);
+  // build 37: while a popup is open (Save as, Discard, ...) it has the buttons: none here (FIXES D79)
+  const bool        popup  = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+  const bool        btns   = doc.is_dirty_cai() && !popup;
+  const float       strip  = ImGui::GetContentRegionAvail().x - (btns ? (btn_w + ImGui::GetStyle().ItemSpacing.x) * 2.0f : 0.0f);
 
   // step 1: the strip
   if (!status.empty())
     ui_status_strip_cai(status, m_session.status_is_error_cai() ? theme::k_error : theme::k_button, theme::k_text_on_color, strip);
+  else if (doc.is_dirty_cai() && popup)
+    ui_status_strip_cai("Waiting for the open window", theme::k_changed, theme::k_text_on_color, strip);
   else if (doc.is_dirty_cai())
     ui_status_strip_cai(doc.file_cai().empty() ? "New mission, not saved yet" : "Not saved yet", theme::k_changed, theme::k_text_on_color, strip);
   else
     ui_status_strip_cai(ICON_FA_CHECK "  Saved", theme::k_saved, theme::k_text_on_color, strip);
 
   // step 2: Save / Discard when there are changes
-  if (doc.is_dirty_cai())
+  if (btns)
   {
     ImGui::SameLine();
     if (ui_color_button_cai(ICON_FA_SAVE " Save", ImVec2(btn_w, ImGui::GetItemRectSize().y), theme::k_saved))

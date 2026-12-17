@@ -252,6 +252,40 @@ std::vector<airport_row> xp_queries_cai::airports_in_box_cai(double min_lat, dou
   return box_query_cai(min_lat, max_lat, min_lon, max_lon, where, "order by a.rank desc", limit, 0, 0, false);
 }
 
+std::optional<xp_queries_cai::airport_at_result> xp_queries_cai::airport_at_cai(double lat, double lon)
+{
+  if (!ready_cai())
+    return std::nullopt;
+  // ?1 ?2 the point, ?3 the margin (degrees), ?4 the heliport radius (m)
+  const std::string sql = fmt::format(R"(
+with near as (
+  select a.* from xp_airports_rtree r join xp_airports a on a.icao_id = r.id
+  where r.min_lat <= ?1 + ?3 and r.max_lat >= ?1 - ?3 and r.min_lon <= ?2 + ?3 and r.max_lon >= ?2 - ?3
+),
+hit as (
+  select a.*,
+         case
+           when a.boundary is not null and a.boundary <> '' and mx_is_plane_in_airport_boundary(?1, ?2, a.boundary) = 1 then 1
+           when exists (select 1 from xp_runways w where w.icao_id = a.icao_id
+                          and mx_is_plane_in_rw_area(?1, ?2, w.end1_lat, w.end1_lon, w.end2_lat, w.end2_lon, ifnull(w.width_m, 30.0)) = 1) then 2
+           when a.ap_type in (16, 17) and mx_calc_distance(?1, ?2, a.lat, a.lon, 6371000.0) <= ?4 then 3
+           else 0
+         end as how,
+         mx_calc_distance(?1, ?2, a.lat, a.lon, 6371000.0) as dist_m
+  from near a
+)
+select {}, a.how from hit a where a.how > 0 order by a.how, a.dist_m limit 1)", k_airport_columns);
+  statement st = m_db->prepare_cai(sql);
+  st.bind_double_cai(1, lat).bind_double_cai(2, lon).bind_double_cai(3, k_default_airport_find_margin_deg).bind_double_cai(4, k_default_airport_find_radius_m);
+  if (!st.valid_cai() || st.step_cai() != step_result::row)
+    return std::nullopt;
+  airport_at_result out;
+  out.row             = read_airport_cai(st);
+  out.how             = static_cast<int>(st.column_int_cai(12));
+  out.row.distance_nm = sql_distance_cai(lat, lon, out.row.lat, out.row.lon, 3440.065);
+  return out;
+}
+
 std::vector<runway_row> xp_queries_cai::runways_cai(std::int64_t airport_id)
 {
   std::vector<runway_row> out;

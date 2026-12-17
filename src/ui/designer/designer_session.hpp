@@ -44,6 +44,11 @@
 #include "core/settings/settings.hpp"
 #include "core/sim/sim_interface.hpp"
 
+namespace mx::db
+{
+class xp_db_service_cai;
+}
+
 namespace mx::ui
 {
 
@@ -127,6 +132,9 @@ public:
   // build 33: called before a mission is opened or test-flown (the host makes sure the
   // random pack is there).
   std::function<void()> before_mission_use;
+
+  // M1a-2: the airport database, for the start page's status line (set by the host).
+  const mx::db::xp_db_service_cai* database{ nullptr };
 
   // Draws the Open, New, Save as and Discard popups (call once per frame, from one window).
   void ui_popups_cai();

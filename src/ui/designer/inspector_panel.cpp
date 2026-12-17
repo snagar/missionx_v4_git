@@ -19,6 +19,8 @@
 #include <imgui.h>
 
 #include "core/activation/features.hpp"
+#include "core/db/xp_db_service.hpp"
+#include "core/db/xp_queries.hpp"
 #include "core/designer/edit_ops.hpp"
 #include "core/engine/runner.hpp"
 #include "core/designer/rename_ops.hpp"
@@ -245,12 +247,13 @@ void inspector_panel_cai::ui_draw_cai()
                                  : header_h;
   // the form leaves the window's minimize corner free, so its scrollbar never covers the
   // button (build 34)
-  const float reserve = ui_top_right_reserve_cai();
-  ImGui::BeginChild("##form", ImVec2(-reserve, -(bar_h + preview_h)), ImGuiChildFlags_None);
-  set_top_right_reserve_cai(0.0f);   // inside the form the corner is already free
+  ui_top_bar_cai();   // build 35: fixed; the form scrolls below it
+  ImGui::BeginChild("##form", ImVec2(0, -(bar_h + preview_h)), ImGuiChildFlags_None);
   switch (sel.kind)
   {
     case item_kind::none:
+      m_header_kind.clear();
+      m_header_id.clear();
       ui_wrapped_text_cai("Select an item in the outline to edit it here.");
       break;
     case item_kind::mission_info: ui_mission_info_cai(ctx); break;
@@ -270,7 +273,6 @@ void inspector_panel_cai::ui_draw_cai()
   }
   ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize() * 1.5f));   // room after the last row (FIXES D48)
   ImGui::EndChild();
-  set_top_right_reserve_cai(reserve);
   if (show_preview)
     ui_preview_cai(preview_h - header_h);
   ui_positions_bar_cai();
@@ -370,27 +372,11 @@ void inspector_panel_cai::ui_positions_bar_cai()
 // Kind, id and the item's problems.
 void inspector_panel_cai::ui_header_cai(const char* kind_name, const std::string& id)
 {
-  auto& doc = m_session.doc_cai();
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 3.0f);
-  ImGui::TextUnformatted(kind_name);
-  if (!id.empty())
-  {
-    ImGui::SameLine();
-    ImGui::TextColored(theme::k_text_dim, "%s", id.c_str());
-  }
-  ImGui::PopFont();
-
-  // Save, at the right of the header row (FIXES D60): the same as the outline's Save
-  // (Ctrl+S); lit while there are unsaved changes; a new mission opens "Save as".
-  {
-    const bool dirty = doc.is_dirty_cai() || doc.file_cai().empty();
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f) - ui_top_right_reserve_cai());   // FIXES D62
-    if (ui_icon_button_cai("##save", ICON_FA_SAVE, theme::k_button, dirty, dirty))
-      m_session.save_cai();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(!dirty ? "Saved (no changes)" : (doc.file_cai().empty() ? "Save (a new mission: choose its folder)" : "Save (Ctrl+S)"));
-  }
-
+  // build 35: the title and Save are drawn in the fixed bar above the form (ui_top_bar_cai);
+  // here the form only says what it shows, and lists the item's problems.
+  m_header_kind = kind_name;
+  m_header_id   = id;
+  auto& doc     = m_session.doc_cai();
   const auto results = mx::designer::item_results_cai(doc.mission_cai(), doc.report_cai(), doc.selected_cai());
   for (std::size_t i = 0; i < results.size(); ++i)
   {
@@ -407,6 +393,32 @@ void inspector_panel_cai::ui_header_cai(const char* kind_name, const std::string
       copy_cai(r.path + "  " + r.text);
     ImGui::PopID();
   }
+  if (!results.empty())
+    ImGui::Separator();
+}
+
+// The fixed bar above the form (build 35): the item's kind and id, Save at the right, and
+// the window's minimize corner kept free. The form's scrollbar starts below it.
+void inspector_panel_cai::ui_top_bar_cai()
+{
+  auto& doc = m_session.doc_cai();
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 3.0f);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(m_header_kind.empty() ? "Inspector" : m_header_kind.c_str());
+  if (!m_header_id.empty())
+  {
+    ImGui::SameLine();
+    ImGui::TextColored(theme::k_text_dim, "%s", m_header_id.c_str());
+  }
+  ImGui::PopFont();
+  // Save (FIXES D60): the same as the outline's Save (Ctrl+S); lit while there are unsaved
+  // changes; a new mission opens "Save as".
+  const bool dirty = doc.is_dirty_cai() || doc.file_cai().empty();
+  ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f) - ui_top_right_reserve_cai());   // FIXES D62
+  if (ui_icon_button_cai("##save", ICON_FA_SAVE, theme::k_button, dirty, dirty))
+    m_session.save_cai();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(!dirty ? "Saved (no changes)" : (doc.file_cai().empty() ? "Save (a new mission: choose its folder)" : "Save (Ctrl+S)"));
   ImGui::Separator();
 }
 
@@ -482,8 +494,43 @@ void inspector_panel_cai::ui_start_cai(const form_ctx& ctx)
   ui_header_cai("Start", "");
   auto e  = ctx.mission.start;
   bool ch = false;
-  ui_label_cai("ICAO", "The airport, when the mission starts at one.");
+  // build 37: the ICAO label is a button: find the airport the plane is at (xp_airports)
+  {
+    ImGui::AlignTextToFramePadding();
+    const bool can_find = m_session.database != nullptr && !m_session.database->busy_cai();
+    ImGui::BeginDisabled(!can_find);
+    if (ImGui::SmallButton(ICON_FA_SEARCH " ICAO"))
+    {
+      const auto plane = ctx.sim.plane_cai();
+      mx::db::xp_queries_cai q;
+      std::optional<mx::db::xp_queries_cai::airport_at_result> hit;
+      if (q.open_reader_cai(m_session.database->db_file_cai()))
+        hit = q.airport_at_cai(plane.lat, plane.lon);
+      m_icao_find_failed = !hit;
+      if (hit)
+      {
+        e.icao = hit->row.icao;
+        if (!hit->row.name.empty())
+          e.name = hit->row.name;
+        ch               = true;
+        m_icao_find_note = fmt::format("Found {}{}", hit->row.icao, hit->how == 1 ? "" : (hit->how == 2 ? " (on a runway)" : " (nearby)"));
+      }
+      else
+        m_icao_find_note = "Can't find an airport here. Enter it manually.";
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(can_find ? "Find the airport the plane is at now (inside its boundary or on a runway), and fill in ICAO and name."
+                              : "The airport database is not ready yet.");
+    ImGui::SameLine(label_width_cai());
+  }
   ch |= ui_icao_field_cai("##icao", e.icao, field_width_cai(), "optional, e.g. KCHA");
+  if (!m_icao_find_note.empty())
+  {
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(m_icao_find_failed ? theme::k_warn_text : theme::k_saved_text, "%s", m_icao_find_note.c_str());
+  }
   ui_label_cai("name");
   ch |= ui_opt_text_cai("##name", e.name, field_width_cai() * 1.5f, "shown to the pilot");
   ch |= ui_lat_lon_cai("##pos", e.lat, e.lon, &e.elev_ft, ctx);
@@ -878,6 +925,24 @@ void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
     ch |= ui_subject_cai("##subj", loc->subject);
     ui_label_cai("hold", "Stay inside for this long. Empty = done at once.");
     ch |= ui_number_field_cai("##hold", loc->hold_sec, "sec", 110.0f * ImGui::GetFontSize() / theme::k_body_font_size, "0 = at once");
+    {
+      // build 36: the leg's marker at this task: add it, move it here (its object and height
+      // stay), or say it is here already
+      namespace ops    = mx::designer::ops;
+      const auto state = ops::task_marker_state_cai(ctx.mission, leg_id, task_id);
+      const char* text = state == ops::task_marker_state::can_move       ? ICON_FA_FLAG " Move the leg's marker here"
+                         : state == ops::task_marker_state::already_here ? ICON_FA_FLAG " The marker is at this task"
+                                                                         : ICON_FA_FLAG " Add a marker at this task";
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width_cai());
+      const bool enabled = state == ops::task_marker_state::can_add || state == ops::task_marker_state::can_move;
+      if (ui_button_cai(text, ImVec2(0, 0), enabled))
+        doc.apply_cai(state == ops::task_marker_state::can_move ? "move marker" : "add marker",
+                      [&](mm::mission& x) { ops::place_task_marker_cai(x, leg_id, task_id); });
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ui_tooltip_cai(state == ops::task_marker_state::can_move
+                         ? "The leg already has a marker: it moves to this task's center. Its 3D object and height stay as they are."
+                         : "A marker (v3's land_hover01 from the random pack) at this task's center.");
+    }
     ui_section_title_cai("Area");
     ch |= ui_area_cai("##area", loc->where, ctx, false, &loc->on_ground);   // "on ground" is drawn in the area (build 34)
   }

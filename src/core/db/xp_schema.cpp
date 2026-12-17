@@ -29,9 +29,9 @@ create table xp_airports (
   lat                 real    not null,       -- datum_lat, else middle of the first runway, helipad, ramp
   lon                 real    not null,
   is_custom           integer not null default 0,
-  pack                text,                   -- scenery pack the airport came from
+  pack_id             integer,                -- xp_packs: the scenery pack the airport came from
   city                text,
-  country             text,
+  country_id          integer,                -- xp_countries (build 36)
   region_code         text,
   iata                text,
   boundary            text,                   -- "lat,lon|lat,lon|..." (v3 format)
@@ -62,6 +62,18 @@ create table xp_airports (
   rank                integer not null default 0   -- 0 heliport .. 5 major airport (the map's zoom levels)
 );
 create virtual table xp_airports_rtree using rtree(id, min_lat, max_lat, min_lon, max_lon);
+
+create table xp_countries (
+  country_id integer primary key,
+  name       text not null unique                -- 1302 country, as written in apt.dat
+);
+
+create table xp_packs (
+  pack_id   integer primary key,
+  name      text    not null,                 -- the pack folder ("Global Airports" for the global apt.dat)
+  is_custom integer not null default 0,
+  priority  integer not null                  -- 1 = highest (scenery_packs.ini order)
+);
 
 create table xp_runways (
   icao_id     integer not null,
@@ -142,6 +154,11 @@ create table xp_navaids (
 );
 create virtual table xp_navaids_rtree using rtree(id, min_lat, max_lat, min_lon, max_lon);
 
+create view airports_vu as
+  select a.*, p.name as pack, p.priority as pack_priority, c.name as country
+    from xp_airports a left join xp_packs p on p.pack_id = a.pack_id
+                       left join xp_countries c on c.country_id = a.country_id;
+
 create view ramps_vu as
   select icao_id, icao, lat, lon, heading_deg, name, for_planes, width_code, operation_type,
          case when instr(lower(ifnull(for_planes, '')), 'helos') > 0 or instr(lower(ifnull(name, '')), 'heli') > 0 then 1 else 0 end as helos,
@@ -166,6 +183,7 @@ constexpr std::string_view k_create_indexes = R"sql(
 create index if not exists xp_airports_icao_n1   on xp_airports (icao);
 create index if not exists xp_airports_type_n2   on xp_airports (ap_type);
 create index if not exists xp_airports_rank_n3   on xp_airports (rank);
+create index if not exists xp_airports_pack_n4   on xp_airports (pack_id);
 create index if not exists xp_runways_id_n1      on xp_runways (icao_id);
 create index if not exists xp_runways_icao_n2    on xp_runways (icao);
 create index if not exists xp_helipads_id_n1     on xp_helipads (icao_id);

@@ -263,7 +263,7 @@ TEST_CASE("checks: the leg target is a task (D30) and info notes (D33)")
   doc.apply_cai("no target", [&](mm::mission& m) {
     auto& l       = m.flight_plan.legs.front();
     l.target.task = "";
-    m.objects.push_back({ "flag", "lib/flag.obj", {} });
+    m.objects.push_back({ "flag", "lib/flag.obj", {}, {} });
     l.markers.push_back(mm::marker{ mm::marker_single{ "flag", mm::center_ref{}, std::nullopt }, {} });
   });
   CHECK(lmbda_has(mx::mission::io::severity::info, "has no target task"));
@@ -303,9 +303,9 @@ TEST_CASE("edit_ops: a marker at the leg target, never twice (D40)")
   doc.new_mission_cai(sim.plane_cai(), "mk", "Markers");
   doc.apply_cai("t", [&](mm::mission& m) {
     const std::string leg = m.flight_plan.legs.front().id;
-    CHECK(ops::target_marker_problem_cai(m, leg) == "add a 3D object first");
-    m.objects.push_back({ "box", "lib/box.obj", {} });
-    m.objects.push_back({ "marker", "lib/marker.obj", {} });
+    CHECK(ops::target_marker_problem_cai(m, leg).empty());   // build 36: no 3D object needed first (the marker object is added)
+    m.objects.push_back({ "box", "lib/box.obj", {}, {} });
+    m.objects.push_back({ "marker", "lib/marker.obj", {}, {} });
     CHECK(ops::add_target_marker_cai(m, leg));
     CHECK(std::get<mm::marker_single>(m.flight_plan.legs.front().markers.front().kind).object == "marker");
     CHECK_FALSE(ops::add_target_marker_cai(m, leg));   // already one at the target

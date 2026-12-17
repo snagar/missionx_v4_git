@@ -35,6 +35,10 @@ const ImU32 k_col_lake      = IM_COL32(80, 130, 175, 255);
 const ImU32 k_col_grid      = IM_COL32(170, 190, 210, 255);
 const ImU32 k_col_text      = IM_COL32(30, 40, 60, 255);
 const ImU32 k_col_text_bg   = IM_COL32(255, 255, 255, 190);
+const ImU32 k_col_plane     = IM_COL32(255, 90, 31, 255);    // build 37: bright orange-red, stands out on the blue map
+const ImU32 k_col_plane_edge = IM_COL32(40, 20, 10, 255);
+const ImU32 k_col_copied    = IM_COL32(255, 214, 0, 255);    // "Copied" (yellow)
+const ImU32 k_col_copied_bg = IM_COL32(30, 30, 30, 200);
 
 ImU32 layer_color_cai(mx::map::world_layer_kind kind)
 {
@@ -56,12 +60,12 @@ double wrap_lon_cai(double lon)
   return lon;
 }
 
-std::string lat_lon_text_cai(double lat, double lon)
-{
-  return fmt::format("{:.4f}{} {:.4f}{}", std::abs(lat), lat >= 0 ? "N" : "S", std::abs(lon), lon >= 0 ? "E" : "W");
-}
-
 } // namespace
+
+std::string world_map_view_cai::coord_text_cai(double lat, double lon)
+{
+  return fmt::format("{:.{}f}, {:.{}f}", lat, k_map_coord_decimals, lon, k_map_coord_decimals);
+}
 
 int world_map_view_cai::level_for_ppd_cai(float ppd, const mx::map::world_data& data)
 {
@@ -159,6 +163,11 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   if (ui_button_cai(ICON_FA_GLOBE " World"))
     set_state_cai(map_view_state{});
   ImGui::SameLine();
+  if (ui_extra_tools)
+  {
+    ui_extra_tools();
+    ImGui::SameLine();
+  }
   static constexpr const char* k_level_names[] = { "1:110m", "1:50m", "1:10m" };
   ImGui::TextColored(theme::k_text_dim, "%s%s", k_level_names[m_level], m_limited ? "  (detail limited)" : "");
 
@@ -177,7 +186,7 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   const bool active  = ImGui::IsItemActive();
 
   ImGuiIO& io = ImGui::GetIO();
-  if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f))
+  if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, k_map_long_press_move_px))
   {
     const double   kx = kx_cai();
     map_view_state s  = m_state;
@@ -206,12 +215,15 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
     const std::string msg = m_loader.busy_cai() ? std::string("Loading the world map...") : m_loader.error_cai();
     dl->AddText(ImVec2(m_origin.x + 12.0f, m_origin.y + 12.0f), k_col_text, msg.c_str());
   }
-  draw_overlay_cai(dl);
+  if (show_overlay)
+    draw_overlay_cai(dl);
+  draw_plane_cai(dl);
+  long_press_cai(dl, hovered, active);
 
   // the position under the mouse
   if (m_mouse)
   {
-    const std::string text = lat_lon_text_cai(m_mouse->first, m_mouse->second);
+    const std::string text = coord_text_cai(m_mouse->first, m_mouse->second);
     const ImVec2      ts   = ImGui::CalcTextSize(text.c_str());
     const ImVec2      at(m_origin.x + 6.0f, m_origin.y + size.y - ts.y - 6.0f);
     dl->AddRectFilled(ImVec2(at.x - 3.0f, at.y - 2.0f), ImVec2(at.x + ts.x + 3.0f, at.y + ts.y + 2.0f), k_col_text_bg, 3.0f);
@@ -338,7 +350,7 @@ void world_map_view_cai::draw_overlay_cai(ImDrawList* dl)
         const ImVec2 c = to_screen_cai(item.points[0].first, item.points[0].second);
         const float  r = item.kind == map_overlay_kind::star_big ? 11.0f : 6.0f;
         star(c, r, item.color);
-        if (!item.label.empty())
+        if (show_labels && !item.label.empty())
         {
           const ImVec2 at(c.x + r + 4.0f, c.y - ImGui::GetFontSize() * 0.5f);
           const ImVec2 ts = ImGui::CalcTextSize(item.label.c_str());
@@ -370,6 +382,74 @@ void world_map_view_cai::draw_overlay_cai(ImDrawList* dl)
         break;
       }
     }
+  }
+}
+
+void world_map_view_cai::draw_plane_cai(ImDrawList* dl)
+{
+  if (!m_plane)
+    return;
+  const ImVec2 c = to_screen_cai(m_plane->lat, m_plane->lon);
+  // size: the fixed symbol (12 px), or the real wing span when that is bigger on screen
+  constexpr float k_plane_symbol_px = 12.0f;
+  const float     m_per_px          = static_cast<float>(111195.0 / static_cast<double>(m_state.ppd));   // meters a pixel (north-south)
+  const float     span_px           = m_plane->span_m > 0.0f ? m_plane->span_m / m_per_px : 0.0f;
+  const float     half              = std::max(k_plane_symbol_px, span_px * 0.5f);
+  const float     a                 = (m_plane->heading_deg - 90.0f) * 0.0174533f;
+  const ImVec2    f(std::cos(a), std::sin(a));   // forward on screen
+  const ImVec2    r(-f.y, f.x);                   // right wing
+  const auto      at = [&](float fwd, float side) { return ImVec2(c.x + f.x * fwd * half + r.x * side * half, c.y + f.y * fwd * half + r.y * side * half); };
+  // a plane outline in units of half the span: fuselage, wings, tail
+  const ImVec2 shape[] = { at(1.0f, 0.0f),     at(0.75f, 0.08f),  at(0.15f, 0.1f),  at(0.05f, 1.0f),  at(-0.15f, 1.0f), at(-0.2f, 0.1f),
+                           at(-0.7f, 0.08f),   at(-0.8f, 0.38f),  at(-0.95f, 0.38f), at(-0.92f, 0.0f),
+                           at(-0.95f, -0.38f), at(-0.8f, -0.38f), at(-0.7f, -0.08f), at(-0.2f, -0.1f), at(-0.15f, -1.0f), at(0.05f, -1.0f),
+                           at(0.15f, -0.1f),   at(0.75f, -0.08f) };
+  constexpr int k_n = static_cast<int>(sizeof(shape) / sizeof(shape[0]));
+  dl->AddConcavePolyFilled(shape, k_n, k_col_plane);
+  dl->AddPolyline(shape, k_n, k_col_plane_edge, ImDrawFlags_Closed, 1.5f);
+}
+
+// build 37: hold the left button on the map, without moving, to copy the position under it.
+// Works with the VR laser too (X-Plane sends it as mouse down / up). A ring fills while held.
+void world_map_view_cai::long_press_cai(ImDrawList* dl, bool hovered, bool active)
+{
+  if (!copy_text)
+    return;
+  ImGuiIO&     io  = ImGui::GetIO();
+  const double now = ImGui::GetTime();
+  if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || !active)
+    m_press_done = false;
+  else if (!m_press_done && hovered)
+  {
+    const ImVec2 d    = ImVec2(io.MousePos.x - io.MouseClickedPos[0].x, io.MousePos.y - io.MouseClickedPos[0].y);
+    const float  move = std::sqrt(d.x * d.x + d.y * d.y);
+    const float  held = io.MouseDownDuration[0];
+    if (move > k_map_long_press_move_px)
+      m_press_done = true;   // a pan: no copy for this press
+    else if (held >= k_map_long_press_s)
+    {
+      const auto [lat, lon] = to_lat_lon_cai(io.MouseClickedPos[0]);
+      m_copy_failed         = !copy_text(coord_text_cai(lat, lon));
+      m_copied_at           = now;
+      m_press_done          = true;
+    }
+    else if (held > 0.25f)
+    {
+      // the ring: starts after a short moment, so a normal click shows nothing
+      const float  t = (held - 0.25f) / (k_map_long_press_s - 0.25f);
+      const ImVec2 c = io.MouseClickedPos[0];
+      dl->AddCircle(c, 14.0f, k_col_copied_bg, 0, 4.0f);
+      dl->PathArcTo(c, 14.0f, -1.5707963f, -1.5707963f + t * 6.2831853f, 32);
+      dl->PathStroke(k_col_copied, ImDrawFlags_None, 3.0f);
+    }
+  }
+  if (now - m_copied_at < static_cast<double>(k_map_copied_note_s))
+  {
+    const char*  text = m_copy_failed ? "Could not copy" : "Copied";
+    const ImVec2 ts   = ImGui::CalcTextSize(text);
+    const ImVec2 at(m_origin.x + (m_size.x - ts.x) * 0.5f, m_origin.y + m_size.y - ts.y - 8.0f);
+    dl->AddRectFilled(ImVec2(at.x - 6.0f, at.y - 3.0f), ImVec2(at.x + ts.x + 6.0f, at.y + ts.y + 3.0f), k_col_copied_bg, 4.0f);
+    dl->AddText(at, k_col_copied, text);
   }
 }
 

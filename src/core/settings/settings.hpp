@@ -65,6 +65,10 @@ inline constexpr const char* k_default_log_level = "info";
 
 // The Inspector's 3D object preview section starts open (step 14b-1).
 inline constexpr bool k_default_designer_preview_open = true;
+inline constexpr bool k_default_map_show_plane        = true;    // the world map shows the plane (build 36)
+inline constexpr bool k_default_map_follow_plane      = false;   // and keeps it in the centre
+inline constexpr bool k_default_map_show_markers      = true;    // the world map shows the mission markers (build 37)
+inline constexpr bool k_default_map_show_labels       = true;    // and their labels
 
 inline constexpr bool k_default_map_cues_designer = true;
 inline constexpr bool k_default_map_cues_flight   = false;
@@ -109,6 +113,10 @@ struct settings_data
   std::string                            log_level{ k_default_log_level };                // see k_default_log_level
   std::vector<std::string>               trace_categories{ "objects", "mission_files", "engine", "sound", "map_cues", "network", "ui" };   // all ticked
   bool                                   designer_preview_open{ k_default_designer_preview_open };   // Inspector: the 3D object preview open
+  bool                                   map_show_plane{ k_default_map_show_plane };                   // world map: the plane symbol
+  bool                                   map_follow_plane{ k_default_map_follow_plane };               // world map: centred on the plane
+  bool                                   map_show_markers{ k_default_map_show_markers };               // world map: stars, task stars, start
+  bool                                   map_show_labels{ k_default_map_show_labels };                 // world map: their labels
   bool                                   map_cues_designer{ k_default_map_cues_designer };   // 2D map cues while the Designer is active
   bool                                   map_cues_flight{ k_default_map_cues_flight };       // 2D map cues in a normal flight (Pro, opt-in)
   map_cue_show                           map_cue_designer{ k_default_map_cue_designer };    // what the Designer's map cues draw

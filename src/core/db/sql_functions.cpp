@@ -8,7 +8,9 @@
 
 #include "core/db/sql_functions.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 #include <random>
 
 #include <fmt/format.h>
@@ -240,6 +242,75 @@ bool read_varint_cai(const unsigned char*& p, const unsigned char* end, std::int
   return false;
 }
 
+// ---- aggregates (M1a-2): median(x), stdev(x), variance(x); NULLs are skipped.
+// The values are kept in a vector (one per group) and sorted once at the end.
+struct agg_values
+{
+  std::vector<double>* values;
+};
+
+std::vector<double>* agg_vector_cai(sqlite3_context* ctx, bool create)
+{
+  auto* slot = static_cast<agg_values*>(sqlite3_aggregate_context(ctx, create ? static_cast<int>(sizeof(agg_values)) : 0));
+  if (slot == nullptr)
+    return nullptr;
+  if (slot->values == nullptr && create)
+    slot->values = new std::vector<double>();
+  return slot->values;
+}
+
+void agg_step_cai(sqlite3_context* ctx, int /*argc*/, sqlite3_value** argv)
+{
+  if (sqlite3_value_numeric_type(argv[0]) == SQLITE_NULL)
+    return;
+  if (auto* v = agg_vector_cai(ctx, true))
+    v->push_back(sqlite3_value_double(argv[0]));
+  else
+    sqlite3_result_error_nomem(ctx);
+}
+
+void agg_median_final_cai(sqlite3_context* ctx)
+{
+  std::vector<double>* v = agg_vector_cai(ctx, false);
+  if (v == nullptr || v->empty())
+  {
+    delete v;
+    return sqlite3_result_null(ctx);
+  }
+  std::sort(v->begin(), v->end());
+  const std::size_t n = v->size();
+  sqlite3_result_double(ctx, n % 2 ? (*v)[n / 2] : ((*v)[n / 2 - 1] + (*v)[n / 2]) * 0.5);
+  delete v;
+}
+
+double variance_of_cai(const std::vector<double>& v)   // sample variance (n - 1), as v3
+{
+  double mean = 0.0, m2 = 0.0;
+  std::size_t n = 0;
+  for (const double x : v)   // Welford: no rounding trouble on large values
+  {
+    ++n;
+    const double d = x - mean;
+    mean += d / static_cast<double>(n);
+    m2 += d * (x - mean);
+  }
+  return n > 1 ? m2 / static_cast<double>(n - 1) : 0.0;
+}
+
+void agg_variance_final_cai(sqlite3_context* ctx)
+{
+  std::vector<double>* v = agg_vector_cai(ctx, false);
+  sqlite3_result_double(ctx, v == nullptr ? 0.0 : variance_of_cai(*v));
+  delete v;
+}
+
+void agg_stdev_final_cai(sqlite3_context* ctx)
+{
+  std::vector<double>* v = agg_vector_cai(ctx, false);
+  sqlite3_result_double(ctx, v == nullptr ? 0.0 : std::sqrt(variance_of_cai(*v)));
+  delete v;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------- maths
@@ -407,6 +478,10 @@ void register_mx_sql_functions_cai(sqlite3* db)
   };
   for (const auto& f : k_fns)
     sqlite3_create_function(db, f.name, f.args, SQLITE_UTF8 | (f.deterministic ? SQLITE_DETERMINISTIC : 0), nullptr, f.fn, nullptr, nullptr);
+  // aggregates (v3: median, stdev, variance)
+  sqlite3_create_function(db, "median", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, nullptr, &agg_step_cai, &agg_median_final_cai);
+  sqlite3_create_function(db, "stdev", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, nullptr, &agg_step_cai, &agg_stdev_final_cai);
+  sqlite3_create_function(db, "variance", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, nullptr, &agg_step_cai, &agg_variance_final_cai);
 }
 
 } // namespace mx::db

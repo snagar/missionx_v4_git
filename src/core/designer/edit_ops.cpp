@@ -226,9 +226,7 @@ std::string target_marker_problem_cai(const mm::mission& m, const std::string& l
   for (const auto& mk : l->markers)
     if (const auto* s = std::get_if<mm::marker_single>(&mk.kind); s != nullptr && s->at.is_own_target())
       return "the leg already has a marker at its target";
-  if (m.objects.empty())
-    return "add a 3D object first";
-  return {};
+  return {};   // build 36: the "marker" object is added when missing (ensure_marker_object_cai)
 }
 
 bool add_target_marker_cai(mm::mission& m, const std::string& leg_id)
@@ -236,6 +234,68 @@ bool add_target_marker_cai(mm::mission& m, const std::string& leg_id)
   if (!target_marker_problem_cai(m, leg_id).empty())
     return false;
   return add_marker_cai(m, leg_id, ensure_marker_object_cai(m));   // build 32: v3's marker from the random pack
+}
+
+// A marker at a location task (build 36). See edit_ops.hpp.
+task_marker_state task_marker_state_cai(const mm::mission& m, const std::string& leg_id, const std::string& task_id)
+{
+  const mm::leg* l = nullptr;
+  for (const auto& x : m.flight_plan.legs)
+    if (x.id == leg_id)
+      l = &x;
+  if (l == nullptr)
+    return task_marker_state::not_location;
+  bool location = false;
+  for (const auto& t : l->tasks)
+    if (t.id == task_id)
+      location = std::holds_alternative<mm::task_location>(t.kind);
+  if (!location)
+    return task_marker_state::not_location;
+  const bool is_target = l->target.task == task_id;
+  for (const auto& mk : l->markers)
+  {
+    const auto* s = std::get_if<mm::marker_single>(&mk.kind);
+    if (s == nullptr)
+      continue;
+    const bool here = (is_target && s->at.is_own_target()) || (s->at.task && s->at.task->task == task_id && !s->at.offset);
+    if (here)
+      return task_marker_state::already_here;
+  }
+  for (const auto& mk : l->markers)
+    if (std::holds_alternative<mm::marker_single>(mk.kind))
+      return task_marker_state::can_move;
+  return task_marker_state::can_add;
+}
+
+bool place_task_marker_cai(mm::mission& m, const std::string& leg_id, const std::string& task_id)
+{
+  const auto state = task_marker_state_cai(m, leg_id, task_id);
+  if (state == task_marker_state::not_location || state == task_marker_state::already_here)
+    return false;
+  mm::leg* l = find_leg_cai(m, leg_id);
+  if (l == nullptr)
+    return false;
+  mm::center_ref at;   // the leg's target task: empty = "the leg target"; else the task itself
+  if (l->target.task != task_id)
+    at.task = mm::task_ref{ leg_id, task_id };
+  if (state == task_marker_state::can_move)
+  {
+    for (auto& mk : l->markers)   // the first single marker moves; its object and height stay
+      if (auto* s = std::get_if<mm::marker_single>(&mk.kind))
+      {
+        s->at = at;
+        return true;
+      }
+    return false;
+  }
+  mm::marker        mk;
+  mm::marker_single single;
+  single.object = ensure_marker_object_cai(m);
+  single.at     = at;
+  mk.kind       = std::move(single);
+  l = find_leg_cai(m, leg_id);   // ensure_marker_object_cai may grow m.objects only; the leg pointer stays valid, re-read anyway
+  l->markers.push_back(std::move(mk));
+  return true;
 }
 
 // The "marker" object: added (v3's land_hover01.obj from the random pack) when missing.

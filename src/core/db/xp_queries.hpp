@@ -50,6 +50,8 @@ inline constexpr int    k_need_heavy_rw_m       = 2500;
 inline constexpr double k_need_heavy_width_m    = 45.0;
 inline constexpr int    k_query_default_limit   = 500;    // rows a query returns at most
 inline constexpr int    k_box_default_limit     = 2000;   // the map's dots at most
+inline constexpr double k_default_airport_find_margin_deg = 0.1;     // build 37: airports whose centre is this near (the R-tree holds centres)
+inline constexpr double k_default_airport_find_radius_m   = 300.0;   // a heliport / seaplane base without boundary or runway: this close
 
 enum class plane_category
 {
@@ -138,6 +140,16 @@ public:
                                                  std::optional<double> near_lon = std::nullopt);
   std::vector<airport_row>   airports_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int min_rank,
                                                  int limit = k_box_default_limit);
+
+  // build 37: the airport the point is at: inside its boundary, else on one of its runways,
+  // else near a heliport / seaplane base. The closest wins among equal matches.
+  // "how" in the result: 1 boundary, 2 runway, 3 near.
+  struct airport_at_result
+  {
+    airport_row row;
+    int         how{ 0 };
+  };
+  std::optional<airport_at_result> airport_at_cai(double lat, double lon);
 
   std::vector<runway_row> runways_cai(std::int64_t airport_id);
   std::vector<ramp_row>   ramps_cai(std::int64_t airport_id, std::optional<plane_category> category = std::nullopt);
