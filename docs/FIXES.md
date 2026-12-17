@@ -376,6 +376,22 @@ tested here (tests only with approval).
   ground". M2 + E1: `missionx_20261215_build22_objects_map_colours.zip`, build 22; not
   compiled or tested here.
 
+## Database
+
+- [x] **DB1a. X-Plane data tables (build 27).** New `src/core/db/`: a SQLite wrapper
+  (`sqlite_db`, with v3's `mx_calc_distance` / `mx_bearing` SQL functions), block-wise
+  readers for apt.dat (XP11 + XP12 rows, as v3's OptimizeAptDat: 1/16/17, 100/101, 102,
+  1300+1301, 15, 1302, 1050..1056, 130 boundary) and earth_nav.dat (2, 3, 4, 5, 12, 13,
+  14, 15), the xp_ schema (`xp_airports`, `xp_runways`, `xp_helipads`, `xp_ramps`,
+  `xp_ap_meta`, `xp_ap_freq`, `xp_navaids`, two R-trees, `ramps_vu`, `mx_meta`) and the
+  writer. v3's later SQL fixes are done per airport before its insert: datum position,
+  icao_code, duplicates (same ICAO < 2.4 nm or same whole degree; the higher pack wins).
+  airports_vu's columns are stored (runways by surface incl. XP12 surface codes 20..38 /
+  50..57, ramps by kind, helipads, oil rig, largest ramp width code) plus `rank` 0..5.
+  New trace category "Database". Tested here: test_db (8 cases, 145 checks); a 215 MB
+  synthetic apt.dat (40 000 airports, 800 000 ramps) built in 2.3 s + 0.4 s indexes.
+  Not yet used by the plugin (DB1b: worker, paths, change check, Settings).
+
 ## Open questions from earlier builds (still to confirm in X-Plane)
 
 - [x] **M3. Map cue options** (build 23, `missionx_20261216_build23_settings_map_cues.zip`; not compiled or tested here): no route line by

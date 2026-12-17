@@ -66,14 +66,15 @@ enum class trace_cat : unsigned
   map_cues      = 1u << 4,
   network       = 1u << 5,   // Pro activation code, downloads
   ui            = 1u << 6,   // windows and panels
+  database      = 1u << 7,   // the X-Plane data database: apt.dat / earth_nav.dat build, queries (DB1)
 };
-inline constexpr unsigned k_trace_all = 0x7Fu;
+inline constexpr unsigned k_trace_all = 0xFFu;
 
 // The name shown in the log and in Settings ("3D objects"), and the settings key ("objects").
 const char* trace_cat_name_cai(trace_cat cat);
 const char* trace_cat_key_cai(trace_cat cat);
 inline constexpr trace_cat k_trace_cats[] = { trace_cat::objects, trace_cat::mission_files, trace_cat::engine, trace_cat::sound,
-                                              trace_cat::map_cues, trace_cat::network, trace_cat::ui };
+                                              trace_cat::map_cues, trace_cat::network, trace_cat::ui, trace_cat::database };
 
 // The ticked categories (bits of trace_cat).
 void     set_trace_categories_cai(unsigned mask);

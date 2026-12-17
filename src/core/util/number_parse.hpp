@@ -14,7 +14,9 @@
 //
 // Functions:
 //   skip_spaces_cai()  - past spaces and tabs (not line ends).
-//   parse_float_cai()  - [+-]digits[.digits][e[+-]digits]
+//   parse_double_cai() - [+-]digits[.digits][e[+-]digits] (apt.dat positions, DB1a)
+//   parse_float_cai()  - the same, as float
+//   parse_int_cai()    - [+-]digits (DB1a)
 //   parse_uint_cai()   - digits
 //   next_word_cai()    - the next word (up to a space, tab or line end).
 //   next_line_cai()    - past the line end.
@@ -27,8 +29,10 @@ namespace mx::util
 {
 
 void             skip_spaces_cai(const char*& p, const char* end);
+bool             parse_double_cai(const char*& p, const char* end, double& out);
 bool             parse_float_cai(const char*& p, const char* end, float& out);
 bool             parse_uint_cai(const char*& p, const char* end, std::uint32_t& out);
+bool             parse_int_cai(const char*& p, const char* end, std::int64_t& out);
 std::string_view next_word_cai(const char*& p, const char* end);
 void             next_line_cai(const char*& p, const char* end);
 

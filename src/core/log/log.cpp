@@ -328,6 +328,7 @@ const char* trace_cat_name_cai(trace_cat cat)
         case trace_cat::map_cues:      return "Map cues";
         case trace_cat::network:       return "Networking";
         case trace_cat::ui:            return "UI and windows";
+        case trace_cat::database:      return "Database";
     }
     return "?";
 }
@@ -343,6 +344,7 @@ const char* trace_cat_key_cai(trace_cat cat)
         case trace_cat::map_cues:      return "map_cues";
         case trace_cat::network:       return "network";
         case trace_cat::ui:            return "ui";
+        case trace_cat::database:      return "database";
     }
     return "?";
 }
