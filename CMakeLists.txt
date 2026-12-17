@@ -249,11 +249,15 @@ add_library(mx_core STATIC
     src/core/mission/io/mission_io.cpp
     src/core/mission/io/mission_io.hpp
     src/core/mission/io/paths.cpp
+    src/core/mission/io/random_pack.cpp
+    src/core/mission/io/random_pack.hpp
     src/core/mission/io/paths.hpp
     src/core/mission/io/checks.cpp
     src/core/mission/io/checks.hpp
     src/core/util/utf8_path.hpp
     src/core/util/number_parse.cpp
+    src/core/util/zip_reader.cpp
+    src/core/util/zip_reader.hpp
     src/core/util/number_parse.hpp
     src/core/db/sqlite_db.cpp
     src/core/db/sqlite_db.hpp
@@ -299,6 +303,10 @@ add_library(mx_core STATIC
     src/core/sound/sound_player.hpp
     src/core/map/map_cues.cpp
     src/core/map/map_cues.hpp
+    src/core/map/world_data.cpp
+    src/core/map/world_data.hpp
+    src/core/map/world_convert.cpp
+    src/core/map/world_convert.hpp
     src/core/map/map_cue_source.hpp
     src/core/objects/obj8_reader.cpp
     src/core/objects/obj8_reader.hpp
@@ -355,7 +363,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -364,6 +372,15 @@ if(MX_BUILD_TESTS)
 
     enable_testing()
     add_test(NAME missionx_tests COMMAND missionx_tests)
+endif()
+
+# --- world map converter (step M1a-1): Natural Earth GeoPackage -> assets/world/world.bin
+option(MX_BUILD_WORLD_CONVERT "Build tools/missionx_world_convert" ON)
+if(MX_BUILD_WORLD_CONVERT)
+    add_executable(missionx_world_convert tools/world_convert/main.cpp)
+    target_link_libraries(missionx_world_convert PRIVATE mx_core)
+    mx_set_warnings(missionx_world_convert)
+    set_target_properties(missionx_world_convert PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
 endif()
 
 # --- OpenGL and Dear ImGui (plugin and test app) --------------------------------------
@@ -425,6 +442,10 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/common/gl_texture.cpp
         src/ui/common/gl_texture.hpp
         src/ui/common/object_preview.cpp
+        src/ui/common/world_map_view.cpp
+        src/ui/common/world_map_view.hpp
+        src/ui/designer/map_panel.cpp
+        src/ui/designer/map_panel.hpp
         src/ui/common/object_preview.hpp
         src/ui/common/settings_panel.cpp
         src/ui/common/settings_panel.hpp
@@ -579,8 +600,51 @@ if(MX_BUILD_PLUGIN)
     add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_fonts)
     install(FILES ${MX_FONT_FILES} DESTINATION "${PROJECT_NAME}/fonts")
 
+    # --- assets/world/world.bin next to the plugin (step M1a-1) -------------------------
+    # The repository keeps it at assets/world/world.bin (or assets/world.bin); the plugin
+    # always reads <plugin>/assets/world/world.bin.
+    set(MX_WORLD_FILE "")
+    foreach(_cand "${CMAKE_CURRENT_SOURCE_DIR}/assets/world/world.bin" "${CMAKE_CURRENT_SOURCE_DIR}/assets/world.bin")
+        if(NOT MX_WORLD_FILE AND EXISTS "${_cand}")
+            set(MX_WORLD_FILE "${_cand}")
+        endif()
+    endforeach()
+    if(MX_WORLD_FILE)
+        set(_mx_world_out "${MX_OUT_DIR}/${PROJECT_NAME}/assets/world/world.bin")
+        add_custom_command(OUTPUT "${_mx_world_out}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MX_WORLD_FILE}" "${_mx_world_out}"
+            DEPENDS "${MX_WORLD_FILE}"
+            COMMENT "Copying world.bin next to the plugin"
+            VERBATIM)
+        add_custom_target(${PROJECT_NAME}_world ALL DEPENDS "${_mx_world_out}")
+        add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_world)
+        install(FILES "${MX_WORLD_FILE}" DESTINATION "${PROJECT_NAME}/assets/world")
+        message(STATUS "world map: ${MX_WORLD_FILE}")
+    else()
+        message(STATUS "world map: no assets/world/world.bin yet (run missionx_world_convert); the Map window will say so")
+    endif()
+
+    # --- assets/random_pack.zip next to the plugin (build 33) ----------------------------
+    # The required "random" pack. The plugin unpacks it into Custom Scenery/missionx_v4/random
+    # when a key part is missing (never overwriting a file).
+    set(MX_RANDOM_PACK_ZIP "${CMAKE_CURRENT_SOURCE_DIR}/assets/random_pack.zip")
+    if(EXISTS "${MX_RANDOM_PACK_ZIP}")
+        set(_mx_pack_out "${MX_OUT_DIR}/${PROJECT_NAME}/assets/random_pack.zip")
+        add_custom_command(OUTPUT "${_mx_pack_out}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MX_RANDOM_PACK_ZIP}" "${_mx_pack_out}"
+            DEPENDS "${MX_RANDOM_PACK_ZIP}"
+            COMMENT "Copying random_pack.zip next to the plugin"
+            VERBATIM)
+        add_custom_target(${PROJECT_NAME}_random_pack ALL DEPENDS "${_mx_pack_out}")
+        add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_random_pack)
+        install(FILES "${MX_RANDOM_PACK_ZIP}" DESTINATION "${PROJECT_NAME}/assets")
+    else()
+        set(MX_RANDOM_PACK_ZIP "")
+        message(STATUS "random pack: no assets/random_pack.zip (markers will be missing)")
+    endif()
+
     # --- Deploy into local X-Plane installations (after every build) ----------------
-    # Copies the plugin, schema/ and fonts/ to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
+    # Copies the plugin, schema/, fonts/ and assets/world/world.bin to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
     # MX_DEPLOY_XP_ROOTS that exists. -DMX_DEPLOY=OFF to disable.
     option(MX_DEPLOY "Copy the plugin into local X-Plane installations after each build" ON)
     if(WIN32)
@@ -618,6 +682,12 @@ foreach(_root IN LISTS XP_ROOTS)
             get_filename_component(_font_name "${_font}" NAME)
             configure_file("${_font}" "${_plugins}/${PLUGIN_NAME}/fonts/${_font_name}" COPYONLY)
         endforeach()
+        if(RANDOM_PACK_ZIP AND EXISTS "${RANDOM_PACK_ZIP}")   # build 33
+            configure_file("${RANDOM_PACK_ZIP}" "${_plugins}/${PLUGIN_NAME}/assets/random_pack.zip" COPYONLY)
+        endif()
+        if(WORLD_FILE AND EXISTS "${WORLD_FILE}")   # step M1a-1: the world map, once made by missionx_world_convert
+            configure_file("${WORLD_FILE}" "${_plugins}/${PLUGIN_NAME}/assets/world/world.bin" COPYONLY)
+        endif()
         message(STATUS "${PLUGIN_NAME}: deployed to ${_dest}")
     endif()
 endforeach()
@@ -632,6 +702,8 @@ endforeach()
                 "-DPLATFORM_DIR=${MX_PLATFORM_DIR}"
                 "-DSCHEMA_FILE=${MX_SCHEMA_FILE}"
                 "-DFONT_FILES=${_mx_fonts_arg}"
+                "-DWORLD_FILE=${MX_WORLD_FILE}"
+                "-DRANDOM_PACK_ZIP=${MX_RANDOM_PACK_ZIP}"
                 -P "${_mx_deploy_script}"
             COMMENT "Deploying ${PROJECT_NAME} to local X-Plane installations"
             VERBATIM)

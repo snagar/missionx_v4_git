@@ -6,6 +6,7 @@
 //   Draws the 3D object browser (see object_browser_panel.hpp).
 // =====================================================================================
 
+#include "core/mission/io/paths.hpp"
 #include "ui/designer/object_browser_panel.hpp"
 
 #include <algorithm>
@@ -228,7 +229,7 @@ std::string object_browser_panel_cai::mission_path_cai() const
   if (m_browser.pack_cai(m_pack).pack.has_library)
     return m_path;   // a virtual name: portable
   const auto& file = m_session.doc_cai().file_cai();
-  return mx::objects::physical_path_for_mission_cai(m_browser.file_of_cai(m_pack, m_path), file.empty() ? std::filesystem::path{} : file.parent_path());
+  return mx::objects::physical_path_for_mission_cai(m_browser.file_of_cai(m_pack, m_path), file.empty() ? std::filesystem::path{} : mx::mission::io::pack_folder_cai(file));
 }
 
 void object_browser_panel_cai::use_cai(bool as_new)

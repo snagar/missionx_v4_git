@@ -13,6 +13,15 @@
 //   folders_for_file_cai() - works out the mission folder and the mission root.
 //   resolve_file_cai()     - finds one file and reports path problems.
 //
+// Mission pack layout (build 32):
+//   <missions folder>/<pack>/mission/<pack>.json     the mission file
+//   <missions folder>/<pack>/obj/ sound/ images/ text/ saves/ ...
+//   Every relative path in the mission file starts at the PACK folder, wherever the
+//   .json sits: "obj/police_car.obj", "../random/obj/land_hover01.obj".
+//   The old layout <pack>/mission.json still opens (with a warning).
+//   pack_folder_cai(), pack_mission_file_cai(), find_pack_missions_cai(),
+//   layout_warning_cai() - the layout helpers.
+//
 // Search order:
 //   1. <mission folder>/<type folder>/<path>
 //   2. <mission root>/<type folder>/<path>      (the template's shared folders)
@@ -24,6 +33,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "core/mission/io/report.hpp"
 
@@ -65,8 +75,36 @@ struct resolved_file
 };
 
 // Works out the mission folder and root from the mission file's path.
+// A file in "<pack>/mission/<name>.json" gets <pack> as its folder (paths start there).
 // A file in "<root>/generated/<name>/mission.json" gets <root> as its root.
 mission_folders folders_for_file_cai(const std::filesystem::path& mission_file);
+
+inline constexpr const char* k_mission_subfolder = "mission";
+
+// The pack folder of a mission file (where its paths start).
+std::filesystem::path pack_folder_cai(const std::filesystem::path& mission_file);
+// <pack>/mission/<pack folder name>.json
+std::filesystem::path pack_mission_file_cai(const std::filesystem::path& pack_dir);
+
+// The mission files of a pack folder.
+struct pack_missions
+{
+  enum class state
+  {
+    none,           // no mission file
+    ok,             // mission/<pack>.json
+    name_differs,   // one .json in mission/, not named after the pack
+    several,        // more than one .json in mission/, none named after the pack: the designer picks
+    old_layout,     // <pack>/mission.json (before build 32)
+    random,         // the random pack: mission/random.json, random_2.json ... (all listed)
+  };
+  state                              how{ state::none };
+  std::vector<std::filesystem::path> files;   // ok / name_differs / old_layout: one; several / random: all
+};
+pack_missions find_pack_missions_cai(const std::filesystem::path& pack_dir);
+
+// A short warning when a mission file is not where the layout expects it ("" = fine).
+std::string layout_warning_cai(const std::filesystem::path& mission_file);
 
 // Finds one file. Path problems (absolute path, "..", "\") are added to "report"
 // at "json_path". A missing file is NOT reported here; the caller decides the severity.

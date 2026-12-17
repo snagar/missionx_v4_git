@@ -13,6 +13,7 @@
 
 #include "core/mission/io/paths.hpp"
 
+#include <algorithm>
 #include <system_error>
 #include <vector>
 
@@ -83,12 +84,95 @@ mission_folders folders_for_file_cai(const std::filesystem::path& mission_file)
 {
   mission_folders f;
   f.mission_dir = mission_file.parent_path();
-  f.root_dir    = f.mission_dir;
+  if (f.mission_dir.filename() == k_mission_subfolder)   // <pack>/mission/<pack>.json: paths start at <pack>
+    f.mission_dir = f.mission_dir.parent_path();
+  f.root_dir = f.mission_dir;
 
   const auto parent = f.mission_dir.parent_path();
   if (!parent.empty() && parent.filename() == "generated")
     f.root_dir = parent.parent_path();
   return f;
+}
+
+std::filesystem::path pack_folder_cai(const std::filesystem::path& mission_file)
+{
+  return folders_for_file_cai(mission_file).mission_dir;
+}
+
+std::filesystem::path pack_mission_file_cai(const std::filesystem::path& pack_dir)
+{
+  return pack_dir / k_mission_subfolder / (pack_dir.filename().string() + ".json");
+}
+
+pack_missions find_pack_missions_cai(const std::filesystem::path& pack_dir)
+{
+  pack_missions   out;
+  std::error_code ec;
+  const auto      sub = pack_dir / k_mission_subfolder;
+  std::vector<std::filesystem::path> jsons;
+  if (std::filesystem::is_directory(sub, ec))
+  {
+    for (const auto& e : std::filesystem::directory_iterator(sub, ec))
+    {
+      const auto name = mx::util::to_utf8_cai(e.path().filename());
+      if (e.is_regular_file(ec) && e.path().extension() == ".json" && name.find(".schema.json") == std::string::npos)
+        jsons.push_back(e.path());
+    }
+  }
+  std::sort(jsons.begin(), jsons.end());
+  const auto expected = pack_mission_file_cai(pack_dir);
+
+  if (pack_dir.filename() == "random" && !jsons.empty())   // random.json, random_2.json ... (newest first by name)
+  {
+    out.how   = pack_missions::state::random;
+    out.files = jsons;
+    return out;
+  }
+  for (const auto& j : jsons)
+  {
+    if (j.filename() == expected.filename())
+    {
+      out.how = pack_missions::state::ok;
+      out.files.push_back(j);
+      return out;
+    }
+  }
+  if (jsons.size() == 1)
+  {
+    out.how = pack_missions::state::name_differs;
+    out.files = jsons;
+    return out;
+  }
+  if (jsons.size() > 1)
+  {
+    out.how   = pack_missions::state::several;
+    out.files = jsons;
+    return out;
+  }
+  if (std::filesystem::is_regular_file(pack_dir / "mission.json", ec))
+  {
+    out.how = pack_missions::state::old_layout;
+    out.files.push_back(pack_dir / "mission.json");
+  }
+  return out;
+}
+
+std::string layout_warning_cai(const std::filesystem::path& mission_file)
+{
+  const auto dir = mission_file.parent_path();
+  if (dir.filename() == k_mission_subfolder)
+  {
+    const auto pack = dir.parent_path();
+    if (pack.filename() == "random")
+      return {};
+    if (mission_file.filename() != pack_mission_file_cai(pack).filename())
+      return "the mission file is not named after its pack folder: rename it to " + mx::util::to_utf8_cai(pack_mission_file_cai(pack).filename());
+    return {};
+  }
+  if (mission_file.filename() == "mission.json" && dir.parent_path().filename() != "generated")
+    return "old layout: move mission.json to " + mx::util::to_utf8_cai(dir.filename()) + "/mission/" + mx::util::to_utf8_cai(dir.filename()) +
+           ".json (paths in it already start at the pack folder)";
+  return {};
 }
 
 // Finds one file. See paths.hpp.

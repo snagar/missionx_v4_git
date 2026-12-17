@@ -49,6 +49,7 @@ struct row_actions
   bool up{ false };
   bool down{ false };
   bool remove{ false };
+  bool map{ false };   // build 32: show the leg on the Map window
 };
 
 // Which buttons a row offers.
@@ -57,6 +58,7 @@ struct row_buttons
   bool add{ false };
   bool move{ false };
   bool remove{ false };
+  bool map{ false };
 };
 
 // Set by ui_tree_cai() while the tree is drawn: true when the selected row should scroll into view.
@@ -328,7 +330,10 @@ void outline_panel_cai::ui_toolbar_cai()
   // Settings and Windows (right side)
   // a divider before them: right-aligned when there is room, else right after the run group
   const float side       = ImGui::GetFontSize() + 8.0f;
-  const float settings_x = ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * 2.0f - ui_top_right_reserve_cai();
+  // the right group: settings, map, windows menu, with the same gap between them (build 34)
+  const float gap        = ImGui::GetStyle().ItemSpacing.x;
+  const float group_w    = side + gap + side + gap + ui_icon_button_width_cai(ICON_FA_BARS ICON_FA_CARET_DOWN) + gap;
+  const float settings_x = ImGui::GetContentRegionMax().x - group_w - ui_top_right_reserve_cai();
   ImGui::SameLine(0.0f, 0.0f);
   const float natural_x = ImGui::GetCursorPosX();   // right after the run group
   ui_toolbar_divider_cai(std::max(natural_x, settings_x - ui_toolbar_divider_width_cai()));   // run | tools (FIXES D66)
@@ -338,10 +343,26 @@ void outline_panel_cai::ui_toolbar_cai()
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(m_show_settings ? "Back to the mission" : "Settings: units, text size, map cues, sound, new legs");
   ImGui::SameLine();
-  if (ui_icon_button_cai("##windows", ICON_FA_WINDOW_RESTORE, theme::k_button, false, m_session.windows_cai() != nullptr))
+  // build 32: the Map window, one click away
+  {
+    const auto* windows = m_session.windows_cai();
+    const window_list_cai::entry* map_entry = nullptr;
+    if (windows != nullptr)
+      for (const auto& e : windows->entries_cai())
+        if (e.id == designer_session_cai::k_map_id)
+          map_entry = &e;
+    const bool map_open = map_entry != nullptr && map_entry->is_open && map_entry->is_open();
+    if (ui_icon_button_cai("##map", ICON_FA_MAP_MARKED_ALT, theme::k_button, map_open, map_entry != nullptr) && map_entry->set_open)
+      map_entry->set_open(!map_open);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(map_open ? "Close the map" : "Open the map");
+  }
+  ImGui::SameLine();
+  // build 32: looks like a menu (bars + a small arrow), so it is clear it opens a list
+  if (ui_icon_button_cai("##windows", ICON_FA_BARS ICON_FA_CARET_DOWN, theme::k_button, false, m_session.windows_cai() != nullptr))
     ImGui::OpenPopup("##designer_windows");
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Open or close the other windows");
+    ui_tooltip_cai("Windows: open or close the other Designer windows");
 
   if (ImGui::BeginPopup("##designer_windows"))
   {
@@ -507,7 +528,7 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
   ImGui::SameLine();
   {
     // the text stops before the row buttons (FIXES D44): "..." when it does not fit
-    const int   count  = selected ? (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) : 0;
+    const int   count  = selected ? (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) + (buttons.map ? 1 : 0) : 0;
     const float side   = ImGui::GetFontSize() + 8.0f;
     const float chip_w = chip != nullptr ? ImGui::CalcTextSize(chip).x + ImGui::GetFontSize() : 0.0f;
     const float room   = ImGui::GetContentRegionMax().x - ImGui::GetCursorPosX() - (side + ImGui::GetStyle().ItemSpacing.x) * static_cast<float>(count)
@@ -522,11 +543,18 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
   ui_edit_hint_cai(selected);
 
   // step 3: buttons on the selected row
-  if (selected && (buttons.add || buttons.move || buttons.remove))
+  if (selected && (buttons.add || buttons.move || buttons.remove || buttons.map))
   {
     const float side  = ImGui::GetFontSize() + 8.0f;
-    const int   count = (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0);
+    const int   count = (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) + (buttons.map ? 1 : 0);
     ImGui::SameLine(ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * static_cast<float>(count));
+    if (buttons.map)
+    {
+      out.map = ui_icon_button_cai("##map", ICON_FA_MAP_MARKED_ALT);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Show this leg on the map");
+      ImGui::SameLine();
+    }
     if (buttons.add)
     {
       out.add = ui_icon_button_cai("##add", ICON_FA_PLUS);
@@ -610,9 +638,11 @@ void outline_panel_cai::ui_legs_cai()
     bool           open = false;
     // a new selection inside this leg opens it
     const bool child_selected = m_scroll_pending && doc.selected_cai().leg == l.id && doc.selected_cai().kind != item_kind::leg;
-    const auto     act  = ui_row_cai(doc, leg_ref, leg_text, l.hidden.value_or(false) ? "hidden" : nullptr, { true, true, true }, &open,
+    const auto     act  = ui_row_cai(doc, leg_ref, leg_text, l.hidden.value_or(false) ? "hidden" : nullptr, { true, true, true, true }, &open,
                                      !m_filter.empty() || child_selected);
     const std::string leg_id = l.id;   // the leg may move or go away below
+    if (act.map && m_session.show_leg_on_map)
+      m_session.show_leg_on_map(leg_id);
     if (act.add)
       ImGui::OpenPopup(("##add_to_" + leg_id).c_str());
     if (act.up)
@@ -640,7 +670,7 @@ void outline_panel_cai::ui_legs_cai()
           doc.select_cai({ item_kind::task, leg_id, ops::add_task_cai(x, leg_id, ops::new_task_kind::land_hover, plane), 0 });
         });
       if (ImGui::MenuItem(ICON_FA_FLAG "  Marker (at the leg target)"))
-        doc.apply_cai("add marker", [&](mm::mission& x) { ops::add_marker_cai(x, leg_id, first_object_id); });
+        doc.apply_cai("add marker", [&](mm::mission& x) { ops::add_marker_cai(x, leg_id, ops::ensure_marker_object_cai(x)); });
       if (ImGui::MenuItem(ICON_FA_CUBE "  Instance (at the leg target)"))
         doc.apply_cai("add instance", [&](mm::mission& x) {
           doc.select_cai({ item_kind::instance, leg_id, ops::add_instance_cai(x, leg_id, first_object_id, plane), 0 });
@@ -705,7 +735,7 @@ void outline_panel_cai::ui_legs_cai()
     if (!changed && lmbda_group("markers", ICON_FA_FLAG "  Markers", l.markers.size(),
                                 "Add a marker (at the leg target).\nMarkers guide the pilot; the pilot can hide them all."))
     {
-      doc.apply_cai("add marker", [&](mm::mission& x) { ops::add_marker_cai(x, leg_id, first_object); });
+      doc.apply_cai("add marker", [&](mm::mission& x) { ops::add_marker_cai(x, leg_id, ops::ensure_marker_object_cai(x)); });
       changed = true;
     }
     for (std::size_t i = 0; !changed && i < l.markers.size(); ++i)

@@ -17,7 +17,7 @@
 //   open_last_cai()       - opens the last mission once, when the Designer is first shown.
 //   new_mission_cai()     - a new mission at the plane's position.
 //   save_cai()            - saves to the current file.
-//   save_as_cai()         - saves to <missions folder>/<folder name>/mission.json.
+//   save_as_cai()         - saves to <missions folder>/<folder name>/mission/<folder name>.json.
 //   discard_cai()         - goes back to the saved file (the caller asks first).
 //   status_cai()          - the last action's result, for the status strip (shown 5 s).
 //   ui_popups_cai()       - draws the Open, New and Save as popups when requested.
@@ -32,6 +32,7 @@
 // =====================================================================================
 
 #include <filesystem>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -83,7 +84,7 @@ public:
   // Saves to the current file. A new mission opens the Save as popup instead.
   void save_cai();
 
-  // Saves to <missions folder>/<folder_name>/mission.json.
+  // Saves to <missions folder>/<folder_name>/mission/<folder_name>.json (build 32).
   bool save_as_cai(const std::string& folder_name);
 
   // Goes back to the saved file (the caller asked the user first).
@@ -117,6 +118,15 @@ public:
   static constexpr const char* k_outline_id   = "designer_outline";
   static constexpr const char* k_inspector_id = "designer_inspector";
   static constexpr const char* k_object_browser_id = "object_browser";   // step 14a
+  static constexpr const char* k_map_id = "designer_map";   // step M1a-1
+
+  // build 32: a leg's Map icon (outline, Inspector). Set by the host: opens the Map window
+  // and centres it on the leg's target.
+  std::function<void(const std::string& leg_id)> show_leg_on_map;
+
+  // build 33: called before a mission is opened or test-flown (the host makes sure the
+  // random pack is there).
+  std::function<void()> before_mission_use;
 
   // Draws the Open, New, Save as and Discard popups (call once per frame, from one window).
   void ui_popups_cai();

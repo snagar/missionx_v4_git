@@ -1,0 +1,63 @@
+#pragma once
+// =====================================================================================
+// ui/designer/map_panel.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The Designer's Map window (M1a-1, build 32): the shared world map (world_map_view) in
+//   its own window, because the Inspector is too narrow for it. On the map: the edited
+//   mission as the 2D map cues see it (always on here, whatever the X-Plane map cue
+//   setting): the route, task areas, a big star at each leg's mandatory target, small
+//   stars at the other tasks, the start as a plane. The selected leg is bright.
+//
+//   show_leg_cai(): the Map icon of a leg (outline, Inspector) opens the window and
+//   centres the map on that leg's target once its shapes are built.
+// =====================================================================================
+
+#include <string>
+
+#include "core/map/map_cue_source.hpp"
+#include "core/map/world_data.hpp"
+#include "core/settings/settings.hpp"
+#include "core/sim/sim_interface.hpp"
+#include "ui/common/panel.hpp"
+#include "ui/common/world_map_view.hpp"
+#include "ui/designer/designer_session.hpp"
+
+namespace mx::ui
+{
+
+inline constexpr float k_map_focus_ppd = 400.0f;   // the zoom a leg's Map icon uses (about 2 km across 760 px)
+
+class map_panel_cai : public panel_cai
+{
+public:
+  map_panel_cai(mx::map::world_data_loader_cai& loader, designer_session_cai* session, const mx::sim::sim_interface_cai* sim)
+    : m_view(loader), m_session(session), m_sim(sim), m_cues(m_cue_settings)
+  {
+  }
+
+  const char* id_cai() const override { return designer_session_cai::k_map_id; }
+  std::string title_cai() const override { return "Map"; }
+  ImVec2      default_size_cai() const override { return ImVec2(760.0f, 480.0f); }
+  ImVec2      min_size_cai() const override { return ImVec2(320.0f, 240.0f); }
+  void        ui_draw_cai() override;
+
+  // Centre on this leg's target (selects the leg too).
+  void show_leg_cai(const std::string& leg_id);
+
+  world_map_view_cai& view_cai() { return m_view; }
+
+private:
+  void update_overlay_cai();
+
+  world_map_view_cai                m_view;
+  designer_session_cai*             m_session{ nullptr };
+  const mx::sim::sim_interface_cai* m_sim{ nullptr };
+  mx::settings::settings_data       m_cue_settings;   // own copy: cues always on in this window
+  mx::map::map_cue_source_cai       m_cues;
+  std::string                       m_focus_leg;      // waiting to centre on it
+  double                            m_clock{ 0.0 };
+};
+
+} // namespace mx::ui

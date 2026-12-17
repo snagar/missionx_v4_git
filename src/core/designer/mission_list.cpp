@@ -8,6 +8,8 @@
 
 #include "core/designer/mission_list.hpp"
 
+#include "core/mission/io/paths.hpp"
+
 #include <algorithm>
 #include <utility>
 #include <fstream>
@@ -82,12 +84,26 @@ std::vector<mission_entry> list_missions_cai(const std::filesystem::path& folder
 
   for (const auto& item : std::filesystem::directory_iterator(folder, ec))
   {
-    // step 1: <folder>/<mission folder>/mission.json
+    // step 1: <folder>/<pack>/mission/<pack>.json (build 32), the random pack's
+    //         random.json ... random_4.json, or the old <pack>/mission.json
     if (item.is_directory(ec))
     {
-      const auto file = item.path() / "mission.json";
-      if (std::filesystem::is_regular_file(file, ec))
-        out.push_back(read_entry_cai(file, mx::util::to_utf8_cai(item.path().filename())));
+      namespace io     = mx::mission::io;
+      const auto pack  = mx::util::to_utf8_cai(item.path().filename());
+      const auto found = io::find_pack_missions_cai(item.path());
+      for (const auto& file : found.files)
+      {
+        const bool  one  = found.files.size() == 1;
+        auto        e    = read_entry_cai(file, one ? pack : pack + "/" + mx::util::to_utf8_cai(file.stem()));
+        switch (found.how)
+        {
+          case io::pack_missions::state::name_differs: e.note = "not named after its folder: rename it to " + pack + ".json"; break;
+          case io::pack_missions::state::several: e.note = "one of several mission files in " + pack + "/mission/: open the one to keep"; break;
+          case io::pack_missions::state::old_layout: e.note = "old layout: move it to " + pack + "/mission/" + pack + ".json"; break;
+          default: break;
+        }
+        out.push_back(std::move(e));
+      }
     }
     // step 2: <folder>/<file>.json
     // (a single file that is not a mission, e.g. a settings file, is skipped)
@@ -141,8 +157,9 @@ std::vector<mission_entry> recent_missions_cai(const std::vector<std::string>& f
     const auto      file = mx::util::from_utf8_cai(f);
     if (!std::filesystem::is_regular_file(file, ec))
       continue;   // moved or deleted: left out
-    const bool single = file.filename() != "mission.json";
-    out.push_back(read_entry_cai(file, mx::util::to_utf8_cai(single ? file.filename() : file.parent_path().filename())));
+    // the pack's name: <pack>/mission/x.json and the old <pack>/mission.json; else the file name
+    const bool in_pack = file.parent_path().filename() == mx::mission::io::k_mission_subfolder || file.filename() == "mission.json";
+    out.push_back(read_entry_cai(file, mx::util::to_utf8_cai(in_pack ? mx::mission::io::pack_folder_cai(file).filename() : file.filename())));
   }
   return out;
 }

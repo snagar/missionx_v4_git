@@ -57,6 +57,8 @@ public:
   // The airport database worker: while it builds (or when it failed) one line shows under
   // the top row (DB1b). nullptr = no line.
   void set_database_cai(const mx::db::xp_db_service_cai* service) { m_database = service; }
+  // build 33: called before a mission is flown (the host makes sure the random pack is there)
+  std::function<void()> before_mission_use;
 
   // The missions folder changed: list it again next frame.
   void reload_missions_cai() { m_listed = false; }

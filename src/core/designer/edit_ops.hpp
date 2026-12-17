@@ -78,6 +78,9 @@ std::string target_marker_problem_cai(const mx::mission::mission& m, const std::
 // Adds one marker at the leg's target (object "marker", else the first object). False when
 // target_marker_problem_cai() gives a reason.
 bool add_target_marker_cai(mx::mission::mission& m, const std::string& leg_id);
+// The "marker" object id; adds { "id": "marker", "file": "../random/obj/land_hover01.obj" } when the
+// mission has none (build 32).
+std::string ensure_marker_object_cai(mx::mission::mission& m);
 
 bool delete_marker_cai(mx::mission::mission& m, const std::string& leg_id, std::size_t index);
 

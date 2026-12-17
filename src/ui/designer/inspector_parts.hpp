@@ -109,7 +109,10 @@ bool ui_range_ft_cai(const char* id, const char* label, std::optional<mx::missio
 // target). A task's area may not (the leg's target comes from a task, FIXES D30).
 // "on_ground": the subject must be on the ground: the height band row is hidden, unless a
 // band is still set (an old file): then it shows so it can be removed (FIXES D59).
-bool ui_area_cai(const char* id, mx::mission::area& value, const form_ctx& ctx, bool allow_own_center, bool on_ground = false);
+// on_ground: the task's / trigger's "on ground" choice, drawn in the area just above the
+// height band (build 34); nullptr = no such row. The height band shows only for "In the air"
+// (or when one is still set); choosing anything else clears it in the same edit.
+bool ui_area_cai(const char* id, mx::mission::area& value, const form_ctx& ctx, bool allow_own_center, std::optional<bool>* on_ground = nullptr);
 
 // A list of actions.
 bool ui_actions_cai(const char* id, mx::mission::action_list& value, const form_ctx& ctx);

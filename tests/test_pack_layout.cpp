@@ -1,0 +1,256 @@
+// =====================================================================================
+// tests/test_pack_layout.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Build 32: the mission pack layout (<pack>/mission/<pack>.json, paths from the pack
+//   folder), the random pack install / update, and the default marker object.
+// =====================================================================================
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "core/designer/edit_ops.hpp"
+#include "core/designer/mission_list.hpp"
+#include "core/mission/defaults.hpp"
+#include "core/mission/io/paths.hpp"
+#include "core/mission/io/random_pack.hpp"
+#include "core/util/zip_reader.hpp"
+
+namespace fs = std::filesystem;
+namespace io = mx::mission::io;
+
+namespace
+{
+
+void touch_cai(const fs::path& f, const std::string& text = "{}")
+{
+  fs::create_directories(f.parent_path());
+  std::ofstream(f) << text;
+}
+
+fs::path fresh_dir_cai(const char* name)
+{
+  const auto d = fs::temp_directory_path() / name;
+  fs::remove_all(d);
+  fs::create_directories(d);
+  return d;
+}
+
+} // namespace
+
+TEST_CASE("pack layout: paths start at the pack folder")
+{
+  const fs::path root = fs::path("/x") / "missionx_v4";
+  auto           f    = io::folders_for_file_cai(root / "cairo" / "mission" / "cairo.json");
+  CHECK(f.mission_dir == root / "cairo");
+  CHECK(f.root_dir == root / "cairo");
+  CHECK(io::pack_folder_cai(root / "cairo" / "mission" / "cairo.json") == root / "cairo");
+  f = io::folders_for_file_cai(root / "old" / "mission.json");   // old layout: the same folder
+  CHECK(f.mission_dir == root / "old");
+  CHECK(io::pack_mission_file_cai(root / "cairo") == root / "cairo" / "mission" / "cairo.json");
+
+  // a marker path from another pack is found from the pack folder
+  const auto d = fresh_dir_cai("mx_pack_paths");
+  touch_cai(d / "random" / "obj" / "land_hover01.obj", "A\n800\nOBJ\n");
+  touch_cai(d / "cairo" / "mission" / "cairo.json");
+  io::load_report r;
+  const auto      got = io::resolve_file_cai(io::folders_for_file_cai(d / "cairo" / "mission" / "cairo.json"), io::file_kind::object,
+                                             io::k_default_marker_file, nullptr, "/objects/0/file", r);
+  CHECK(got.how == io::found_as::physical_path);
+  CHECK(r.results.empty());
+  fs::remove_all(d);
+}
+
+TEST_CASE("pack layout: finding a pack's mission files")
+{
+  const auto d = fresh_dir_cai("mx_pack_find");
+  touch_cai(d / "good" / "mission" / "good.json");
+  touch_cai(d / "renamed" / "mission" / "old_name.json");
+  touch_cai(d / "many" / "mission" / "a.json");
+  touch_cai(d / "many" / "mission" / "b.json");
+  touch_cai(d / "legacy" / "mission.json");
+  touch_cai(d / "random" / "mission" / "random.json");
+  touch_cai(d / "random" / "mission" / "random_2.json");
+  fs::create_directories(d / "empty");
+
+  using st = io::pack_missions::state;
+  CHECK(io::find_pack_missions_cai(d / "good").how == st::ok);
+  CHECK(io::find_pack_missions_cai(d / "renamed").how == st::name_differs);
+  CHECK(io::find_pack_missions_cai(d / "many").how == st::several);
+  CHECK(io::find_pack_missions_cai(d / "many").files.size() == 2);
+  CHECK(io::find_pack_missions_cai(d / "legacy").how == st::old_layout);
+  CHECK(io::find_pack_missions_cai(d / "random").how == st::random);
+  CHECK(io::find_pack_missions_cai(d / "random").files.size() == 2);
+  CHECK(io::find_pack_missions_cai(d / "empty").how == st::none);
+
+  CHECK(io::layout_warning_cai(d / "good" / "mission" / "good.json").empty());
+  CHECK_FALSE(io::layout_warning_cai(d / "renamed" / "mission" / "old_name.json").empty());
+  CHECK_FALSE(io::layout_warning_cai(d / "legacy" / "mission.json").empty());
+  CHECK(io::layout_warning_cai(d / "random" / "mission" / "random_2.json").empty());
+
+  // the Open list: one row per mission file, layout remarks as notes
+  const auto list = mx::designer::list_missions_cai(d);
+  int        notes = 0;
+  for (const auto& e : list)
+    notes += e.note.empty() ? 0 : 1;
+  CHECK(list.size() == 7);   // good, renamed, many x2, legacy, random x2
+  CHECK(notes == 4);         // renamed, many x2, legacy
+  fs::remove_all(d);
+}
+
+namespace
+{
+
+// A small zip writer for the tests: "stored" entries, plus raw entries given as they are.
+struct test_zip
+{
+  struct item
+  {
+    std::string   name;
+    std::string   data;       // as stored in the zip
+    std::uint16_t method{ 0 };
+    std::uint32_t crc{ 0 };
+    std::uint32_t size{ 0 };
+  };
+  std::vector<item> items;
+
+  static std::uint32_t crc_cai(const std::string& d)
+  {
+    std::uint32_t c = 0xFFFFFFFFu;
+    for (unsigned char b : d)
+    {
+      c ^= b;
+      for (int k = 0; k < 8; ++k)
+        c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return ~c;
+  }
+  void add_cai(const std::string& name, const std::string& data) { items.push_back({ name, data, 0, crc_cai(data), static_cast<std::uint32_t>(data.size()) }); }
+
+  static void u16(std::string& s, unsigned v) { s += static_cast<char>(v & 0xFF); s += static_cast<char>((v >> 8) & 0xFF); }
+  static void u32(std::string& s, std::uint32_t v) { u16(s, v & 0xFFFF); u16(s, v >> 16); }
+
+  std::string bytes_cai() const
+  {
+    std::string out, cd;
+    for (const auto& it : items)
+    {
+      const auto off = static_cast<std::uint32_t>(out.size());
+      u32(out, 0x04034b50); u16(out, 20); u16(out, 0); u16(out, it.method); u16(out, 0); u16(out, 0);
+      u32(out, it.crc); u32(out, static_cast<std::uint32_t>(it.data.size())); u32(out, it.size);
+      u16(out, static_cast<unsigned>(it.name.size())); u16(out, 0);
+      out += it.name + it.data;
+      u32(cd, 0x02014b50); u16(cd, 20); u16(cd, 20); u16(cd, 0); u16(cd, it.method); u16(cd, 0); u16(cd, 0);
+      u32(cd, it.crc); u32(cd, static_cast<std::uint32_t>(it.data.size())); u32(cd, it.size);
+      u16(cd, static_cast<unsigned>(it.name.size())); u16(cd, 0); u16(cd, 0); u16(cd, 0); u16(cd, 0); u32(cd, 0); u32(cd, off);
+      cd += it.name;
+    }
+    const auto cd_off = static_cast<std::uint32_t>(out.size());
+    out += cd;
+    u32(out, 0x06054b50); u16(out, 0); u16(out, 0); u16(out, static_cast<unsigned>(items.size())); u16(out, static_cast<unsigned>(items.size()));
+    u32(out, static_cast<std::uint32_t>(cd.size())); u32(out, cd_off); u16(out, 0);
+    return out;
+  }
+};
+
+} // namespace
+
+TEST_CASE("zip reader: stored and deflate entries, checksums, unsafe names")
+{
+  test_zip z;
+  z.add_cai("random/obj/a.obj", "stored data");
+  static const unsigned char k_deflated[] = { 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0xc0, 0x20, 0x73,
+                                             0x33, 0x8b, 0x8b, 0x33, 0xf3, 0xf3, 0x74, 0x2b, 0x00 };
+  z.items.push_back({ "random/readme.txt", std::string(reinterpret_cast<const char*>(k_deflated), sizeof(k_deflated)), 8, 0x1b469a67u, 33 });
+
+  mx::util::zip_file zip;
+  std::string        error;
+  REQUIRE(zip.open_bytes_cai(z.bytes_cai(), error));
+  REQUIRE(zip.entries_cai().size() == 2);
+  std::string data;
+  REQUIRE(zip.read_entry_cai(zip.entries_cai()[0], data, error));
+  CHECK(data == "stored data");
+  REQUIRE(zip.read_entry_cai(zip.entries_cai()[1], data, error));
+  CHECK(data == "hello hello hello hello mission-x");
+
+  auto bad = zip.entries_cai()[0];
+  bad.crc32 ^= 1u;
+  CHECK_FALSE(zip.read_entry_cai(bad, data, error));
+  CHECK(error.find("checksum") != std::string::npos);
+  bad        = zip.entries_cai()[0];
+  bad.method = 9;   // Deflate64
+  CHECK_FALSE(zip.read_entry_cai(bad, data, error));
+
+  CHECK(mx::util::safe_zip_path_cai("obj/a.obj"));
+  CHECK_FALSE(mx::util::safe_zip_path_cai("../evil.obj"));
+  CHECK_FALSE(mx::util::safe_zip_path_cai("obj/../../evil"));
+  CHECK_FALSE(mx::util::safe_zip_path_cai("/etc/passwd"));
+  CHECK_FALSE(mx::util::safe_zip_path_cai("C:/x"));
+  CHECK_FALSE(mx::util::safe_zip_path_cai("obj\\x"));
+  CHECK(mx::util::safe_zip_path_cai("obj/..x"));
+  CHECK_FALSE(zip.open_bytes_cai("not a zip at all, no", error));
+}
+
+TEST_CASE("random pack: unpacked when a key part is missing; existing files are never overwritten")
+{
+  const auto d       = fresh_dir_cai("mx_pack_zip");
+  const auto zipfile = d / "assets" / "random_pack.zip";
+  const auto scenery = d / "missionx_v4";
+  test_zip   z;
+  z.add_cai("random/obj/land_hover01.obj", "marker v1");
+  z.add_cai("random/obj/car_ambulance.obj", "ambulance");
+  z.add_cai("random/mission/should_not_copy.json", "{}");
+  z.add_cai("random/../evil.txt", "x");
+  touch_cai(zipfile, z.bytes_cai());
+
+  CHECK(io::random_pack_missing_cai(scenery).size() == 3);
+  auto r = io::ensure_random_pack_cai(zipfile, scenery);
+  CHECK(r.how == io::pack_install_result::what::extracted);
+  CHECK(r.added == 2);
+  CHECK(io::random_pack_missing_cai(scenery).empty());
+  CHECK_FALSE(fs::exists(scenery / "random" / "mission" / "should_not_copy.json"));
+  CHECK_FALSE(fs::exists(scenery / "evil.txt"));
+  CHECK(fs::is_directory(scenery / "random" / "mission"));
+
+  // present: nothing happens
+  CHECK(io::ensure_random_pack_cai(zipfile, scenery).how == io::pack_install_result::what::present);
+
+  // an updated file stays as it is; a missing key file comes back
+  touch_cai(scenery / "random" / "obj" / "car_ambulance.obj", "updated by Skunkcrafts");
+  fs::remove(scenery / "random" / "obj" / "land_hover01.obj");
+  r = io::ensure_random_pack_cai(zipfile, scenery);
+  CHECK(r.how == io::pack_install_result::what::extracted);
+  CHECK(r.added == 1);
+  CHECK(r.kept == 1);
+  std::ifstream amb(scenery / "random" / "obj" / "car_ambulance.obj");
+  std::string   text;
+  std::getline(amb, text);
+  CHECK(text == "updated by Skunkcrafts");
+
+  // the zip with files at its top (no random/ folder) works too
+  const auto scenery2 = d / "other";
+  test_zip   flat;
+  flat.add_cai("obj/land_hover01.obj", "m");
+  touch_cai(d / "flat.zip", flat.bytes_cai());
+  CHECK(io::ensure_random_pack_cai(d / "flat.zip", scenery2).how == io::pack_install_result::what::extracted);
+  CHECK(fs::exists(scenery2 / "random" / "obj" / "land_hover01.obj"));
+
+  CHECK(io::ensure_random_pack_cai(d / "none.zip", d / "third").how == io::pack_install_result::what::no_source);
+  fs::remove_all(d);
+}
+
+TEST_CASE("default marker: the marker object is added once, pointing at the random pack")
+{
+  mx::mission::mission m;
+  CHECK(mx::designer::ops::ensure_marker_object_cai(m) == mx::mission::k_default_marker_object);
+  REQUIRE(m.objects.size() == 1);
+  CHECK(m.objects[0].file == io::k_default_marker_file);
+  mx::designer::ops::ensure_marker_object_cai(m);
+  CHECK(m.objects.size() == 1);
+}

@@ -443,6 +443,74 @@ tested here (tests only with approval).
   generic extras (atn2, sign, square, cot, cosh, coth, difference, string padding,
   stdev / median aggregates); ask if a query needs one. Tested: test_db 20 cases, 350 checks.
 
+## World map
+
+- [x] **M1a-1. World map: converter, data, the shared view, the Designer Map window (build 31).**
+  `tools/world_convert` (missionx_world_convert <natural_earth_vector.gpkg> <world.bin>)
+  reads the Natural Earth GeoPackage (tables found by name in gpkg_contents; geometry =
+  GeoPackage header + WKB, Z/M ignored), simplifies the lines per level (Douglas-Peucker
+  0.02 / 0.005 / 0.0008 deg) and writes `assets/world/world.bin` (coastline, country
+  borders, lakes at 1:110m / 1:50m / 1:10m). `core/map/world_data` reads it on a worker
+  thread. `ui/common/world_map_view` (shared: Designer now, pilot screens later): pan by
+  drag, wheel zoom at the mouse, double-click zoom in, + / - / World buttons, a grid, the
+  position under the mouse; 1:110m below 12 px/deg, 1:50m below 150, then 1:10m; only lines
+  in view; points closer than 1.5 px skipped; at most 20 000 points a frame (X-Plane's
+  16-bit vertex limit per window), "(detail limited)" when reached. New Designer **Map**
+  window (Windows list; hidden with the Designer). The deploy step copies
+  assets/world/world.bin when it exists. Land is not filled yet (ocean colour + coast
+  lines). Tested: test_world 4 cases (blob reading incl. Z and multi parts, simplification,
+  a made GeoPackage -> world.bin -> back, damaged files, the loader); a headless frame test
+  with a synthetic world: 0.03 - 0.3 ms a frame, under 10 000 vertices.
+- [x] **M1a-1 fix (build 32).** The map squeezed when dragged up or down: east-west was
+  scaled by cos(centre latitude) at every zoom. Now plain lat/lon below 12 px/deg, the
+  local scale (at most 60 deg) only when zoomed in, and the view stops at the poles.
+- [x] **Map on the Designer (build 32).** Toolbar Map button (toggle); the Windows button
+  looks like a menu (bars + caret). A leg's Map icon (selected leg row, and next to the
+  target position in the Inspector) opens the Map and centres on the leg's target. On the
+  map: the mission's 2D map cues, always on in this window: route, task areas, a big
+  star at each leg's mandatory target (bright for the selected leg), small stars at task
+  centres, the start as a plane, markers / instances as dots.
+- [x] **D71. Toolbar right group (build 34).** Icon buttons with two glyphs (the ☰▾
+  Windows menu) are as wide as their glyphs (ui_icon_button_width_cai); the right group
+  (settings, map, windows) is measured, so it no longer crowds the minimize corner.
+- [x] **D72. Inspector scrollbar over minimize (build 34).** The form leaves the minimize
+  corner's width free, so its scrollbar stops left of the button.
+- [x] **D73. "on ground" moved into Area (build 34).** Location tasks and triggers: the
+  choice is in the Area section, right above the height band; the height band shows only
+  for "In the air" (or while one is still set); choosing Any or On the ground clears it in
+  the same edit (one undo brings both back).
+
+## Mission packs
+
+- [x] **P1. Pack layout (build 32).** `<pack>/mission/<pack>.json`; every relative path in
+  a mission starts at the PACK folder (folders_for_file_cai lifts mission/ to the pack),
+  so `../random/obj/land_hover01.obj` works from any pack. Save as writes the new layout.
+  The Open list: one row per mission file, with a note for an old layout
+  (`<pack>/mission.json`, still opens), a file not named after its folder, or several
+  files in mission/ (pick the one to keep). The random pack lists all random*.json.
+  Opening a mission with a layout remark says so in the status line. (Renaming / picking
+  the active file from a popup: later.)
+- [x] **P2. The random pack is required (build 32).** Shipped unpacked in
+  `assets/random_pack/` (copied next to the plugin on build, install, deploy) and copied to
+  `<missions folder>/random/` at plugin start when missing, or refreshed when its
+  pack_version.txt is higher (copied last). random/mission/ is never touched.
+- [x] **P3. Default marker (build 32).** A new marker, or a new land / hover task, adds
+  the object `{ "id": "marker", "file": "../random/obj/land_hover01.obj" }` when the
+  mission has none (v3's marker). Before, the mission's first object was used (the balloon).
+  Tested: test_pack_layout 4 cases; all 106 test cases pass.
+- [x] **P2b. The random pack ships as a zip (build 33).** `assets/random_pack.zip`
+  (copied next to the plugin on build, install, deploy) replaces the unpacked folder of
+  build 32. No versions (the pack may be updated by other means, e.g. Skunkcrafts): when a
+  key part is missing (random/, random/obj/land_hover01.obj, random/mission/), the zip is
+  unpacked on a worker thread and only MISSING files are added; existing files are never
+  overwritten; mission/ in the zip is skipped. Checked at plugin start, when the missions
+  folder setting changes, and before a mission is opened in the Designer, test-flown or
+  flown. The zip may hold the files at its top or inside one random/ folder.
+  New `core/util/zip_reader` (our own, on zlib already linked through curl on all three
+  platforms): stored + deflate, CRC-32 checked, written to a temp name then renamed;
+  unsafe names ("..", absolute, drive letters, "\") refused; other methods / zip64 /
+  encrypted entries give a clear error. Tested: zip reader + unpack cases; 107 test cases pass.
+
 ## Open questions from earlier builds (still to confirm in X-Plane)
 
 - [x] **M3. Map cue options** (build 23, `missionx_20261216_build23_settings_map_cues.zip`; not compiled or tested here): no route line by

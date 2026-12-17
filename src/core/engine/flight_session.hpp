@@ -104,7 +104,7 @@ public:
       for (const auto& [name, values] : c.datarefs)
         if (auto* d = datarefs->get_cai(name))
           d->set_numbers_cai(values);
-    prepare_cai(m, mission_file.parent_path(), false, mission_file);
+    prepare_cai(m, mx::mission::io::pack_folder_cai(mission_file), false, mission_file);
     LOG_INFO("flight: restore '{}' from {}", m.info.id, c.saved_at);
     m_runner->restore_cai(c.runner);
     if (m_scene)

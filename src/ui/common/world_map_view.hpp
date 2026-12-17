@@ -1,0 +1,123 @@
+#pragma once
+// =====================================================================================
+// ui/common/world_map_view.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   The world map drawing (step M1a-1), shared by every window that shows a map: the
+//   Designer's Map window now, the pilot's briefing and random missions page later. It
+//   draws into the area it is given and knows nothing about its host.
+//
+//   Projection: plain latitude / longitude at world and continent zoom (a steady
+//   rectangle). From k_map_local_scale_ppd the longitude is scaled by cos(view centre
+//   latitude, at most k_map_local_scale_max_lat), so shapes look right up close. The view
+//   cannot be panned past the poles. Detail level by zoom (pixels per degree):
+//   1:110m under k_map_level_50m_ppd, 1:50m under k_map_level_10m_ppd, then 1:10m.
+//
+//   Speed and limits: X-Plane's window drawing uses 16-bit vertex indices (at most 65 535
+//   vertices per window), so at most k_map_max_points line points are drawn a frame; points
+//   closer than k_map_min_step_px to the last one drawn are skipped. Only lines whose box
+//   is in view are looked at.
+//
+// Use:
+//   drag = pan, wheel = zoom at the mouse, double-click = zoom in there, buttons:
+//   + / - / whole world. The position under the mouse shows at the bottom.
+// =====================================================================================
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <imgui.h>
+
+#include "core/map/world_data.hpp"
+
+namespace mx::ui
+{
+
+inline constexpr float k_map_min_ppd        = 1.0f;       // whole world in 360 px
+inline constexpr float k_map_max_ppd        = 40000.0f;   // about 3 m a pixel (airport diagrams later)
+inline constexpr float k_map_default_ppd    = 2.5f;
+inline constexpr float k_map_level_50m_ppd  = 12.0f;
+inline constexpr float k_map_level_10m_ppd  = 150.0f;   // 1:10m only when the view is ~8 degrees wide: keeps under the point budget
+inline constexpr float k_map_wheel_zoom     = 1.25f;
+inline constexpr float k_map_button_zoom    = 2.0f;
+inline constexpr int   k_map_max_points     = 20000;
+inline constexpr float k_map_min_step_px    = 1.5f;
+inline constexpr double k_map_max_lat       = 90.0;
+inline constexpr float k_map_local_scale_ppd   = 12.0f;   // below: no east-west scaling (build 32)
+inline constexpr double k_map_local_scale_max_lat = 60.0;
+
+// Things a host draws on the map (build 32): lines, rings, stars, the plane, dots. Sizes in
+// pixels (they keep their size at every zoom).
+enum class map_overlay_kind
+{
+  line,         // points: a polyline
+  ring,         // points: closed
+  star_big,     // points[0]: a leg's mandatory target
+  star_small,   // points[0]: another task
+  plane,        // points[0]: the start / the plane (heading_deg)
+  dot,          // points[0]: markers, instances
+};
+
+struct map_overlay_item
+{
+  map_overlay_kind                       kind{ map_overlay_kind::dot };
+  std::vector<std::pair<double, double>> points;   // lat, lon
+  ImU32                                  color{ IM_COL32(255, 160, 0, 255) };
+  float                                  heading_deg{ 0.0f };
+  std::string                            label;     // drawn next to a star
+};
+struct map_view_state
+{
+  double center_lat{ 20.0 };
+  double center_lon{ 0.0 };
+  float  ppd{ k_map_default_ppd };   // pixels per degree of latitude
+};
+
+class world_map_view_cai
+{
+public:
+  explicit world_map_view_cai(mx::map::world_data_loader_cai& loader) : m_loader(loader) {}
+
+  // Draws the map in an area of "size" (0 = all that is left) at the cursor.
+  void ui_draw_cai(const char* id, ImVec2 size = ImVec2(0.0f, 0.0f));
+
+  // What the host draws on top (kept until set again).
+  void set_overlay_cai(std::vector<map_overlay_item> items) { m_overlay = std::move(items); }
+
+  void                                center_on_cai(double lat, double lon, std::optional<float> ppd = std::nullopt);
+  [[nodiscard]] const map_view_state& state_cai() const { return m_state; }
+  void                                set_state_cai(const map_view_state& state);
+
+  // Last frame's facts (tests, trace).
+  [[nodiscard]] int  level_cai() const { return m_level; }
+  [[nodiscard]] int  points_drawn_cai() const { return m_points_drawn; }
+  [[nodiscard]] bool limited_cai() const { return m_limited; }
+  [[nodiscard]] std::optional<std::pair<double, double>> mouse_lat_lon_cai() const { return m_mouse; }
+
+  // Screen <-> map for the area last drawn (overlays will use these).
+  [[nodiscard]] ImVec2                    to_screen_cai(double lat, double lon) const;
+  [[nodiscard]] std::pair<double, double> to_lat_lon_cai(ImVec2 screen) const;
+
+  static int level_for_ppd_cai(float ppd, const mx::map::world_data& data);
+
+private:
+  void   draw_lines_cai(ImDrawList* dl, const mx::map::world_data& data);
+  void   draw_overlay_cai(ImDrawList* dl);
+  void   zoom_at_cai(ImVec2 screen, float factor);
+  double kx_cai() const;   // pixels per degree of longitude
+
+  mx::map::world_data_loader_cai& m_loader;
+  map_view_state                  m_state;
+  ImVec2                          m_origin{ 0, 0 };   // the area last drawn
+  ImVec2                          m_size{ 0, 0 };
+  int                             m_level{ 0 };
+  int                             m_points_drawn{ 0 };
+  bool                            m_limited{ false };
+  std::optional<std::pair<double, double>> m_mouse;
+  std::vector<map_overlay_item>            m_overlay;
+};
+
+} // namespace mx::ui

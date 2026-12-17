@@ -9,7 +9,9 @@
 //   mission is opened.
 //
 // Where missions are:
-//   <missions folder>/<mission folder>/mission.json   (the normal layout)
+//   <missions folder>/<pack>/mission/<pack>.json       (the layout, build 32)
+//   <missions folder>/random/mission/random*.json      (all random missions kept)
+//   <missions folder>/<pack>/mission.json              (old layout: listed with a note)
 //   <missions folder>/<file>.json                      (single files, e.g. examples/)
 //   Files named *.schema.json are skipped.
 //
@@ -43,6 +45,7 @@ struct mission_entry
   std::size_t           legs{ 0 };
   bool                  readable{ false };   // false: not valid JSON, or not a mission
   bool                  same_format{ false }; // true: "format" is the one this plugin reads
+  std::string           note;                 // a layout remark shown under the row ("" = none)
 };
 
 // <X-Plane>/Custom Scenery/missionx_v4 for an X-Plane root folder.

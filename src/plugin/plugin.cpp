@@ -53,6 +53,9 @@
 #include "ui/common/window_list.hpp"
 #include "ui/designer/designer_session.hpp"
 #include "ui/designer/inspector_panel.hpp"
+#include "ui/designer/map_panel.hpp"
+#include "core/map/world_data.hpp"
+#include "core/mission/io/random_pack.hpp"
 #include "ui/designer/object_browser_panel.hpp"
 #include "core/objects/object_browser.hpp"
 #include "core/map/map_cue_source.hpp"
@@ -164,7 +167,14 @@ public:
     // the shared Settings window (FIXES M3): from the Missions window and the Designer's ⚙
     m_settings_panel  = std::make_unique<mx::ui::settings_panel_cai>(m_settings, mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys)));
     m_settings_panel->on_sound_changed           = [this] { m_sound_changed = true; };
-    m_settings_panel->on_missions_folder_changed = [this] {
+    m_settings_panel->on_missions_folder_changed = [this, root = std::string(sys)] {
+      if (m_random_pack)   // build 33: the random pack follows the missions folder
+      {
+        m_random_pack->set_missions_folder_cai(m_settings.missions_folder.empty()
+                                                 ? mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(root))
+                                                 : mx::util::from_utf8_cai(m_settings.missions_folder));
+        m_random_pack->ensure_async_cai();
+      }
       if (m_user_panel)
         m_user_panel->reload_missions_cai();
     };
@@ -218,6 +228,29 @@ public:
     m_object_browser_window = std::make_unique<mx::ui::xp_window_cai>(*m_object_browser_panel, m_settings);
     m_object_browser_window->hide_cai();   // opened from the Inspector or the Windows list
 
+    // build 33: the required random pack: assets/random_pack.zip unpacked into
+    // <missions folder>/random when a key part is missing (never overwriting a file)
+    {
+      const auto missions = m_settings.missions_folder.empty() ? mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys))
+                                                              : mx::util::from_utf8_cai(m_settings.missions_folder);
+      m_random_pack = std::make_unique<mx::mission::io::random_pack_keeper_cai>(m_plugin_dir / "assets" / mx::mission::io::k_random_pack_zip, missions);
+      m_random_pack->ensure_async_cai();
+      m_designer->before_mission_use = [this] { m_random_pack->ensure_async_cai(); };
+      m_user_panel->before_mission_use = [this] { m_random_pack->ensure_async_cai(); };
+    }
+
+    // step M1a-1: the world map (assets/world/world.bin, read on a worker thread) and the
+    // Designer's Map window
+    m_world_loader = std::make_unique<mx::map::world_data_loader_cai>();
+    m_world_loader->start_cai(m_plugin_dir / "assets" / "world" / "world.bin");
+    m_map_panel  = std::make_unique<mx::ui::map_panel_cai>(*m_world_loader, m_designer.get(), m_sim.get());
+    m_map_window = std::make_unique<mx::ui::xp_window_cai>(*m_map_panel, m_settings);
+    m_map_window->hide_cai();   // opened from the toolbar, a leg's Map icon or the Windows list
+    m_designer->show_leg_on_map = [this](const std::string& leg_id) {   // build 32
+      m_map_window->show_cai();
+      m_map_panel->show_leg_cai(leg_id);
+    };
+
     // the windows the Designer's "Windows" button opens and closes
     auto lmbda_add = [this](const char* id, const char* label, mx::ui::xp_window_cai* w) {
       m_windows.add_cai(id, label, [w] { return w->GetVisible(); }, [w](bool open) {
@@ -230,6 +263,7 @@ public:
     lmbda_add(mx::ui::designer_session_cai::k_outline_id, "Designer outline", m_outline_window.get());
     lmbda_add(mx::ui::designer_session_cai::k_inspector_id, "Inspector", m_inspector_window.get());
     lmbda_add(mx::ui::designer_session_cai::k_object_browser_id, "3D object browser", m_object_browser_window.get());
+    lmbda_add(mx::ui::designer_session_cai::k_map_id, "Map", m_map_window.get());
     lmbda_add("user", "Missions", m_user_window.get());
     lmbda_add("ui_check", "UI check", m_ui_check_window.get());
     m_designer->set_windows_cai(&m_windows);
@@ -305,6 +339,17 @@ public:
     m_user_window.reset();
     m_user_panel.reset();
     m_object_browser_window.reset();
+    if (m_designer)
+    {
+      m_designer->show_leg_on_map    = nullptr;
+      m_designer->before_mission_use = nullptr;
+    }
+    if (m_user_panel)
+      m_user_panel->before_mission_use = nullptr;
+    m_random_pack.reset();   // joins an unpacking still running
+    m_map_window.reset();
+    m_map_panel.reset();
+    m_world_loader.reset();   // joins its thread (a few MB: short)
     m_object_browser_panel.reset();
     if (m_inspector_panel)
       m_inspector_panel->set_preview_cai(nullptr);
@@ -352,6 +397,8 @@ public:
     }
     if (!show && m_inspector_window)
       m_inspector_window->hide_cai();
+    if (!show && m_map_window)
+      m_map_window->hide_cai();
   }
 
   void toggle_designer_cai()
@@ -599,6 +646,10 @@ private:
   std::unique_ptr<mx::ui::xp_window_cai>             m_object_browser_window;
   std::unique_ptr<mx::objects::preview_service_cai>  m_preview_service;
   std::unique_ptr<mx::db::xp_db_service_cai>          m_db_service;
+  std::unique_ptr<mx::map::world_data_loader_cai>     m_world_loader;
+  std::unique_ptr<mx::mission::io::random_pack_keeper_cai> m_random_pack;
+  std::unique_ptr<mx::ui::map_panel_cai>              m_map_panel;
+  std::unique_ptr<mx::ui::xp_window_cai>              m_map_window;
   std::unique_ptr<mx::ui::object_preview_cai>        m_inspector_preview;
   std::unique_ptr<mx::ui::object_preview_cai>        m_browser_preview;
   XPLMMenuID                                  m_menu{ nullptr };

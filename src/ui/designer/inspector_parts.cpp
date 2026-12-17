@@ -663,7 +663,7 @@ bool ui_range_ft_cai(const char* id, const char* label, std::optional<mm::value_
 
 // ---- areas -----------------------------------------------------------------------------
 
-bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allow_own_center, bool on_ground)
+bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allow_own_center, std::optional<bool>* on_ground)
 {
   ImGui::PushID(id);
   bool changed = false;
@@ -777,9 +777,27 @@ bool ui_area_cai(const char* id, mm::area& value, const form_ctx& ctx, bool allo
     }
   }
 
-  // step 4: one height band (FIXES D55): none, above ground, or above sea level.
-  // Hidden on the ground (FIXES D59), unless one is still set.
-  if (!on_ground || value.agl_ft || value.elev_ft)
+  // step 4a: on ground (build 34: here, right above the height band it controls)
+  if (on_ground != nullptr)
+  {
+    ui_label_cai("on ground", "Any: the subject may be on the ground or flying.\n"
+                              "On the ground / In the air: it must be.\n"
+                              "The height band below is for \"In the air\" only.");
+    if (ui_optional_bool_cai("##ground", *on_ground, "Any (does not matter)", "On the ground", "In the air", field_width_cai()))
+    {
+      changed = true;
+      if (!(on_ground->has_value() && !**on_ground))   // not "In the air": no height band (one undo brings both back)
+      {
+        value.agl_ft.reset();
+        value.elev_ft.reset();
+      }
+    }
+  }
+  const bool in_the_air = on_ground == nullptr || (on_ground->has_value() && !**on_ground);
+
+  // step 4b: one height band (FIXES D55): none, above ground, or above sea level.
+  // Only for "In the air" (build 34), unless one is still set.
+  if (in_the_air || value.agl_ft || value.elev_ft)
   {
     int         band    = value.agl_ft ? 1 : (value.elev_ft ? 2 : 0);
     const char* bands[] = { "none (any height)", "above ground", "above sea level" };

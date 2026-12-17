@@ -170,6 +170,17 @@ std::string statement::column_text_cai(int col) const
   return std::string(reinterpret_cast<const char*>(text), static_cast<std::size_t>(sqlite3_column_bytes(m_stmt, col)));
 }
 
+std::string statement::column_blob_cai(int col) const
+{
+  if (!m_stmt)
+    return {};
+  const void* data = sqlite3_column_blob(m_stmt, col);   // before column_bytes
+  const int   size = sqlite3_column_bytes(m_stmt, col);
+  if (!data || size <= 0)
+    return {};
+  return std::string(static_cast<const char*>(data), static_cast<std::size_t>(size));
+}
+
 // ---------------------------------------------------------------- database
 
 database::~database()

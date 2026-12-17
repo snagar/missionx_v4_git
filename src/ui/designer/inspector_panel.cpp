@@ -6,6 +6,7 @@
 //   Draws the inspector (see inspector_panel.hpp for the flow of one edit).
 // =====================================================================================
 
+#include "core/mission/io/paths.hpp"
 #include "ui/designer/inspector_panel.hpp"
 
 #include <algorithm>
@@ -110,26 +111,6 @@ void ui_section_title_cai(const char* title)
 bool ui_mandatory_cai(std::optional<bool>& value)
 {
   return ui_optional_bool_cai("##mand", value, "default (yes)", "yes", "no", field_width_cai());
-}
-
-// On ground: Any / On the ground / In the air.
-bool ui_on_ground_cai(std::optional<bool>& value)
-{
-  return ui_optional_bool_cai("##ground", value, "Any (does not matter)", "On the ground", "In the air", field_width_cai());
-}
-
-// "On the ground" with its area: choosing it removes the height band in the same edit
-// (one undo brings both back, FIXES D59).
-bool ui_on_ground_cai(std::optional<bool>& value, mm::area& where)
-{
-  if (!ui_on_ground_cai(value))
-    return false;
-  if (value.value_or(false))
-  {
-    where.agl_ft.reset();
-    where.elev_ft.reset();
-  }
-  return true;
 }
 
 // A heading field with a ✈ capture button.
@@ -262,7 +243,11 @@ void inspector_panel_cai::ui_draw_cai()
                              : m_session.settings_cai().designer_preview_open
                                  ? std::max(ImGui::GetContentRegionAvail().y / 3.0f, 8.0f * ImGui::GetFrameHeight()) + header_h
                                  : header_h;
-  ImGui::BeginChild("##form", ImVec2(0, -(bar_h + preview_h)), ImGuiChildFlags_None);
+  // the form leaves the window's minimize corner free, so its scrollbar never covers the
+  // button (build 34)
+  const float reserve = ui_top_right_reserve_cai();
+  ImGui::BeginChild("##form", ImVec2(-reserve, -(bar_h + preview_h)), ImGuiChildFlags_None);
+  set_top_right_reserve_cai(0.0f);   // inside the form the corner is already free
   switch (sel.kind)
   {
     case item_kind::none:
@@ -285,6 +270,7 @@ void inspector_panel_cai::ui_draw_cai()
   }
   ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize() * 1.5f));   // room after the last row (FIXES D48)
   ImGui::EndChild();
+  set_top_right_reserve_cai(reserve);
   if (show_preview)
     ui_preview_cai(preview_h - header_h);
   ui_positions_bar_cai();
@@ -333,7 +319,7 @@ void inspector_panel_cai::ui_preview_cai(float height)
   if (!open || m_preview == nullptr)
     return;
   const auto& file = m_session.doc_cai().file_cai();
-  m_preview->ui_draw_cai("##inspector_preview", selected_object_file_cai(), {}, file.empty() ? std::filesystem::path{} : file.parent_path(),
+  m_preview->ui_draw_cai("##inspector_preview", selected_object_file_cai(), {}, file.empty() ? std::filesystem::path{} : mx::mission::io::pack_folder_cai(file),
                          ImVec2(0.0f, std::max(height, 4.0f * ImGui::GetFrameHeight())));
 }
 
@@ -714,7 +700,17 @@ void inspector_panel_cai::ui_leg_cai(const form_ctx& ctx)
     const auto                     pos = probe.leg_target_cai(leg_id);
     ui_label_cai("position");
     if (pos)
+    {
       ImGui::TextColored(theme::k_text_dim, "%.6f, %.6f  (from task %s)", pos->lat, pos->lon, e.target.task.c_str());
+      if (m_session.show_leg_on_map)   // build 32: the Map icon
+      {
+        ImGui::SameLine();
+        if (ui_icon_button_cai("##leg_map", ICON_FA_MAP_MARKED_ALT))
+          m_session.show_leg_on_map(leg_id);
+        if (ImGui::IsItemHovered())
+          ui_tooltip_cai("Show this leg on the map");
+      }
+    }
     else
       ImGui::TextColored(theme::k_text_dim, "%s", e.target.has_task() ? "(the task has no position yet)" : "(none: a leg without a place)");
   }
@@ -880,12 +876,10 @@ void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
   {
     ui_label_cai("who");
     ch |= ui_subject_cai("##subj", loc->subject);
-    ui_label_cai("on ground");
-    ch |= ui_on_ground_cai(loc->on_ground, loc->where);
     ui_label_cai("hold", "Stay inside for this long. Empty = done at once.");
     ch |= ui_number_field_cai("##hold", loc->hold_sec, "sec", 110.0f * ImGui::GetFontSize() / theme::k_body_font_size, "0 = at once");
     ui_section_title_cai("Area");
-    ch |= ui_area_cai("##area", loc->where, ctx, false, loc->on_ground.value_or(false));
+    ch |= ui_area_cai("##area", loc->where, ctx, false, &loc->on_ground);   // "on ground" is drawn in the area (build 34)
   }
   else if (auto* lh = std::get_if<mm::task_land_hover>(&e.kind))
   {
@@ -1079,8 +1073,6 @@ void inspector_panel_cai::ui_trigger_cai(const form_ctx& ctx)
   bool ch = false;
   ui_label_cai("who");
   ch |= ui_subject_cai("##subj", e.when.subject);
-  ui_label_cai("on ground");
-  ch |= ui_on_ground_cai(e.when.on_ground, e.when.where);
   bool repeat = e.repeat.value_or(false);
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width_cai());
   if (ImGui::Checkbox("repeat", &repeat))
@@ -1108,7 +1100,7 @@ void inspector_panel_cai::ui_trigger_cai(const form_ctx& ctx)
   ImGui::EndGroup();
 
   ui_section_title_cai("Area");
-  ch |= ui_area_cai("##area", e.when.where, ctx, true, e.when.on_ground.value_or(false));
+  ch |= ui_area_cai("##area", e.when.where, ctx, true, &e.when.on_ground);   // "on ground" is drawn in the area (build 34)
   ui_section_title_cai("Actions");
   ch |= ui_actions_cai("##acts", e.actions, ctx);
 

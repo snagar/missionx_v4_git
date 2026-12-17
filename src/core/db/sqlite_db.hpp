@@ -75,6 +75,7 @@ public:
   [[nodiscard]] std::int64_t column_int_cai(int col) const;
   [[nodiscard]] double       column_double_cai(int col) const;
   [[nodiscard]] std::string  column_text_cai(int col) const;
+  [[nodiscard]] std::string  column_blob_cai(int col) const;   // the bytes as stored
 
 private:
   friend class database;

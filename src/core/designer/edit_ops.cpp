@@ -6,6 +6,8 @@
 //   The Designer's edits (see edit_ops.hpp).
 // =====================================================================================
 
+#include "core/mission/io/random_pack.hpp"
+#include "core/mission/defaults.hpp"
 #include "core/designer/edit_ops.hpp"
 
 #include <cmath>
@@ -165,6 +167,7 @@ std::string add_task_cai(mm::mission& m, const std::string& leg_id, new_task_kin
     lh.at  = plane_point_cai(plane);
     t.kind = lh;
     l->tasks.push_back(std::move(t));
+    ensure_marker_object_cai(m);   // land / hover markers use it (build 32)
   }
   if (!l->target.has_task())
     l->target.task = l->tasks.back().id;   // the first task becomes the leg's target
@@ -232,11 +235,20 @@ bool add_target_marker_cai(mm::mission& m, const std::string& leg_id)
 {
   if (!target_marker_problem_cai(m, leg_id).empty())
     return false;
-  std::string object = m.objects.front().id;
+  return add_marker_cai(m, leg_id, ensure_marker_object_cai(m));   // build 32: v3's marker from the random pack
+}
+
+// The "marker" object: added (v3's land_hover01.obj from the random pack) when missing.
+std::string ensure_marker_object_cai(mm::mission& m)
+{
   for (const auto& o : m.objects)
-    if (o.id == "marker")
-      object = o.id;
-  return add_marker_cai(m, leg_id, object);
+    if (o.id == mm::k_default_marker_object)
+      return o.id;
+  mm::object_file f;
+  f.id   = mm::k_default_marker_object;
+  f.file = mx::mission::io::k_default_marker_file;
+  m.objects.push_back(std::move(f));
+  return mm::k_default_marker_object;
 }
 
 // Deletes a marker.

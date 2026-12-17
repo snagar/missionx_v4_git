@@ -29,6 +29,8 @@ void ui_tooltip_cai(const char* text);
 void ui_help_marker_cai(const char* desc);   // desc nullptr or "" = nothing drawn
 // A small square button that is just its icon, a row high: a background
 // on hover / press, or always when `lit`; grey and not clickable when not `enabled`.
+// The width ui_icon_button_cai() uses for "icon": square, or wider for two glyphs (build 34).
+float ui_icon_button_width_cai(const char* icon);
 bool ui_icon_button_cai(const char* id, const char* icon, const ImVec4& color = theme::k_button, bool lit = false,
                         bool enabled = true);
 // A small rounded badge with short text.

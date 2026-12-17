@@ -7,6 +7,8 @@
 // =====================================================================================
 
 #include "ui/designer/designer_session.hpp"
+
+#include "core/mission/io/paths.hpp"
 #include "core/designer/edit_ops.hpp"
 
 #include <chrono>
@@ -69,6 +71,8 @@ std::filesystem::path designer_session_cai::missions_folder_cai() const
 // Opens a mission file.
 bool designer_session_cai::open_cai(const std::filesystem::path& file)
 {
+  if (before_mission_use)
+    before_mission_use();
   const auto& report = m_doc.open_cai(file);
   const auto  name   = mx::util::to_utf8_cai(file);
   m_opened_last      = true;
@@ -88,6 +92,12 @@ bool designer_session_cai::open_cai(const std::filesystem::path& file)
                              report.warning_count()),
                  false);
   LOG_INFO("designer: opened {} ({} errors, {} warnings)", name, report.error_count(), report.warning_count());
+  // build 32: the pack layout (<pack>/mission/<pack>.json)
+  if (const auto layout = mx::mission::io::layout_warning_cai(file); !layout.empty())
+  {
+    set_status_cai("Opened, but " + layout, true);
+    LOG_WARN("designer: {}: {}", name, layout);
+  }
   return true;
 }
 
@@ -192,7 +202,7 @@ void designer_session_cai::save_cai()
   }
 }
 
-// Saves to <missions folder>/<folder_name>/mission.json.
+// Saves to <missions folder>/<folder_name>/mission/<folder_name>.json (build 32).
 bool designer_session_cai::save_as_cai(const std::string& folder_name)
 {
   // step 1: the folder (a reserved or odd name is refused)
@@ -203,7 +213,7 @@ bool designer_session_cai::save_as_cai(const std::string& folder_name)
   }
   const auto      folder = missions_folder_cai() / mx::util::from_utf8_cai(folder_name);
   std::error_code ec;
-  std::filesystem::create_directories(folder, ec);
+  std::filesystem::create_directories(folder / mx::mission::io::k_mission_subfolder, ec);
   if (ec)
   {
     set_status_cai("Cannot create " + mx::util::to_utf8_cai(folder) + ": " + ec.message(), true);
@@ -211,7 +221,7 @@ bool designer_session_cai::save_as_cai(const std::string& folder_name)
   }
 
   // step 2: save, and remember it
-  const auto file = folder / "mission.json";
+  const auto file = mx::mission::io::pack_mission_file_cai(folder);
   const auto r    = m_doc.save_as_cai(file);
   if (r.has_errors())
   {
@@ -219,7 +229,7 @@ bool designer_session_cai::save_as_cai(const std::string& folder_name)
     return false;
   }
   m_settings.add_recent_cai(mx::util::to_utf8_cai(file));
-  set_status_cai("Saved " + folder_name + "/mission.json", false);
+  set_status_cai("Saved " + folder_name + "/mission/" + folder_name + ".json", false);
   LOG_INFO("designer: saved as {}", mx::util::to_utf8_cai(file));
   return true;
 }
@@ -322,7 +332,9 @@ bool designer_session_cai::test_fly_cai()
     set_status_cai("Fix the errors first (see Problems)", true);
     return false;
   }
-  const auto folder = m_doc.file_cai().empty() ? missions_folder_cai() : m_doc.file_cai().parent_path();
+  if (before_mission_use)
+    before_mission_use();
+  const auto folder = m_doc.file_cai().empty() ? missions_folder_cai() : mx::mission::io::pack_folder_cai(m_doc.file_cai());
   m_flight->start_cai(m_doc.mission_cai(), folder, true, m_doc.file_cai());
   set_status_cai("Test fly started", false);
   return true;
@@ -424,7 +436,7 @@ void designer_session_cai::ui_open_popup_cai()
   // step 1: the missions folder
   ImGui::TextColored(theme::k_text_dim, "Folder: %s", mx::util::to_utf8_cai(missions_folder_cai()).c_str());
   ImGui::SameLine();
-  ui_help_marker_cai("Missions are <folder>/mission.json in this folder.\nThe folder can be changed in the settings.");
+  ui_help_marker_cai("Missions are <folder>/mission/<folder>.json in this folder.\nThe folder can be changed in the settings.");
 
   // step 2: the list
   ImGui::BeginChild("##missions", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 10.0f), ImGuiChildFlags_Borders);
@@ -438,6 +450,8 @@ void designer_session_cai::ui_open_popup_cai()
                                          : e.name + "   (cannot be read)";
     if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick))
       chosen = e.file;
+    if (!e.note.empty())   // build 32: a layout remark (old layout, name, several files)
+      ImGui::TextColored(theme::k_warn_text, "    " ICON_FA_EXCLAMATION_TRIANGLE " %s", e.note.c_str());
     ImGui::PopID();
   }
   ImGui::EndChild();
@@ -511,9 +525,11 @@ void designer_session_cai::ui_save_as_popup_cai()
   const std::string root = mx::util::to_utf8_cai(missions_folder_cai());
   ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
   ImGui::TextUnformatted("Each mission has its own folder. The name you type is the folder's name:");
-  ImGui::TextColored(theme::k_text_dim, "%s/%s/mission.json", root.c_str(), m_save_folder.empty() ? "<name>" : m_save_folder.c_str());
+  ImGui::TextColored(theme::k_text_dim, "%s/%s/mission/%s.json", root.c_str(), m_save_folder.empty() ? "<name>" : m_save_folder.c_str(),
+                     m_save_folder.empty() ? "<name>" : m_save_folder.c_str());
   ImGui::TextUnformatted("The folder is created when it does not exist yet. Put the mission's sounds, 3D objects, "
-                         "images and texts in its sound/, obj/, images/ and text/ folders.");
+                         "images and texts in its sound/, obj/, images/ and text/ folders: paths in the mission start at "
+                         "this folder (\"obj/car.obj\").");
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
 
@@ -528,13 +544,13 @@ void designer_session_cai::ui_save_as_popup_cai()
   const std::string problem      = mx::designer::folder_name_problem_cai(m_save_folder);
   const bool        ok           = problem.empty();
   const bool        folder_there = ok && std::filesystem::exists(missions_folder_cai() / m_save_folder, ec);
-  const bool        exists       = ok && std::filesystem::exists(missions_folder_cai() / m_save_folder / "mission.json", ec);
+  const bool        exists       = ok && std::filesystem::exists(mx::mission::io::pack_mission_file_cai(missions_folder_cai() / m_save_folder), ec);
   if (!ok)
     ImGui::TextColored(theme::k_error_text, ICON_FA_TIMES_CIRCLE " %s", problem.c_str());
   else if (exists)
-    ImGui::TextColored(theme::k_warn_text, ICON_FA_EXCLAMATION_TRIANGLE " This folder already has a mission.json: it will be replaced.");
+    ImGui::TextColored(theme::k_warn_text, ICON_FA_EXCLAMATION_TRIANGLE " This folder already has this mission file: it will be replaced.");
   else if (folder_there)
-    ImGui::TextColored(theme::k_text_dim, "The folder exists; mission.json will be added to it.");
+    ImGui::TextColored(theme::k_text_dim, "The folder exists; the mission file will be added to it.");
   else
     ImGui::TextColored(theme::k_saved_text, ICON_FA_FOLDER_PLUS " A new folder will be created.");
 

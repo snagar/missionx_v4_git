@@ -44,6 +44,7 @@
 #include "ui/common/window_list.hpp"
 #include "ui/designer/designer_session.hpp"
 #include "ui/designer/inspector_panel.hpp"
+#include "ui/designer/map_panel.hpp"
 #include "ui/designer/object_browser_panel.hpp"
 #include "ui/designer/map_cues_panel.hpp"
 #include "ui/common/settings_panel.hpp"
@@ -238,6 +239,17 @@ int main(int argc, char** argv)
   // the 2D map cues (step 15): the same shapes the plugin draws on X-Plane's map
   mx::map::map_cue_source_cai map_cues(settings);
   mx::ui::map_cues_panel_cai  map_cues_panel(map_cues, settings, sim);
+  // step M1a-1: the world map from <source>/assets/world/world.bin
+  mx::map::world_data_loader_cai world_loader;
+  {
+    // the repository keeps it at assets/world/world.bin (or assets/world.bin)
+    auto world_file = mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/assets/world/world.bin");
+    std::error_code world_ec;
+    if (!std::filesystem::exists(world_file, world_ec))
+      world_file = mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/assets/world.bin");
+    world_loader.start_cai(world_file);
+  }
+  mx::ui::map_panel_cai map_panel(world_loader, &designer, &sim);
 
   // the windows: only the Designer outline opens at first; the others from its "Windows"
   // button (FIXES D2, D3). Each one remembers whether it was open.
@@ -249,12 +261,17 @@ int main(int argc, char** argv)
   lmbda_add(outline.id_cai(), "Designer outline");
   lmbda_add(inspector.id_cai(), "Inspector");
   lmbda_add(object_browser_panel.id_cai(), "3D object browser");
+  lmbda_add(map_panel.id_cai(), "Map");
   lmbda_add(map_cues_panel.id_cai(), "Map cues (test)");
   lmbda_add(user.id_cai(), "Missions");
   lmbda_add(ui_check.id_cai(), "UI check");
   lmbda_add(report.id_cai(), "Load report");
   lmbda_add(fake_sim_panel.id_cai(), "Fake sim (plane and camera)");
   designer.set_windows_cai(&windows);
+  designer.show_leg_on_map = [&](const std::string& leg_id) {   // build 32
+    settings.window_cai(map_panel.id_cai()).open = true;
+    map_panel.show_leg_cai(leg_id);
+  };
 
   // a panel is drawn only while it is open
   auto lmbda_host = [&](mx::ui::panel_cai& panel) {
@@ -276,6 +293,7 @@ int main(int argc, char** argv)
     mx::ui::ui_host_panel_cai(outline, settings.window_cai(outline.id_cai()), settings.text_size);
     lmbda_host(inspector);
     lmbda_host(object_browser_panel);
+    lmbda_host(map_panel);
     lmbda_host(ui_check);
     lmbda_host(report);
     lmbda_host(fake_sim_panel);

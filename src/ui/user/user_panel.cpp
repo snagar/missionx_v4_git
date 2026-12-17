@@ -6,6 +6,7 @@
 //   The pilot's window (see user_panel.hpp).
 // =====================================================================================
 
+#include "core/mission/io/paths.hpp"
 #include "ui/user/user_panel.hpp"
 
 #include "core/db/xp_db_service.hpp"
@@ -85,7 +86,7 @@ std::string user_panel_cai::text_of_cai(const mm::text_block& tb) const
       out += (i ? "\n" : "") + tb.lines[i];
     return out;
   }
-  std::ifstream in(m_file.parent_path() / "text" / mx::util::from_utf8_cai(tb.file), std::ios::binary);
+  std::ifstream in(mx::mission::io::pack_folder_cai(m_file) / "text" / mx::util::from_utf8_cai(tb.file), std::ios::binary);
   if (!in)
     return "(text file missing: text/" + tb.file + ")";
   std::ostringstream ss;
@@ -149,7 +150,7 @@ void user_panel_cai::ui_missions_cai()
 
   ImGui::BeginChild("##list", ImVec2(0, 0), ImGuiChildFlags_Borders);
   if (m_list.empty())
-    ui_wrapped_text_cai("No missions here yet. Missions are folders with a mission.json in the missions folder (see Settings).");
+    ui_wrapped_text_cai("No missions here yet. Missions are folders with mission/<folder name>.json in the missions folder (see Settings).");
   for (const auto& e : m_list)
   {
     ImGui::PushID(mx::util::to_utf8_cai(e.file).c_str());
@@ -269,7 +270,11 @@ void user_panel_cai::ui_briefing_cai()
   ImGui::SameLine();
   const bool can_start = !report.has_errors() && m_sim.is_ready_cai();   // not before X-Plane loaded the world
   if (ui_color_button_cai(ICON_FA_PLAY " Start the mission", big_cai(200), theme::k_saved, can_start))
-    m_flight.start_cai(m, m_file.parent_path(), false, m_file);
+  {
+    if (before_mission_use)
+      before_mission_use();
+    m_flight.start_cai(m, mx::mission::io::pack_folder_cai(m_file), false, m_file);
+  }
   if (!can_start)
   {
     ImGui::SameLine();

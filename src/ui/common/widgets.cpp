@@ -234,16 +234,23 @@ void ui_separator_help_cai(const char* title, const char* help, bool bold)
 }
 
 // A small square icon button, vertically centred on the row.
+float ui_icon_button_width_cai(const char* icon)
+{
+    const float side = ImGui::GetFontSize() + 8.0f;
+    return std::max(side, ImGui::CalcTextSize(icon).x + 8.0f);
+}
+
 bool ui_icon_button_cai(const char* id, const char* icon, const ImVec4& color, bool lit, bool enabled)
 {
     const float side = ImGui::GetFontSize() + 8.0f;
+    const float w    = ui_icon_button_width_cai(icon);   // wider than square for two glyphs (build 34)
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const float row_h = ImGui::GetFrameHeight();
     if (row_h > side)
         ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + (row_h - side) * 0.5f));
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     ImGui::BeginDisabled(!enabled);
-    const bool pressed = ImGui::InvisibleButton(id, ImVec2(side, side));
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(w, side));
     ImGui::EndDisabled();
     const bool hovered = enabled && ImGui::IsItemHovered();
     const bool held = enabled && ImGui::IsItemActive();
@@ -251,12 +258,12 @@ bool ui_icon_button_cai(const char* id, const char* icon, const ImVec4& color, b
     bg.w = held ? 1.0f : lit ? 1.0f : 0.0f;         // filled only while pressed, or lit
     ImDrawList* draw = ImGui::GetWindowDrawList();
     if (bg.w > 0.0f)
-        draw->AddRectFilled(pos, ImVec2(pos.x + side, pos.y + side), ImGui::GetColorU32(bg), 4.0f);
+        draw->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + side), ImGui::GetColorU32(bg), 4.0f);
     if (hovered && !held)                           // pointed at: an outline only (never looks "on")
-        draw->AddRect(pos, ImVec2(pos.x + side, pos.y + side), ImGui::GetColorU32(color), 4.0f, 0, 1.5f);
+        draw->AddRect(pos, ImVec2(pos.x + w, pos.y + side), ImGui::GetColorU32(color), 4.0f, 0, 1.5f);
     const ImVec2 icon_size = ImGui::CalcTextSize(icon);
     const ImVec4& icon_color = !enabled ? theme::k_text_dim : bg.w > 0.0f ? theme::k_text_on_color : theme::k_text;
-    draw->AddText(ImVec2(pos.x + (side - icon_size.x) * 0.5f, pos.y + (side - icon_size.y) * 0.5f),
+    draw->AddText(ImVec2(pos.x + (w - icon_size.x) * 0.5f, pos.y + (side - icon_size.y) * 0.5f),
                   ImGui::GetColorU32(icon_color), icon);
     return pressed;
 }
