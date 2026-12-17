@@ -284,6 +284,12 @@ tested here (tests only with approval).
   map cues are drawn. "Close mission" (at the right of the version line) goes back to it,
   asking to save changes first. Tested here: recent_missions_cai (test_edit_ops, 10 cases).
 
+### Build 26 fix1 (2026-12-17)
+
+- [x] **D66 fix1. Toolbar dividers easier to see, and the row fits again:** 2 px lines in
+  the text colour at half strength; a divider takes the place of the normal gap between
+  buttons, so the Windows button no longer runs under the minimize button.
+
 ### Later (needs the database)
 
 - [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO

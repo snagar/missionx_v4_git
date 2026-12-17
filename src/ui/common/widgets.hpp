@@ -82,13 +82,15 @@ void ui_step_title_cai(int number, const char* title, bool done, bool current, c
 // Width that makes `count` items fill the rest of the line.
 float ui_fill_width_cai(int count, float reserve = 0.0f);
 
-// A thin vertical line between groups of icon buttons on one row (FIXES D66): call it
-// after a button; the next button follows on the same row. k_toolbar_divider_gap on each
-// side of the line. "at_x" >= 0: the divider starts there (window x), e.g. to push the
-// next group to the right; ui_toolbar_divider_width_cai() is its whole width.
-inline constexpr float k_toolbar_divider_gap = 7.0f;
+// A vertical line between groups of icon buttons on one row (FIXES D66, fix1: darker and
+// 2 px; it takes the place of the normal gap, so the row is no wider than without it).
+// Call it after a button; the next button follows on the same row. "at_x" >= 0: the
+// divider starts there (window x), e.g. to push the next group to the right;
+// ui_toolbar_divider_width_cai() is its whole width.
+inline constexpr float k_toolbar_divider_gap   = 3.0f;
+inline constexpr float k_toolbar_divider_thick = 2.0f;
 void ui_toolbar_divider_cai(float at_x = -1.0f);
-inline float ui_toolbar_divider_width_cai() { return 2.0f * k_toolbar_divider_gap + 1.0f; }
+inline float ui_toolbar_divider_width_cai() { return 2.0f * k_toolbar_divider_gap + k_toolbar_divider_thick; }
 
 // The room the window's own minimize button takes at the top right of the first row
 // (FIXES D62): a panel puts its own top-right buttons left of it. 0 when there is none

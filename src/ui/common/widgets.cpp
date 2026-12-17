@@ -659,9 +659,10 @@ void ui_toolbar_divider_cai(float at_x)
     ImGui::SameLine(0.0f, k_toolbar_divider_gap);
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   const float  h  = ImGui::GetFrameHeight();
-  ImGui::GetWindowDrawList()->AddLine(ImVec2(p0.x, p0.y + h * 0.15f), ImVec2(p0.x, p0.y + h * 0.85f),
-                                      ImGui::GetColorU32(ImGuiCol_Separator), 1.0f);
-  ImGui::Dummy(ImVec2(1.0f, h));
+  // the text colour at half strength: clear on the light panels
+  ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p0.x, p0.y + h * 0.12f), ImVec2(p0.x + k_toolbar_divider_thick, p0.y + h * 0.88f),
+                                            ImGui::GetColorU32(ImGuiCol_Text, 0.5f));
+  ImGui::Dummy(ImVec2(k_toolbar_divider_thick, h));
   ImGui::SameLine(0.0f, k_toolbar_divider_gap);
 }
 
