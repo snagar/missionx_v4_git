@@ -1,0 +1,157 @@
+#pragma once
+// =====================================================================================
+// core/db/xp_queries.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Read-only questions to the xp_ tables (step DB2), for the template finders and the map.
+//   Each thread opens its own reader (open_reader_cai) on the database file; the build
+//   worker never blocks it (WAL journal).
+//
+//   Plane categories (Templates v4: v3's list + two airliner sizes). What an airport needs
+//   for each (named constants below; lengths are landing lengths):
+//     helos           anything: airports, heliports, helipads, oil rigs
+//     props           a land runway >= k_need_props_rw_m (any surface)
+//     prop_floats     a water runway
+//     turboprops      a land runway >= k_need_turboprops_rw_m
+//     jets            a hard runway >= k_need_jets_rw_m
+//     airliner        a hard runway >= k_need_airliner_rw_m and a jet/heavy or airline ramp
+//     heavy_airliner  a hard runway >= k_need_heavy_rw_m, >= k_need_heavy_width_m wide, and a
+//                     ramp of ICAO code E/F (or, with no 1301 codes, a jet/heavy ramp)
+//
+// Functions:
+//   plane_category_from_text_cai() / plane_category_text_cai()  (v3 "ga_floats", "heavy" read too)
+//   category_condition_sql_cai()   - the WHERE part for a category (columns of xp_airports a)
+//   xp_queries_cai::airports_near_cai()     - min..max nm from a point, nearest first
+//   xp_queries_cai::random_airport_near_cai()
+//   xp_queries_cai::airport_by_icao_cai()   - the nearest one when an ICAO is used twice
+//   xp_queries_cai::airports_in_box_cai()   - the map: highest rank first
+//   xp_queries_cai::runways_cai(), ramps_cai(), ils_cai()
+// =====================================================================================
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/db/sqlite_db.hpp"
+
+namespace mx::db
+{
+
+inline constexpr int    k_need_props_rw_m       = 300;
+inline constexpr int    k_need_turboprops_rw_m  = 800;
+inline constexpr int    k_need_jets_rw_m        = 1200;
+inline constexpr int    k_need_airliner_rw_m    = 1800;
+inline constexpr int    k_need_heavy_rw_m       = 2500;
+inline constexpr double k_need_heavy_width_m    = 45.0;
+inline constexpr int    k_query_default_limit   = 500;    // rows a query returns at most
+inline constexpr int    k_box_default_limit     = 2000;   // the map's dots at most
+
+enum class plane_category
+{
+  helos,
+  props,
+  prop_floats,
+  turboprops,
+  jets,
+  airliner,
+  heavy_airliner,
+};
+
+std::optional<plane_category> plane_category_from_text_cai(std::string_view text);
+const char*                   plane_category_text_cai(plane_category category);
+std::string                   category_condition_sql_cai(plane_category category);
+
+struct airport_row
+{
+  std::int64_t id{ 0 };
+  std::string  icao;
+  std::string  name;
+  int          ap_type{ 1 };     // 1 land, 16 seaplane base, 17 heliport
+  double       lat{ 0.0 }, lon{ 0.0 };
+  int          elev_ft{ 0 };
+  int          rw_max_m{ 0 };
+  int          helipads{ 0 };
+  bool         is_oilrig{ false };
+  bool         is_custom{ false };
+  int          rank{ 0 };
+  double       distance_nm{ 0.0 };   // from the query's point (0 for box/ICAO without a point)
+  double       bearing_deg{ 0.0 };
+};
+
+struct runway_row
+{
+  int         code{ 100 };
+  std::string end1, end2;
+  double      lat1{ 0.0 }, lon1{ 0.0 }, lat2{ 0.0 }, lon2{ 0.0 };
+  int         length_m{ 0 }, landing_m{ 0 };
+  double      width_m{ 0.0 };
+  int         surface{ 0 };
+};
+
+struct ramp_row
+{
+  std::string name;
+  double      lat{ 0.0 }, lon{ 0.0 }, heading_deg{ 0.0 };
+  std::string for_planes;
+  std::string width_code;
+  bool        is_helipad{ false };
+};
+
+struct ils_row
+{
+  std::string ident;
+  std::string runway;
+  std::string type;          // ILS-cat-I, LOC, ...
+  double      lat{ 0.0 }, lon{ 0.0 };
+  int         freq{ 0 };     // 10 kHz units: 10990 = 109.90 MHz
+  double      course_deg{ 0.0 };
+};
+
+struct airport_filter
+{
+  std::optional<plane_category> category;    // none: every airport
+  int                           min_rank{ 0 };
+  bool                          custom_only{ false };
+  std::string                   exclude_icao;   // e.g. the previous target
+};
+
+class xp_queries_cai
+{
+public:
+  // Opens a read-only connection. False when the file or the xp_ tables are missing.
+  bool open_reader_cai(const std::filesystem::path& db_file);
+  // Uses an open connection (tests).
+  explicit xp_queries_cai(database* db = nullptr) : m_db(db) {}
+
+  [[nodiscard]] bool ready_cai() const { return m_db != nullptr && m_db->is_open_cai(); }
+
+  std::vector<airport_row>   airports_near_cai(double lat, double lon, double min_nm, double max_nm, const airport_filter& filter,
+                                               int limit = k_query_default_limit);
+  std::optional<airport_row> random_airport_near_cai(double lat, double lon, double min_nm, double max_nm, const airport_filter& filter,
+                                                     std::mt19937& rng);
+  std::optional<airport_row> airport_by_icao_cai(std::string_view icao, std::optional<double> near_lat = std::nullopt,
+                                                 std::optional<double> near_lon = std::nullopt);
+  std::vector<airport_row>   airports_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int min_rank,
+                                                 int limit = k_box_default_limit);
+
+  std::vector<runway_row> runways_cai(std::int64_t airport_id);
+  std::vector<ramp_row>   ramps_cai(std::int64_t airport_id, std::optional<plane_category> category = std::nullopt);
+  std::vector<ils_row>    ils_cai(std::string_view icao);
+
+private:
+  std::vector<airport_row> box_query_cai(double min_lat, double max_lat, double min_lon, double max_lon, const std::string& where,
+                                         const std::string& order, int limit, double lat, double lon, bool with_distance);
+
+  database    m_own;
+  database*   m_db{ nullptr };
+  double      m_bind_min_nm{ 0.0 };   // ?7 ?8 ?9 of box_query_cai
+  double      m_bind_max_nm{ 0.0 };
+  std::string m_bind_exclude;
+};
+
+} // namespace mx::db

@@ -11,10 +11,12 @@
 #include <algorithm>
 
 #include <IconsFontAwesome5.h>
+#include <fmt/format.h>
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
 #include "core/activation/features.hpp"
+#include "core/db/xp_db_service.hpp"
 #include "core/log/log.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/theme.hpp"
@@ -65,6 +67,45 @@ void ui_cue_row_cai(const char* label, const char* help, bool* designer, bool* p
 
 } // namespace
 
+std::string group_thousands_cai(std::uint64_t value)
+{
+  std::string digits = std::to_string(value);
+  std::string out;
+  const int   n = static_cast<int>(digits.size());
+  for (int i = 0; i < n; ++i)
+  {
+    if (i > 0 && (n - i) % 3 == 0)
+      out += ',';
+    out += digits[static_cast<std::size_t>(i)];
+  }
+  return out;
+}
+
+std::string database_status_line_cai(const mx::db::xp_db_service_cai& service)
+{
+  const auto s = service.status_cai();
+  switch (s.stage)
+  {
+    case mx::db::build_stage::idle:
+    case mx::db::build_stage::checking: return "Airport database: checking for scenery changes...";
+    case mx::db::build_stage::reading_airports:
+      return fmt::format("Building the airport database: {} airports, file {} of {} ({:.0f} s)", group_thousands_cai(s.airports),
+                         std::min(s.files_done + 1, s.files_total), s.files_total, s.seconds);
+    case mx::db::build_stage::reading_navaids:
+      return fmt::format("Building the airport database: {} airports, {} ILS ({:.0f} s)", group_thousands_cai(s.airports), group_thousands_cai(s.ils),
+                         s.seconds);
+    case mx::db::build_stage::indexing:
+    case mx::db::build_stage::swapping:
+      return fmt::format("Building the airport database: {} ({:.0f} s)", mx::db::build_stage_text_cai(s.stage), s.seconds);
+    case mx::db::build_stage::ready:
+      return fmt::format("Airport database: {} airports, {} ILS{}", group_thousands_cai(s.airports), group_thousands_cai(s.ils),
+                         s.built_now ? fmt::format(", built in {:.0f} s", s.seconds) : std::string());
+    case mx::db::build_stage::failed: return "Airport database: the build failed (see Settings > Database)";
+    case mx::db::build_stage::stopped: return "Airport database: the build was stopped";
+  }
+  return {};
+}
+
 void settings_panel_cai::ui_draw_cai()
 {
   if (!ImGui::BeginTabBar("##settings_tabs"))
@@ -87,6 +128,11 @@ void settings_panel_cai::ui_draw_cai()
   if (mx::activation::has_feature_cai(mx::activation::feature::designer) && ImGui::BeginTabItem("Designer"))
   {
     ui_designer_cai();
+    ImGui::EndTabItem();
+  }
+  if (ImGui::BeginTabItem("Database"))
+  {
+    ui_database_cai();
     ImGui::EndTabItem();
   }
   ImGui::EndTabBar();
@@ -339,6 +385,67 @@ void settings_panel_cai::ui_designer_cai()
   ui_help_marker_cai("One marker at the leg's target when the leg is made, or when its target\n"
                      "task (a location task) is picked. Once per leg: a marker you deleted\n"
                      "does not come back. Land / hover tasks always get their markers.");
+}
+
+void settings_panel_cai::ui_database_cai()
+{
+  namespace mdb = mx::db;
+  ui_separator_help_cai("Airport database", nullptr, true);
+  ui_wrapped_text_cai("Airports, runways, ramps, ILS and other navaids, read from X-Plane's apt.dat and earth_nav.dat files. "
+                      "The random missions use it. It is built again by itself when your scenery changes.");
+  if (m_database == nullptr)
+  {
+    ImGui::TextColored(theme::k_text_dim, "Not available here.");
+    return;
+  }
+  const auto s = m_database->status_cai();
+  ImGui::Spacing();
+  ImGui::Text("Status: %s", mdb::build_stage_text_cai(s.stage));
+  if (s.busy && s.stage == mdb::build_stage::reading_airports && s.files_total > 0)
+  {
+    const float fraction = static_cast<float>(s.files_done) / static_cast<float>(s.files_total);
+    ImGui::ProgressBar(fraction, ImVec2(-1.0f, 0.0f), fmt::format("file {} of {}", std::min(s.files_done + 1, s.files_total), s.files_total).c_str());
+    if (!s.current_pack.empty())
+      ui_text_ellipsis_cai(s.current_pack, ImGui::GetContentRegionAvail().x, &theme::k_text_dim);
+  }
+  else if (s.busy && s.stage != mdb::build_stage::checking)
+  {
+    ImGui::ProgressBar(-1.0f * static_cast<float>(ImGui::GetTime()), ImVec2(-1.0f, 0.0f), mdb::build_stage_text_cai(s.stage));
+  }
+
+  if (ImGui::BeginTable("##db_counts", 2, ImGuiTableFlags_SizingFixedFit))
+  {
+    const auto row = [](const char* label, const std::string& value) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::TextColored(theme::k_text_dim, "%s", label);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::TextUnformatted(value.c_str());
+    };
+    row("Airports", group_thousands_cai(s.airports));
+    row("ILS / LOC", group_thousands_cai(s.ils));
+    row("All navaids", group_thousands_cai(s.navaids));
+    if (s.busy || s.built_now)
+      row("Duplicates skipped", group_thousands_cai(s.duplicates));
+    if (s.seconds > 0.0)
+      row(s.busy ? "Time so far" : "Build time", fmt::format("{:.1f} s", s.seconds));
+    if (!s.built_utc.empty())
+      row("Built (UTC)", s.built_utc);
+    ImGui::EndTable();
+  }
+  if (s.stage == mdb::build_stage::failed && !s.error.empty())
+    ui_wrapped_text_cai(s.error, &theme::k_error_text);
+
+  ImGui::Spacing();
+  if (ui_button_cai(ICON_FA_SYNC " Rebuild", ImVec2(140.0f, 0.0f), !s.busy))
+    m_database->start_cai(true);
+  ImGui::SameLine();
+  ui_help_marker_cai("Reads every apt.dat (your Custom Scenery packs in scenery_packs.ini order, then the global airports) "
+                     "and earth_nav.dat again. Use it if an airport looks wrong or missing. X-Plane keeps running while it builds.");
+  const std::string file = mx::util::to_utf8_cai(m_database->db_file_cai());
+  if (ui_button_cai(ICON_FA_COPY " Copy path", ImVec2(140.0f, 0.0f)))
+    ImGui::SetClipboardText(file.c_str());
+  ui_wrapped_text_cai("File: " + file, &theme::k_text_dim);
 }
 
 } // namespace mx::ui

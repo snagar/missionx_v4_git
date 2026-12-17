@@ -376,6 +376,11 @@ tested here (tests only with approval).
   ground". M2 + E1: `missionx_20261215_build22_objects_map_colours.zip`, build 22; not
   compiled or tested here.
 
+## Build warnings
+
+- [x] **W1. MSVC C4244 in dataref.cpp** (`set_numbers_cai`): a float array was built
+  straight from a double vector. Each value is now cast to float. Build 28.
+
 ## Database
 
 - [x] **DB1a. X-Plane data tables (build 27).** New `src/core/db/`: a SQLite wrapper
@@ -391,6 +396,52 @@ tested here (tests only with approval).
   New trace category "Database". Tested here: test_db (8 cases, 145 checks); a 215 MB
   synthetic apt.dat (40 000 airports, 800 000 ramps) built in 2.3 s + 0.4 s indexes.
   Not yet used by the plugin (DB1b: worker, paths, change check, Settings).
+- [x] **DB1b. The database is built and kept up to date (build 28).** File
+  `<plugin folder>/db/missionx.db` (WAL journal). At plugin start a worker thread
+  (`xp_db_service`) compares a fingerprint (schema version, X-Plane 11/12 from
+  XPLMGetVersions, path + size + date of every apt.dat and earth_nav.dat) with the one in
+  mx_meta: the same = nothing is read. Otherwise it builds into `missionx.db.building`,
+  then in one transaction drops and refills only the xp_ tables of the real file
+  (ATTACH; stats_/saves_ tables are never touched; a failed build keeps the old data).
+  Sources (`xp_sources`, as v3): enabled SCENERY_PACK lines of scenery_packs.ini, top
+  first; XP12 `*GLOBAL_AIRPORTS*` = Global Scenery/Global Airports (added last when the line
+  is missing); XP11 Resources/default scenery/default apt dat, last. A pack whose apt.dat
+  cannot be read is logged and skipped. Plugin stop: the build stops at once and the
+  thread is joined. Live counters: airports, duplicates skipped, ILS/LOC, navaids, file
+  n of m and its pack, seconds. Settings has a new **Database** tab (status, progress bar,
+  counts, build date, Rebuild); the Missions window shows one line while it builds or
+  when it failed. The log has read / write / earth_nav.dat / index / save times (trace
+  "Database": one line per pack). apt.dat rows we do not use (taxiways, pavement,
+  signs, ATC: most of the file) are skipped before they are split into words. Test app:
+  with MX_XPLANE_ROOT set, it builds `missionx_test_db/missionx.db` (to time it outside
+  X-Plane). Tested here: test_db (12 cases, 186 checks: sources order, fingerprint,
+  build / up to date / Rebuild, a stats_ table kept, an empty X-Plane fails safely). The
+  215 MB synthetic apt.dat: read 0.7 s, write 1.5 s, indexes 0.4 s.
+- [x] **DB2. Queries for the finders and the map (build 29).** New `xp_queries`
+  (read-only, each thread its own reader; works during a Rebuild): airports min..max nm
+  from a point, nearest first (R-tree box, then exact mx_calc_distance; a box over the
+  date line is two boxes), a random one of those, by ICAO (the nearest when an ICAO is
+  used twice), airports in a map box above a rank (highest rank first, at most 2000),
+  runways, ramps per plane category (ramps_vu; helipads for helos), ILS/LOC of an
+  airport. Plane categories (helos, props, prop_floats, turboprops, jets, airliner,
+  heavy_airliner; v3 ga_floats / heavy read too) with named runway/ramp needs
+  (k_need_*). Schema 2: new columns rw_land_max_m, rw_hard_max_m, so the first start
+  rebuilds once (about 5 s). Settings > Database: the file path wraps, with a "Copy path"
+  button. Tested here: test_db 17 cases, 262 checks.
+- [x] **DB3. v3's mx_ SQL functions (build 30).** New `sql_functions` (registered on
+  every connection, same names / arguments / text formats as v3's extension-functions.h):
+  mx_calc_distance (4 or 5 args), mx_bearing, mx_get_center_between_2_points,
+  mx_get_point_based_on_bearing_and_length_in_meters, mx_is_plane_in_rw_area (7 or 8),
+  mx_get_shortest_distance_to_rw_vector, mx_is_plane_in_airport_boundary, and the OSM v2
+  way functions mx_way_node_in_range, mx_way_pick_node (new optional 7th argument: a
+  seed, for repeatable missions), mx_parse_geom (1 or 2). Changes from v3: distance is
+  haversine (v3's acos form gave NULL for the same point twice), bearing keeps decimals
+  (v3: whole degrees), the centre is the true great-circle middle (v3 rounded the
+  distance to whole nm first), the runway checks use one flat frame at the runway end,
+  distance-to-centre-line returns -1 before / past the runway ends. SQLite is built with
+  SQLITE_ENABLE_MATH_FUNCTIONS (radians, acos, ... as v3 relied on). Not ported: the
+  generic extras (atn2, sign, square, cot, cosh, coth, difference, string padding,
+  stdev / median aggregates); ask if a query needs one. Tested: test_db 20 cases, 350 checks.
 
 ## Open questions from earlier builds (still to confirm in X-Plane)
 

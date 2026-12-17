@@ -54,6 +54,8 @@
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
 #include "ui/user/user_panel.hpp"
+#include "core/db/xp_db_service.hpp"
+#include "core/db/xp_sources.hpp"
 #include "core/sim/fake/fake_objects.hpp"
 #include "fake_sim_panel.hpp"
 
@@ -217,6 +219,19 @@ int main(int argc, char** argv)
   // build 26: a page inside the Missions window and the Designer's outline (no window)
   user.set_settings_page_cai(&settings_panel);
   outline.set_settings_page_cai(&settings_panel);
+  // DB1b: the airport database from MX_XPLANE_ROOT (X-Plane 12 when it has Global Scenery/
+  // Global Airports, else 11), written to missionx_test_db/missionx.db. Lets the build be
+  // timed outside X-Plane.
+  std::unique_ptr<mx::db::xp_db_service_cai> db_service;
+  if (!preview_root.empty())
+  {
+    std::error_code db_ec;
+    const int       xp_major = std::filesystem::exists(mx::db::xp12_global_apt_dat_cai(preview_root), db_ec) ? 12 : 11;
+    db_service = std::make_unique<mx::db::xp_db_service_cai>(std::filesystem::path("missionx_test_db") / mx::db::k_db_file_name, preview_root, xp_major);
+    db_service->start_cai(false);
+    settings_panel.set_database_cai(db_service.get());
+    user.set_database_cai(db_service.get());
+  }
   mx::ui::flight_panel_cai       flight_panel(flight);
   flight_panel.set_checkpoints_cai("missionx_test_saves", nullptr);
   designer.set_flight_cai(&flight);

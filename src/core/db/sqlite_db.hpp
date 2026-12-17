@@ -8,11 +8,8 @@
 //   from one thread at a time. Threads that read at the same time each open their own
 //   connection to the same file.
 //
-//   Every connection gets the Mission-X SQL functions (same names as v3):
-//     mx_calc_distance(lat1, lon1, lat2, lon2, radius)  - great-circle distance in the
-//                                                          units of "radius"
-//                                                          (3440.065 = nm, 6371008.8 = m)
-//     mx_bearing(lat1, lon1, lat2, lon2)                 - true bearing 0..360
+//   Every connection gets v3's Mission-X SQL functions (mx_calc_distance, mx_bearing,
+//   mx_get_center_between_2_points, ... : see sql_functions.hpp).
 //
 // Classes:
 //   database     - open_cai(), close_cai(), exec_cai(), prepare_cai(), last_error_cai()

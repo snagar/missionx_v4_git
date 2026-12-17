@@ -62,6 +62,8 @@ struct airport_summary
   int         rw_min_m{ 0 };
   int         rw_max_m{ 0 };
   double      rw_max_width_m{ 0.0 };
+  int         rw_land_max_m{ 0 };
+  int         rw_hard_max_m{ 0 };
   int         rw_hard{ 0 }, rw_dirt_gravel{ 0 }, rw_grass{ 0 }, rw_water{ 0 }, rw_other{ 0 };
   int         helipads{ 0 };
   bool        is_oilrig{ false };
@@ -70,6 +72,15 @@ struct airport_summary
   int         ramp_terminal{ 0 }, ramp_cargo{ 0 }, ramp_military{ 0 };
   std::string ramp_max_width_code;
   int         rank{ 0 };
+};
+
+// Counters another thread may read while a build runs (the Settings page, DB1b).
+struct xp_live_counters
+{
+  std::atomic<std::uint64_t> airports{ 0 };
+  std::atomic<std::uint64_t> duplicates{ 0 };
+  std::atomic<std::uint64_t> ils{ 0 };       // navaid rows 4 (ILS) and 5 (LOC)
+  std::atomic<std::uint64_t> navaids{ 0 };   // all navaids, ILS included
 };
 
 struct xp_build_stats
@@ -82,6 +93,12 @@ struct xp_build_stats
   std::uint64_t no_position{ 0 };
   std::uint64_t bad_lines{ 0 };
   std::uint64_t navaids{ 0 };
+  std::uint64_t ils{ 0 };
+  std::uint64_t failed_files{ 0 };
+  double        read_ms{ 0.0 };    // apt.dat reading (total time minus writing)
+  double        write_ms{ 0.0 };   // apt.dat inserts
+  double        nav_ms{ 0.0 };     // earth_nav.dat, read + write
+  double        index_ms{ 0.0 };
 };
 
 // Asphalt / concrete, including the XP12 variants (20..38 asphalt, 50..57 concrete).
@@ -92,7 +109,7 @@ int             rank_airport_cai(airport_type type, const airport_summary& s);
 class xp_data_writer
 {
 public:
-  explicit xp_data_writer(database& db) : m_db(db) {}
+  explicit xp_data_writer(database& db, xp_live_counters* live = nullptr) : m_db(db), m_live(live) {}
 
   // Creates the xp_ tables (dropping old ones). fast_build: write pragmas for a database
   // that is only being built (no fsync; a crash loses the build, not user data).
@@ -103,7 +120,7 @@ public:
   bool add_nav_dat_file_cai(const std::filesystem::path& file, const std::atomic<bool>* stop = nullptr);
   bool add_nav_dat_text_cai(std::string_view text);
 
-  // Indexes and the mx_meta rows (xp_schema, xp_built_utc, counts).
+  // Indexes and the mx_meta rows (xp_schema, xp_built_utc, xp_airports, xp_ils, xp_navaids).
   bool finish_cai();
 
   [[nodiscard]] const xp_build_stats& stats_cai() const { return m_stats; }
@@ -113,15 +130,18 @@ private:
   bool write_airport_cai(apt_airport&& airport, const apt_source& src);
   bool write_navaid_cai(nav_record&& rec);
   bool is_duplicate_cai(const std::string& icao, double lat, double lon) const;
+  void undo_file_cai(const xp_build_stats& before);   // a file that rolled back: forget its airports
 
-  database&      m_db;
-  xp_build_stats m_stats;
+  database&         m_db;
+  xp_live_counters* m_live{ nullptr };
+  xp_build_stats    m_stats;
   std::int64_t   m_next_icao_id{ 1 };
   std::int64_t   m_next_nav_id{ 1 };
   bool           m_ready{ false };
 
   // ICAO -> positions already written (duplicate check).
   std::unordered_map<std::string, std::vector<std::pair<double, double>>> m_written;
+  std::vector<std::string> m_file_icaos;   // written from the current file (undo_file_cai)
 
   statement m_ins_airport, m_ins_airport_rtree, m_ins_runway, m_ins_helipad, m_ins_ramp, m_ins_meta, m_ins_freq, m_ins_navaid, m_ins_navaid_rtree;
 };

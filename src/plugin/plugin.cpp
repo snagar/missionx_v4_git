@@ -58,6 +58,7 @@
 #include "core/map/map_cue_source.hpp"
 #include "plugin/xp_map_layer.hpp"
 #include "core/objects/preview_service.hpp"
+#include "core/db/xp_db_service.hpp"
 #include "ui/common/gl_texture.hpp"
 #include "ui/common/object_preview.hpp"
 #include "ui/designer/outline_panel.hpp"
@@ -167,6 +168,21 @@ public:
       if (m_user_panel)
         m_user_panel->reload_missions_cai();
     };
+    // DB1b: the airport database (<plugin>/db/missionx.db), checked and built on a worker
+    // thread; the Settings "Database" tab and the Missions window show its progress.
+    {
+      int               xp_version   = 0;
+      int               xplm_version = 0;
+      XPLMHostApplicationID host     = 0;
+      XPLMGetVersions(&xp_version, &xplm_version, &host);
+      const int xp_major = xp_version >= 12000 ? 12 : 11;
+      m_db_service       = std::make_unique<mx::db::xp_db_service_cai>(m_plugin_dir / mx::db::k_db_folder / mx::db::k_db_file_name,
+                                                                       mx::util::from_utf8_cai(sys), xp_major);
+      m_db_service->start_cai(false);
+      m_settings_panel->set_database_cai(m_db_service.get());
+      m_user_panel->set_database_cai(m_db_service.get());
+      LOG_INFO("database: {} (X-Plane {}, version {})", mx::util::to_utf8_cai(m_db_service->db_file_cai()), xp_major, xp_version);
+    }
     // build 26: a page inside the Missions window and the Designer's outline (no window)
     m_user_panel->set_settings_page_cai(m_settings_panel.get());
     m_outline_panel->set_settings_page_cai(m_settings_panel.get());
@@ -276,7 +292,13 @@ public:
     m_flight_window.reset();
     m_flight_panel.reset();
     if (m_user_panel)
+    {
       m_user_panel->set_settings_page_cai(nullptr);
+      m_user_panel->set_database_cai(nullptr);
+    }
+    if (m_settings_panel)
+      m_settings_panel->set_database_cai(nullptr);
+    m_db_service.reset();   // stops a running build (the real database is never half written) and joins
     if (m_outline_panel)
       m_outline_panel->set_settings_page_cai(nullptr);
     m_settings_panel.reset();
@@ -576,6 +598,7 @@ private:
   std::unique_ptr<mx::ui::object_browser_panel_cai>  m_object_browser_panel;
   std::unique_ptr<mx::ui::xp_window_cai>             m_object_browser_window;
   std::unique_ptr<mx::objects::preview_service_cai>  m_preview_service;
+  std::unique_ptr<mx::db::xp_db_service_cai>          m_db_service;
   std::unique_ptr<mx::ui::object_preview_cai>        m_inspector_preview;
   std::unique_ptr<mx::ui::object_preview_cai>        m_browser_preview;
   XPLMMenuID                                  m_menu{ nullptr };

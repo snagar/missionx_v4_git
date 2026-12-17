@@ -17,6 +17,7 @@
 //             (Designer feature) and a Pilot column (Pro "map_cues" feature); line width
 //   Sound     player, COM1, volume (next mission)
 //   Designer  new-leg helpers (Designer feature)
+//   Database  the X-Plane data (airports, ILS, navaids): status, live progress, Rebuild (DB1b)
 //
 // Callbacks (set by the host):
 //   on_sound_changed            - a sound setting changed (the plugin makes a new player)
@@ -24,6 +25,7 @@
 // Settings are saved by the host (plugin: at disable; the toggle command saves at once).
 // =====================================================================================
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -31,8 +33,19 @@
 #include "core/settings/settings.hpp"
 #include "ui/common/panel.hpp"
 
+namespace mx::db
+{
+class xp_db_service_cai;
+}
+
 namespace mx::ui
 {
+
+// "38112" -> "38,112" (not locale dependent)
+std::string group_thousands_cai(std::uint64_t value);
+// One short line for the database's state ("Airport database: 38,112 airports, ..."), used
+// by the Settings page and the Missions window.
+std::string database_status_line_cai(const mx::db::xp_db_service_cai& service);
 
 // settings_panel_cai
 // Role: see the file comment.
@@ -56,16 +69,21 @@ public:
   std::function<void()> on_sound_changed;
   std::function<void()> on_missions_folder_changed;
 
+  // The database worker (nullptr: the Database tab says it is not available, test app).
+  void set_database_cai(mx::db::xp_db_service_cai* service) { m_database = service; }
+
 private:
   void ui_general_cai();
   void ui_map_cues_cai();
   void ui_sound_cai();
   void ui_designer_cai();
+  void ui_database_cai();
 
   mx::settings::settings_data& m_settings;
   std::filesystem::path        m_default_folder;
   std::string                  m_folder_edit;
   bool                         m_folder_loaded{ false };
+  mx::db::xp_db_service_cai*   m_database{ nullptr };
 };
 
 } // namespace mx::ui

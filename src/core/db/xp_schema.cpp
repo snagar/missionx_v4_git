@@ -39,6 +39,8 @@ create table xp_airports (
   rw_min_m            integer,                -- landing length (displaced thresholds removed, as v3)
   rw_max_m            integer,
   rw_max_width_m      real,
+  rw_land_max_m       integer not null default 0,   -- longest land runway (not water)
+  rw_hard_max_m       integer not null default 0,   -- longest hard runway
   rw_hard             integer not null default 0,
   rw_dirt_gravel      integer not null default 0,
   rw_grass            integer not null default 0,
@@ -180,10 +182,12 @@ create index if not exists xp_navaids_code_n3    on xp_navaids (code);
 bool drop_xp_tables_cai(database& db)
 {
   bool ok = true;
+  // Always "main.": unqualified, a missing table would be looked up in an attached
+  // database too (the swap attaches the built file: its tables must not be dropped).
   for (const char* view : k_xp_views)
-    ok = db.exec_cai(fmt::format("drop view if exists {}", view)) && ok;
+    ok = db.exec_cai(fmt::format("drop view if exists main.{}", view)) && ok;
   for (const char* table : k_xp_tables)
-    ok = db.exec_cai(fmt::format("drop table if exists {}", table)) && ok;
+    ok = db.exec_cai(fmt::format("drop table if exists main.{}", table)) && ok;
   return ok;
 }
 

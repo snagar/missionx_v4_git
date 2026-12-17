@@ -209,7 +209,10 @@ bool dataref_cai::set_numbers_cai(const std::vector<double>& values)
       v[static_cast<std::size_t>(i)] = values[std::min(static_cast<std::size_t>(i), values.size() - 1)];
     if ((t & dataref_types::k_float_array) != 0)
     {
-      std::vector<float> buf(v.begin(), v.end());
+      std::vector<float> buf;
+      buf.reserve(v.size());
+      for (double d : v)
+        buf.push_back(static_cast<float>(d));   // MSVC C4244 when built from the double range directly
       m_backend.set_floats_cai(m_handle, buf.data(), first, n);
     }
     else

@@ -159,7 +159,7 @@ target_compile_options(mx_json_schema PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w
 # --- SQLite (static, with R*Tree) ---------------------------------------------------
 add_library(mx_sqlite STATIC "${SQLITE_DIR}/sqlite3.c")
 target_include_directories(mx_sqlite SYSTEM PUBLIC "${SQLITE_DIR}")
-target_compile_definitions(mx_sqlite PRIVATE SQLITE_ENABLE_RTREE=1 SQLITE_THREADSAFE=1)
+target_compile_definitions(mx_sqlite PRIVATE SQLITE_ENABLE_RTREE=1 SQLITE_ENABLE_MATH_FUNCTIONS=1 SQLITE_THREADSAFE=1)   # math: radians(), acos() ... as in v3
 target_compile_options(mx_sqlite PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
 
 # --- loguru (static) ----------------------------------------------------------------
@@ -257,6 +257,8 @@ add_library(mx_core STATIC
     src/core/util/number_parse.hpp
     src/core/db/sqlite_db.cpp
     src/core/db/sqlite_db.hpp
+    src/core/db/sql_functions.cpp
+    src/core/db/sql_functions.hpp
     src/core/db/text_lines.cpp
     src/core/db/text_lines.hpp
     src/core/db/apt_dat_reader.cpp
@@ -267,6 +269,12 @@ add_library(mx_core STATIC
     src/core/db/xp_schema.hpp
     src/core/db/xp_data_writer.cpp
     src/core/db/xp_data_writer.hpp
+    src/core/db/xp_sources.cpp
+    src/core/db/xp_sources.hpp
+    src/core/db/xp_db_service.cpp
+    src/core/db/xp_db_service.hpp
+    src/core/db/xp_queries.cpp
+    src/core/db/xp_queries.hpp
     src/core/sim/sim_interface.hpp
     src/core/sim/fake/fake_sim.hpp
     src/core/sim/fake/fake_datarefs.hpp

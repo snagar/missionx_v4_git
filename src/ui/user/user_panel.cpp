@@ -8,6 +8,8 @@
 
 #include "ui/user/user_panel.hpp"
 
+#include "core/db/xp_db_service.hpp"
+
 #include <fstream>
 #include <sstream>
 
@@ -118,6 +120,15 @@ void user_panel_cai::ui_draw_cai()
   ImGui::SameLine();
   ui_version_line_cai();
   ImGui::Separator();
+  if (m_database != nullptr)
+  {
+    const auto stage = m_database->status_cai().stage;
+    if (m_database->busy_cai() || stage == mx::db::build_stage::failed)
+    {
+      const auto& color = stage == mx::db::build_stage::failed ? theme::k_error_text : theme::k_text_dim;
+      ui_text_ellipsis_cai(database_status_line_cai(*m_database), ImGui::GetContentRegionAvail().x, &color);
+    }
+  }
 
   switch (m_page)
   {

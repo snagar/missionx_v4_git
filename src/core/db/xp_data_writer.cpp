@@ -80,10 +80,16 @@ airport_summary summarize_airport_cai(const apt_airport& a)
     s.rw_max_m    = std::max(s.rw_max_m, len);
     s.rw_min_m    = s.rw_min_m == 0 ? len : std::min(s.rw_min_m, len);
     s.rw_max_width_m = std::max(s.rw_max_width_m, rw.width_m);
-    if (rw.code == 101 || rw.surface == 13)
+    const bool water = rw.code == 101 || rw.surface == 13;
+    if (!water)
+      s.rw_land_max_m = std::max(s.rw_land_max_m, len);
+    if (water)
       ++s.rw_water;
     else if (is_hard_surface_cai(rw.surface))
+    {
       ++s.rw_hard;
+      s.rw_hard_max_m = std::max(s.rw_hard_max_m, len);
+    }
     else if (rw.surface == 4 || rw.surface == 5)
       ++s.rw_dirt_gravel;
     else if (rw.surface == 3)
@@ -166,6 +172,13 @@ bool xp_data_writer::begin_cai(bool fast_build)
   if (fast_build)
     m_db.exec_cai("PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -65536;");
   m_stats         = {};
+  if (m_live)
+  {
+    m_live->airports   = 0;
+    m_live->duplicates = 0;
+    m_live->ils        = 0;
+    m_live->navaids    = 0;
+  }
   m_next_icao_id  = 1;
   m_next_nav_id   = 1;
   m_written.clear();
@@ -179,8 +192,8 @@ bool xp_data_writer::prepare_cai()
     "insert into xp_airports (icao_id, icao, ident, name, ap_type, elev_ft, lat, lon, is_custom, pack, city, country, region_code, iata, boundary,"
     " rw_count, rw_min_m, rw_max_m, rw_max_width_m, rw_hard, rw_dirt_gravel, rw_grass, rw_water, rw_other, helipads, is_oilrig,"
     " ramp_count, ramp_helos, ramp_planes, ramp_props, ramp_turboprops, ramp_jet_heavy, ramp_fighters, ramp_terminal, ramp_cargo, ramp_military,"
-    " ramp_max_width_code, rank)"
-    " values (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38)");
+    " ramp_max_width_code, rank, rw_land_max_m, rw_hard_max_m)"
+    " values (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40)");
   m_ins_airport_rtree = m_db.prepare_cai("insert into xp_airports_rtree (id, min_lat, max_lat, min_lon, max_lon) values (?1, ?2, ?2, ?3, ?3)");
   m_ins_runway        = m_db.prepare_cai(
     "insert into xp_runways (icao_id, icao, code, width_m, surface, shoulder, smoothness, end1, end1_lat, end1_lon, end1_disp_m,"
@@ -229,12 +242,15 @@ bool xp_data_writer::write_airport_cai(apt_airport&& a, const apt_source& src)
   if (is_duplicate_cai(icao, a.lat, a.lon))
   {
     ++m_stats.duplicates;
+    if (m_live)
+      ++m_live->duplicates;
     LOG_TRACE(database, "database: {} in \"{}\" is a duplicate of a higher pack, skipped", icao, src.pack);
     return true;
   }
 
-  const airport_summary s  = summarize_airport_cai(a);
-  const std::int64_t    id = m_next_icao_id;
+  const auto            write_start = std::chrono::steady_clock::now();
+  const airport_summary s           = summarize_airport_cai(a);
+  const std::int64_t    id          = m_next_icao_id;
 
   auto& st = m_ins_airport;
   st.bind_int_cai(1, id).bind_text_cai(2, icao).bind_text_cai(3, a.ident).bind_text_or_null_cai(4, a.name);
@@ -253,6 +269,7 @@ bool xp_data_writer::write_airport_cai(apt_airport&& a, const apt_source& src)
   st.bind_int_cai(27, s.ramp_count).bind_int_cai(28, s.ramp_helos).bind_int_cai(29, s.ramp_planes).bind_int_cai(30, s.ramp_props);
   st.bind_int_cai(31, s.ramp_turboprops).bind_int_cai(32, s.ramp_jet_heavy).bind_int_cai(33, s.ramp_fighters).bind_int_cai(34, s.ramp_terminal);
   st.bind_int_cai(35, s.ramp_cargo).bind_int_cai(36, s.ramp_military).bind_text_or_null_cai(37, s.ramp_max_width_code).bind_int_cai(38, s.rank);
+  st.bind_int_cai(39, s.rw_land_max_m).bind_int_cai(40, s.rw_hard_max_m);
   if (!st.exec_cai())
     return false;
   m_ins_airport_rtree.bind_int_cai(1, id).bind_double_cai(2, a.lat).bind_double_cai(3, a.lon);
@@ -301,8 +318,12 @@ bool xp_data_writer::write_airport_cai(apt_airport&& a, const apt_source& src)
   }
 
   m_written[icao].emplace_back(a.lat, a.lon);
+  m_file_icaos.push_back(icao);
   ++m_next_icao_id;
   ++m_stats.airports_written;
+  if (m_live)
+    ++m_live->airports;
+  m_stats.write_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - write_start).count();
   return true;
 }
 
@@ -310,7 +331,10 @@ bool xp_data_writer::add_apt_dat_file_cai(const apt_source& src, const std::atom
 {
   if (!m_ready)
     return false;
-  const auto     start = std::chrono::steady_clock::now();
+  const auto           start       = std::chrono::steady_clock::now();
+  const double         write_start = m_stats.write_ms;
+  const xp_build_stats before      = m_stats;
+  m_file_icaos.clear();
   transaction    tx(m_db);
   apt_read_stats rs;
   bool           write_ok = true;
@@ -320,15 +344,50 @@ bool xp_data_writer::add_apt_dat_file_cai(const apt_source& src, const std::atom
   m_stats.bad_lines += rs.bad_lines;
   if (!read_ok || !write_ok)
   {
-    LOG_WARN("database: \"{}\" not added ({})", mx::util::to_utf8_cai(src.file), !write_ok ? m_db.last_error_cai() : rs.stopped ? "stopped" : "read error");
+    undo_file_cai(before);
+    if (!rs.stopped)
+    {
+      ++m_stats.failed_files;
+      LOG_WARN("database: \"{}\" not added ({})", mx::util::to_utf8_cai(src.file), !write_ok ? m_db.last_error_cai() : "read error");
+    }
     return false;   // the transaction rolls back
   }
   if (!tx.commit_cai())
+  {
+    undo_file_cai(before);
+    ++m_stats.failed_files;
     return false;
+  }
   ++m_stats.files;
-  const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-  LOG_TRACE(database, "database: {} airports from \"{}\" in {:.0f} ms ({} lines)", rs.airports, src.pack, ms, rs.lines);
+  const double ms       = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  const double write_ms = m_stats.write_ms - write_start;
+  m_stats.read_ms += ms - write_ms;
+  LOG_TRACE(database, "database: {} airports from \"{}\": {:.0f} ms (read {:.0f}, write {:.0f}), {} lines", rs.airports, src.pack, ms, ms - write_ms,
+            write_ms, rs.lines);
   return true;
+}
+
+void xp_data_writer::undo_file_cai(const xp_build_stats& before)
+{
+  for (const auto& icao : m_file_icaos)
+  {
+    auto it = m_written.find(icao);
+    if (it != m_written.end() && !it->second.empty())
+      it->second.pop_back();
+  }
+  m_file_icaos.clear();
+  if (m_live)
+  {
+    m_live->airports -= m_stats.airports_written - before.airports_written;
+    m_live->duplicates -= m_stats.duplicates - before.duplicates;
+  }
+  const auto lines = m_stats.lines;
+  const auto bad   = m_stats.bad_lines;
+  const auto failed = m_stats.failed_files;
+  m_stats           = before;
+  m_stats.lines     = lines;
+  m_stats.bad_lines = bad;
+  m_stats.failed_files = failed;
 }
 
 bool xp_data_writer::add_apt_dat_text_cai(std::string_view text, const apt_source& src)
@@ -364,6 +423,15 @@ bool xp_data_writer::write_navaid_cai(nav_record&& n)
   if (!m_ins_navaid_rtree.exec_cai())
     return false;
   ++m_stats.navaids;
+  const bool ils = n.code == 4 || n.code == 5;
+  if (ils)
+    ++m_stats.ils;
+  if (m_live)
+  {
+    ++m_live->navaids;
+    if (ils)
+      ++m_live->ils;
+  }
   return true;
 }
 
@@ -384,7 +452,8 @@ bool xp_data_writer::add_nav_dat_file_cai(const std::filesystem::path& file, con
   if (!tx.commit_cai())
     return false;
   const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-  LOG_TRACE(database, "database: {} navaids from \"{}\" in {:.0f} ms", rs.records, mx::util::to_utf8_cai(file), ms);
+  m_stats.nav_ms += ms;
+  LOG_TRACE(database, "database: {} navaids ({} ILS/LOC) from \"{}\" in {:.0f} ms", rs.records, m_stats.ils, mx::util::to_utf8_cai(file), ms);
   return true;
 }
 
@@ -409,9 +478,12 @@ bool xp_data_writer::finish_cai()
   ok = ok && set_meta_cai(m_db, "xp_built_utc", utc_now_cai());
   ok = ok && set_meta_cai(m_db, "xp_airports", std::to_string(m_stats.airports_written));
   ok = ok && set_meta_cai(m_db, "xp_navaids", std::to_string(m_stats.navaids));
-  const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-  LOG_INFO("database: xp data ready: {} airports ({} duplicates and {} without position skipped), {} navaids, {} files; indexes {:.0f} ms",
-           m_stats.airports_written, m_stats.duplicates, m_stats.no_position, m_stats.navaids, m_stats.files, ms);
+  ok = ok && set_meta_cai(m_db, "xp_ils", std::to_string(m_stats.ils));
+  m_stats.index_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  LOG_INFO("database: {} airports ({} duplicates, {} without position skipped), {} navaids ({} ILS/LOC), {} files ({} failed); "
+           "apt.dat read {:.0f} ms, write {:.0f} ms, earth_nav.dat {:.0f} ms, indexes {:.0f} ms",
+           m_stats.airports_written, m_stats.duplicates, m_stats.no_position, m_stats.navaids, m_stats.ils, m_stats.files, m_stats.failed_files,
+           m_stats.read_ms, m_stats.write_ms, m_stats.nav_ms, m_stats.index_ms);
   return ok;
 }
 

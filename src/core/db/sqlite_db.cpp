@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "core/db/sqlite_db.hpp"
+#include "core/db/sql_functions.hpp"
 
 #include <cmath>
 #include <utility>
@@ -23,44 +24,6 @@ namespace
 {
 
 constexpr double k_deg_to_rad = 3.14159265358979323846 / 180.0;
-
-void sql_fn_distance_cai(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-{
-  if (argc != 5)
-  {
-    sqlite3_result_null(ctx);
-    return;
-  }
-  for (int i = 0; i < 5; ++i)
-  {
-    if (sqlite3_value_type(argv[i]) == SQLITE_NULL)
-    {
-      sqlite3_result_null(ctx);
-      return;
-    }
-  }
-  sqlite3_result_double(ctx, sql_distance_cai(sqlite3_value_double(argv[0]), sqlite3_value_double(argv[1]), sqlite3_value_double(argv[2]),
-                                              sqlite3_value_double(argv[3]), sqlite3_value_double(argv[4])));
-}
-
-void sql_fn_bearing_cai(sqlite3_context* ctx, int argc, sqlite3_value** argv)
-{
-  if (argc != 4)
-  {
-    sqlite3_result_null(ctx);
-    return;
-  }
-  for (int i = 0; i < 4; ++i)
-  {
-    if (sqlite3_value_type(argv[i]) == SQLITE_NULL)
-    {
-      sqlite3_result_null(ctx);
-      return;
-    }
-  }
-  sqlite3_result_double(ctx, sql_bearing_cai(sqlite3_value_double(argv[0]), sqlite3_value_double(argv[1]), sqlite3_value_double(argv[2]),
-                                             sqlite3_value_double(argv[3])));
-}
 
 } // namespace
 
@@ -236,8 +199,7 @@ bool database::open_cai(const std::filesystem::path& file, open_mode mode)
     return false;
   }
   sqlite3_busy_timeout(m_db, k_busy_timeout_ms);
-  sqlite3_create_function(m_db, "mx_calc_distance", 5, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, &sql_fn_distance_cai, nullptr, nullptr);
-  sqlite3_create_function(m_db, "mx_bearing", 4, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nullptr, &sql_fn_bearing_cai, nullptr, nullptr);
+  register_mx_sql_functions_cai(m_db);   // v3's mx_ functions (sql_functions.hpp)
   LOG_TRACE(database, "database: opened \"{}\"", name);
   return true;
 }

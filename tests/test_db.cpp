@@ -9,6 +9,7 @@
 // =====================================================================================
 
 #include <doctest/doctest.h>
+#include <fmt/format.h>
 
 #include <atomic>
 #include <cmath>
@@ -16,12 +17,18 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <chrono>
+#include <thread>
 
 #include "core/db/apt_dat_reader.hpp"
 #include "core/db/nav_dat_reader.hpp"
 #include "core/db/sqlite_db.hpp"
+#include "core/db/sql_functions.hpp"
 #include "core/db/text_lines.hpp"
 #include "core/db/xp_data_writer.hpp"
+#include "core/db/xp_db_service.hpp"
+#include "core/db/xp_queries.hpp"
+#include "core/db/xp_sources.hpp"
 #include "core/db/xp_schema.hpp"
 #include "core/util/number_parse.hpp"
 
@@ -49,6 +56,10 @@ const char* k_sample_apt = "I\r\n"
                            "111  32.00 34.84\n"
                            "111  32.03 34.84\n"
                            "113  32.03 34.90\n"
+                           "110 1 0.25 0.00 Taxiway A\n"
+                           "111  31.50 34.00\n"
+                           "113  31.60 34.10\n"
+                           "1201 32.0 34.85 both 0 taxi_node\n"
                            "1300 32.0050 34.8700 90.0 gate heavy|jets Gate A1\n"
                            "1301 E airline ELY\n"
                            "1300 32.0060 34.8710 90.0 tie_down props|helos GA Parking\n"
@@ -345,4 +356,439 @@ TEST_CASE("writer: tables, fixes, duplicates, R-tree search, navaids, meta")
   INFO(db.last_error_cai());
   REQUIRE(again);
   CHECK(db.query_int_cai("select count(*) from xp_airports").value_or(-1) == 0);
+}
+
+// ---------------------------------------------------------------- DB1b
+
+namespace
+{
+
+void write_file_cai(const fs::path& file, std::string_view text)
+{
+  fs::create_directories(file.parent_path());
+  std::ofstream out(file, std::ios::binary);
+  out << text;
+}
+
+// A small X-Plane 12 folder: one custom pack (high), a disabled pack, the global airports.
+fs::path make_fake_xplane_cai()
+{
+  const fs::path root = fs::temp_directory_path() / "mx_test_xplane";
+  fs::remove_all(root);
+  write_file_cai(root / "Custom Scenery" / "scenery_packs.ini", "I\n1000 Version\nSCENERY\n\n"
+                                                                 "SCENERY_PACK Custom Scenery/My Custom Pack/\n"
+                                                                 "SCENERY_PACK_DISABLED Custom Scenery/Old Pack/\n"
+                                                                 "SCENERY_PACK Custom Scenery/No Airports/\n"
+                                                                 "SCENERY_PACK *GLOBAL_AIRPORTS*\n"
+                                                                 "SCENERY_PACK Custom Scenery/Below Global/\n");
+  write_file_cai(root / "Custom Scenery" / "My Custom Pack" / "Earth nav data" / "apt.dat", k_sample_apt);
+  write_file_cai(root / "Custom Scenery" / "Old Pack" / "Earth nav data" / "apt.dat", k_second_apt);
+  fs::create_directories(root / "Custom Scenery" / "No Airports");
+  write_file_cai(root / "Custom Scenery" / "Below Global" / "Earth nav data" / "apt.dat", k_second_apt);
+  write_file_cai(xp12_global_apt_dat_cai(root), k_second_apt);
+  write_file_cai(root / "Resources" / "default data" / "earth_nav.dat", k_sample_nav);
+  return root;
+}
+
+db_status wait_cai(xp_db_service_cai& service)
+{
+  for (int i = 0; i < 1000 && service.busy_cai(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  return service.status_cai();
+}
+
+} // namespace
+
+TEST_CASE("scenery_packs.ini: enabled packs in order, the global airports line")
+{
+  const auto packs = scenery_pack_lines_cai("I\n1000 Version\nSCENERY\n\nSCENERY_PACK Custom Scenery/A/\r\n"
+                                            "SCENERY_PACK_DISABLED Custom Scenery/B/\nSCENERY_PACK *GLOBAL_AIRPORTS*\n"
+                                            "SCENERY_PACK C:/X-Plane 12/Custom Scenery/C/\n");
+  REQUIRE(packs.size() == 3);
+  CHECK(packs[0] == "Custom Scenery/A");
+  CHECK(packs[1].empty());
+  CHECK(packs[2] == "C:/X-Plane 12/Custom Scenery/C");
+}
+
+TEST_CASE("sources: priority order, XP12 global in its place; the fingerprint follows changes")
+{
+  const fs::path root = make_fake_xplane_cai();
+  const auto     src  = apt_sources_cai(root, 12);
+  REQUIRE(src.size() == 3);
+  CHECK(src[0].pack == "My Custom Pack");
+  CHECK(src[0].is_custom);
+  CHECK(src[1].pack == "Global Airports");
+  CHECK_FALSE(src[1].is_custom);
+  CHECK(src[2].pack == "Below Global");
+
+  const auto nav = nav_dat_file_cai(root);
+  const auto fp1 = sources_fingerprint_cai(src, nav, 12);
+  CHECK(fp1 == sources_fingerprint_cai(src, nav, 12));
+  CHECK(fp1 != sources_fingerprint_cai(src, nav, 11));
+  write_file_cai(src[2].file, std::string(k_second_apt) + "\n");   // size changes
+  CHECK(fp1 != sources_fingerprint_cai(src, nav, 12));
+  fs::remove_all(root);
+}
+
+TEST_CASE("service: build, up to date, rebuild keeps other tables")
+{
+  const fs::path root    = make_fake_xplane_cai();
+  const fs::path db_file = fs::temp_directory_path() / "mx_test_db" / "missionx.db";
+  fs::remove_all(db_file.parent_path());
+  {
+    xp_db_service_cai service(db_file, root, 12);
+    REQUIRE(service.start_cai(false));
+    auto s = wait_cai(service);
+    INFO(s.error);
+    REQUIRE(s.stage == build_stage::ready);
+    CHECK(s.built_now);
+    CHECK(s.airports == 4);   // custom: 3 (+1 without position); global: LTST duplicate + far XTST; below: both duplicates
+    CHECK(s.ils == 1);
+    CHECK(s.navaids == 4);
+    CHECK(s.files_done == 3);
+    CHECK_FALSE(fs::exists(fs::path(db_file).concat(".building")));
+
+    // a table of another group (stats later) must survive a rebuild
+    {
+      database db;
+      REQUIRE(db.open_cai(db_file));
+      REQUIRE(db.exec_cai("create table stats_test (a integer); insert into stats_test values (42);"));
+    }
+
+    // nothing changed: no build
+    REQUIRE(service.start_cai(false));
+    s = wait_cai(service);
+    CHECK(s.stage == build_stage::ready);
+    CHECK_FALSE(s.built_now);
+    CHECK(s.airports == 4);   // from mx_meta
+    CHECK(s.ils == 1);
+
+    // Rebuild
+    REQUIRE(service.start_cai(true));
+    s = wait_cai(service);
+    CHECK(s.stage == build_stage::ready);
+    CHECK(s.built_now);
+  }
+  {
+    database db;
+    REQUIRE(db.open_cai(db_file, open_mode::read_only));
+    CHECK(db.query_int_cai("select a from stats_test").value_or(0) == 42);
+    CHECK(db.query_int_cai("select count(*) from xp_airports").value_or(0) == 4);
+    CHECK(db.query_int_cai("select count(*) from xp_airports_rtree").value_or(0) == 4);
+    CHECK(db.query_text_cai("select pack from xp_airports where icao = 'LTST'").value_or("") == "My Custom Pack");
+    CHECK(get_meta_cai(db, "xp_version").value_or("") == "12");
+    CHECK_FALSE(get_meta_cai(db, "xp_sources_hash").value_or("").empty());
+  }
+  fs::remove_all(db_file.parent_path());
+  fs::remove_all(root);
+}
+
+TEST_CASE("service: no airports at all fails and keeps the old data")
+{
+  const fs::path root    = fs::temp_directory_path() / "mx_test_xplane_empty";
+  const fs::path db_file = fs::temp_directory_path() / "mx_test_db_empty" / "missionx.db";
+  fs::remove_all(root);
+  fs::remove_all(db_file.parent_path());
+  fs::create_directories(root);
+  xp_db_service_cai service(db_file, root, 12);
+  REQUIRE(service.start_cai(false));
+  const auto s = wait_cai(service);
+  CHECK(s.stage == build_stage::failed);
+  CHECK_FALSE(s.error.empty());
+  fs::remove_all(db_file.parent_path());
+  fs::remove_all(root);
+}
+
+// ---------------------------------------------------------------- DB2
+
+namespace
+{
+
+// A field on each side of the date line, for the two-box search.
+const char* k_dateline_apt = "I\n1200 v\n\n"
+                             "1 10 0 0 EAST East Edge\n"
+                             "100 30.00 1 0 0.25 0 0 0 09 10.0000 179.9500 0 0 0 0 0 0 27 10.0000 179.9700 0 0 0 0 0 0\n"
+                             "\n"
+                             "1 10 0 0 WEST West Edge\n"
+                             "100 30.00 1 0 0.25 0 0 0 09 10.0000 -179.9700 0 0 0 0 0 0 27 10.0000 -179.9500 0 0 0 0 0 0\n"
+                             "99\n";
+
+void build_sample_cai(database& db)
+{
+  REQUIRE(db.open_cai(":memory:"));
+  xp_data_writer w(db);
+  REQUIRE(w.begin_cai(true));
+  REQUIRE(w.add_apt_dat_text_cai(k_sample_apt, { "custom.dat", "My Custom Pack", true }));
+  REQUIRE(w.add_apt_dat_text_cai(k_second_apt, { "global.dat", "Global Airports", false }));
+  REQUIRE(w.add_apt_dat_text_cai(k_dateline_apt, { "global2.dat", "Global Airports", false }));
+  REQUIRE(w.add_nav_dat_text_cai(k_sample_nav));
+  REQUIRE(w.finish_cai());
+}
+
+std::vector<std::string> icaos_cai(const std::vector<airport_row>& rows)
+{
+  std::vector<std::string> out;
+  for (const auto& r : rows)
+    out.push_back(r.icao);
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("queries: plane category names, v3 names too")
+{
+  CHECK(plane_category_from_text_cai("ga_floats") == plane_category::prop_floats);
+  CHECK(plane_category_from_text_cai("heavy") == plane_category::heavy_airliner);
+  CHECK(plane_category_from_text_cai("airliner") == plane_category::airliner);
+  CHECK_FALSE(plane_category_from_text_cai("blimp").has_value());
+  CHECK(std::string(plane_category_text_cai(plane_category::turboprops)) == "turboprops");
+}
+
+TEST_CASE("queries: airports near a point, by plane category")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+  REQUIRE(q.ready_cai());
+
+  airport_filter any;
+  auto           rows = q.airports_near_cai(32.0, 34.9, 0.0, 50.0, any);
+  REQUIRE(rows.size() == 1);
+  CHECK(rows[0].icao == "LTST");
+  CHECK(rows[0].distance_nm == doctest::Approx(1.08).epsilon(0.05));
+  CHECK(rows[0].rank == 3);
+
+  airport_filter f;
+  f.category = plane_category::heavy_airliner;   // 3 479 m hard, 45 m wide, an "E" ramp
+  CHECK(q.airports_near_cai(32.0, 34.9, 0.0, 50.0, f).size() == 1);
+  f.category = plane_category::prop_floats;
+  CHECK(q.airports_near_cai(32.0, 34.9, 0.0, 50.0, f).empty());
+  CHECK(icaos_cai(q.airports_near_cai(45.0, -75.0, 0.0, 10.0, f)) == std::vector<std::string>{ "SEA1" });
+  f.category = plane_category::props;
+  CHECK(q.airports_near_cai(45.0, -75.0, 0.0, 10.0, f).empty());   // water only
+  CHECK(q.airports_near_cai(38.0, 34.85, 0.0, 10.0, f).size() == 1);   // XTST: 1 112 m of grass
+  f.category = plane_category::jets;
+  CHECK(q.airports_near_cai(38.0, 34.85, 0.0, 10.0, f).empty());
+  f.category = plane_category::helos;
+  CHECK(icaos_cai(q.airports_near_cai(28.5, -90.5, 0.0, 5.0, f)) == std::vector<std::string>{ "RIG1" });
+
+  // min distance, excluded ICAO, rank
+  CHECK(q.airports_near_cai(32.01, 34.88, 1.0, 50.0, any).empty());
+  airport_filter ex;
+  ex.exclude_icao = "LTST";
+  CHECK(q.airports_near_cai(32.0, 34.9, 0.0, 50.0, ex).empty());
+  airport_filter big;
+  big.min_rank = 4;
+  CHECK(q.airports_near_cai(32.0, 34.9, 0.0, 50.0, big).empty());
+
+  // a wide search: nearest first
+  rows = q.airports_near_cai(32.0, 34.9, 0.0, 500.0, any);
+  REQUIRE(rows.size() == 2);
+  CHECK(rows[0].icao == "LTST");
+  CHECK(rows[1].icao == "XTST");
+  CHECK(rows[1].bearing_deg > 359.0);   // north, a little west
+
+  std::mt19937 rng(7);
+  const auto   one = q.random_airport_near_cai(32.0, 34.9, 0.0, 500.0, any, rng);
+  REQUIRE(one.has_value());
+  CHECK((one->icao == "LTST" || one->icao == "XTST"));
+}
+
+TEST_CASE("queries: across the date line")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+  const auto     rows = q.airports_near_cai(10.0, -179.99, 0.0, 10.0, {});
+  CHECK(rows.size() == 2);
+  const auto box = q.airports_in_box_cai(9.0, 11.0, 179.0, -179.0, 0);
+  CHECK(box.size() == 2);
+}
+
+TEST_CASE("queries: by ICAO, the map box, runways, ramps, ILS")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+
+  const auto a = q.airport_by_icao_cai("ltst");
+  REQUIRE(a.has_value());
+  CHECK(a->name == "Test International");
+  CHECK(a->is_custom);
+  CHECK_FALSE(q.airport_by_icao_cai("NONE").has_value());
+
+  // the map: whole world, rank >= 1, highest rank first (RIG1 and others of rank 0 left out)
+  const auto box = q.airports_in_box_cai(-90.0, 90.0, -180.0, 180.0, 1);
+  REQUIRE(box.size() == 5);
+  CHECK(box[0].icao == "LTST");
+  CHECK(q.airports_in_box_cai(-90.0, 90.0, -180.0, 180.0, 0, 2).size() == 2);   // limit
+
+  const auto rw = q.runways_cai(a->id);
+  REQUIRE(rw.size() == 2);
+  CHECK(rw[0].landing_m > rw[1].landing_m);
+  CHECK(rw[0].end1 == "08");
+
+  CHECK(q.ramps_cai(a->id).size() == 3);
+  CHECK(q.ramps_cai(a->id, plane_category::helos).size() == 2);
+  CHECK(q.ramps_cai(a->id, plane_category::heavy_airliner).size() == 1);
+  const auto rig = q.airport_by_icao_cai("RIG1");
+  REQUIRE(rig.has_value());
+  const auto pads = q.ramps_cai(rig->id, plane_category::helos);
+  REQUIRE(pads.size() == 1);
+  CHECK(pads[0].is_helipad);
+
+  const auto ils = q.ils_cai("LTST");
+  REQUIRE(ils.size() == 1);
+  CHECK(ils[0].ident == "ITST");
+  CHECK(ils[0].runway == "08");
+  CHECK(ils[0].freq == 10990);
+}
+
+TEST_CASE("queries: a reader on the real file while the service owns it")
+{
+  const fs::path root    = make_fake_xplane_cai();
+  const fs::path db_file = fs::temp_directory_path() / "mx_test_db_q" / "missionx.db";
+  fs::remove_all(db_file.parent_path());
+  xp_db_service_cai service(db_file, root, 12);
+  REQUIRE(service.start_cai(false));
+  REQUIRE(wait_cai(service).stage == build_stage::ready);
+  xp_queries_cai q;
+  REQUIRE(q.open_reader_cai(db_file));
+  CHECK(q.airport_by_icao_cai("LTST").has_value());
+  // a Rebuild while the reader is open
+  REQUIRE(service.start_cai(true));
+  CHECK(wait_cai(service).stage == build_stage::ready);
+  CHECK(q.airport_by_icao_cai("SEA1").has_value());
+  fs::remove_all(db_file.parent_path());
+  fs::remove_all(root);
+}
+
+// ---------------------------------------------------------------- v3 SQL functions
+
+namespace
+{
+
+double sql_double_cai(database& db, const std::string& sql)
+{
+  statement st = db.prepare_cai(sql);
+  REQUIRE(st.valid_cai());
+  REQUIRE(st.step_cai() == step_result::row);
+  return st.column_double_cai(0);
+}
+
+std::string sql_text_cai(database& db, const std::string& sql)
+{
+  statement st = db.prepare_cai(sql);
+  REQUIRE(st.valid_cai());
+  REQUIRE(st.step_cai() == step_result::row);
+  return st.column_text_cai(0);
+}
+
+// One OSM v2 geometry: zigzag LEB128 deltas of degrees * 1e7 (lat, lon).
+std::string encode_way_cai(const std::vector<geo_point>& pts)
+{
+  std::string  out;
+  std::int64_t plat = 0, plon = 0;
+  const auto   put  = [&](std::int64_t v) {
+    std::uint64_t z = (static_cast<std::uint64_t>(v) << 1) ^ static_cast<std::uint64_t>(v >> 63);
+    do
+    {
+      unsigned char b = static_cast<unsigned char>(z & 0x7F);
+      z >>= 7;
+      if (z)
+        b |= 0x80;
+      out += static_cast<char>(b);
+    } while (z);
+  };
+  for (const auto& p : pts)
+  {
+    const auto lat = static_cast<std::int64_t>(std::llround(p.lat * 1e7));
+    const auto lon = static_cast<std::int64_t>(std::llround(p.lon * 1e7));
+    put(lat - plat);
+    put(lon - plon);
+    plat = lat;
+    plon = lon;
+  }
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("sql functions: distance, bearing, center, point by bearing and length")
+{
+  database db;
+  REQUIRE(db.open_cai(":memory:"));
+  CHECK(sql_double_cai(db, "select mx_calc_distance(32, 34, 33, 34)") == doctest::Approx(60.04).epsilon(0.001));        // 4 args = nm
+  CHECK(sql_double_cai(db, "select mx_calc_distance(32, 34, 33, 34, 6371008.8)") == doctest::Approx(111195).epsilon(0.001));
+  CHECK(sql_double_cai(db, "select mx_calc_distance(32.1, 34.2, 32.1, 34.2, 3440)") == doctest::Approx(0.0));            // same point: 0, not NULL
+  CHECK(sql_double_cai(db, "select mx_bearing(0, 0, 1, 1)") == doctest::Approx(45.0).epsilon(0.001));
+  CHECK(sql_double_cai(db, "select mx_bearing(0, 0, 0, -1)") == doctest::Approx(270.0));
+
+  const auto center = geo_parse_points_cai(sql_text_cai(db, "select mx_get_center_between_2_points(32.0, 34.0, 32.0, 34.2)"));
+  REQUIRE(center.size() == 1);
+  CHECK(center[0].lon == doctest::Approx(34.1).epsilon(1e-6));
+  CHECK(center[0].lat > 32.0);   // a great circle bulges toward the pole
+
+  const auto moved = geo_parse_points_cai(sql_text_cai(db, "select mx_get_point_based_on_bearing_and_length_in_meters(32.0, 34.0, 90, 1000)"));
+  REQUIRE(moved.size() == 1);
+  CHECK(sql_distance_cai(32.0, 34.0, moved[0].lat, moved[0].lon, k_geo_earth_radius_m) == doctest::Approx(1000.0).epsilon(1e-4));
+  CHECK(sql_bearing_cai(32.0, 34.0, moved[0].lat, moved[0].lon) == doctest::Approx(90.0).epsilon(1e-3));
+  CHECK(sql_text_cai(db, "select mx_get_point_based_on_bearing_and_length_in_meters(0, 0, 0, 0)") == "0.00000000,0.00000000");
+
+  // SQLite's own maths, used by v3 queries
+  CHECK(sql_double_cai(db, "select round(cos(radians(60)), 6)") == doctest::Approx(0.5));
+}
+
+TEST_CASE("sql functions: runway area, distance to the centre line, airport boundary")
+{
+  database db;
+  REQUIRE(db.open_cai(":memory:"));
+  // runway 08/26 from 32.0,34.85 to 32.0,34.89 (about 3.8 km), 45 m wide
+  const std::string rw = "32.0, 34.85, 32.0, 34.89, 45";
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_rw_area(32.0, 34.87, " + rw + ")") == 1.0);
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_rw_area(32.0001, 34.87, " + rw + ")") == 1.0);   // 11 m north
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_rw_area(32.0003, 34.87, " + rw + ")") == 0.0);   // 33 m north
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_rw_area(32.0, 34.84, " + rw + ")") == 0.0);      // before the threshold
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_rw_area(32.0, 34.87, " + rw + ", 6378145)") == 1.0);
+
+  CHECK(sql_double_cai(db, "select mx_get_shortest_distance_to_rw_vector(32.0001, 34.87, 32.0, 34.85, 32.0, 34.89)") ==
+        doctest::Approx(11.1).epsilon(0.02));
+  CHECK(sql_double_cai(db, "select mx_get_shortest_distance_to_rw_vector(32.0, 34.80, 32.0, 34.85, 32.0, 34.89)") == -1.0);
+
+  const std::string boundary = "'32.00,34.84|32.03,34.84|32.03,34.90|32.00,34.90'";
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_airport_boundary(32.01, 34.88, " + boundary + ")") == 1.0);
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_airport_boundary(32.05, 34.88, " + boundary + ")") == 0.0);
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_airport_boundary(32.01, 34.88, '32,34|bad|33,35')") == 0.0);   // 2 points: no area
+  CHECK(sql_double_cai(db, "select mx_is_plane_in_airport_boundary(32.01, 34.88, null)") == 0.0);
+}
+
+TEST_CASE("sql functions: OSM way geometry (decode, in range, pick)")
+{
+  database db;
+  REQUIRE(db.open_cai(":memory:"));
+  REQUIRE(db.exec_cai("create table ways (id integer, nodes integer, geom blob)"));
+  const std::vector<geo_point> pts = { { 32.0, 34.0 }, { 32.0, 34.1 }, { 32.1, 34.1 } };
+  const std::string            blob = encode_way_cai(pts);
+  // the blob through SQL: x'..' hex
+  std::string hex;
+  for (unsigned char c : blob)
+    hex += fmt::format("{:02x}", c);
+  REQUIRE(db.exec_cai("insert into ways values (1, 3, x'" + hex + "')"));
+
+  CHECK(sql_text_cai(db, "select mx_parse_geom(geom, nodes) from ways") == "32.0000000,34.0000000|32.0000000,34.1000000|32.1000000,34.1000000");
+  CHECK(sql_text_cai(db, "select mx_parse_geom(geom) from ways") == "32.0000000,34.0000000|32.0000000,34.1000000|32.1000000,34.1000000");
+  CHECK(db.query_int_cai("select mx_parse_geom(x'ff', 2) is null").value_or(0) == 1);   // corrupt
+
+  CHECK(db.query_int_cai("select mx_way_node_in_range(geom, nodes, 32.1, 34.1, 0, 1) from ways").value_or(-1) == 1);
+  CHECK(db.query_int_cai("select mx_way_node_in_range(geom, nodes, 40, 40, 0, 10) from ways").value_or(-1) == 0);
+  CHECK(db.query_int_cai("select mx_way_node_in_range(geom, nodes, 40, 40, -1, 0) from ways").value_or(-1) == 1);   // no test
+
+  // only the last node is within 1 nm of 32.1,34.1: its bearing is back toward the previous node (south)
+  const auto pick = sql_text_cai(db, "select mx_way_pick_node(geom, nodes, 32.1, 34.1, 0, 1) from ways");
+  CHECK(pick == "32.10000000,34.10000000,180.00");
+  // seeded: the same seed gives the same node
+  const auto a = sql_text_cai(db, "select mx_way_pick_node(geom, nodes, 32.0, 34.0, 0, 100, 42) from ways");
+  const auto b = sql_text_cai(db, "select mx_way_pick_node(geom, nodes, 32.0, 34.0, 0, 100, 42) from ways");
+  CHECK(a == b);
+  CHECK(db.query_int_cai("select mx_way_pick_node(geom, nodes, 40, 40, 0, 1) is null from ways").value_or(0) == 1);
 }

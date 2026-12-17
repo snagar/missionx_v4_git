@@ -50,6 +50,18 @@ std::string rest_cai(std::string_view line, const std::vector<std::string_view>&
   return std::string(rest);
 }
 
+// Rows the reader uses; every other row is skipped before it is split into words.
+bool wanted_row_cai(int c)
+{
+  switch (c)
+  {
+    case 1: case 15: case 16: case 17: case 99: case 100: case 101: case 102: case 130:
+    case 1300: case 1301: case 1302:
+      return true;
+    default: return c >= 1050 && c <= 1056;
+  }
+}
+
 bool valid_lat_lon_cai(double lat, double lon)
 {
   return lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0 && !(lat == 0.0 && lon == 0.0);
@@ -64,14 +76,25 @@ public:
   bool line_cai(std::string_view line)
   {
     ++m_stats.lines;
-    split_words_cai(line, m_words);
-    if (m_words.empty())
-      return true;
-    const char* p    = m_words[0].data();
+    // The row code first: most apt.dat lines are taxiway and pavement rows we skip, so
+    // they are never split into words.
+    const char*  p    = line.data();
     std::int64_t code = 0;
-    if (!mx::util::parse_int_cai(p, m_words[0].data() + m_words[0].size(), code))
-      return true;   // "I", "A", comments
-    const int c   = static_cast<int>(code);
+    if (!mx::util::parse_int_cai(p, line.data() + line.size(), code))
+      return true;   // "I", "A", empty lines, comments
+    const int c = static_cast<int>(code);
+    const bool boundary_node = c >= 111 && c <= 116;   // also taxiway/pavement nodes: only read inside our boundary
+    if (boundary_node ? !(m_in_boundary && m_in_airport) : !wanted_row_cai(c))
+    {
+      if (m_in_boundary && m_in_airport)
+      {
+        m_in_boundary = false;   // not closed: not used
+        m_boundary.clear();
+      }
+      m_last_code = c;
+      return true;
+    }
+    split_words_cai(line, m_words);
     const int prev = m_last_code;
     m_last_code    = c;
 

@@ -54,6 +54,9 @@ public:
 
   // The Settings page drawn in this window while Settings is on (build 26). nullptr = no button.
   void set_settings_page_cai(settings_panel_cai* settings_page) { m_settings_page = settings_page; }
+  // The airport database worker: while it builds (or when it failed) one line shows under
+  // the top row (DB1b). nullptr = no line.
+  void set_database_cai(const mx::db::xp_db_service_cai* service) { m_database = service; }
 
   // The missions folder changed: list it again next frame.
   void reload_missions_cai() { m_listed = false; }
@@ -96,6 +99,7 @@ private:
   std::vector<mx::engine::checkpoint_entry> m_saves;
   bool                                      m_saves_listed{ false };
   settings_panel_cai* m_settings_page{ nullptr };
+  const mx::db::xp_db_service_cai* m_database{ nullptr };
   bool                m_show_settings{ false };   // the Settings toggle is on
 };
 
