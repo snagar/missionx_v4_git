@@ -52,6 +52,7 @@ struct form_ctx
   const mx::sim::sim_interface_cai& sim;
   mx::settings::unit_system         units{ mx::settings::unit_system::metric };
   std::string                       leg;   // the leg being edited ("" outside legs)
+  class designer_session_cai*       session{ nullptr };   // build 40: "Pick on map" (nullptr = no button)
 };
 
 // The width of the label column and of a normal field, for the current text size.

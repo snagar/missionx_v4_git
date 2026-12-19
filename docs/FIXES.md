@@ -575,3 +575,53 @@ tested here (tests only with approval).
 - **TA2:** the Settings > Database tab of the test app starts with "Test app folders": the X-Plane folder (shows X-Plane 11 / 12) and the plugin folder (empty = default). "Apply and save" writes `missionx_test_paths.json` next to the executable and opens the database again. `MX_XPLANE_ROOT` still wins when set. Not shown in X-Plane (`settings_panel_cai::ui_database_extra`).
 - **M1a-5:** the map stops following the plane when it is moved by hand (a pan) or the World button is pressed (`world_map_view_cai::on_user_moved`). Zooming keeps following.
 - **TA1 fix1:** the test app's own folder (tools/) is the plugin root: `tools/assets/`, `tools/db/xp_airports.db` (was `tools/missionx_v4/...`).
+
+## Build 40
+- **M1b-2:** a click on an airport opens a panel on the map's right side: ICAO and name, country, elevation, type, custom / global scenery, distance and bearing from the plane; runways with their ILS; frequencies; every start position (ramps, helipads, runway ends). Esc, ✕ or a click on empty map closes it.
+  - **Set as start:** the suggested position (a ramp that fits the mission's plane type, else the start of the longest runway). Any ramp or runway end can be used from the list (✓ fits, ! may not fit: the designer's choice). Fills lat, lon, heading, ICAO, name, on the ground. Undo works.
+  - **Set as target:** moves the selected leg's target task to the airport (only its position: a circle's centre, a polygon is shifted, a land / hover task's "at"); fills the target's ICAO and, if empty, its name (`ops::set_leg_target_position_cai`).
+  - **Copy ICAO.**
+- **Runways:** from `k_runway_ppd` (300 px / degree) the runways are drawn at their real length, width and heading (hard dark, soft green, water blue), with a centre line and their numbers at each end; they replace the airport's symbol. Runway numbers are written level, not turned.
+- **Pick on map:** every lat, lon field (start, positions, area points) has a 📍 button; the Map window opens with "Click the position on the map (Esc to cancel)" and crosshairs; the click fills the field (8 decimals), one undo step.
+- `world_map_view_cai::on_click` (a short click without a pan). Queries: `runways_in_box_cai()`, `freqs_cai()`; `runway_row::airport_id`. New `core/map/airport_start` (start positions, `ramp_fits_cai`).
+- **Test app clipboard (Wayland):** the test app uses GLFW's clipboard (`use_backend_clipboard_cai`). The plugin is unchanged; on Wayland install `wl-clipboard` for X-Plane.
+- **D80 (build 40 fix1):** the old-file cleanup from build 39 could delete the -wal / -shm of a database that is itself named missionx.db (the tests use that name), so a reader saw an empty database after a Rebuild. The cleanup now never runs when the database in use has the old name. In X-Plane (xp_airports.db) it did no harm. Also `xp_queries_cai::last_error_cai()`.
+
+## Build 41
+- **Colors:** new `ui/common/colors.hpp` (`mx::ui::color`), v3's named colors (`color::darkorange`, `color::mx_bluish`, ...) plus v4's map colors (`mx_map_ocean`, `mx_chart_blue`, `mx_runway_hard`, `mx_plane`, `mx_ramp_fits`, reserved `mx_proc_sid / _star / _approach / _missed` for procedures). `color::u32_cai(c, alpha)` for draw lists. The map files (`world_map_view`, `airport_layer`, `map_panel`) use names now; widgets / object preview / map cues panel still have a few numbers (later).
+- **Airport targets** (`⚑ Set as target ▾` in the airport panel, each choice says what it means):
+  - **Land at the airport:** the target area is the airport boundary, else the runways as one polygon (convex hull) with a 30 m grace (`k_default_runway_grace_m`); on the ground. No boundary and no runway: a 1,000 m circle at the datum.
+  - **Park at a ramp:** a 30 m circle (`k_default_park_radius_m`), on the ground. The ramp: random for the plane type, as in v3: its size first, then bigger ramps for a small plane (props -> turboprops -> jets -> airliner -> heavy), smaller for a big one (heavy -> airliner -> jets, stops at jets). Helicopters: helipads, then GA / turboprop ramps at least 150 m from airline gates. No ramp: the centre of the longest runway (60 m).
+  - A land / hover target task keeps its kind: "at" moves to the centre and the landing radius covers the area. A location task gets the polygon / circle and "on the ground". (`ops::set_leg_target_area_cai`, `mx::map::pick_ramp_cai`, `land_area_cai`.)
+  - The status line says exactly what was set (ramp, coordinates, radius).
+- **Airport panel:** the datum's coordinates with a copy button; each start position row shows it on the map when clicked; a ⚑ button per ramp (park here); "🎲 Random start ramp".
+- **Map:** airport boundaries from 3,000 px/deg; ramps from 15,000 px/deg (about 5 km across) as wedges along their heading (blue = suits the plane type, grey = may not; helipads "H"); a click on a ramp: Start here / Park here / Copy position.
+- Queries: `ramps_in_box_cai()`, `boundary_cai()`, `boundaries_in_box_cai()`; `ramp_row::airport_id`.
+
+## Build 42
+- **Plane type:** Mission info > plane type is a list now (helicopter, props, props on floats, turboprops, jets, airliner, heavy airliner; v3's ga_floats / heavy read too; other text shown as "unknown" and kept). New Settings > General > "Force plane type" (Auto = the plane in X-Plane). The map uses: Mission info, else the forced type, else the plane in X-Plane (`sim_interface_cai::plane_type_guess_cai`: X-Plane 12 helicopter / seaplane / airliner metadata, engine type, max weight), else **props first** (D81: an unknown type used to accept any ramp, so a Cessna got a jet gate). The airport panel says which type it uses and where it came from.
+- **Ramps:** the ramp picked in the list, on the map or by "Random ramp" gets a thick orange ring and its name; the selected leg's target shows a flag; ramps that do not suit the plane are lighter. Ramp symbols grow with the zoom (8 to 24 px) and show their names from 60,000 px/deg. The map zooms in to 200,000 px/deg (about 0.5 m a pixel).
+- **"🎲 Random ramp ▾"** (was "Random start ramp"): picks a ramp, marks it, then Start here / Park here / Another one. The list is "Ramps and runway ends".
+- **Map icons on items:** tasks, markers, instances and triggers in the outline get the map icon (when they have a position; "target", task, leg target and trigger references are followed); every lat, lon field in the Inspector has a "show on the map" icon. `designer_session_cai::show_point_on_map`, `ops::item_position_cai`.
+- **METAR** at the top of the airport panel: X-Plane live weather (`XPLMGetMETARForAirport`, XPLM400), with its source and age, and a refresh button. The internet lookup (aviationweather.gov through one shared HTTP function) is for later.
+- **D82 (build 42 fix1):** ramp headings from apt.dat can be negative (-7°): now read as 0..360 (353°). The outline's map icon is shown on every row that has a position, not only on the selected row.
+- **D83 (build 42 fix2):** the outline rows overlapped: on a row that is not selected, the map icon (fix1) ended with SameLine, so the next row was drawn on the same line. SameLine is only used when more buttons follow.
+- **D84 (build 42 fix3):** in the outline, a click on a row's map icon (or + / arrows / trash) first selected the row and opened the Inspector; only the second click worked. The row is now selected only when the click is not on one of its buttons.
+- **D85 (build 42 fix4):** "Random ramp" is a split button: the button picks a ramp at once (marks it and moves the map to it); the ▾ next to it opens Start here / Park here / Another one for that ramp. Before, one button did both, and its menu needed a second click.
+- **TA3 (build 42 fix5):** the test app unpacks the random pack like the plugin: `<plugin folder>/assets/random_pack.zip` (else the repository's `assets/random_pack.zip`) into `<missions folder>/random` when a key part is missing, never overwriting. Missions folder: the setting, else the repository's `examples/`. Also before a mission is opened or test-flown, and when the missions folder changes.
+
+## Build 43
+- **Ramps follow the selected node:** in the airport panel each ramp / runway-end row has ✈ (start here: the mission's start position) and ➤ (use it for the node selected in the outline; its tooltip says what that does). 🎲 Random ramp picks a ramp and uses it at once the same way; its ▾ offers Start here / Copy position. A ramp clicked on the map: Start here / the same action / Copy position. One undo step each; the Inspector shows the new position.
+  - Start: lat, lon, heading, ICAO, name, on the ground.
+  - Leg: its target task parks there (30 m, on the ground), ICAO and name.
+  - Task: only its position moves (circle centre, polygon shifted, land / hover "at"); radius, heights and the rest stay.
+  - Marker / instance: "at" (an instance also takes the ramp's heading). Trigger: its area's centre.
+  - Nothing selected (or Mission info, Briefer, ...): a new leg whose target parks there; the new leg is selected.
+  - `ops::move_item_to_cai`, `ops::add_leg_at_cai`.
+- **D86 (build 43 fix1):** "Start here" (✈) next to the ramps, in the map's ramp menu and in Random ramp ▾ is shown only at the mission's start airport (the start's ICAO, or a start without ICAO within 3 km, `k_start_airport_radius_m`). At other airports the panel says: "Not the start airport: Set as start at the top makes it one." The ➤ button (the selected node) stays everywhere.
+
+## Build 44
+- **Active window frame:** the active Mission-X window gets a 3 px dark-orange frame (`ui_active_window_frame_cai`). Plugin: the window X-Plane has in front (`XPLMIsWindowInFront`), not in VR or popped out. Test app: the focused window. Several open windows no longer look alike.
+- **build 44 fix1:** `test_host.hpp` did not include `widgets.hpp` (the test app did not build).
+- **D87 (build 44 fix2):** map labels no longer cover each other: one list of label boxes per frame (`world_map_view_cai::claim_label_cai`), filled by importance: the selected ramp's mark, the mission's labels, airport ICAOs, ramp names. A label that would cover a placed one is skipped (the tooltip still names it).
+- **D88:** tooltips stay inside their window (moved left / up at the right / bottom edge). The Random ramp tooltip lost its hand-made line breaks; "Not the start airport" wraps.

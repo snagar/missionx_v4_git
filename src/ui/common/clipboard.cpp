@@ -24,6 +24,8 @@ namespace mx::ui
 
 namespace {
 
+bool g_use_backend = false;   // build 40: the test app uses GLFW's clipboard
+
 #if defined(__linux__)
 // The clipboard tool's command lines (empty when none): looked for once.
 struct tool_data
@@ -84,6 +86,8 @@ void set_text_cai(ImGuiContext*, const char* text)
 // True when this computer can copy.
 bool can_copy_cai()
 {
+    if (g_use_backend)
+        return true;
 #if defined(__linux__)
     return !linux_tools_cai().copy.empty();
 #else
@@ -100,6 +104,11 @@ std::string copy_needs_cai()
 // Copies `text`.
 bool copy_cai(const std::string& text)
 {
+    if (g_use_backend)
+    {
+        ImGui::SetClipboardText(text.c_str());
+        return true;
+    }
 #if defined(__linux__)
     const std::string& tool = linux_tools_cai().copy;
     if (tool.empty())
@@ -121,6 +130,11 @@ bool copy_cai(const std::string& text)
 // The clipboard's text.
 std::string paste_cai()
 {
+    if (g_use_backend)
+    {
+        const char* text = ImGui::GetClipboardText();
+        return text ? std::string(text) : std::string();
+    }
 #if defined(__linux__)
     const std::string& tool = linux_tools_cai().paste;
     if (tool.empty())
@@ -142,8 +156,15 @@ std::string paste_cai()
 }
 
 // Linux: the current context's clipboard hooks to the system clipboard.
+void use_backend_clipboard_cai(bool use)
+{
+    g_use_backend = use;
+}
+
 void install_clipboard_cai()
 {
+    if (g_use_backend)
+        return;
 #if defined(__linux__)
     if (!ImGui::GetCurrentContext() || !can_copy_cai())
         return;

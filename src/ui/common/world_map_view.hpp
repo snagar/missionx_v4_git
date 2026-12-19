@@ -38,7 +38,7 @@ namespace mx::ui
 {
 
 inline constexpr float k_map_min_ppd        = 1.0f;       // whole world in 360 px
-inline constexpr float k_map_max_ppd        = 40000.0f;   // about 3 m a pixel (airport diagrams later)
+inline constexpr float k_map_max_ppd        = 200000.0f;  // build 42: about 0.5 m a pixel (picking one gate among many)
 inline constexpr float k_map_default_ppd    = 2.5f;
 inline constexpr float k_map_level_50m_ppd  = 12.0f;
 inline constexpr float k_map_level_10m_ppd  = 150.0f;   // 1:10m only when the view is ~8 degrees wide: keeps under the point budget
@@ -114,6 +114,15 @@ public:
   // host stops following the plane. Zooming (wheel, buttons) keeps following.
   std::function<void()> on_user_moved;
 
+  // build 40: a short click on the map (no pan, no long press), with its position.
+  std::function<void(double lat, double lon)> on_click;
+
+  // build 44 fix2: one list of label boxes per frame, shared by every layer. claim_label_cai()
+  // is false (and claims nothing) when the box would cover a label already placed.
+  // Order of importance: the mission's labels (reserved first), then what the layers claim.
+  bool claim_label_cai(const ImVec4& box);
+  void force_label_cai(const ImVec4& box) { m_label_boxes.push_back(box); }   // always drawn (a selected mark)
+
   // build 38: layers the host draws between the land lines and the mission markers
   // (the airports). hovered = the mouse is over the map.
   std::function<void(ImDrawList* dl, bool hovered)> draw_layers;
@@ -167,7 +176,9 @@ private:
   std::optional<plane_marker>              m_plane;
   void                                     draw_plane_cai(ImDrawList* dl);
   void                                     long_press_cai(ImDrawList* dl, bool hovered, bool active);
+  std::vector<ImVec4>                      m_label_boxes;   // build 44 fix2
   bool                                     m_press_done{ false };   // this press already copied
+  double                                   m_press_at{ -100.0 };    // build 40: when the map was pressed
   double                                   m_copied_at{ -100.0 };   // ImGui time of the last copy
   bool                                     m_copy_failed{ false };
 };

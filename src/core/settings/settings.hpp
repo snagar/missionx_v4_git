@@ -123,6 +123,7 @@ struct settings_data
   bool                                   map_show_airports{ k_default_map_show_airports };             // world map: airports
   bool                                   map_show_strips{ k_default_map_show_strips };                 // world map: grass / dirt strips
   bool                                   map_show_heliports{ k_default_map_show_heliports };           // world map: heliports, sea bases
+  std::string                            forced_plane_type;   // build 42: "" = from the plane in X-Plane; else "props", "jets", ...
   bool                                   map_cues_designer{ k_default_map_cues_designer };   // 2D map cues while the Designer is active
   bool                                   map_cues_flight{ k_default_map_cues_flight };       // 2D map cues in a normal flight (Pro, opt-in)
   map_cue_show                           map_cue_designer{ k_default_map_cue_designer };    // what the Designer's map cues draw

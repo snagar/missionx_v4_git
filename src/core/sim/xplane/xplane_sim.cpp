@@ -14,6 +14,9 @@
 #include <XPLMGraphics.h>
 #include <XPLMPlanes.h>
 #include <XPLMScenery.h>
+#if defined(XPLM400)
+#include <XPLMWeather.h>
+#endif
 
 namespace mx::sim
 {
@@ -62,6 +65,11 @@ struct xplane_sim_cai::impl
   XPLMDataRef  roll{ nullptr };
   XPLMDataRef  g_normal{ nullptr };
   XPLMDataRef  sim_time{ nullptr };
+  XPLMDataRef  is_helicopter{ nullptr };   // build 42: plane type guess
+  XPLMDataRef  is_seaplane{ nullptr };
+  XPLMDataRef  is_airliner{ nullptr };
+  XPLMDataRef  engine_type{ nullptr };
+  XPLMDataRef  max_weight{ nullptr };
   XPLMProbeRef probe{ nullptr };
 };
 
@@ -80,6 +88,12 @@ xplane_sim_cai::xplane_sim_cai() : m_impl(std::make_unique<impl>())
   m_impl->roll         = XPLMFindDataRef("sim/flightmodel/position/phi");
   m_impl->g_normal     = XPLMFindDataRef("sim/flightmodel/forces/g_nrml");
   m_impl->sim_time     = XPLMFindDataRef("sim/time/total_running_time_sec");
+  // build 42: the plane type guess. The metadata datarefs are X-Plane 12 only (nullptr in 11).
+  m_impl->is_helicopter = XPLMFindDataRef("sim/aircraft2/metadata/is_helicopter");
+  m_impl->is_seaplane   = XPLMFindDataRef("sim/aircraft2/metadata/is_seaplane");
+  m_impl->is_airliner   = XPLMFindDataRef("sim/aircraft2/metadata/is_airliner");
+  m_impl->engine_type   = XPLMFindDataRef("sim/aircraft/prop/acf_en_type");   // int[8]
+  m_impl->max_weight    = XPLMFindDataRef("sim/aircraft/weight/acf_m_max");   // kg
   m_impl->probe        = XPLMCreateProbe(xplm_ProbeY);
 }
 
@@ -182,6 +196,54 @@ double xplane_sim_cai::wing_span_m_cai() const
   if (!m_ready)
     return 0.0;
   return get_float_cai(m_impl->wing_span);
+}
+
+// build 42: the plane type from its datarefs.
+//   helicopter (metadata) -> helos
+//   engine 4 / 5 (jet)     -> heavy_airliner above k_heavy_kg, airliner above k_airliner_kg or
+//                             metadata "airliner", else jets
+//   engine 2 / 8 (turbine) -> turboprops
+//   else (piston, electric)-> props, prop_floats for a seaplane
+std::string xplane_sim_cai::plane_type_guess_cai() const
+{
+  constexpr double k_heavy_kg    = 200000.0;
+  constexpr double k_airliner_kg = 50000.0;
+  if (!m_ready)
+    return {};
+  if (get_int_cai(m_impl->is_helicopter) != 0)
+    return "helos";
+  if (m_impl->engine_type == nullptr)
+    return {};
+  int engine = 0;
+  if (XPLMGetDatavi(m_impl->engine_type, &engine, 0, 1) != 1)
+    return {};
+  const double max_kg = get_float_cai(m_impl->max_weight);
+  if (engine == 4 || engine == 5)
+  {
+    if (max_kg > k_heavy_kg)
+      return "heavy_airliner";
+    if (max_kg > k_airliner_kg || get_int_cai(m_impl->is_airliner) != 0)
+      return "airliner";
+    return "jets";
+  }
+  if (engine == 2 || engine == 8)
+    return "turboprops";
+  return get_int_cai(m_impl->is_seaplane) != 0 ? "prop_floats" : "props";
+}
+
+std::string xplane_sim_cai::metar_cai(const std::string& icao) const
+{
+#if defined(XPLM400)
+  if (icao.empty())
+    return {};
+  XPLMFixedString150_t out{};
+  XPLMGetMETARForAirport(icao.c_str(), &out);
+  out.buffer[sizeof(out.buffer) - 1] = '\0';
+  return std::string(out.buffer);
+#else
+  (void)icao;
+  return {};
+#endif
 }
 
 // True when the path is a virtual path in X-Plane's library.

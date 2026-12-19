@@ -16,6 +16,7 @@
 #include <fmt/format.h>
 
 #include "core/log/log.hpp"
+#include "ui/common/colors.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
 
@@ -28,17 +29,18 @@ namespace
 constexpr double k_d2r = 3.14159265358979323846 / 180.0;
 
 // Map colours (a calm chart look; land is not filled in M1a-1).
-const ImU32 k_col_ocean     = IM_COL32(205, 222, 238, 255);
-const ImU32 k_col_coast     = IM_COL32(60, 85, 110, 255);
-const ImU32 k_col_border    = IM_COL32(150, 110, 150, 255);
-const ImU32 k_col_lake      = IM_COL32(80, 130, 175, 255);
-const ImU32 k_col_grid      = IM_COL32(170, 190, 210, 255);
-const ImU32 k_col_text      = IM_COL32(30, 40, 60, 255);
-const ImU32 k_col_text_bg   = IM_COL32(255, 255, 255, 190);
-const ImU32 k_col_plane     = IM_COL32(255, 90, 31, 255);    // build 37: bright orange-red, stands out on the blue map
-const ImU32 k_col_plane_edge = IM_COL32(40, 20, 10, 255);
-const ImU32 k_col_copied    = IM_COL32(255, 214, 0, 255);    // "Copied" (yellow)
-const ImU32 k_col_copied_bg = IM_COL32(30, 30, 30, 200);
+// build 41: named colors (ui/common/colors.hpp)
+const ImU32 k_col_ocean      = color::u32_cai(color::mx_map_ocean);
+const ImU32 k_col_coast      = color::u32_cai(color::mx_map_coast);
+const ImU32 k_col_border     = color::u32_cai(color::mx_map_border);
+const ImU32 k_col_lake       = color::u32_cai(color::mx_map_lake);
+const ImU32 k_col_grid       = color::u32_cai(color::mx_map_grid);
+const ImU32 k_col_text       = color::u32_cai(color::mx_map_text);
+const ImU32 k_col_text_bg    = color::u32_cai(color::white, 0.75f);
+const ImU32 k_col_plane      = color::u32_cai(color::mx_plane);        // build 37: bright orange-red, stands out on the blue map
+const ImU32 k_col_plane_edge = color::u32_cai(color::mx_plane_edge);
+const ImU32 k_col_copied     = color::u32_cai(color::mx_copied_yellow);   // "Copied"
+const ImU32 k_col_copied_bg  = color::u32_cai(color::mx_halo_dark, 0.78f);
 
 ImU32 layer_color_cai(mx::map::world_layer_kind kind)
 {
@@ -134,6 +136,15 @@ std::pair<double, double> world_map_view_cai::to_lat_lon_cai(ImVec2 p) const
   return { lat, wrap_lon_cai(lon) };
 }
 
+bool world_map_view_cai::claim_label_cai(const ImVec4& box)
+{
+  for (const auto& b : m_label_boxes)
+    if (box.x < b.z && b.x < box.z && box.y < b.w && b.y < box.w)
+      return false;
+  m_label_boxes.push_back(box);
+  return true;
+}
+
 world_map_view_cai::view_box world_map_view_cai::view_box_cai() const
 {
   view_box     b;
@@ -203,6 +214,12 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   const bool active  = ImGui::IsItemActive();
 
   ImGuiIO& io = ImGui::GetIO();
+  // build 40: a click = pressed and released without moving, shorter than a long press
+  if (ImGui::IsItemActivated())
+    m_press_at = ImGui::GetTime();
+  const bool clicked = ImGui::IsItemDeactivated() && hovered &&
+                       io.MouseDragMaxDistanceSqr[0] <= k_map_long_press_move_px * k_map_long_press_move_px &&
+                       ImGui::GetTime() - m_press_at < static_cast<double>(k_map_long_press_s) * 0.8;
   if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, k_map_long_press_move_px))
   {
     if (on_user_moved && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f))
@@ -234,12 +251,29 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
     const std::string msg = m_loader.busy_cai() ? std::string("Loading the world map...") : m_loader.error_cai();
     dl->AddText(ImVec2(m_origin.x + 12.0f, m_origin.y + 12.0f), k_col_text, msg.c_str());
   }
+  // build 44 fix2: the mission's labels are placed first; layers only add labels that fit
+  m_label_boxes.clear();
+  if (show_overlay && show_labels)
+    for (const auto& item : m_overlay)
+      if ((item.kind == map_overlay_kind::star_big || item.kind == map_overlay_kind::star_small) && !item.label.empty() && !item.points.empty())
+      {
+        const ImVec2 c  = to_screen_cai(item.points[0].first, item.points[0].second);
+        const float  r  = item.kind == map_overlay_kind::star_big ? 11.0f : 6.0f;
+        const ImVec2 at(c.x + r + 4.0f, c.y - ImGui::GetFontSize() * 0.5f);
+        const ImVec2 ts = ImGui::CalcTextSize(item.label.c_str());
+        m_label_boxes.emplace_back(at.x - 2.0f, at.y - 1.0f, at.x + ts.x + 2.0f, at.y + ts.y + 1.0f);
+      }
   if (draw_layers)
     draw_layers(dl, hovered);
   if (show_overlay)
     draw_overlay_cai(dl);
   draw_plane_cai(dl);
   long_press_cai(dl, hovered, active);
+  if (clicked && on_click)
+  {
+    const auto [lat, lon] = to_lat_lon_cai(io.MousePos);
+    on_click(lat, lon);
+  }
 
   // the position under the mouse
   if (m_mouse)
@@ -345,7 +379,7 @@ void world_map_view_cai::draw_overlay_cai(ImDrawList* dl)
       pts[i]          = ImVec2(c.x + std::cos(a) * rad, c.y + std::sin(a) * rad);
     }
     dl->AddConcavePolyFilled(pts, 10, col);
-    dl->AddPolyline(pts, 10, IM_COL32(40, 40, 40, 220), ImDrawFlags_Closed, 1.0f);
+    dl->AddPolyline(pts, 10, color::u32_cai(color::mx_halo_dark, 0.86f), ImDrawFlags_Closed, 1.0f);
   };
   std::vector<ImVec2> pts;
   for (const auto& item : m_overlay)
@@ -393,7 +427,7 @@ void world_map_view_cai::draw_overlay_cai(ImDrawList* dl)
         const ImVec2 tail(c.x - dir.x * 3.0f, c.y - dir.y * 3.0f);
         const ImVec2 poly[4] = { nose, l, tail, r };
         dl->AddConcavePolyFilled(poly, 4, item.color);
-        dl->AddPolyline(poly, 4, IM_COL32(40, 40, 40, 220), ImDrawFlags_Closed, 1.0f);
+        dl->AddPolyline(poly, 4, color::u32_cai(color::mx_halo_dark, 0.86f), ImDrawFlags_Closed, 1.0f);
         break;
       }
       case map_overlay_kind::dot:

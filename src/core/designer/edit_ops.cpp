@@ -298,6 +298,400 @@ bool place_task_marker_cai(mm::mission& m, const std::string& leg_id, const std:
   return true;
 }
 
+namespace
+{
+
+double target_meters_cai(double lat1, double lon1, double lat2, double lon2)
+{
+  constexpr double k_rad = 3.14159265358979323846 / 180.0;
+  const double     dlat  = (lat2 - lat1) * k_rad;
+  const double     dlon  = (lon2 - lon1) * k_rad;
+  const double     a     = std::sin(dlat / 2) * std::sin(dlat / 2) + std::cos(lat1 * k_rad) * std::cos(lat2 * k_rad) * std::sin(dlon / 2) * std::sin(dlon / 2);
+  return 2.0 * 6371000.0 * std::asin(std::min(1.0, std::sqrt(a)));
+}
+
+} // namespace
+
+std::string set_leg_target_area_cai(mm::mission& m, const std::string& leg_id, const target_area& area, const std::string& icao, const std::string& name)
+{
+  mm::leg* l = find_leg_cai(m, leg_id);
+  if (l == nullptr)
+    return "the leg was not found";
+  if (!l->target.has_task())
+    return "this leg has no target task";
+  mm::task* t = nullptr;
+  for (auto& x : l->tasks)
+    if (x.id == l->target.task)
+      t = &x;
+  if (t == nullptr)
+    return "the target task was not found";
+
+  const bool is_polygon = area.polygon.size() >= 3;
+  double     clat       = area.center_lat;
+  double     clon       = area.center_lon;
+  double     radius     = area.radius_m;
+  if (is_polygon)
+  {
+    clat = 0.0;
+    clon = 0.0;
+    for (const auto& [la, lo] : area.polygon)
+    {
+      clat += la;
+      clon += lo;
+    }
+    clat /= static_cast<double>(area.polygon.size());
+    clon /= static_cast<double>(area.polygon.size());
+    radius = 0.0;
+    for (const auto& [la, lo] : area.polygon)
+      radius = std::max(radius, target_meters_cai(clat, clon, la, lo));
+  }
+  auto lmbda_round = [](double v) { return std::round(v * 1e8) / 1e8; };
+  mm::center_ref center;
+  center.at = mm::point{ lmbda_round(clat), lmbda_round(clon), std::nullopt, {} };
+
+  if (auto* lh = std::get_if<mm::task_land_hover>(&t->kind))
+  {
+    lh->at = center;
+    if (!lh->land)
+      lh->land = mm::land_rule{};
+    lh->land->radius_m = std::ceil(radius);
+  }
+  else if (auto* loc = std::get_if<mm::task_location>(&t->kind))
+  {
+    if (is_polygon)
+    {
+      mm::area_polygon poly;
+      for (const auto& [la, lo] : area.polygon)
+        poly.points.push_back(mm::point{ lmbda_round(la), lmbda_round(lo), std::nullopt, {} });
+      loc->where.shape = std::move(poly);
+    }
+    else
+    {
+      mm::area_circle c;
+      c.center   = center;
+      c.radius_m = radius;
+      loc->where.shape = std::move(c);
+    }
+    loc->on_ground = true;
+  }
+  else
+    return "the target task has no position";
+
+  if (!icao.empty())
+    l->target.icao = icao;
+  if (!name.empty() && (!l->target.name || l->target.name->empty()))
+    l->target.name = name;
+  return {};
+}
+
+namespace
+{
+
+using pos = std::optional<std::pair<double, double>>;
+
+pos center_ref_pos_cai(const mm::mission& m, const std::string& leg_id, const mm::center_ref& c, int depth);
+
+const mm::leg* find_leg_const_cai(const mm::mission& m, const std::string& id)
+{
+  for (const auto& l : m.flight_plan.legs)
+    if (l.id == id)
+      return &l;
+  return nullptr;
+}
+
+pos area_pos_cai(const mm::mission& m, const std::string& leg_id, const mm::area& a, int depth)
+{
+  if (const auto* c = std::get_if<mm::area_circle>(&a.shape))
+    return c->center ? center_ref_pos_cai(m, leg_id, *c->center, depth + 1) : center_ref_pos_cai(m, leg_id, mm::center_ref{}, depth + 1);
+  if (const auto* poly = std::get_if<mm::area_polygon>(&a.shape); poly != nullptr && !poly->points.empty())
+  {
+    double la = 0.0;
+    double lo = 0.0;
+    for (const auto& p : poly->points)
+    {
+      la += p.lat;
+      lo += p.lon;
+    }
+    const double n = static_cast<double>(poly->points.size());
+    return std::make_pair(la / n, lo / n);
+  }
+  return std::nullopt;
+}
+
+pos task_pos_cai(const mm::mission& m, const std::string& leg_id, const std::string& task_id, int depth)
+{
+  const mm::leg* l = find_leg_const_cai(m, leg_id);
+  if (l == nullptr || depth > 8)
+    return std::nullopt;
+  for (const auto& t : l->tasks)
+    if (t.id == task_id)
+    {
+      if (const auto* lh = std::get_if<mm::task_land_hover>(&t.kind))
+        return center_ref_pos_cai(m, leg_id, lh->at, depth + 1);
+      if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
+        return area_pos_cai(m, leg_id, loc->where, depth + 1);
+    }
+  return std::nullopt;
+}
+
+pos leg_target_pos_cai(const mm::mission& m, const std::string& leg_id, int depth)
+{
+  const mm::leg* l = find_leg_const_cai(m, leg_id);
+  if (l == nullptr || !l->target.has_task())
+    return std::nullopt;
+  return task_pos_cai(m, leg_id, l->target.task, depth + 1);
+}
+
+pos center_ref_pos_cai(const mm::mission& m, const std::string& leg_id, const mm::center_ref& c, int depth)
+{
+  if (depth > 8)
+    return std::nullopt;   // a loop of references
+  if (c.at)
+    return std::make_pair(c.at->lat, c.at->lon);
+  if (c.leg_target)
+    return leg_target_pos_cai(m, *c.leg_target, depth + 1);
+  if (c.task)
+    return task_pos_cai(m, c.task->leg, c.task->task, depth + 1);
+  if (c.trigger)
+  {
+    for (const auto& t : m.triggers)
+      if (t.id == *c.trigger)
+        return area_pos_cai(m, leg_id, t.when.where, depth + 1);
+    return std::nullopt;
+  }
+  if (c.plane)
+    return std::nullopt;
+  return leg_target_pos_cai(m, leg_id, depth + 1);   // nothing set: the owning leg's target
+}
+
+} // namespace
+
+std::optional<std::pair<double, double>> item_position_cai(const mm::mission& m, const item_ref& item)
+{
+  switch (item.kind)
+  {
+    case item_kind::start: return std::make_pair(m.start.lat, m.start.lon);
+    case item_kind::leg: return leg_target_pos_cai(m, item.leg, 0);
+    case item_kind::task: return task_pos_cai(m, item.leg, item.id, 0);
+    case item_kind::marker:
+    {
+      const mm::leg* l = find_leg_const_cai(m, item.leg);
+      if (l == nullptr || item.index >= l->markers.size())
+        return std::nullopt;
+      const auto& mk = l->markers[item.index];
+      if (const auto* s = std::get_if<mm::marker_single>(&mk.kind))
+        return center_ref_pos_cai(m, item.leg, s->at, 0);
+      if (const auto* r = std::get_if<mm::marker_ring>(&mk.kind))
+        return r->center ? center_ref_pos_cai(m, item.leg, *r->center, 0) : leg_target_pos_cai(m, item.leg, 0);
+      return std::nullopt;
+    }
+    case item_kind::instance:
+    {
+      const mm::leg* l = find_leg_const_cai(m, item.leg);
+      if (l == nullptr)
+        return std::nullopt;
+      for (const auto& in : l->instances)
+        if (in.id == item.id)
+          return center_ref_pos_cai(m, item.leg, in.at, 0);
+      return std::nullopt;
+    }
+    case item_kind::trigger:
+      for (const auto& t : m.triggers)
+        if (t.id == item.id)
+          return area_pos_cai(m, item.leg, t.when.where, 0);
+      return std::nullopt;
+    default: return std::nullopt;
+  }
+}
+
+namespace
+{
+
+mm::center_ref fixed_point_cai(double lat, double lon)
+{
+  mm::center_ref c;
+  c.at = mm::point{ std::round(lat * 1e8) / 1e8, std::round(lon * 1e8) / 1e8, std::nullopt, {} };
+  return c;
+}
+
+// a circle gets a fixed centre; a polygon is shifted so its centre lands on lat / lon
+bool move_area_cai(mm::area& a, double lat, double lon)
+{
+  if (auto* c = std::get_if<mm::area_circle>(&a.shape))
+  {
+    c->center = fixed_point_cai(lat, lon);
+    return true;
+  }
+  if (auto* poly = std::get_if<mm::area_polygon>(&a.shape); poly != nullptr && !poly->points.empty())
+  {
+    double clat = 0.0;
+    double clon = 0.0;
+    for (const auto& p : poly->points)
+    {
+      clat += p.lat;
+      clon += p.lon;
+    }
+    clat /= static_cast<double>(poly->points.size());
+    clon /= static_cast<double>(poly->points.size());
+    for (auto& p : poly->points)
+    {
+      p.lat += lat - clat;
+      p.lon += lon - clon;
+    }
+    return true;
+  }
+  return false;
+}
+
+} // namespace
+
+std::string move_item_to_cai(mm::mission& m, const item_ref& item, double lat, double lon, std::optional<double> heading_deg, const std::string& icao,
+                             const std::string& name)
+{
+  switch (item.kind)
+  {
+    case item_kind::start:
+      m.start.lat = std::round(lat * 1e8) / 1e8;
+      m.start.lon = std::round(lon * 1e8) / 1e8;
+      if (heading_deg)
+        m.start.heading_deg = std::round(*heading_deg * 10.0) / 10.0;
+      m.start.elev_ft.reset();   // on the ground
+      if (!icao.empty())
+        m.start.icao = icao;
+      if (!name.empty())
+        m.start.name = name;
+      return {};
+    case item_kind::leg:
+    {
+      target_area park;
+      park.center_lat = lat;
+      park.center_lon = lon;
+      return set_leg_target_area_cai(m, item.leg, park, icao, name);
+    }
+    case item_kind::task:
+    {
+      mm::leg* l = find_leg_cai(m, item.leg);
+      if (l == nullptr)
+        return "the leg was not found";
+      for (auto& t : l->tasks)
+        if (t.id == item.id)
+        {
+          if (auto* lh = std::get_if<mm::task_land_hover>(&t.kind))
+          {
+            lh->at = fixed_point_cai(lat, lon);
+            return {};
+          }
+          if (auto* loc = std::get_if<mm::task_location>(&t.kind))
+            return move_area_cai(loc->where, lat, lon) ? std::string{} : std::string("the task has no area to move");
+          return "the task has no position";
+        }
+      return "the task was not found";
+    }
+    case item_kind::marker:
+    {
+      mm::leg* l = find_leg_cai(m, item.leg);
+      if (l == nullptr || item.index >= l->markers.size())
+        return "the marker was not found";
+      auto& mk = l->markers[item.index];
+      if (auto* s = std::get_if<mm::marker_single>(&mk.kind))
+        s->at = fixed_point_cai(lat, lon);
+      else if (auto* r = std::get_if<mm::marker_ring>(&mk.kind))
+        r->center = fixed_point_cai(lat, lon);
+      return {};
+    }
+    case item_kind::instance:
+    {
+      mm::leg* l = find_leg_cai(m, item.leg);
+      if (l == nullptr)
+        return "the leg was not found";
+      for (auto& in : l->instances)
+        if (in.id == item.id)
+        {
+          in.at = fixed_point_cai(lat, lon);
+          if (heading_deg)
+            in.heading_deg = std::round(*heading_deg * 10.0) / 10.0;
+          return {};
+        }
+      return "the instance was not found";
+    }
+    case item_kind::trigger:
+      for (auto& t : m.triggers)
+        if (t.id == item.id)
+          return move_area_cai(t.when.where, lat, lon) ? std::string{} : std::string("the trigger has no area to move");
+      return "the trigger was not found";
+    default: return "select the start, a leg, a task, a marker, an instance or a trigger first";
+  }
+}
+
+std::string add_leg_at_cai(mm::mission& m, double lat, double lon, const std::string& icao, const std::string& name, double park_radius_m)
+{
+  mx::sim::plane_state p;
+  p.lat               = lat;
+  p.lon               = lon;
+  p.on_ground         = true;
+  const std::string id = add_leg_cai(m, p);
+  target_area       park;
+  park.center_lat = lat;
+  park.center_lon = lon;
+  park.radius_m   = park_radius_m;
+  set_leg_target_area_cai(m, id, park, icao, name);
+  return id;
+}
+
+std::string set_leg_target_position_cai(mm::mission& m, const std::string& leg_id, double lat, double lon, const std::string& icao,
+                                        const std::string& name)
+{
+  mm::leg* l = find_leg_cai(m, leg_id);
+  if (l == nullptr)
+    return "the leg was not found";
+  if (!l->target.has_task())
+    return "this leg has no target task";
+  mm::task* t = nullptr;
+  for (auto& x : l->tasks)
+    if (x.id == l->target.task)
+      t = &x;
+  if (t == nullptr)
+    return "the target task was not found";
+
+  mm::center_ref fixed;
+  fixed.at = mm::point{ lat, lon, std::nullopt, {} };
+  if (auto* lh = std::get_if<mm::task_land_hover>(&t->kind))
+    lh->at = fixed;
+  else if (auto* loc = std::get_if<mm::task_location>(&t->kind))
+  {
+    if (auto* c = std::get_if<mm::area_circle>(&loc->where.shape))
+      c->center = fixed;
+    else if (auto* poly = std::get_if<mm::area_polygon>(&loc->where.shape); poly != nullptr && !poly->points.empty())
+    {
+      // shift every point so the centre lands on lat / lon
+      double clat = 0.0;
+      double clon = 0.0;
+      for (const auto& p : poly->points)
+      {
+        clat += p.lat;
+        clon += p.lon;
+      }
+      clat /= static_cast<double>(poly->points.size());
+      clon /= static_cast<double>(poly->points.size());
+      for (auto& p : poly->points)
+      {
+        p.lat += lat - clat;
+        p.lon += lon - clon;
+      }
+    }
+    else
+      return "the target task has no area to move";
+  }
+  else
+    return "the target task has no position";
+
+  if (!icao.empty())
+    l->target.icao = icao;
+  if (!name.empty() && (!l->target.name || l->target.name->empty()))
+    l->target.name = name;
+  return {};
+}
+
 // The "marker" object: added (v3's land_hover01.obj from the random pack) when missing.
 std::string ensure_marker_object_cai(mm::mission& m)
 {

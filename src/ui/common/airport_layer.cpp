@@ -11,6 +11,8 @@
 #include <IconsFontAwesome5.h>
 #include <fmt/format.h>
 
+#include "core/map/airport_start.hpp"
+#include "ui/common/colors.hpp"
 #include "ui/common/widgets.hpp"
 
 namespace mx::ui
@@ -18,13 +20,28 @@ namespace mx::ui
 namespace
 {
 
-const ImU32 k_col_ils        = IM_COL32(20, 60, 160, 255);    // chart blue: the airport has an ILS / LOC
-const ImU32 k_col_no_ils     = IM_COL32(170, 30, 140, 255);   // chart magenta
-const ImU32 k_col_strip      = IM_COL32(170, 30, 140, 170);   // grass / dirt strips: lighter
-const ImU32 k_col_halo       = IM_COL32(255, 255, 255, 200);  // under the symbols and labels
-const ImU32 k_col_label      = IM_COL32(20, 20, 40, 255);
-const ImU32 k_col_hover      = IM_COL32(255, 140, 0, 255);
-const ImU32 k_col_mark       = IM_COL32(255, 214, 0, 255);
+// build 41: named colors (ui/common/colors.hpp)
+const ImU32 k_col_ils        = color::u32_cai(color::mx_chart_blue);         // the airport has an ILS / LOC
+const ImU32 k_col_no_ils     = color::u32_cai(color::mx_chart_magenta);
+const ImU32 k_col_strip      = color::u32_cai(color::mx_chart_magenta, 0.67f);  // grass / dirt strips: lighter
+const ImU32 k_col_halo       = color::u32_cai(color::white, 0.78f);           // under the symbols and labels
+const ImU32 k_col_label      = color::u32_cai(color::mx_label_ink);
+const ImU32 k_col_hover      = color::u32_cai(color::darkorange);
+const ImU32 k_col_mark       = color::u32_cai(color::mx_copied_yellow);
+const ImU32 k_col_rw_hard    = color::u32_cai(color::mx_runway_hard);
+const ImU32 k_col_rw_soft    = color::u32_cai(color::mx_runway_soft);
+const ImU32 k_col_rw_water   = color::u32_cai(color::mx_runway_water, 0.8f);
+const ImU32 k_col_rw_line    = color::u32_cai(color::white, 0.86f);
+const ImU32 k_col_selected   = color::u32_cai(color::mx_plane);
+const ImU32 k_col_ramp_fits  = color::u32_cai(color::mx_ramp_fits);           // build 41: ramps on the map
+const ImU32 k_col_ramp_other = color::u32_cai(color::mx_ramp_other, 0.55f);   // build 42: lighter, the suitable ones stand out
+const ImU32 k_col_boundary   = color::u32_cai(color::mx_boundary, 0.8f);
+
+// apt.dat surface codes: 1 asphalt, 2 concrete, 3 turf, 4 dirt, 5 gravel, 12 dry lakebed, 13 water, 14 snow
+bool is_soft_surface_cai(int surface)
+{
+  return surface == 3 || surface == 4 || surface == 5 || surface == 12 || surface == 14;
+}
 
 std::string thousands_cai(int value)
 {
@@ -96,7 +113,15 @@ void airport_layer_cai::set_source_cai(const std::filesystem::path& db_file, boo
     m_open        = false;
     m_open_failed = false;
     m_rows.clear();
-    m_fetched_rank = -1;
+    m_runways.clear();
+    m_ramps.clear();
+    m_boundaries.clear();
+    m_fetched_ramps      = false;
+    m_fetched_boundaries = false;
+    m_hovered_ramp.reset();
+    m_runway_airports.clear();
+    m_fetched_rank    = -1;
+    m_fetched_runways = false;
     m_hovered.reset();
   }
   m_db_file = db_file;
@@ -114,7 +139,7 @@ bool airport_layer_cai::ready_cai()
   return m_open;
 }
 
-void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int min_rank)
+void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int min_rank, bool with_runways)
 {
   // the box read: 50% larger on each side, so a small pan does not read again
   const double w = box.max_lon - box.min_lon;
@@ -135,12 +160,246 @@ void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int m
   m_rows         = m_q.airports_in_box_cai(f.min_lat, f.max_lat, min_lon, max_lon, min_rank);
   m_fetched      = f;
   m_fetched_rank = min_rank;
+  m_runways.clear();
+  m_runway_airports.clear();
+  if (with_runways)
+  {
+    m_runways = m_q.runways_in_box_cai(f.min_lat, f.max_lat, min_lon, max_lon);
+    for (const auto& rw : m_runways)
+      m_runway_airports.insert(rw.airport_id);
+  }
+  m_fetched_runways = with_runways;
+
+  // build 41: boundaries and ramps, only when that close
+  const float ppd = m_last_ppd;
+  m_boundaries.clear();
+  m_ramps.clear();
+  m_fetched_boundaries = ppd >= k_boundary_ppd;
+  m_fetched_ramps      = ppd >= k_ramp_ppd;
+  if (m_fetched_boundaries)
+    for (auto& [id, text] : m_q.boundaries_in_box_cai(f.min_lat, f.max_lat, min_lon, max_lon))
+      if (auto pts = mx::map::parse_boundary_cai(text); !pts.empty())
+        m_boundaries.emplace_back(id, std::move(pts));
+  if (m_fetched_ramps)
+    m_ramps = m_q.ramps_in_box_cai(f.min_lat, f.max_lat, min_lon, max_lon);
 }
 
 void airport_layer_cai::mark_cai(const mx::db::airport_row& row)
 {
   m_marked    = row;
   m_marked_at = ImGui::GetTime();
+}
+
+std::optional<airport_details> airport_layer_cai::details_cai(const mx::db::airport_row& row)
+{
+  if (!ready_cai())
+    return std::nullopt;
+  airport_details d;
+  d.row     = row;
+  d.runways = m_q.runways_cai(row.id);
+  d.ramps   = m_q.ramps_cai(row.id);
+  d.ils     = m_q.ils_cai(row.icao);
+  d.freqs   = m_q.freqs_cai(row.id);
+  return d;
+}
+
+void airport_layer_cai::draw_runways_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from)
+{
+  const float ppd = view.state_cai().ppd;
+  const ImVec2 o  = view.origin_cai();
+  const ImVec2 sz = view.size_cai();
+  struct number_at
+  {
+    ImVec2      at;
+    std::string text;
+  };
+  std::vector<number_at> numbers;
+  for (const auto& w : m_runways)
+  {
+    if (dl->VtxBuffer.Size - vtx_from > k_airport_vertex_budget)
+    {
+      m_limited = true;
+      return;
+    }
+    const ImVec2 a = view.to_screen_cai(w.lat1, w.lon1);
+    const ImVec2 b = view.to_screen_cai(w.lat2, w.lon2);
+    if (std::max(a.x, b.x) < o.x || std::min(a.x, b.x) > o.x + sz.x || std::max(a.y, b.y) < o.y || std::min(a.y, b.y) > o.y + sz.y)
+      continue;
+    const float dx  = b.x - a.x;
+    const float dy  = b.y - a.y;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (len < 1.0f)
+      continue;
+    const float  ux = dx / len;
+    const float  uy = dy / len;
+    // the width on screen: meters to degrees of latitude, then pixels (at least 2 px)
+    const float  half = std::max(k_runway_min_width_px, static_cast<float>(w.width_m / 111320.0) * ppd) * 0.5f;
+    const ImVec2 n(-uy * half, ux * half);
+    const ImU32  col = w.code == 101 || w.surface == 13 ? k_col_rw_water : (is_soft_surface_cai(w.surface) ? k_col_rw_soft : k_col_rw_hard);
+    dl->AddQuadFilled(ImVec2(a.x + n.x, a.y + n.y), ImVec2(b.x + n.x, b.y + n.y), ImVec2(b.x - n.x, b.y - n.y), ImVec2(a.x - n.x, a.y - n.y), col);
+    if (half >= 3.0f)
+      dl->AddLine(ImVec2(a.x + ux * half, a.y + uy * half), ImVec2(b.x - ux * half, b.y - uy * half), k_col_rw_line, 1.0f);
+    if (len >= k_runway_numbers_px)
+    {
+      // the number just outside each end, on the runway's line
+      const float gap = 4.0f;
+      numbers.push_back({ ImVec2(a.x - ux * gap, a.y - uy * gap), w.end1 });
+      numbers.push_back({ ImVec2(b.x + ux * gap, b.y + uy * gap), w.end2 });
+    }
+  }
+  // the numbers on top of every runway
+  for (const auto& nb : numbers)
+  {
+    if (nb.text.empty())
+      continue;
+    const ImVec2 ts = ImGui::CalcTextSize(nb.text.c_str());
+    // centred on the point, then pushed out by half the text so it does not cover the runway
+    const ImVec2 at(nb.at.x - ts.x * 0.5f, nb.at.y - ts.y * 0.5f);
+    dl->AddRectFilled(ImVec2(at.x - 2.0f, at.y), ImVec2(at.x + ts.x + 2.0f, at.y + ts.y), k_col_halo, 2.0f);
+    dl->AddText(at, k_col_label, nb.text.c_str());
+  }
+}
+
+std::optional<mx::db::airport_row> airport_layer_cai::airport_by_id_cai(std::int64_t id) const
+{
+  for (const auto& a : m_rows)
+    if (a.id == id)
+      return a;
+  return std::nullopt;
+}
+
+std::string airport_layer_cai::boundary_cai(std::int64_t airport_id)
+{
+  return ready_cai() ? m_q.boundary_cai(airport_id) : std::string{};
+}
+
+void airport_layer_cai::draw_marks_cai(world_map_view_cai& view, ImDrawList* dl)
+{
+  if (m_mark_target)
+  {
+    // the selected leg's target: a flag above the point
+    const ImVec2 p  = view.to_screen_cai(m_mark_target->lat, m_mark_target->lon);
+    const ImVec2 ts = ImGui::CalcTextSize(ICON_FA_FLAG_CHECKERED);
+    dl->AddCircleFilled(p, 3.0f, k_col_selected, 8);
+    dl->AddRectFilled(ImVec2(p.x - ts.x * 0.5f - 3.0f, p.y - ts.y - 10.0f), ImVec2(p.x + ts.x * 0.5f + 3.0f, p.y - 4.0f), k_col_halo, 3.0f);
+    dl->AddText(ImVec2(p.x - ts.x * 0.5f, p.y - ts.y - 8.0f), k_col_label, ICON_FA_FLAG_CHECKERED);
+  }
+  if (m_mark_selected)
+  {
+    // the ramp picked in the panel or on the map: a thick ring and its name
+    const ImVec2 p = view.to_screen_cai(m_mark_selected->lat, m_mark_selected->lon);
+    dl->AddCircle(p, 16.0f, k_col_halo, 24, 5.0f);
+    dl->AddCircle(p, 16.0f, k_col_selected, 24, 3.0f);
+    if (!m_mark_selected->name.empty())
+    {
+      const ImVec2 ts = ImGui::CalcTextSize(m_mark_selected->name.c_str());
+      const ImVec2 at(p.x - ts.x * 0.5f, p.y + 19.0f);
+      dl->AddRectFilled(ImVec2(at.x - 4.0f, at.y - 1.0f), ImVec2(at.x + ts.x + 4.0f, at.y + ts.y + 1.0f), k_col_selected, 3.0f);
+      dl->AddText(at, color::u32_cai(color::white), m_mark_selected->name.c_str());
+    }
+  }
+}
+
+void airport_layer_cai::draw_boundaries_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from)
+{
+  std::vector<ImVec2> pts;
+  for (const auto& [id, poly] : m_boundaries)
+  {
+    if (dl->VtxBuffer.Size - vtx_from > k_airport_vertex_budget)
+    {
+      m_limited = true;
+      return;
+    }
+    pts.clear();
+    for (const auto& [la, lo] : poly)
+      pts.push_back(view.to_screen_cai(la, lo));
+    dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), k_col_boundary, ImDrawFlags_Closed, id == m_selected_id ? 2.0f : 1.0f);
+  }
+}
+
+void airport_layer_cai::draw_ramps_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from, bool hovered, const airport_layer_options& opt)
+{
+  constexpr float k_rad   = 3.14159265f / 180.0f;
+  const ImVec2    o       = view.origin_cai();
+  const ImVec2    sz      = view.size_cai();
+  const ImVec2    mouse   = ImGui::GetIO().MousePos;
+  float           best_d2 = k_ramp_hover_px * k_ramp_hover_px;
+  const mx::db::ramp_row* best = nullptr;
+  ImVec2                  best_at{ 0, 0 };
+  // build 42: the symbol grows with the zoom; names once there is room
+  const float  ppd   = view.state_cai().ppd;
+  const float  sz_px = std::clamp(k_ramp_min_px * ppd / k_ramp_ppd, k_ramp_min_px, k_ramp_max_px);
+  const bool   names = ppd >= k_ramp_names_ppd && opt.show_labels;
+  for (const auto& r : m_ramps)
+  {
+    const ImVec2 p = view.to_screen_cai(r.lat, r.lon);
+    if (p.x < o.x - 8.0f || p.y < o.y - 8.0f || p.x > o.x + sz.x + 8.0f || p.y > o.y + sz.y + 8.0f)
+      continue;
+    if (dl->VtxBuffer.Size - vtx_from > k_airport_vertex_budget)
+    {
+      m_limited = true;
+      break;
+    }
+    const bool  fits = mx::map::ramp_fits_cai(r, opt.category);
+    const ImU32 col  = fits ? k_col_ramp_fits : k_col_ramp_other;
+    if (r.is_helipad)
+    {
+      const float rad = sz_px * 0.75f;
+      dl->AddCircleFilled(p, rad, k_col_halo, 12);
+      dl->AddCircle(p, rad, col, 12, 1.2f);
+      const float  fs = std::max(ImGui::GetFontSize() * 0.7f, rad * 1.2f);
+      const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.0f, "H");
+      dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x - ts.x * 0.5f, p.y - ts.y * 0.5f), col, "H");
+    }
+    else
+    {
+      // a wedge pointing along the ramp's heading (screen y grows downwards)
+      const float  h = static_cast<float>(r.heading_deg) * k_rad;
+      const ImVec2 f(std::sin(h), -std::cos(h));
+      const ImVec2 s(-f.y, f.x);
+      const float  a = sz_px;          // tip
+      const float  b = sz_px * 0.62f;  // back and half width
+      const ImVec2 tip(p.x + f.x * a, p.y + f.y * a);
+      const ImVec2 l(p.x - f.x * b + s.x * b, p.y - f.y * b + s.y * b);
+      const ImVec2 rr(p.x - f.x * b - s.x * b, p.y - f.y * b - s.y * b);
+      dl->AddTriangleFilled(tip, l, rr, col);
+      dl->AddTriangle(tip, l, rr, k_col_halo, 1.0f);
+    }
+    if (names && !r.name.empty())
+    {
+      const ImVec2 ts = ImGui::CalcTextSize(r.name.c_str());
+      const ImVec2 at(p.x + sz_px + 2.0f, p.y - ts.y * 0.5f);
+      // fix2: placed after the airport labels (they come first), through the map's shared list
+      m_pending_names.push_back({ at, r.name, fits });
+    }
+    if (hovered)
+    {
+      const float dx = p.x - mouse.x;
+      const float dy = p.y - mouse.y;
+      const float d2 = dx * dx + dy * dy;
+      if (d2 <= std::max(best_d2, sz_px * sz_px))
+      {
+        best_d2 = d2;
+        best    = &r;
+        best_at = p;
+      }
+    }
+  }
+  if (best != nullptr)
+  {
+    m_hovered_ramp = *best;
+    dl->AddCircle(best_at, 10.0f, k_col_hover, 16, 2.0f);
+    std::string tip = best->name.empty() ? std::string(best->is_helipad ? "Helipad" : "Ramp") : best->name;
+    if (const auto ap = airport_by_id_cai(best->airport_id))
+      tip = ap->icao + ": " + tip;
+    if (!best->for_planes.empty())
+      tip += "  (" + best->for_planes + ")";
+    if (!best->width_code.empty())
+      tip += "  size " + best->width_code;
+    tip += mx::map::ramp_fits_cai(*best, opt.category) ? "" : "\nMay not suit the mission's plane type";
+    tip += "\nClick: start here, park here, copy";
+    ui_tooltip_cai(tip.c_str());
+  }
 }
 
 std::vector<mx::db::airport_row> airport_layer_cai::search_cai(const std::string& text)
@@ -158,14 +417,27 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
   if (!ready_cai())
     return;
 
+  // fix2: the selected mark's name is placed before every other label
+  m_pending_names.clear();
+  if (m_mark_selected && !m_mark_selected->name.empty())
+  {
+    const ImVec2 p  = view.to_screen_cai(m_mark_selected->lat, m_mark_selected->lon);
+    const ImVec2 ts = ImGui::CalcTextSize(m_mark_selected->name.c_str());
+    view.force_label_cai(ImVec4(p.x - ts.x * 0.5f - 4.0f, p.y + 18.0f, p.x + ts.x * 0.5f + 4.0f, p.y + 20.0f + ts.y));
+  }
+
   // step 1: read the box when the view left the last one, or other ranks are needed
   const float ppd      = view.state_cai().ppd;
   const int   min_rank = min_rank_for_ppd_cai(ppd);
   const auto  box      = view.view_box_cai();
   const bool  inside   = (m_fetched.max_lon - m_fetched.min_lon >= 360.0 || (box.min_lon >= m_fetched.min_lon && box.max_lon <= m_fetched.max_lon)) &&
                       box.min_lat >= m_fetched.min_lat && box.max_lat <= m_fetched.max_lat;
-  if (min_rank != m_fetched_rank || !inside)
-    fetch_cai(box, min_rank);
+  const bool  with_runways = ppd >= k_runway_ppd;
+  m_last_ppd               = ppd;
+  if (min_rank != m_fetched_rank || !inside || with_runways != m_fetched_runways || (ppd >= k_boundary_ppd) != m_fetched_boundaries ||
+      (ppd >= k_ramp_ppd) != m_fetched_ramps)
+    fetch_cai(box, min_rank, with_runways);
+  m_hovered_ramp.reset();
 
   // step 2: the symbols, small ranks first so the big ones are on top
   const ImVec2 o        = view.origin_cai();
@@ -183,6 +455,12 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
   };
   std::vector<placed> shown;
   shown.reserve(m_rows.size());
+  if (m_fetched_boundaries)
+    draw_boundaries_cai(view, dl, vtx_from);
+  if (with_runways)
+    draw_runways_cai(view, dl, vtx_from);
+  if (m_fetched_ramps)
+    draw_ramps_cai(view, dl, vtx_from, hovered, opt);
   ImFont*     font      = ImGui::GetFont();
   const float icon_size = ImGui::GetFontSize() * 0.8f;
 
@@ -203,6 +481,27 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
     }
     const ImU32 col    = a.rank == 1 ? k_col_strip : (a.has_ils ? k_col_ils : k_col_no_ils);
     float       radius = 3.0f;
+    if (with_runways && m_runway_airports.count(a.id) > 0)
+    {
+      // build 40: drawn by its runways; a small dot keeps a place to point at and click
+      dl->AddCircleFilled(p, 3.0f, col, 8);
+      radius = 12.0f;
+      ++m_drawn;
+      shown.push_back({ &a, p, radius });
+      if (hovered)
+      {
+        const float dx = p.x - mouse.x;
+        const float dy = p.y - mouse.y;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 <= std::max(best_d2, radius * radius))
+        {
+          best_d2 = d2;
+          best    = &a;
+          best_at = p;
+        }
+      }
+      continue;
+    }
     switch (a.rank)
     {
       case 5:
@@ -273,9 +572,8 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
   // step 3: the labels, big airports first; one that would overlap a placed label is skipped
   if (opt.show_labels)
   {
-    std::vector<ImVec4> taken;
-    taken.reserve(k_airport_max_labels);
-    for (auto it = shown.rbegin(); it != shown.rend() && static_cast<int>(taken.size()) < k_airport_max_labels; ++it)
+    int placed = 0;
+    for (auto it = shown.rbegin(); it != shown.rend() && placed < k_airport_max_labels; ++it)
     {
       const auto& a = *it->row;
       if (a.icao.empty() || ppd < k_airport_label_ppd[static_cast<std::size_t>(std::clamp(a.rank, 0, 5))])
@@ -283,18 +581,30 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
       const ImVec2 ts = ImGui::CalcTextSize(a.icao.c_str());
       const ImVec2 at(it->at.x + it->radius + 3.0f, it->at.y - ts.y * 0.5f);
       const ImVec4 r(at.x - 1.0f, at.y, at.x + ts.x + 1.0f, at.y + ts.y);
-      if (std::any_of(taken.begin(), taken.end(), [&](const ImVec4& t) { return rect_overlap_cai(t, r); }))
-        continue;
       if (dl->VtxBuffer.Size - vtx_from > k_airport_vertex_budget)
       {
         m_limited = true;
         break;
       }
-      taken.push_back(r);
+      if (!view.claim_label_cai(r))   // fix2: the map's shared list (mission labels first)
+        continue;
+      ++placed;
       dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.z, r.w), k_col_halo, 2.0f);
       dl->AddText(at, k_col_label, a.icao.c_str());
     }
   }
+
+  // fix2: the ramp names, where they still fit
+  for (const auto& nm : m_pending_names)
+  {
+    const ImVec2 ts = ImGui::CalcTextSize(nm.text.c_str());
+    const ImVec4 lbl(nm.at.x - 1.0f, nm.at.y, nm.at.x + ts.x + 1.0f, nm.at.y + ts.y);
+    if (!view.claim_label_cai(lbl))
+      continue;
+    dl->AddRectFilled(ImVec2(lbl.x, lbl.y), ImVec2(lbl.z, lbl.w), k_col_halo, 2.0f);
+    dl->AddText(nm.at, nm.fits ? k_col_label : k_col_ramp_other, nm.text.c_str());
+  }
+  m_pending_names.clear();
 
   // step 4: the found airport pulses for a few seconds
   const double since = ImGui::GetTime() - m_marked_at;
@@ -305,8 +615,19 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
     dl->AddCircle(p, 8.0f + t * 18.0f, k_col_mark, 24, 3.0f * (1.0f - t) + 1.0f);
   }
 
-  // step 5: the airport under the mouse
-  if (best != nullptr)
+  draw_marks_cai(view, dl);
+
+  // build 40: the airport the panel shows
+  if (m_selected_id != 0)
+    for (const auto& a : m_rows)
+      if (a.id == m_selected_id)
+      {
+        dl->AddCircle(view.to_screen_cai(a.lat, a.lon), 14.0f, k_col_selected, 20, 2.5f);
+        break;
+      }
+
+  // step 5: the airport under the mouse (a ramp under it wins)
+  if (best != nullptr && !m_hovered_ramp)
   {
     m_hovered = *best;
     dl->AddCircle(best_at, 11.0f, k_col_hover, 16, 2.0f);

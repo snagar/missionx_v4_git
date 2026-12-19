@@ -252,6 +252,11 @@ public:
       m_map_window->show_cai();
       m_map_panel->show_leg_cai(leg_id);
     };
+    m_designer->open_map = [this] { m_map_window->show_cai(); };   // build 40: "Pick on map"
+    m_designer->show_point_on_map = [this](double lat, double lon, const std::string& label) {   // build 42
+      m_map_window->show_cai();
+      m_map_panel->show_point_cai(lat, lon, label);
+    };
 
     // the windows the Designer's "Windows" button opens and closes
     auto lmbda_add = [this](const char* id, const char* label, mx::ui::xp_window_cai* w) {
@@ -346,6 +351,8 @@ public:
     if (m_designer)
     {
       m_designer->show_leg_on_map    = nullptr;
+      m_designer->open_map           = nullptr;
+      m_designer->show_point_on_map  = nullptr;
       m_designer->before_mission_use = nullptr;
     }
     if (m_user_panel)

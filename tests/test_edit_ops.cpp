@@ -334,3 +334,131 @@ TEST_CASE("mission list: recent missions: existing files only, newest first, at 
   CHECK(all[2].name == "single.json");   // a single file: its file name
   fs::remove_all(dir);
 }
+
+TEST_CASE("edit_ops: set the leg target position from the map (build 40)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "target_pos", "Target position");
+  auto       m   = doc.mission_cai();
+  const auto leg = m.flight_plan.legs.front().id;
+
+  CHECK(ops::set_leg_target_position_cai(m, leg, 32.01, 34.88, "LTST", "Test Field").empty());
+  const auto& l = m.flight_plan.legs.front();
+  CHECK(l.target.icao.value_or("") == "LTST");
+  bool moved = false;
+  for (const auto& t : l.tasks)
+    if (t.id == l.target.task)
+    {
+      if (const auto* lh = std::get_if<mm::task_land_hover>(&t.kind))
+        moved = lh->at.at && lh->at.at->lat == 32.01 && lh->at.at->lon == 34.88;
+      if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
+        if (const auto* c = std::get_if<mm::area_circle>(&loc->where.shape))
+          moved = c->center && c->center->at && c->center->at->lat == 32.01;
+    }
+  CHECK(moved);
+
+  CHECK_FALSE(ops::set_leg_target_position_cai(m, "no_such_leg", 1.0, 2.0).empty());
+  m.flight_plan.legs.front().target.task.clear();
+  CHECK_FALSE(ops::set_leg_target_position_cai(m, leg, 1.0, 2.0).empty());
+}
+
+TEST_CASE("edit_ops: airport targets, land in an area or park in a circle (build 41)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "target_area", "Target area");
+  auto       m   = doc.mission_cai();
+  const auto leg = m.flight_plan.legs.front().id;
+
+  ops::target_area land;
+  land.polygon = { { 32.00, 34.84 }, { 32.03, 34.84 }, { 32.03, 34.90 } };
+  CHECK(ops::set_leg_target_area_cai(m, leg, land, "LTST", "Test Field").empty());
+  CHECK(m.flight_plan.legs.front().target.icao.value_or("") == "LTST");
+
+  ops::target_area park;
+  park.center_lat = 32.005;
+  park.center_lon = 34.87;
+  park.radius_m   = 30.0;
+  CHECK(ops::set_leg_target_area_cai(m, leg, park).empty());
+  for (const auto& t : m.flight_plan.legs.front().tasks)
+    if (t.id == m.flight_plan.legs.front().target.task)
+    {
+      if (const auto* lh = std::get_if<mm::task_land_hover>(&t.kind))
+      {
+        REQUIRE(lh->at.at.has_value());
+        CHECK(lh->at.at->lat == doctest::Approx(32.005));
+        REQUIRE(lh->land.has_value());
+        CHECK(lh->land->radius_m.value_or(0.0) == doctest::Approx(30.0));
+      }
+      if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
+      {
+        CHECK(loc->on_ground.value_or(false));
+        CHECK(std::holds_alternative<mm::area_circle>(loc->where.shape));
+      }
+    }
+  CHECK_FALSE(ops::set_leg_target_area_cai(m, "no_such_leg", park).empty());
+}
+
+TEST_CASE("edit_ops: item positions for the map icons (build 42)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "positions", "Positions");
+  auto       m   = doc.mission_cai();
+  const auto leg = m.flight_plan.legs.front().id;
+
+  ops::target_area park;
+  park.center_lat = 32.005;
+  park.center_lon = 34.87;
+  CHECK(ops::set_leg_target_area_cai(m, leg, park).empty());
+
+  const auto task = ops::item_position_cai(m, { mx::designer::item_kind::task, leg, m.flight_plan.legs.front().target.task, 0 });
+  REQUIRE(task.has_value());
+  CHECK(task->first == doctest::Approx(32.005));
+  const auto leg_pos = ops::item_position_cai(m, { mx::designer::item_kind::leg, leg, "", 0 });
+  REQUIRE(leg_pos.has_value());
+  CHECK(leg_pos->second == doctest::Approx(34.87));
+  CHECK(ops::item_position_cai(m, { mx::designer::item_kind::start, "", "", 0 }).has_value());
+  CHECK_FALSE(ops::item_position_cai(m, { mx::designer::item_kind::task, leg, "no_such_task", 0 }).has_value());
+  CHECK_FALSE(ops::item_position_cai(m, { mx::designer::item_kind::briefer, "", "", 0 }).has_value());
+}
+
+TEST_CASE("edit_ops: use a ramp for the selected node (build 43)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "use_ramp", "Use ramp");
+  auto       m    = doc.mission_cai();
+  const auto leg  = m.flight_plan.legs.front().id;
+  const auto task = m.flight_plan.legs.front().target.task;
+  using mx::designer::item_kind;
+
+  // the task moves, nothing else about it changes
+  CHECK(ops::move_item_to_cai(m, { item_kind::task, leg, task, 0 }, 35.2, -80.9).empty());
+  const auto pos = ops::item_position_cai(m, { item_kind::task, leg, task, 0 });
+  REQUIRE(pos.has_value());
+  CHECK(pos->first == doctest::Approx(35.2));
+  CHECK(pos->second == doctest::Approx(-80.9));
+
+  // the start: position, heading, airport
+  CHECK(ops::move_item_to_cai(m, { item_kind::start, "", "", 0 }, 35.1, -80.8, 87.0, "KCLT", "Charlotte").empty());
+  CHECK(m.start.lat == doctest::Approx(35.1));
+  CHECK(m.start.heading_deg.value_or(0.0) == doctest::Approx(87.0));
+  CHECK(m.start.icao.value_or("") == "KCLT");
+  CHECK_FALSE(m.start.elev_ft.has_value());
+
+  // a leg: its target parks there
+  CHECK(ops::move_item_to_cai(m, { item_kind::leg, leg, "", 0 }, 35.3, -80.7, std::nullopt, "KCLT").empty());
+  CHECK(m.flight_plan.legs.front().target.icao.value_or("") == "KCLT");
+
+  // nothing to move: a new leg there
+  const auto before = m.flight_plan.legs.size();
+  const auto id     = ops::add_leg_at_cai(m, 35.4, -80.6, "KCLT", "Charlotte");
+  CHECK(m.flight_plan.legs.size() == before + 1);
+  const auto new_pos = ops::item_position_cai(m, { item_kind::leg, id, "", 0 });
+  REQUIRE(new_pos.has_value());
+  CHECK(new_pos->first == doctest::Approx(35.4));
+
+  CHECK_FALSE(ops::move_item_to_cai(m, { item_kind::briefer, "", "", 0 }, 1.0, 2.0).empty());
+}

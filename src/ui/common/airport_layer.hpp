@@ -21,10 +21,14 @@
 //   - The box is read again only when the view leaves the last box read (read 50% larger)
 //     or the zoom needs other ranks; not every frame.
 //   - At most k_airport_vertex_budget vertices a frame (ImgWindow has 16-bit indices).
+//   - build 40: from k_runway_ppd the runways are drawn (real length, width and heading,
+//     numbers at each end) instead of the airport's symbol.
 
 #include <array>
 #include <filesystem>
+#include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -46,12 +50,32 @@ inline constexpr float                k_airport_hover_px       = 9.0f;
 inline constexpr double               k_airport_fetch_pad      = 0.5;      // the box read: the view + 50% on each side
 inline constexpr float                k_airport_focus_ppd      = 3000.0f;  // the search zooms to this (about 25 km wide)
 inline constexpr float                k_airport_focus_mark_s   = 5.0f;     // the found airport pulses this long
+inline constexpr float                k_runway_ppd             = 300.0f;   // build 40: runways replace the symbol from this zoom
+inline constexpr float                k_runway_numbers_px      = 50.0f;    // runway numbers once a runway is this long on screen
+inline constexpr float                k_runway_min_width_px    = 2.0f;
+inline constexpr float                k_boundary_ppd           = 3000.0f;  // build 41: airport boundary outlines from this zoom
+inline constexpr float                k_ramp_ppd               = 15000.0f; // build 41: ramps from this zoom (about 5 km across)
+inline constexpr float                k_ramp_hover_px          = 9.0f;
+inline constexpr float                k_ramp_min_px            = 8.0f;     // build 42: ramp symbols grow with the zoom
+inline constexpr float                k_ramp_max_px            = 24.0f;
+inline constexpr float                k_ramp_names_ppd         = 60000.0f; // ramp names from this zoom
+
+// build 40: what the airport panel shows
+struct airport_details
+{
+  mx::db::airport_row              row;
+  std::vector<mx::db::runway_row>  runways;
+  std::vector<mx::db::ramp_row>    ramps;
+  std::vector<mx::db::ils_row>     ils;
+  std::vector<mx::db::freq_row>    freqs;
+};
 
 struct airport_layer_options
 {
   bool show_strips{ true };      // rank 1
   bool show_heliports{ true };   // rank 0
   bool show_labels{ true };
+  std::optional<mx::db::plane_category> category;   // build 41: ramps that suit it are blue
 };
 
 class airport_layer_cai
@@ -68,7 +92,31 @@ public:
   // Pulse a found airport for a few seconds.
   void mark_cai(const mx::db::airport_row& row);
 
+  // build 40: the airport panel's data (std::nullopt when the database is not ready)
+  std::optional<airport_details> details_cai(const mx::db::airport_row& row);
+  // build 40: a ring around the airport the panel shows (0 = none)
+  void set_selected_cai(std::int64_t airport_id) { m_selected_id = airport_id; }
+
   [[nodiscard]] const std::optional<mx::db::airport_row>& hovered_cai() const { return m_hovered; }
+  // build 41: the ramp under the mouse (at ramp zoom), and its airport when it is in view
+  [[nodiscard]] const std::optional<mx::db::ramp_row>& hovered_ramp_cai() const { return m_hovered_ramp; }
+  [[nodiscard]] std::optional<mx::db::airport_row>     airport_by_id_cai(std::int64_t id) const;
+  // build 42: marks on the map: the ramp picked in the panel or on the map (ring + name),
+  // and the selected leg's target position (a flag)
+  struct mark
+  {
+    std::string name;
+    double      lat{ 0.0 };
+    double      lon{ 0.0 };
+  };
+  void set_marks_cai(std::optional<mark> selected, std::optional<mark> target)
+  {
+    m_mark_selected = std::move(selected);
+    m_mark_target   = std::move(target);
+  }
+
+  // build 41: the boundary or runway land area, for the airport panel
+  std::string boundary_cai(std::int64_t airport_id);
   [[nodiscard]] int  drawn_cai() const { return m_drawn; }
   [[nodiscard]] bool limited_cai() const { return m_limited; }
 
@@ -78,7 +126,10 @@ public:
 
 private:
   bool ready_cai();
-  void fetch_cai(const world_map_view_cai::view_box& box, int min_rank);
+  void fetch_cai(const world_map_view_cai::view_box& box, int min_rank, bool with_runways);
+  void draw_runways_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from);
+  void draw_boundaries_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from);
+  void draw_ramps_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from, bool hovered, const airport_layer_options& opt);
 
   std::filesystem::path            m_db_file;
   bool                             m_busy{ false };
@@ -88,6 +139,26 @@ private:
   std::vector<mx::db::airport_row> m_rows;   // rank high to low
   world_map_view_cai::view_box     m_fetched{};
   int                              m_fetched_rank{ -1 };
+  bool                             m_fetched_runways{ false };
+  std::vector<mx::db::runway_row>  m_runways;           // build 40: at runway zoom only
+  std::set<std::int64_t>           m_runway_airports;   // airports drawn by their runways
+  std::int64_t                     m_selected_id{ 0 };
+  float                            m_last_ppd{ 0.0f };
+  bool                             m_fetched_boundaries{ false };   // build 41
+  bool                             m_fetched_ramps{ false };
+  std::vector<std::pair<std::int64_t, std::vector<std::pair<double, double>>>> m_boundaries;
+  std::vector<mx::db::ramp_row>    m_ramps;
+  std::optional<mx::db::ramp_row>  m_hovered_ramp;
+  struct pending_name   // build 44 fix2: ramp names wait for the airport labels
+  {
+    ImVec2      at;
+    std::string text;
+    bool        fits{ true };
+  };
+  std::vector<pending_name>        m_pending_names;
+  std::optional<mark>              m_mark_selected;   // build 42
+  std::optional<mark>              m_mark_target;
+  void draw_marks_cai(world_map_view_cai& view, ImDrawList* dl);
   std::optional<mx::db::airport_row> m_hovered;
   std::optional<mx::db::airport_row> m_marked;
   double                           m_marked_at{ -100.0 };

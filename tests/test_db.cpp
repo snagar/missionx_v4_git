@@ -16,6 +16,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <vector>
 #include <chrono>
@@ -31,6 +32,7 @@
 #include "core/db/xp_queries.hpp"
 #include "core/db/xp_sources.hpp"
 #include "core/db/xp_schema.hpp"
+#include "core/map/airport_start.hpp"
 #include "core/util/number_parse.hpp"
 
 namespace fs = std::filesystem;
@@ -674,6 +676,114 @@ TEST_CASE("queries: map search, ILS and country (build 38)")
   const auto it  = std::find_if(box.begin(), box.end(), [](const airport_row& a) { return a.icao == "LTST"; });
   REQUIRE(it != box.end());
   CHECK(it->has_ils);
+}
+
+TEST_CASE("queries and start positions for the map's airport panel (build 40)")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+  const auto ap = q.airport_by_icao_cai("LTST");
+  REQUIRE(ap.has_value());
+
+  // runways in a box carry their airport, longest first
+  const auto box = q.runways_in_box_cai(31.0, 33.0, 34.0, 35.0);
+  REQUIRE(box.size() >= 2);
+  CHECK(box[0].airport_id == ap->id);
+  CHECK(box[0].length_m >= box[1].length_m);
+  CHECK(q.runways_in_box_cai(10.0, 11.0, 10.0, 11.0).empty());
+
+  const auto freqs = q.freqs_cai(ap->id);
+  REQUIRE(freqs.size() == 1);
+  CHECK(freqs[0].code == 1050);
+  CHECK(freqs[0].freq_khz == 118100);
+
+  const auto ramps   = q.ramps_cai(ap->id);
+  const auto runways = q.runways_cai(ap->id);
+
+  // heavy airliner: Gate A1 fits and is suggested; the others stay (a suggestion only)
+  const auto heavy = mx::map::start_choices_cai(ramps, runways, plane_category::heavy_airliner);
+  REQUIRE_FALSE(heavy.empty());
+  CHECK(heavy[0].suggested);
+  CHECK(heavy[0].label == "Gate A1");
+  CHECK(heavy[0].fits);
+  CHECK(std::count_if(heavy.begin(), heavy.end(), [](const mx::map::start_choice& c) { return c.what == mx::map::start_choice::kind::ramp; }) ==
+        static_cast<std::ptrdiff_t>(ramps.size()));
+  CHECK(std::count_if(heavy.begin(), heavy.end(), [](const mx::map::start_choice& c) { return c.what == mx::map::start_choice::kind::runway; }) ==
+        static_cast<std::ptrdiff_t>(runways.size() * 2));
+
+  // no ramp fits: the longest runway's first end, heading along it
+  std::vector<ramp_row> only_heli;
+  for (const auto& r : ramps)
+    if (r.is_helipad)
+      only_heli.push_back(r);
+  const auto rw = mx::map::start_choices_cai(only_heli, runways, plane_category::jets);
+  REQUIRE_FALSE(rw.empty());
+  CHECK(rw[0].suggested);
+  CHECK(rw[0].what == mx::map::start_choice::kind::runway);
+  CHECK(rw[0].label == "Runway 08");
+  CHECK(rw[0].heading_deg == doctest::Approx(90.0).epsilon(0.01));
+  CHECK_FALSE(rw.back().suggested);
+}
+
+TEST_CASE("airport targets: random ramp ladder and the land area (build 41)")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+  const auto ap = q.airport_by_icao_cai("LTST");
+  REQUIRE(ap.has_value());
+  const auto ramps   = q.ramps_cai(ap->id);
+  const auto runways = q.runways_cai(ap->id);
+  std::mt19937 rng(7);
+
+  auto lmbda_name = [&](std::optional<std::size_t> i) { return i ? ramps[*i].name : std::string("-"); };
+  CHECK(lmbda_name(mx::map::pick_ramp_cai(ramps, plane_category::heavy_airliner, rng)) == "Gate A1");
+  CHECK(lmbda_name(mx::map::pick_ramp_cai(ramps, plane_category::jets, rng)) == "Gate A1");
+  CHECK(lmbda_name(mx::map::pick_ramp_cai(ramps, plane_category::props, rng)) == "GA Parking");
+  const auto helo = lmbda_name(mx::map::pick_ramp_cai(ramps, plane_category::helos, rng));
+  CHECK(helo != "Gate A1");
+  CHECK(helo != "-");
+
+  // a small plane climbs the ladder; a heavy stops at jets
+  std::vector<ramp_row> gates_only;
+  std::vector<ramp_row> ga_only;
+  for (const auto& r : ramps)
+  {
+    if (r.name == "Gate A1")
+      gates_only.push_back(r);
+    if (r.name == "GA Parking")
+      ga_only.push_back(r);
+  }
+  CHECK(mx::map::pick_ramp_cai(gates_only, plane_category::props, rng).has_value());
+  CHECK_FALSE(mx::map::pick_ramp_cai(ga_only, plane_category::heavy_airliner, rng).has_value());
+  CHECK(mx::map::ramp_search_order_cai(plane_category::heavy_airliner).back() == plane_category::jets);
+
+  // build 42: no type = props first (was: any ramp); where the type comes from
+  CHECK(lmbda_name(mx::map::pick_ramp_cai(ramps, std::nullopt, rng)) == "GA Parking");
+  CHECK(mx::map::effective_plane_type_cai("jets", "props", "helos").source == "Mission info");
+  CHECK(mx::map::effective_plane_type_cai("", "turboprops", "helos").category == plane_category::turboprops);
+  CHECK(mx::map::effective_plane_type_cai("Cessna 172", "", "helos").category == plane_category::helos);
+  const auto none = mx::map::effective_plane_type_cai("GA", "", "");
+  CHECK(none.category == plane_category::props);
+  CHECK(none.source == "not known: props first");
+
+  // the land area: the boundary, else the runways' hull with the grace margin
+  CHECK(mx::map::land_area_cai("32.0,34.84|32.03,34.84|32.03,34.90", runways).size() == 3);
+  const auto hull = mx::map::land_area_cai("", runways, 30.0);
+  REQUIRE(hull.size() >= 4);
+  double min_lon = 999.0;
+  double max_lon = -999.0;
+  for (const auto& [la, lo] : hull)
+  {
+    min_lon = std::min(min_lon, lo);
+    max_lon = std::max(max_lon, lo);
+  }
+  CHECK(min_lon < 34.85);   // runway 08 starts at 34.85: the margin goes past it
+  CHECK(max_lon > 34.89);
+  CHECK(mx::map::land_area_cai("", {}).empty());
+  CHECK_FALSE(q.boundary_cai(ap->id).empty());
+  CHECK_FALSE(q.ramps_in_box_cai(31.0, 33.0, 34.0, 35.0).empty());
 }
 
 TEST_CASE("queries: the airport a point is at (build 37: boundary, runway, heliport)")

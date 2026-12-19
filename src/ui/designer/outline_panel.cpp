@@ -519,11 +519,14 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
     ImGui::SetNextItemOpen(true, ImGuiCond_Once);   // legs start open (FIXES D31)
   const bool is_open = ImGui::TreeNodeEx("##node", flags);
   scroll_if_selected_cai(selected);
-  if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-  {
-    doc.select_cai(ref);
-    row_clicked_cai();
-  }
+  // fix3: the click selects the row only when it is not on one of the row's buttons
+  // (drawn below). It used to select first, so the map icon needed a second click.
+  const bool row_click = ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen();
+  bool       on_button = false;
+  auto lmbda_note_button = [&] {
+    if (ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()))
+      on_button = true;
+  };
   if (open != nullptr)
     *open = is_open;
 
@@ -533,7 +536,8 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
   ImGui::SameLine();
   {
     // the text stops before the row buttons (FIXES D44): "..." when it does not fit
-    const int   count  = selected ? (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) + (buttons.map ? 1 : 0) : 0;
+    // build 42 fix1: the map icon is on every row that has a position, selected or not
+    const int   count  = (selected ? (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) : 0) + (buttons.map ? 1 : 0);
     const float side   = ImGui::GetFontSize() + 8.0f;
     const float chip_w = chip != nullptr ? ImGui::CalcTextSize(chip).x + ImGui::GetFontSize() : 0.0f;
     const float room   = ImGui::GetContentRegionMax().x - ImGui::GetCursorPosX() - (side + ImGui::GetStyle().ItemSpacing.x) * static_cast<float>(count)
@@ -548,21 +552,26 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
   ui_edit_hint_cai(selected);
 
   // step 3: buttons on the selected row
-  if (selected && (buttons.add || buttons.move || buttons.remove || buttons.map))
+  if (buttons.map || (selected && (buttons.add || buttons.move || buttons.remove)))
   {
     const float side  = ImGui::GetFontSize() + 8.0f;
-    const int   count = (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) + (buttons.map ? 1 : 0);
+    const int   count = (selected ? (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) : 0) + (buttons.map ? 1 : 0);
     ImGui::SameLine(ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * static_cast<float>(count));
+    if (!selected)
+      buttons = row_buttons{ false, false, false, buttons.map };   // only the map icon on rows that are not selected
     if (buttons.map)
     {
       out.map = ui_icon_button_cai("##map", ICON_FA_MAP_MARKED_ALT);
+      lmbda_note_button();
       if (ImGui::IsItemHovered())
-        ui_tooltip_cai("Show this leg on the map");
-      ImGui::SameLine();
+        ui_tooltip_cai(ref.kind == item_kind::leg ? "Show this leg's target on the map" : "Show it on the map");
+      if (buttons.add || buttons.move || buttons.remove)
+        ImGui::SameLine();   // fix2: no SameLine after the last button (the next row went onto this line)
     }
     if (buttons.add)
     {
       out.add = ui_icon_button_cai("##add", ICON_FA_PLUS);
+      lmbda_note_button();
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("Add a task, marker or instance to this leg");
       ImGui::SameLine();
@@ -570,10 +579,12 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
     if (buttons.move)
     {
       out.up = ui_icon_button_cai("##up", ICON_FA_ARROW_UP);
+      lmbda_note_button();
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("Move up");
       ImGui::SameLine();
       out.down = ui_icon_button_cai("##down", ICON_FA_ARROW_DOWN);
+      lmbda_note_button();
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("Move down");
       ImGui::SameLine();
@@ -581,9 +592,15 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
     if (buttons.remove)
     {
       out.remove = ui_icon_button_cai("##remove", ICON_FA_TRASH, theme::k_error);
+      lmbda_note_button();
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("Delete (Undo brings it back)");
     }
+  }
+  if (row_click && !on_button)
+  {
+    doc.select_cai(ref);
+    row_clicked_cai();
   }
   ImGui::PopID();
   return out;
@@ -723,8 +740,12 @@ void outline_panel_cai::ui_legs_cai()
       const std::string task_id = t.id;
       // the type as an icon, "target" as a chip (FIXES D46)
       const std::string row_text = std::string(std::holds_alternative<mm::task_land_hover>(t.kind) ? ICON_FA_HELICOPTER : ICON_FA_MAP_MARKER_ALT) + "  " + task_id;
-      const auto        a = ui_row_cai(doc, { item_kind::task, leg_id, task_id, 0 }, row_text, l.target.task == task_id ? "target" : nullptr, { false, true, true },
+      const item_ref    task_ref{ item_kind::task, leg_id, task_id, 0 };
+      const auto        task_pos = ops::item_position_cai(m, task_ref);   // build 42: a map icon when it has a position
+      const auto        a = ui_row_cai(doc, task_ref, row_text, l.target.task == task_id ? "target" : nullptr, { false, true, true, task_pos.has_value() },
                                        nullptr, false);
+      if (a.map && task_pos && m_session.show_point_on_map)
+        m_session.show_point_on_map(task_pos->first, task_pos->second, leg_id + " / " + task_id);
       if (a.up)
         doc.apply_cai("move task up", [&](mm::mission& x) { ops::move_task_cai(x, leg_id, task_id, -1); });
       if (a.down)
@@ -745,8 +766,11 @@ void outline_panel_cai::ui_legs_cai()
     }
     for (std::size_t i = 0; !changed && i < l.markers.size(); ++i)
     {
-      const auto a = ui_row_cai(doc, { item_kind::marker, leg_id, "", i }, marker_text_cai(l.markers[i], i), nullptr, { false, false, true },
-                                nullptr, false);
+      const item_ref mk_ref{ item_kind::marker, leg_id, "", i };
+      const auto     mk_pos = ops::item_position_cai(m, mk_ref);   // build 42
+      const auto a = ui_row_cai(doc, mk_ref, marker_text_cai(l.markers[i], i), nullptr, { false, false, true, mk_pos.has_value() }, nullptr, false);
+      if (a.map && mk_pos && m_session.show_point_on_map)
+        m_session.show_point_on_map(mk_pos->first, mk_pos->second, leg_id + " / marker " + std::to_string(i + 1));
       if (a.remove)
       {
         doc.apply_cai("delete marker", [&](mm::mission& x) { ops::delete_marker_cai(x, leg_id, i); });
@@ -764,8 +788,12 @@ void outline_panel_cai::ui_legs_cai()
     for (std::size_t i = 0; !changed && i < l.instances.size(); ++i)
     {
       const std::string inst_id = l.instances[i].id;
-      const auto        a = ui_row_cai(doc, { item_kind::instance, leg_id, inst_id, 0 }, ICON_FA_CUBE "  " + inst_id + "  " + l.instances[i].object,
-                                       nullptr, { false, false, true }, nullptr, false);
+      const item_ref    in_ref{ item_kind::instance, leg_id, inst_id, 0 };
+      const auto        in_pos = ops::item_position_cai(m, in_ref);   // build 42
+      const auto        a = ui_row_cai(doc, in_ref, ICON_FA_CUBE "  " + inst_id + "  " + l.instances[i].object, nullptr,
+                                       { false, false, true, in_pos.has_value() }, nullptr, false);
+      if (a.map && in_pos && m_session.show_point_on_map)
+        m_session.show_point_on_map(in_pos->first, in_pos->second, leg_id + " / " + inst_id);
       if (a.remove)
       {
         doc.apply_cai("delete instance", [&](mm::mission& x) { ops::delete_instance_cai(x, leg_id, inst_id); });
@@ -799,7 +827,11 @@ void outline_panel_cai::ui_triggers_cai()
     if (!ops::matches_filter_cai(t.id, m_filter))
       continue;
     const std::string id = t.id;
-    const auto        a  = ui_row_cai(doc, { item_kind::trigger, "", id, 0 }, id, nullptr, { false, true, true }, nullptr, false);
+    const item_ref    tr_ref{ item_kind::trigger, "", id, 0 };
+    const auto        tr_pos = ops::item_position_cai(m, tr_ref);   // build 42
+    const auto        a  = ui_row_cai(doc, tr_ref, id, nullptr, { false, true, true, tr_pos.has_value() }, nullptr, false);
+    if (a.map && tr_pos && m_session.show_point_on_map)
+      m_session.show_point_on_map(tr_pos->first, tr_pos->second, "trigger " + id);
     if (a.up)
       doc.apply_cai("move trigger up", [&](mm::mission& x) { ops::move_trigger_cai(x, id, -1); });
     if (a.down)

@@ -30,6 +30,7 @@
 #include "ui/common/fields.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
+#include "ui/designer/designer_session.hpp"
 
 namespace mx::ui
 {
@@ -118,6 +119,12 @@ mm::point point_from_sim_cai(const mx::sim::sim_interface_cai& sim, bool camera)
 double round6_cai(double v)
 {
   return std::round(v * 1e6) / 1e6;
+}
+
+// build 40: a position picked on the map keeps the map's 8 decimals
+double round_coord_cai(double v)
+{
+  return std::round(v * 1e8) / 1e8;
 }
 
 // The success rule editor, one node (recursive).
@@ -360,6 +367,34 @@ bool ui_lat_lon_cai(const char* id, double& lat, double& lon, std::optional<doub
   ImGui::SameLine();
   if (ui_small_button_cai("##cap_cam", ICON_FA_EYE, "Capture: where the camera is now"))
     lmbda_capture(true);
+  if (ctx.session != nullptr)
+  {
+    // build 40: pick the position with a click on the map
+    const ImGuiID field   = ImGui::GetID("##pick");
+    const bool    waiting = ctx.session->map_pick_cai() && ctx.session->map_pick_cai()->field == field;
+    ImGui::SameLine();
+    if (ui_small_button_cai("##pick", waiting ? ICON_FA_TIMES : ICON_FA_MAP_MARKER_ALT,
+                            waiting ? "Cancel picking on the map" : "Pick on map: click the position on the Map window"))
+    {
+      if (waiting)
+        ctx.session->cancel_map_pick_cai();
+      else
+        ctx.session->request_map_pick_cai(field, "Click the position on the map");
+    }
+    if (ctx.session->show_point_on_map)
+    {
+      // build 42: show this position on the map
+      ImGui::SameLine();
+      if (ui_small_button_cai("##show_map", ICON_FA_MAP_MARKED_ALT, "Show this position on the map"))
+        ctx.session->show_point_on_map(lat, lon, fmt::format("{:.6f}, {:.6f}", lat, lon));
+    }
+    if (const auto picked = ctx.session->take_map_pick_cai(field))
+    {
+      lat     = round_coord_cai(picked->first);
+      lon     = round_coord_cai(picked->second);
+      changed = true;
+    }
+  }
 
   if (elev_ft != nullptr)
   {

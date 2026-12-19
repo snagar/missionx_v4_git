@@ -25,5 +25,8 @@ std::string paste_cai();
 // Linux: points the current ImGui context's Ctrl+C / Ctrl+V at the system clipboard
 // (call once per window, right after its context is made). Elsewhere ImGui does it already.
 void install_clipboard_cai();
+// build 40: use the ImGui backend's clipboard everywhere (the test app: GLFW handles Wayland
+// and X11 itself). Call before install_clipboard_cai(), which then does nothing.
+void use_backend_clipboard_cai(bool use);
 
 } // namespace mx::ui

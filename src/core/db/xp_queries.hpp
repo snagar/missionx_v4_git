@@ -35,6 +35,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/db/sqlite_db.hpp"
@@ -90,6 +91,7 @@ struct airport_row
 
 struct runway_row
 {
+  std::int64_t airport_id{ 0 };   // build 40: filled by runways_in_box_cai()
   int         code{ 100 };
   std::string end1, end2;
   double      lat1{ 0.0 }, lon1{ 0.0 }, lat2{ 0.0 }, lon2{ 0.0 };
@@ -100,11 +102,20 @@ struct runway_row
 
 struct ramp_row
 {
+  std::int64_t airport_id{ 0 };   // build 41: filled by ramps_in_box_cai()
   std::string name;
   double      lat{ 0.0 }, lon{ 0.0 }, heading_deg{ 0.0 };
   std::string for_planes;
   std::string width_code;
   bool        is_helipad{ false };
+};
+
+// build 40: an airport frequency (apt.dat 1050..1056)
+struct freq_row
+{
+  int         code{ 0 };       // 1050 ATIS/AWOS, 1051 unicom, 1052 clearance, 1053 ground, 1054 tower, 1055 approach, 1056 departure
+  int         freq_khz{ 0 };   // 118100 = 118.100 MHz
+  std::string name;
 };
 
 struct ils_row
@@ -134,6 +145,8 @@ public:
   explicit xp_queries_cai(database* db = nullptr) : m_db(db) {}
 
   [[nodiscard]] bool ready_cai() const { return m_db != nullptr && m_db->is_open_cai(); }
+  // The connection's last SQLite error ("" = none).
+  [[nodiscard]] std::string last_error_cai() const { return m_db != nullptr ? m_db->last_error_cai() : std::string{}; }
   // build 38: drop the reader (the map does this while the database is rebuilt)
   void close_cai()
   {
@@ -164,6 +177,15 @@ public:
   std::vector<airport_row> airports_search_cai(std::string_view text, int limit = 8);
 
   std::vector<runway_row> runways_cai(std::int64_t airport_id);
+  // build 40: the map's runways in a box (airports whose centre is inside it), longest first
+  std::vector<runway_row> runways_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit = 4000);
+  std::vector<freq_row>   freqs_cai(std::int64_t airport_id);
+  // build 41: the map's ramps and helipads in a box (airports whose centre is inside it)
+  std::vector<ramp_row>   ramps_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit = 3000);
+  // build 41: "lat,lon|lat,lon|..." ("" = no boundary)
+  std::string             boundary_cai(std::int64_t airport_id);
+  // build 41: the map's boundary outlines in a box: (airport id, "lat,lon|...")
+  std::vector<std::pair<std::int64_t, std::string>> boundaries_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit = 500);
   std::vector<ramp_row>   ramps_cai(std::int64_t airport_id, std::optional<plane_category> category = std::nullopt);
   std::vector<ils_row>    ils_cai(std::string_view icao);
 

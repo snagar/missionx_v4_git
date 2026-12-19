@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "ui/common/settings_panel.hpp"
+#include "ui/common/plane_type_combo.hpp"
 
 #include <algorithm>
 
@@ -154,6 +155,17 @@ void settings_panel_cai::ui_general_cai()
   ImGui::SameLine();
   ui_help_marker_cai("Off (default): the windows stay hidden until you open them from the menu.\n"
                      "On: the windows that were open last time open again.");
+
+  // build 42: the plane type the map uses for ramps (Mission info > plane type wins)
+  ui_separator_help_cai("Plane type", nullptr, true);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Force plane type");
+  ImGui::SameLine();
+  ui_plane_type_combo_cai("##forced_plane", m_settings.forced_plane_type, "Auto (the plane in X-Plane)", ImGui::GetFontSize() * 14.0f);
+  ImGui::SameLine();
+  ui_help_marker_cai("Which ramps suit your plane (the map, random ramps).\n"
+                     "Auto: read from the plane in X-Plane. In the test app there is no plane: props first.\n"
+                     "A mission's own plane type (Mission info) wins over this.");
 
   ui_separator_help_cai("Missions folder", nullptr, true);
   if (!m_folder_loaded)

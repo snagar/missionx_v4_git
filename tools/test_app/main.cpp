@@ -33,6 +33,7 @@
 
 #include "core/info.hpp"
 #include "core/mission/io/mission_io.hpp"
+#include "core/mission/io/random_pack.hpp"
 #include "core/settings/settings.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/clipboard.hpp"
@@ -187,6 +188,7 @@ int main(int argc, char** argv)
   std::printf("test app: fonts: %s\n", fonts.c_str());
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init("#version 330");
+  mx::ui::use_backend_clipboard_cai(true);   // build 40: GLFW's clipboard (Wayland and X11)
   mx::ui::install_clipboard_cai();
 
   mx::ui::ui_check_panel_cai ui_check(settings);
@@ -232,7 +234,24 @@ int main(int argc, char** argv)
   user.set_checkpoints_cai("missionx_test_saves", nullptr);
   // the shared Settings window (FIXES M3)
   mx::ui::settings_panel_cai settings_panel(settings, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
-  settings_panel.on_missions_folder_changed = [&user] { user.reload_missions_cai(); };
+  // build 42 fix5: the random pack, as in the plugin: <plugin folder>/assets/random_pack.zip
+  // unpacked into <missions folder>/random when a key part is missing (never overwriting).
+  // The missions folder: the setting, else the repository's examples/ folder.
+  auto lmbda_missions_folder = [&settings]() {
+    return settings.missions_folder.empty() ? mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples")
+                                            : mx::util::from_utf8_cai(settings.missions_folder);
+  };
+  mx::mission::io::random_pack_keeper_cai random_pack(lmbda_asset(mx::mission::io::k_random_pack_zip,
+                                                                  std::string(MX_SOURCE_DIR) + "/assets/random_pack.zip"),
+                                                      lmbda_missions_folder());
+  random_pack.ensure_async_cai();
+  designer.before_mission_use = [&random_pack] { random_pack.ensure_async_cai(); };
+  user.before_mission_use     = [&random_pack] { random_pack.ensure_async_cai(); };
+  settings_panel.on_missions_folder_changed = [&user, &random_pack, lmbda_missions_folder] {
+    random_pack.set_missions_folder_cai(lmbda_missions_folder());
+    random_pack.ensure_async_cai();
+    user.reload_missions_cai();
+  };
   // build 26: a page inside the Missions window and the Designer's outline (no window)
   user.set_settings_page_cai(&settings_panel);
   outline.set_settings_page_cai(&settings_panel);
@@ -348,6 +367,11 @@ int main(int argc, char** argv)
     settings.window_cai(map_panel.id_cai()).open = true;
     map_panel.show_leg_cai(leg_id);
   };
+  designer.open_map = [&] { settings.window_cai(map_panel.id_cai()).open = true; };   // build 40: "Pick on map"
+  designer.show_point_on_map = [&](double lat, double lon, const std::string& label) {   // build 42
+    settings.window_cai(map_panel.id_cai()).open = true;
+    map_panel.show_point_cai(lat, lon, label);
+  };
 
   // a panel is drawn only while it is open
   auto lmbda_host = [&](mx::ui::panel_cai& panel) {
@@ -408,6 +432,8 @@ int main(int argc, char** argv)
   }
 
   // step 6: unsaved Designer changes to the recovery folder, save the settings, clean up
+  designer.before_mission_use = nullptr;   // build 42 fix5: random_pack goes before designer and user
+  user.before_mission_use     = nullptr;
   designer.save_recovery_cai();
   if (!settings.save_cai(error))
     std::fprintf(stderr, "test app: %s\n", error.c_str());

@@ -32,7 +32,10 @@
 // =====================================================================================
 
 #include <filesystem>
+#include <cstdint>
 #include <functional>
+#include <optional>
+#include <utility>
 #include <set>
 #include <string>
 #include <vector>
@@ -162,7 +165,55 @@ public:
   // Sets the status line (shown for 5 seconds; errors in red).
   void set_status_cai(std::string text, bool is_error);
 
+  // build 40: "Pick on map" for a lat, lon field. The field asks (with its ImGui id), the
+  // host opens the map (open_map), a click on the map finishes it, and the field takes
+  // the result on its next frame (then the normal edit path keeps an undo step).
+  struct map_pick_request
+  {
+    std::uint32_t field{ 0 };
+    std::string   prompt;   // "Click the start position"
+  };
+  void request_map_pick_cai(std::uint32_t field, std::string prompt)
+  {
+    m_pick = map_pick_request{ field, std::move(prompt) };
+    m_pick_result.reset();
+    if (open_map)
+      open_map();
+  }
+  void cancel_map_pick_cai() { m_pick.reset(); }
+  [[nodiscard]] const std::optional<map_pick_request>& map_pick_cai() const { return m_pick; }
+  void finish_map_pick_cai(double lat, double lon)
+  {
+    if (!m_pick)
+      return;
+    m_pick_result = pick_result{ m_pick->field, lat, lon };
+    m_pick.reset();
+  }
+  // The result for this field, once (std::nullopt = none).
+  std::optional<std::pair<double, double>> take_map_pick_cai(std::uint32_t field)
+  {
+    if (!m_pick_result || m_pick_result->field != field)
+      return std::nullopt;
+    const auto out = std::make_pair(m_pick_result->lat, m_pick_result->lon);
+    m_pick_result.reset();
+    return out;
+  }
+  // build 40: opens the Map window (set by the host).
+  std::function<void()> open_map;
+
+  // build 42: opens the Map window and centres it on a point, marked with its label (set by
+  // the host). The outline's and the Inspector's map icons use it.
+  std::function<void(double lat, double lon, const std::string& label)> show_point_on_map;
+
 private:
+  struct pick_result
+  {
+    std::uint32_t field{ 0 };
+    double        lat{ 0.0 };
+    double        lon{ 0.0 };
+  };
+  std::optional<map_pick_request> m_pick;
+  std::optional<pick_result>      m_pick_result;
 
   // The popups.
   void ui_open_popup_cai();

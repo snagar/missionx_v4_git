@@ -96,6 +96,14 @@ public:
 
   // Moves the user's plane to an airport (the sim picks where). False when it cannot.
   virtual bool place_at_airport_cai(const std::string& /*icao*/) { return false; }
+
+  // build 42: the user's plane as a Mission-X plane type ("helos", "props", "prop_floats",
+  // "turboprops", "jets", "airliner", "heavy_airliner"), guessed from the plane's
+  // datarefs. "" = not known (the test app; a dataref missing).
+  virtual std::string plane_type_guess_cai() const { return {}; }
+
+  // build 42: the METAR X-Plane uses for an airport (live weather). "" = none.
+  virtual std::string metar_cai(const std::string& /*icao*/) const { return {}; }
 };
 
 } // namespace mx::sim

@@ -30,8 +30,11 @@
 // =====================================================================================
 
 #include <set>
+#include <optional>
 #include <string>
+#include <utility>
 
+#include "core/designer/item_ref.hpp"
 #include "core/mission/types.hpp"
 #include "core/sim/sim_interface.hpp"
 
@@ -90,6 +93,49 @@ task_marker_state task_marker_state_cai(const mx::mission::mission& m, const std
 bool              place_task_marker_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& task_id);
 
 bool delete_marker_cai(mx::mission::mission& m, const std::string& leg_id, std::size_t index);
+
+// build 40 (the map's airport panel): moves the leg's target task to lat / lon. Only the
+// position changes (a circle's centre, a polygon is shifted, a land / hover task's "at");
+// radius, heights and the rest stay. icao / name fill the target's icao and, when it has
+// none, its name. "" = done, else why not.
+// build 41: the airport targets. A polygon ("land at the airport": the boundary or the
+// runways) or a circle ("park at a ramp"), on the ground. The target task keeps its kind:
+//   location task  - its area becomes the polygon / circle, "on the ground" is set;
+//   land / hover   - "at" goes to the centre, the landing radius covers the area.
+// Heights, hold time and the rest stay. "" = done, else why not.
+struct target_area
+{
+  std::vector<std::pair<double, double>> polygon;      // lat, lon; used when it has 3 points or more
+  double                                 center_lat{ 0.0 };
+  double                                 center_lon{ 0.0 };
+  double                                 radius_m{ 30.0 };   // the circle (no polygon)
+};
+std::string set_leg_target_area_cai(mx::mission::mission& m, const std::string& leg_id, const target_area& area, const std::string& icao = {},
+                                    const std::string& name = {});
+
+// build 42: where an item is, for "show it on the map": the start, a task, a marker, an
+// instance, a trigger. Follows "target", a task, a leg target or a trigger to a fixed point;
+// offsets are left out. std::nullopt = no fixed position (for example "at the plane").
+std::optional<std::pair<double, double>> item_position_cai(const mx::mission::mission& m, const item_ref& item);
+
+// build 43: "use this ramp" for the node selected in the outline. Moves only the position:
+//   start     - lat, lon, heading (on the ground; icao / name when given)
+//   task      - a circle's centre / a land-hover "at" (fixed point), a polygon is shifted;
+//               radius, heights, hold and the rest stay
+//   marker    - "at" (single) or the ring's centre
+//   instance  - "at", and its heading when heading_deg is given
+//   trigger   - its area's centre (circle) or the polygon shifted
+//   leg       - its target task parks at the point (set_leg_target_area_cai, park radius)
+// Any other kind: nothing ("" = done, else why not).
+std::string move_item_to_cai(mx::mission::mission& m, const item_ref& item, double lat, double lon, std::optional<double> heading_deg = std::nullopt,
+                             const std::string& icao = {}, const std::string& name = {});
+
+// build 43: nothing selected: a new leg whose target parks at the point. Returns the leg id.
+std::string add_leg_at_cai(mx::mission::mission& m, double lat, double lon, const std::string& icao = {}, const std::string& name = {},
+                           double park_radius_m = 30.0);
+
+std::string set_leg_target_position_cai(mx::mission::mission& m, const std::string& leg_id, double lat, double lon,
+                                        const std::string& icao = {}, const std::string& name = {});
 
 // Adds an instance. In a leg ("leg_id" set) it stands at the leg target; at the mission
 // level ("leg_id" empty) at the plane. Returns its id.

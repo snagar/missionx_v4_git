@@ -21,6 +21,7 @@
 #include "core/activation/features.hpp"
 #include "core/db/xp_db_service.hpp"
 #include "core/db/xp_queries.hpp"
+#include "ui/common/plane_type_combo.hpp"
 #include "core/designer/edit_ops.hpp"
 #include "core/engine/runner.hpp"
 #include "core/designer/rename_ops.hpp"
@@ -235,7 +236,7 @@ void inspector_panel_cai::ui_draw_cai()
   m_session.ui_shortcuts_cai();
   auto&          doc = m_session.doc_cai();
   const item_ref sel = doc.selected_cai();
-  const form_ctx ctx{ doc.mission_cai(), m_session.sim_cai(), m_session.settings_cai().units, sel.leg };
+  const form_ctx ctx{ doc.mission_cai(), m_session.sim_cai(), m_session.settings_cai().units, sel.leg, &m_session };
 
   const float bar_h = (ImGui::GetFrameHeightWithSpacing()) * 2.0f + ImGui::GetStyle().ItemSpacing.y * 2.0f;
   // the 3D object preview: about a third of the window when open, a header when closed
@@ -447,8 +448,20 @@ void inspector_panel_cai::ui_mission_info_cai(const form_ctx& ctx)
   ch |= ui_text_field_cai("##title", e.title, w, "e.g. Rescue at the river");
   ui_label_cai("written by");
   ch |= ui_opt_text_cai("##by", e.written_by, w, "your name");
-  ui_label_cai("plane type", "For example: helicopter, GA, airliner.");
-  ch |= ui_opt_text_cai("##plane", e.plane_type, w, "e.g. helicopter, GA");
+  // build 42: a list (the map's ramps and targets use it), no more free text
+  ui_label_cai("plane type", "The plane this mission is made for. The map uses it to suggest ramps that suit it.\n"
+                             "Not set: the plane in X-Plane (or Settings > Force plane type) is used.");
+  {
+    std::string type = e.plane_type.value_or("");
+    if (ui_plane_type_combo_cai("##plane", type, "(not set)", w))
+    {
+      if (type.empty())
+        e.plane_type.reset();
+      else
+        e.plane_type = type;
+      ch = true;
+    }
+  }
   ui_label_cai("difficulty");
   ch |= ui_opt_text_cai("##diff", e.difficulty, w, "e.g. easy, hard");
   ui_label_cai("estimated time", "Free text, for example \"30 min\".");

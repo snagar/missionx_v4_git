@@ -83,6 +83,12 @@ public:
   // True when the path is a virtual path in X-Plane's library.
   bool find_virtual_cai(const std::string& virtual_path) const override;
 
+  // build 42: helicopter / seaplane metadata (X-Plane 12), engine type, max weight.
+  std::string plane_type_guess_cai() const override;
+
+  // build 42: XPLMGetMETARForAirport (XPLM400); "" when live weather has none.
+  std::string metar_cai(const std::string& icao) const override;
+
 private:
   struct impl;                     // dataref handles and the probe; keeps XPLM out of this header
   std::unique_ptr<impl> m_impl;

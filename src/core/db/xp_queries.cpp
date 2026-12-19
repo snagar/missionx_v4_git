@@ -23,6 +23,17 @@ namespace mx::db
 
 namespace
 {
+// build 42 fix1: apt.dat ramp headings can be negative or above 360
+double heading_360_cai(double h)
+{
+  h = std::fmod(h, 360.0);
+  return h < 0.0 ? h + 360.0 : h;
+}
+} // namespace
+
+
+namespace
+{
 
 constexpr double k_nm_per_deg_lat = 60.0;
 
@@ -327,6 +338,7 @@ std::vector<runway_row> xp_queries_cai::runways_cai(std::int64_t airport_id)
   while (st.step_cai() == step_result::row)
   {
     runway_row r;
+    r.airport_id = airport_id;
     r.code      = static_cast<int>(st.column_int_cai(0));
     r.end1      = st.column_text_cai(1);
     r.end2      = st.column_text_cai(2);
@@ -339,6 +351,106 @@ std::vector<runway_row> xp_queries_cai::runways_cai(std::int64_t airport_id)
     r.width_m   = st.column_double_cai(9);
     r.surface   = static_cast<int>(st.column_int_cai(10));
     out.push_back(std::move(r));
+  }
+  return out;
+}
+
+std::vector<runway_row> xp_queries_cai::runways_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit)
+{
+  std::vector<runway_row> out;
+  if (!ready_cai())
+    return out;
+  // min_lon > max_lon: the box crosses the date line
+  const std::string lon_cond = min_lon <= max_lon ? "r.max_lon >= ?3 and r.min_lon <= ?4" : "(r.max_lon >= ?3 or r.min_lon <= ?4)";
+  statement st = m_db->prepare_cai(
+    "select w.icao_id, w.code, w.end1, w.end2, w.end1_lat, w.end1_lon, w.end2_lat, w.end2_lon, w.length_m, w.landing_m, w.width_m, w.surface"
+    " from xp_airports_rtree r join xp_runways w on w.icao_id = r.id"
+    " where r.max_lat >= ?1 and r.min_lat <= ?2 and " + lon_cond + " order by w.length_m desc limit ?5");
+  st.bind_double_cai(1, min_lat).bind_double_cai(2, max_lat).bind_double_cai(3, min_lon).bind_double_cai(4, max_lon).bind_int_cai(5, limit);
+  while (st.step_cai() == step_result::row)
+  {
+    runway_row r;
+    r.airport_id = st.column_int_cai(0);
+    r.code       = static_cast<int>(st.column_int_cai(1));
+    r.end1       = st.column_text_cai(2);
+    r.end2       = st.column_text_cai(3);
+    r.lat1       = st.column_double_cai(4);
+    r.lon1       = st.column_double_cai(5);
+    r.lat2       = st.column_double_cai(6);
+    r.lon2       = st.column_double_cai(7);
+    r.length_m   = static_cast<int>(st.column_int_cai(8));
+    r.landing_m  = static_cast<int>(st.column_int_cai(9));
+    r.width_m    = st.column_double_cai(10);
+    r.surface    = static_cast<int>(st.column_int_cai(11));
+    out.push_back(std::move(r));
+  }
+  return out;
+}
+
+std::vector<ramp_row> xp_queries_cai::ramps_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit)
+{
+  std::vector<ramp_row> out;
+  if (!ready_cai())
+    return out;
+  const std::string lon_cond = min_lon <= max_lon ? "r.max_lon >= ?3 and r.min_lon <= ?4" : "(r.max_lon >= ?3 or r.min_lon <= ?4)";
+  statement st = m_db->prepare_cai("select v.icao_id, v.name, v.lat, v.lon, v.heading_deg, v.for_planes, v.width_code, v.which_table"
+                                   " from xp_airports_rtree r join ramps_vu v on v.icao_id = r.id"
+                                   " where r.max_lat >= ?1 and r.min_lat <= ?2 and " + lon_cond + " limit ?5");
+  st.bind_double_cai(1, min_lat).bind_double_cai(2, max_lat).bind_double_cai(3, min_lon).bind_double_cai(4, max_lon).bind_int_cai(5, limit);
+  while (st.step_cai() == step_result::row)
+  {
+    ramp_row r;
+    r.airport_id  = st.column_int_cai(0);
+    r.name        = st.column_text_cai(1);
+    r.lat         = st.column_double_cai(2);
+    r.lon         = st.column_double_cai(3);
+    r.heading_deg = heading_360_cai(st.column_double_cai(4));   // build 42 fix1: -7 -> 353
+    r.for_planes  = st.column_text_cai(5);
+    r.width_code  = st.column_text_cai(6);
+    r.is_helipad  = st.column_int_cai(7) == 2;
+    out.push_back(std::move(r));
+  }
+  return out;
+}
+
+std::string xp_queries_cai::boundary_cai(std::int64_t airport_id)
+{
+  if (!ready_cai())
+    return {};
+  statement st = m_db->prepare_cai("select ifnull(boundary, '') from xp_airports where icao_id = ?1");
+  st.bind_int_cai(1, airport_id);
+  return st.step_cai() == step_result::row ? st.column_text_cai(0) : std::string{};
+}
+
+std::vector<std::pair<std::int64_t, std::string>> xp_queries_cai::boundaries_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon,
+                                                                                         int limit)
+{
+  std::vector<std::pair<std::int64_t, std::string>> out;
+  if (!ready_cai())
+    return out;
+  const std::string lon_cond = min_lon <= max_lon ? "r.max_lon >= ?3 and r.min_lon <= ?4" : "(r.max_lon >= ?3 or r.min_lon <= ?4)";
+  statement st = m_db->prepare_cai("select a.icao_id, a.boundary from xp_airports_rtree r join xp_airports a on a.icao_id = r.id"
+                                   " where r.max_lat >= ?1 and r.min_lat <= ?2 and " + lon_cond + " and ifnull(a.boundary, '') <> '' limit ?5");
+  st.bind_double_cai(1, min_lat).bind_double_cai(2, max_lat).bind_double_cai(3, min_lon).bind_double_cai(4, max_lon).bind_int_cai(5, limit);
+  while (st.step_cai() == step_result::row)
+    out.emplace_back(st.column_int_cai(0), st.column_text_cai(1));
+  return out;
+}
+
+std::vector<freq_row> xp_queries_cai::freqs_cai(std::int64_t airport_id)
+{
+  std::vector<freq_row> out;
+  if (!ready_cai())
+    return out;
+  statement st = m_db->prepare_cai("select code, freq_khz, ifnull(name, '') from xp_ap_freq where icao_id = ?1 order by code, freq_khz");
+  st.bind_int_cai(1, airport_id);
+  while (st.step_cai() == step_result::row)
+  {
+    freq_row f;
+    f.code     = static_cast<int>(st.column_int_cai(0));
+    f.freq_khz = static_cast<int>(st.column_int_cai(1));
+    f.name     = st.column_text_cai(2);
+    out.push_back(std::move(f));
   }
   return out;
 }
@@ -368,10 +480,11 @@ std::vector<ramp_row> xp_queries_cai::ramps_cai(std::int64_t airport_id, std::op
   while (st.step_cai() == step_result::row)
   {
     ramp_row r;
+    r.airport_id  = airport_id;
     r.name        = st.column_text_cai(0);
     r.lat         = st.column_double_cai(1);
     r.lon         = st.column_double_cai(2);
-    r.heading_deg = st.column_double_cai(3);
+    r.heading_deg = heading_360_cai(st.column_double_cai(3));   // build 42 fix1: -7 -> 353
     r.for_planes  = st.column_text_cai(4);
     r.width_code  = st.column_text_cai(5);
     r.is_helipad  = st.column_int_cai(6) == 2;
