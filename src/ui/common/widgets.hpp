@@ -53,6 +53,10 @@ bool ui_collapsing_header_cai(const char* label);
 // The text size choice (Small / Normal / Large / Extra large). True when it changed.
 bool ui_text_size_combo_cai(const char* id, int& text_size);
 
+// build 44: an orange frame around the active window (call inside the window, after its
+// content). "active": the window X-Plane has in front (plugin), or the focused window (test app).
+void ui_active_window_frame_cai(bool active);
+
 void ui_separator_help_cai(const char* title, const char* help, bool bold = false);   // bold: drawn twice, 1 px apart; help nullptr = no (?)
 
 // Button with its own background colour (hover / pressed shades derived from it), white

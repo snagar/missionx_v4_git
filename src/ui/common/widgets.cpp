@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "ui/common/widgets.hpp"
+#include "ui/common/colors.hpp"
 
 #include <algorithm>
 #include <cfloat>
@@ -146,6 +147,14 @@ void ui_version_line_cai()
 }
 
 // A tooltip with the help font size, wrapped.
+namespace
+{
+const char* text_or_empty_cai(const char* text)
+{
+    return text != nullptr ? text : "";
+}
+} // namespace
+
 void ui_tooltip_cai(const char* text)
 {
     // build 36: never wider than the window it belongs to (less its scrollbar and padding),
@@ -154,9 +163,30 @@ void ui_tooltip_cai(const char* text)
     const ImGuiWindow* root  = host != nullptr ? host->RootWindow : nullptr;
     float              room  = root != nullptr ? root->Size.x - root->ScrollbarSizes.x : 600.0f;
     room -= ImGui::GetStyle().WindowPadding.x * 4.0f;
+
+    // build 44 fix2: kept inside the window: placed at the mouse, moved left / up when it would
+    // leave the window's right or bottom edge
+    ImGui::PushFont(nullptr, theme::help_font_size_cai());
+    const float  wrap = std::max(ImGui::GetFontSize() * 10.0f, std::min(ImGui::GetFontSize() * 30.0f, room));
+    const ImVec2 text_size = ImGui::CalcTextSize(text_or_empty_cai(text), nullptr, false, wrap);
+    ImGui::PopFont();
+    if (root != nullptr)
+    {
+      const ImVec2 pad  = ImGui::GetStyle().WindowPadding;
+      const ImVec2 size(text_size.x + pad.x * 2.0f, text_size.y + pad.y * 2.0f);
+      const ImVec2 mouse = ImGui::GetIO().MousePos;
+      ImVec2       at(mouse.x + 16.0f, mouse.y + 18.0f);
+      const float  right  = root->Pos.x + root->Size.x;
+      const float  bottom = root->Pos.y + root->Size.y;
+      if (at.x + size.x > right)
+        at.x = std::max(root->Pos.x, right - size.x);
+      if (at.y + size.y > bottom)
+        at.y = std::max(root->Pos.y, mouse.y - size.y - 4.0f);
+      ImGui::SetNextWindowPos(at);
+    }
     ImGui::BeginTooltip();
     ImGui::PushFont(nullptr, theme::help_font_size_cai());
-    ImGui::PushTextWrapPos(std::max(ImGui::GetFontSize() * 10.0f, std::min(ImGui::GetFontSize() * 30.0f, room)));
+    ImGui::PushTextWrapPos(wrap);
     ImGui::TextUnformatted(text);
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
@@ -722,6 +752,23 @@ void ui_group_box_end_cai()
   dl->AddRectFilled(min, ImVec2(min.x + 3.0f, max.y), ImGui::GetColorU32(edge), 5.0f, ImDrawFlags_RoundCornersLeft);
   dl->ChannelsMerge();
   ImGui::Dummy(ImVec2(0.0f, pad));
+}
+
+} // namespace mx::ui
+
+namespace mx::ui
+{
+
+void ui_active_window_frame_cai(bool active)
+{
+  if (!active)
+    return;
+  // on the foreground list of this window's viewport: drawn over the content, not clipped
+  const ImVec2 p0 = ImGui::GetWindowPos();
+  const ImVec2 sz = ImGui::GetWindowSize();
+  ImDrawList*  dl = ImGui::GetForegroundDrawList();
+  dl->AddRect(ImVec2(p0.x + 1.0f, p0.y + 1.0f), ImVec2(p0.x + sz.x - 1.0f, p0.y + sz.y - 1.0f), color::u32_cai(color::darkorange), 4.0f,
+              ImDrawFlags_None, 3.0f);
 }
 
 } // namespace mx::ui

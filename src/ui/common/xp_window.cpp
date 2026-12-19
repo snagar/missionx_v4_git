@@ -154,6 +154,10 @@ void xp_window_cai::buildInterface()
     m_panel.ui_draw_cai();
   set_top_right_reserve_cai(0.0f);
 
+  // build 44: the window X-Plane has in front gets an orange frame (several windows open
+  // looked alike). Not in VR / popped out: there the OS or headset shows the active window.
+  ui_active_window_frame_cai(can_minimize && IsWindowInFront());
+
   theme::pop_text_size_cai();
   remember_geometry_cai();
 }

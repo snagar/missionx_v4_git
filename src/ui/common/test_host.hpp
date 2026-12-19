@@ -20,6 +20,7 @@
 #include "core/settings/settings.hpp"
 #include "ui/common/panel.hpp"
 #include "ui/common/theme.hpp"
+#include "ui/common/widgets.hpp"   // build 44 fix1: ui_active_window_frame_cai
 
 namespace mx::ui
 {
@@ -46,6 +47,8 @@ inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& g
   const bool        shown = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoSavedSettings);
   if (shown)
     panel.ui_draw_cai();
+  // build 44: the active (focused) window gets an orange frame
+  ui_active_window_frame_cai(shown && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows));
 
   // step 3: remember where it is now
   const ImVec2 pos  = ImGui::GetWindowPos();
