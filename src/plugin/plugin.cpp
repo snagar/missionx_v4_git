@@ -179,7 +179,7 @@ public:
       if (m_user_panel)
         m_user_panel->reload_missions_cai();
     };
-    // DB1b: the airport database (<plugin>/db/missionx.db), checked and built on a worker
+    // DB1b: the airport database (<plugin>/db/xp_airports.db), checked and built on a worker
     // thread; the Settings "Database" tab and the Missions window show its progress.
     {
       int               xp_version   = 0;

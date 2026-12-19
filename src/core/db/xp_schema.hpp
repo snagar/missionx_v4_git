@@ -4,11 +4,11 @@
 // Developer: Snagar.Dev
 //
 // Role:
-//   The X-Plane data tables of the Mission-X database (step DB1a). One database file
-//   (Resources/plugins/missionx_v4/db/missionx.db) will hold several table groups:
+//   The X-Plane data tables (step DB1a), in Resources/plugins/missionx_v4/db/xp_airports.db
+//   (build 39; was missionx.db). The file holds X-Plane data only, as in v3:
 //     xp_*     X-Plane data (apt.dat, earth_nav.dat). Can always be rebuilt.
-//     stats_*, saves_*  later; never dropped by a rebuild.
-//     mx_meta  key/value rows: one "<group>_schema" version per group, build facts.
+//     mx_meta  key/value rows: the schema version and build facts.
+//   Stats go to their own stats_{name}.db files later (as in v3), saves later too.
 //
 //   v3 -> v4 names: xp_rw -> xp_runways, xp_ap_ramps -> xp_ramps, xp_ap_metadata ->
 //   xp_ap_meta, xp_ap_frq -> xp_ap_freq, xp_loc -> xp_navaids. airports_vu's columns are

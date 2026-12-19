@@ -562,3 +562,16 @@ tested here (tests only with approval).
 - **D79:** the first save showed two Save buttons. The Save as popup's button now says what it does ("Create folder and save", "Save into this folder", "Replace the mission"), and the status bar hides Save / Discard while a popup is open.
 - **M1a-4:** the map: the plane is bright orange-red; toggles for the mission markers and their labels (settings `map_show_markers`, `map_show_labels`); coordinates with 8 decimals, signed (`k_map_coord_decimals`); hold the mouse 1.5 s without moving to copy "lat, lon" (`k_map_long_press_s`), "Copied" in yellow for 5 s (`k_map_copied_note_s`). Works with the VR laser (mouse down / up). A pan now starts after 6 px (`k_map_long_press_move_px`).
 - **DB6:** `xp_queries_cai::airport_at_cai()`: the airport a point is at (inside its boundary, else on a runway, else within `k_default_airport_find_radius_m` of a heliport / seaplane base). The Start form's ICAO label is a button that uses it with the plane's position.
+
+## Build 38
+- **M1b:** airports on the world map (`ui/common/airport_layer`). Chart-style symbols by `rank` (5 large circle with ring ... 1 small hollow circle; heliports H, seaplane bases anchor, oil rigs square); blue = ILS / LOC, magenta = none. Smaller ranks appear as the map zooms in (`k_airport_min_rank_ppd`); ICAO labels when there is room (`k_airport_label_ppd`, overlapping labels skipped, at most 150). Hover: "ICAO - name · country · length · ILS". The box is read only when the view leaves the last box read (read 50% larger). At most 30,000 vertices a frame.
+- Map tool row: airports toggle, a ▾ menu (strips, heliports), and an ICAO / name search (Enter = first result) that zooms to the airport and pulses it for 5 s. The labels toggle now covers airport labels too and is no longer tied to the markers toggle.
+- DB queries: `airport_row` has `has_ils`, `country`, `rw_hard_max_m`; new `airports_search_cai()`; `xp_queries_cai::close_cai()`.
+- Settings: `map_show_airports`, `map_show_strips`, `map_show_heliports`.
+
+## Build 39
+- **DB7:** the database file is now `db/xp_airports.db` (X-Plane data only, as in v3). The old `db/missionx.db` (and its -wal / -shm) is removed on the first start; the new file is built once (~6 s). Stats will go to `stats_{name}.db` later.
+- **TA1:** the test app uses a plugin-like folder, `<test app folder>/missionx_v4/`, filled by CMake after each build from the repository's `assets/` (plus the schema and fonts). It reads the schema, fonts and `world.bin` from there (the repository's copy if missing), and builds `db/xp_airports.db` there.
+- **TA2:** the Settings > Database tab of the test app starts with "Test app folders": the X-Plane folder (shows X-Plane 11 / 12) and the plugin folder (empty = default). "Apply and save" writes `missionx_test_paths.json` next to the executable and opens the database again. `MX_XPLANE_ROOT` still wins when set. Not shown in X-Plane (`settings_panel_cai::ui_database_extra`).
+- **M1a-5:** the map stops following the plane when it is moved by hand (a pan) or the World button is pressed (`world_map_view_cai::on_user_moved`). Zooming keeps following.
+- **TA1 fix1:** the test app's own folder (tools/) is the plugin root: `tools/assets/`, `tools/db/xp_airports.db` (was `tools/missionx_v4/...`).

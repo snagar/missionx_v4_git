@@ -390,6 +390,8 @@ void settings_panel_cai::ui_designer_cai()
 void settings_panel_cai::ui_database_cai()
 {
   namespace mdb = mx::db;
+  if (ui_database_extra)
+    ui_database_extra();
   ui_separator_help_cai("Airport database", nullptr, true);
   ui_wrapped_text_cai("Airports, runways, ramps, ILS and other navaids, read from X-Plane's apt.dat and earth_nav.dat files. "
                       "The random missions use it. It is built again by itself when your scenery changes.");

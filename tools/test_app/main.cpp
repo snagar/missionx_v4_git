@@ -58,7 +58,11 @@
 #include "core/db/xp_db_service.hpp"
 #include "core/db/xp_sources.hpp"
 #include "core/sim/fake/fake_objects.hpp"
+#include "core/util/assets.hpp"
 #include "fake_sim_panel.hpp"
+#include "test_app_paths.hpp"
+
+#include <misc/cpp/imgui_stdlib.h>
 
 namespace
 {
@@ -121,11 +125,25 @@ private:
 // Creates the window and runs the frame loop.
 int main(int argc, char** argv)
 {
+  // step 0 (build 39): the folders, from missionx_test_paths.json next to the executable.
+  // The plugin folder is laid out like the real one (CMake copies the repository's assets).
+  mx::test_app::test_app_paths paths;
+  paths.load_cai(argc > 0 ? argv[0] : nullptr);
+  const std::filesystem::path plugin_dir = paths.plugin_dir_cai();
+  std::printf("test app: plugin folder %s, X-Plane %s\n", mx::util::to_utf8_cai(plugin_dir).c_str(),
+              paths.xplane_root.empty() ? "(not set)" : paths.xplane_root.c_str());
+  // an asset from the plugin folder; the repository's copy when the folder lacks it
+  auto lmbda_asset = [&plugin_dir](std::string_view rel, const std::string& repo_file) {
+    const auto      in_plugin = mx::util::asset_path_cai(plugin_dir, rel);
+    std::error_code ec;
+    return std::filesystem::exists(in_plugin, ec) ? in_plugin : mx::util::from_utf8_cai(repo_file);
+  };
+
   // step 1: the schema and the mission
   const std::string file = argc > 1 ? argv[1] : std::string(MX_SOURCE_DIR) + "/examples/random.json";
   mx::mission::io::schema_checker_cai checker;
   mx::mission::io::load_report        schema_report;
-  checker.load_cai(mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/schema/mission.schema.json"), schema_report);
+  checker.load_cai(lmbda_asset("schema/mission.schema.json", std::string(MX_SOURCE_DIR) + "/schema/mission.schema.json"), schema_report);
   report_panel_cai report(file, checker.source_cai(), mx::mission::io::load_mission_cai(mx::util::from_utf8_cai(file), checker));
 
   // step 2: the settings (window positions and units, like in X-Plane)
@@ -165,7 +183,7 @@ int main(int argc, char** argv)
   ImGui::GetIO().IniFilename = nullptr;
   mx::ui::theme::apply_base_style_cai(settings.text_size);
   const std::string fonts = mx::ui::fonts::load_fonts_cai(*ImGui::GetIO().Fonts,
-                                                          mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/libs/fonts"), {});
+                                                          lmbda_asset("fonts/NotoSans-Regular.ttf", std::string(MX_SOURCE_DIR) + "/libs/fonts/NotoSans-Regular.ttf").parent_path(), {});
   std::printf("test app: fonts: %s\n", fonts.c_str());
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init("#version 330");
@@ -181,15 +199,13 @@ int main(int argc, char** argv)
   mx::ui::inspector_panel_cai    inspector(designer);
   // the 3D object browser (step 14a): X-Plane's folder from MX_XPLANE_ROOT, else the window asks
   mx::objects::object_browser_cai   object_browser("missionx_test_cache/objects.json");
-  if (const char* root = std::getenv("MX_XPLANE_ROOT"); root != nullptr && *root != '\0')
-    object_browser.set_root_cai(mx::util::from_utf8_cai(root));
+  if (!paths.xplane_root.empty())
+    object_browser.set_root_cai(paths.xplane_root_cai());
   mx::ui::object_browser_panel_cai  object_browser_panel(designer, object_browser);
 
   // the 3D object preview (step 14b-1): virtual paths through the library.txt files of
   // MX_XPLANE_ROOT, read once on the worker thread (the test app has no X-Plane library)
-  std::filesystem::path preview_root;
-  if (const char* root = std::getenv("MX_XPLANE_ROOT"); root != nullptr && *root != '\0')
-    preview_root = mx::util::from_utf8_cai(root);
+  const std::filesystem::path preview_root = paths.xplane_root_cai();   // read at start (a change needs a restart)
   auto library_index = std::make_shared<std::map<std::string, std::filesystem::path>>();
   auto index_built   = std::make_shared<bool>(false);
   mx::objects::preview_service_cai preview_service([preview_root, library_index, index_built](const std::string& path) {
@@ -221,19 +237,80 @@ int main(int argc, char** argv)
   user.set_settings_page_cai(&settings_panel);
   outline.set_settings_page_cai(&settings_panel);
   // DB1b: the airport database from MX_XPLANE_ROOT (X-Plane 12 when it has Global Scenery/
-  // Global Airports, else 11), written to missionx_test_db/missionx.db. Lets the build be
+  // Global Airports, else 11), written to <plugin folder>/db/xp_airports.db (build 39). Lets the build be
   // timed outside X-Plane.
+  // build 39: <plugin folder>/db/xp_airports.db, as in X-Plane. Started again when the
+  // Database tab's folders are applied.
   std::unique_ptr<mx::db::xp_db_service_cai> db_service;
-  if (!preview_root.empty())
-  {
+  auto lmbda_start_db = [&] {
+    settings_panel.set_database_cai(nullptr);
+    user.set_database_cai(nullptr);
+    designer.database = nullptr;
+    db_service.reset();   // stops a running build first
+    const auto root = paths.xplane_root_cai();
+    if (root.empty())
+      return;
     std::error_code db_ec;
-    const int       xp_major = std::filesystem::exists(mx::db::xp12_global_apt_dat_cai(preview_root), db_ec) ? 12 : 11;
-    db_service = std::make_unique<mx::db::xp_db_service_cai>(std::filesystem::path("missionx_test_db") / mx::db::k_db_file_name, preview_root, xp_major);
+    const int       xp_major = std::filesystem::exists(mx::db::xp12_global_apt_dat_cai(root), db_ec) ? 12 : 11;
+    db_service = std::make_unique<mx::db::xp_db_service_cai>(paths.plugin_dir_cai() / mx::db::k_db_folder / mx::db::k_db_file_name, root, xp_major);
     db_service->start_cai(false);
     settings_panel.set_database_cai(db_service.get());
     user.set_database_cai(db_service.get());
     designer.database = db_service.get();
-  }
+  };
+  lmbda_start_db();
+
+  // build 39: the folders, at the top of the Database tab (test app only)
+  std::string edit_root   = paths.xplane_root;
+  std::string edit_plugin = paths.plugin_dir;
+  std::string paths_note;
+  settings_panel.ui_database_extra = [&] {
+    mx::ui::ui_separator_help_cai("Test app folders", nullptr, true);
+    mx::ui::ui_wrapped_text_cai(("Kept in " + mx::util::to_utf8_cai(paths.file_cai())).c_str());
+    const float w = ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 8.0f;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("X-Plane folder");
+    ImGui::SameLine(ImGui::GetFontSize() * 8.0f);
+    ImGui::SetNextItemWidth(w);
+    ImGui::InputTextWithHint("##xp_root", "e.g. /mnt/2tlin/xp12", &edit_root);
+    std::error_code ec;
+    const auto      r = mx::util::from_utf8_cai(edit_root);
+    if (!edit_root.empty())
+    {
+      const bool xp12 = std::filesystem::exists(mx::db::xp12_global_apt_dat_cai(r), ec);
+      const bool xp   = std::filesystem::exists(r / "Resources", ec);
+      ImGui::SameLine();
+      ImGui::TextColored(xp ? mx::ui::theme::k_saved_text : mx::ui::theme::k_warn_text, "%s", xp ? (xp12 ? "X-Plane 12" : "X-Plane 11") : "not X-Plane");
+    }
+    if (paths.root_from_env)
+      ImGui::TextColored(mx::ui::theme::k_text_dim, "MX_XPLANE_ROOT is set: it wins over this field.");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Plugin folder");
+    ImGui::SameLine(ImGui::GetFontSize() * 8.0f);
+    ImGui::SetNextItemWidth(w);
+    const std::string def = mx::util::to_utf8_cai(paths.exe_dir);
+    ImGui::InputTextWithHint("##plugin_dir", def.c_str(), &edit_plugin);
+    ImGui::TextColored(mx::ui::theme::k_text_dim, "Empty = %s. The database is <plugin folder>/db/%s.", def.c_str(), mx::db::k_db_file_name);
+    const bool changed = edit_root != paths.xplane_root || edit_plugin != paths.plugin_dir;
+    ImGui::BeginDisabled(!changed || (db_service && db_service->busy_cai()));
+    if (mx::ui::ui_button_cai("Apply and save"))
+    {
+      paths.xplane_root   = edit_root;
+      paths.plugin_dir    = edit_plugin;
+      paths.root_from_env = false;
+      paths_note          = paths.save_cai() ? "Saved. The database was opened again; restart for the 3D previews and fonts."
+                                             : "Could not write " + mx::util::to_utf8_cai(paths.file_cai());
+      object_browser.set_root_cai(paths.xplane_root_cai());
+      lmbda_start_db();
+    }
+    ImGui::EndDisabled();
+    if (!paths_note.empty())
+    {
+      ImGui::SameLine();
+      ImGui::TextColored(mx::ui::theme::k_text_dim, "%s", paths_note.c_str());
+    }
+    ImGui::Spacing();
+  };
   mx::ui::flight_panel_cai       flight_panel(flight);
   flight_panel.set_checkpoints_cai("missionx_test_saves", nullptr);
   designer.set_flight_cai(&flight);
@@ -244,10 +321,8 @@ int main(int argc, char** argv)
   mx::map::world_data_loader_cai world_loader;
   {
     // the repository keeps it at assets/world/world.bin (or assets/world.bin)
-    auto world_file = mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/assets/world/world.bin");
-    std::error_code world_ec;
-    if (!std::filesystem::exists(world_file, world_ec))
-      world_file = mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/assets/world.bin");
+    // build 39: <plugin folder>/assets/world/world.bin, else the repository's
+    auto world_file = lmbda_asset("world/world.bin", std::string(MX_SOURCE_DIR) + "/assets/world/world.bin");
     world_loader.start_cai(world_file);
   }
   mx::ui::map_panel_cai map_panel(world_loader, &designer, &sim);

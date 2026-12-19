@@ -81,6 +81,9 @@ struct airport_row
   bool         is_oilrig{ false };
   bool         is_custom{ false };
   int          rank{ 0 };
+  bool         has_ils{ false };      // build 38: an ILS or LOC lists this airport
+  std::string  country;               // "" = unknown
+  int          rw_hard_max_m{ 0 };    // longest hard runway (0 = none)
   double       distance_nm{ 0.0 };   // from the query's point (0 for box/ICAO without a point)
   double       bearing_deg{ 0.0 };
 };
@@ -131,6 +134,12 @@ public:
   explicit xp_queries_cai(database* db = nullptr) : m_db(db) {}
 
   [[nodiscard]] bool ready_cai() const { return m_db != nullptr && m_db->is_open_cai(); }
+  // build 38: drop the reader (the map does this while the database is rebuilt)
+  void close_cai()
+  {
+    m_db = nullptr;
+    m_own.close_cai();
+  }
 
   std::vector<airport_row>   airports_near_cai(double lat, double lon, double min_nm, double max_nm, const airport_filter& filter,
                                                int limit = k_query_default_limit);
@@ -150,6 +159,9 @@ public:
     int         how{ 0 };
   };
   std::optional<airport_at_result> airport_at_cai(double lat, double lon);
+
+  // build 38: ICAO or name search for the map ("llbg", "ben gur"). Exact ICAO first.
+  std::vector<airport_row> airports_search_cai(std::string_view text, int limit = 8);
 
   std::vector<runway_row> runways_cai(std::int64_t airport_id);
   std::vector<ramp_row>   ramps_cai(std::int64_t airport_id, std::optional<plane_category> category = std::nullopt);

@@ -110,6 +110,23 @@ public:
   bool show_overlay{ true };
   bool show_labels{ true };
 
+  // build 39: called when the user moves the map by hand (a pan, the World button). The
+  // host stops following the plane. Zooming (wheel, buttons) keeps following.
+  std::function<void()> on_user_moved;
+
+  // build 38: layers the host draws between the land lines and the mission markers
+  // (the airports). hovered = the mouse is over the map.
+  std::function<void(ImDrawList* dl, bool hovered)> draw_layers;
+
+  // The area last drawn, and the map box it shows (lon may pass +-180; lon span >= 360 = all).
+  [[nodiscard]] ImVec2 origin_cai() const { return m_origin; }
+  [[nodiscard]] ImVec2 size_cai() const { return m_size; }
+  struct view_box
+  {
+    double min_lat{ -90.0 }, max_lat{ 90.0 }, min_lon{ -180.0 }, max_lon{ 180.0 };
+  };
+  [[nodiscard]] view_box view_box_cai() const;
+
   // build 37: a long press copies "lat, lon" through this (true = copied). Not set = no copy.
   std::function<bool(const std::string&)> copy_text;
 

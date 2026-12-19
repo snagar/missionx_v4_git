@@ -8,6 +8,7 @@
 //   the writer (fixes, duplicates, summary columns, rank, R-tree search).
 // =====================================================================================
 
+#include <algorithm>
 #include <doctest/doctest.h>
 #include <fmt/format.h>
 
@@ -646,6 +647,33 @@ TEST_CASE("queries: by ICAO, the map box, runways, ramps, ILS")
   CHECK(ils[0].ident == "ITST");
   CHECK(ils[0].runway == "08");
   CHECK(ils[0].freq == 10990);
+}
+
+TEST_CASE("queries: map search, ILS and country (build 38)")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+
+  const auto by_icao = q.airports_search_cai("ltst");
+  REQUIRE_FALSE(by_icao.empty());
+  CHECK(by_icao[0].icao == "LTST");
+  CHECK(by_icao[0].has_ils);
+  CHECK(by_icao[0].country == "Testland");
+  CHECK(by_icao[0].rw_hard_max_m > 0);
+
+  const auto by_name = q.airports_search_cai("lake");
+  REQUIRE_FALSE(by_name.empty());
+  CHECK(by_name[0].icao == "SEA1");
+  CHECK_FALSE(by_name[0].has_ils);
+
+  CHECK(q.airports_search_cai("nothing like this").empty());
+
+  // the box query carries the new columns too
+  const auto box = q.airports_in_box_cai(-90.0, 90.0, -180.0, 180.0, 0);
+  const auto it  = std::find_if(box.begin(), box.end(), [](const airport_row& a) { return a.icao == "LTST"; });
+  REQUIRE(it != box.end());
+  CHECK(it->has_ils);
 }
 
 TEST_CASE("queries: the airport a point is at (build 37: boundary, runway, heliport)")

@@ -14,7 +14,9 @@
 #include <imgui.h>
 
 #include <IconsFontAwesome5.h>
+#include <misc/cpp/imgui_stdlib.h>
 
+#include "core/db/xp_db_service.hpp"
 #include "core/log/log.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
@@ -182,10 +184,113 @@ void map_panel_cai::ui_plane_tools_cai()
   if (ImGui::IsItemHovered())
     ui_tooltip_cai(s.map_show_markers ? "Hide the mission markers (target, tasks, start)" : "Show the mission markers (target, tasks, start)");
   ImGui::SameLine();
-  if (ui_icon_button_cai("##show_labels", ICON_FA_TAG, theme::k_button, s.map_show_labels, s.map_show_markers))
+  if (ui_icon_button_cai("##show_labels", ICON_FA_TAG, theme::k_button, s.map_show_labels))
     s.map_show_labels = !s.map_show_labels;
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(s.map_show_labels ? "Hide the labels" : "Show the labels");
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(s.map_show_labels ? "Hide the labels (mission markers and airports)" : "Show the labels (mission markers and airports)");
+  ImGui::SameLine();
+  // build 38: the airports, and a menu for the small ones
+  if (ui_icon_button_cai("##show_airports", ICON_FA_PLANE_DEPARTURE, theme::k_button, s.map_show_airports))
+    s.map_show_airports = !s.map_show_airports;
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(s.map_show_airports ? "Hide the airports" : "Show the airports (more appear as you zoom in)");
+  ImGui::SameLine(0.0f, 1.0f);
+  if (ui_button_cai(ICON_FA_CARET_DOWN "##airport_kinds"))
+    ImGui::OpenPopup("##airport_kinds_menu");
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Which airports");
+  if (ImGui::BeginPopup("##airport_kinds_menu"))
+  {
+    ImGui::BeginDisabled(!s.map_show_airports);
+    ImGui::Checkbox("Grass, dirt and gravel strips", &s.map_show_strips);
+    ImGui::Checkbox("Heliports, seaplane bases, oil rigs", &s.map_show_heliports);
+    ImGui::EndDisabled();
+    ImGui::Separator();
+    ImGui::TextColored(theme::k_text_dim, "Blue: has an ILS.  Magenta: no ILS.");
+    ImGui::TextColored(theme::k_text_dim, "Smaller airports appear as you zoom in.");
+    ImGui::EndPopup();
+  }
+  ImGui::SameLine();
+  ui_airport_search_cai();
+}
+
+void map_panel_cai::draw_airports_cai(ImDrawList* dl, bool hovered)
+{
+  if (m_session == nullptr || m_session->database == nullptr)
+    return;
+  const auto& s = m_session->settings_cai();
+  m_airports.set_source_cai(m_session->database->db_file_cai(), m_session->database->busy_cai());
+  if (!s.map_show_airports)
+    return;
+  airport_layer_options opt;
+  opt.show_strips    = s.map_show_strips;
+  opt.show_heliports = s.map_show_heliports;
+  opt.show_labels    = s.map_show_labels;
+  m_airports.draw_cai(m_view, dl, hovered, opt);
+}
+
+void map_panel_cai::go_to_airport_cai(const mx::db::airport_row& row)
+{
+  m_view.center_on_cai(row.lat, row.lon, std::max(m_view.state_cai().ppd, k_airport_focus_ppd));
+  m_airports.mark_cai(row);
+  if (m_session != nullptr)
+  {
+    m_session->settings_cai().map_follow_plane = false;   // or the map jumps back to the plane
+    m_session->settings_cai().map_show_airports = true;
+  }
+  m_show_found = false;
+}
+
+// build 38: ICAO or name. Enter = the first result; the list shows up to 8.
+void map_panel_cai::ui_airport_search_cai()
+{
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+  const bool enter = ImGui::InputTextWithHint("##airport_search", ICON_FA_SEARCH " ICAO or name", &m_search, ImGuiInputTextFlags_EnterReturnsTrue);
+  const bool active = ImGui::IsItemActive();
+  const ImVec2 below(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 2.0f);
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Find an airport by ICAO or name, and go to it");
+  if (m_search != m_searched)
+  {
+    m_searched   = m_search;
+    m_found      = m_search.size() >= 2 ? m_airports.search_cai(m_search) : std::vector<mx::db::airport_row>{};
+    m_show_found = !m_search.empty();
+  }
+  if (active)
+    m_show_found = !m_search.empty();
+  if (enter && !m_found.empty())
+  {
+    go_to_airport_cai(m_found.front());
+    return;
+  }
+  if (!m_show_found || ImGui::IsKeyPressed(ImGuiKey_Escape))
+  {
+    m_show_found = false;
+    return;
+  }
+
+  // the results, under the box (a window of its own so it can be clicked)
+  ImGui::SetNextWindowPos(below);
+  ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 14.0f, 0.0f), ImVec2(ImGui::GetFontSize() * 30.0f, FLT_MAX));
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                 ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing;
+  if (ImGui::Begin("##airport_results", nullptr, flags))
+  {
+    if (m_search.size() < 2)
+      ImGui::TextColored(theme::k_text_dim, "Type 2 letters or more");
+    else if (m_found.empty())
+      ImGui::TextColored(theme::k_warn_text, "No airport found");
+    for (const auto& a : m_found)
+    {
+      const std::string text = airport_layer_cai::tooltip_text_cai(a) + "##" + std::to_string(a.id);
+      if (ImGui::Selectable(text.c_str()))
+        go_to_airport_cai(a);
+    }
+    // a click elsewhere closes the list
+    if (!active && !ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+      m_show_found = false;
+  }
+  ImGui::End();
 }
 
 void map_panel_cai::ui_draw_cai()

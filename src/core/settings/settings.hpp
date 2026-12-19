@@ -69,6 +69,9 @@ inline constexpr bool k_default_map_show_plane        = true;    // the world ma
 inline constexpr bool k_default_map_follow_plane      = false;   // and keeps it in the centre
 inline constexpr bool k_default_map_show_markers      = true;    // the world map shows the mission markers (build 37)
 inline constexpr bool k_default_map_show_labels       = true;    // and their labels
+inline constexpr bool k_default_map_show_airports     = true;    // build 38: the airport layer
+inline constexpr bool k_default_map_show_strips       = true;    // grass / dirt strips (rank 1)
+inline constexpr bool k_default_map_show_heliports    = true;    // heliports, seaplane bases, oil rigs (rank 0)
 
 inline constexpr bool k_default_map_cues_designer = true;
 inline constexpr bool k_default_map_cues_flight   = false;
@@ -117,6 +120,9 @@ struct settings_data
   bool                                   map_follow_plane{ k_default_map_follow_plane };               // world map: centred on the plane
   bool                                   map_show_markers{ k_default_map_show_markers };               // world map: stars, task stars, start
   bool                                   map_show_labels{ k_default_map_show_labels };                 // world map: their labels
+  bool                                   map_show_airports{ k_default_map_show_airports };             // world map: airports
+  bool                                   map_show_strips{ k_default_map_show_strips };                 // world map: grass / dirt strips
+  bool                                   map_show_heliports{ k_default_map_show_heliports };           // world map: heliports, sea bases
   bool                                   map_cues_designer{ k_default_map_cues_designer };   // 2D map cues while the Designer is active
   bool                                   map_cues_flight{ k_default_map_cues_flight };       // 2D map cues in a normal flight (Pro, opt-in)
   map_cue_show                           map_cue_designer{ k_default_map_cue_designer };    // what the Designer's map cues draw

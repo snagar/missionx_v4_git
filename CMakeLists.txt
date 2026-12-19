@@ -445,6 +445,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/common/gl_texture.hpp
         src/ui/common/object_preview.cpp
         src/ui/common/world_map_view.cpp
+        src/ui/common/airport_layer.cpp
+        src/ui/common/airport_layer.hpp
         src/ui/common/world_map_view.hpp
         src/ui/designer/map_panel.cpp
         src/ui/designer/map_panel.hpp
@@ -738,4 +740,22 @@ if(MX_BUILD_TEST_APP)
     target_link_libraries(missionx_test_app PRIVATE mx_core mx_ui mx_imgui_backend mx_fonts)
     mx_set_warnings(missionx_test_app)
     set_target_properties(missionx_test_app PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
+
+    # build 39: the test app's folder (tools/) is laid out like the plugin root, filled from
+    # the repository:
+    #   tools/assets/  (assets/ as it is: world/world.bin, random_pack.zip)
+    #   tools/assets/schema/mission.schema.json, tools/assets/fonts/*.ttf
+    # tools/db/ is made at run time. The test app reads everything from here, like the plugin.
+    set(_mx_ta_plugin "$<TARGET_FILE_DIR:missionx_test_app>")
+    add_custom_command(TARGET missionx_test_app POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_mx_ta_plugin}/assets/schema" "${_mx_ta_plugin}/assets/fonts"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${_mx_ta_plugin}/assets"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MX_SCHEMA_FILE}" "${_mx_ta_plugin}/assets/schema/"
+        COMMENT "Filling the test app's assets/ from the repository"
+        VERBATIM)
+    if(MX_FONT_FILES)
+        add_custom_command(TARGET missionx_test_app POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${MX_FONT_FILES} "${_mx_ta_plugin}/assets/fonts/"
+            VERBATIM)
+    endif()
 endif()

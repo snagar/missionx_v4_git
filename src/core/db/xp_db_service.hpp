@@ -8,7 +8,7 @@
 //   thread; the main thread only starts it and reads its progress (never waits, except
 //   when the plugin stops: then the build is stopped and the thread joined).
 //
-// The database file: <plugin folder>/db/missionx.db (as v3: inside the plugin folder).
+// The database file: <plugin folder>/db/xp_airports.db (as v3: inside the plugin folder; X-Plane data only, build 39).
 //
 // check_and_build_cai(force):
 //   1. The fingerprint of the source files (xp_sources) is compared with the one in
@@ -39,7 +39,8 @@ namespace mx::db
 {
 
 inline constexpr const char* k_db_folder    = "db";
-inline constexpr const char* k_db_file_name = "missionx.db";
+inline constexpr const char* k_db_file_name     = "xp_airports.db";   // build 39: X-Plane data only, as in v3
+inline constexpr const char* k_old_db_file_name = "missionx.db";      // builds 27-38: removed on the first start
 
 enum class build_stage
 {

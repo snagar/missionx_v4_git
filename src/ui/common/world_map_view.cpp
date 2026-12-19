@@ -134,6 +134,19 @@ std::pair<double, double> world_map_view_cai::to_lat_lon_cai(ImVec2 p) const
   return { lat, wrap_lon_cai(lon) };
 }
 
+world_map_view_cai::view_box world_map_view_cai::view_box_cai() const
+{
+  view_box     b;
+  const double kx     = kx_cai();
+  const double half_w = static_cast<double>(m_size.x) * 0.5 / kx;
+  const double half_h = static_cast<double>(m_size.y) * 0.5 / static_cast<double>(m_state.ppd);
+  b.min_lat           = std::max(-90.0, m_state.center_lat - half_h);
+  b.max_lat           = std::min(90.0, m_state.center_lat + half_h);
+  b.min_lon           = m_state.center_lon - half_w;
+  b.max_lon           = m_state.center_lon + half_w;
+  return b;
+}
+
 void world_map_view_cai::zoom_at_cai(ImVec2 screen, float factor)
 {
   // keep the point under the mouse where it is
@@ -161,7 +174,11 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
     zoom_at_cai(ImVec2(m_origin.x + m_size.x * 0.5f, m_origin.y + m_size.y * 0.5f), 1.0f / k_map_button_zoom);
   ImGui::SameLine();
   if (ui_button_cai(ICON_FA_GLOBE " World"))
+  {
+    if (on_user_moved)
+      on_user_moved();   // build 39: the whole world: stop following the plane
     set_state_cai(map_view_state{});
+  }
   ImGui::SameLine();
   if (ui_extra_tools)
   {
@@ -188,6 +205,8 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   ImGuiIO& io = ImGui::GetIO();
   if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, k_map_long_press_move_px))
   {
+    if (on_user_moved && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f))
+      on_user_moved();   // build 39: a pan by hand stops following the plane
     const double   kx = kx_cai();
     map_view_state s  = m_state;
     s.center_lon -= static_cast<double>(io.MouseDelta.x) / kx;
@@ -215,6 +234,8 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
     const std::string msg = m_loader.busy_cai() ? std::string("Loading the world map...") : m_loader.error_cai();
     dl->AddText(ImVec2(m_origin.x + 12.0f, m_origin.y + 12.0f), k_col_text, msg.c_str());
   }
+  if (draw_layers)
+    draw_layers(dl, hovered);
   if (show_overlay)
     draw_overlay_cai(dl);
   draw_plane_cai(dl);

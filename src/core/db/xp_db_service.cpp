@@ -168,6 +168,13 @@ void xp_db_service_cai::run_cai(bool force)
     // step 1: the real database (created when missing), WAL so readers never wait for the swap
     std::error_code ec;
     fs::create_directories(m_db_file.parent_path(), ec);
+    // build 39: the file was renamed to xp_airports.db; the old one held only X-Plane data
+    for (const char* suffix : { "", "-wal", "-shm" })
+    {
+      const auto old = m_db_file.parent_path() / (std::string(k_old_db_file_name) + suffix);
+      if (m_db_file.filename() != old.filename() && fs::exists(old, ec) && fs::remove(old, ec))
+        LOG_INFO("database: removed the old {} (now {})", mx::util::to_utf8_cai(old), k_db_file_name);
+    }
     set_stage_cai(build_stage::checking);
     const auto sources     = apt_sources_cai(m_xplane_root, m_xp_major);
     const auto nav_file    = nav_dat_file_cai(m_xplane_root);

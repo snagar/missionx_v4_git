@@ -68,6 +68,8 @@ public:
 
   std::function<void()> on_sound_changed;
   std::function<void()> on_missions_folder_changed;
+  // build 39: drawn at the top of the Database tab (the test app's folders). Not set in X-Plane.
+  std::function<void()> ui_database_extra;
 
   // The database worker (nullptr: the Database tab says it is not available, test app).
   void set_database_cai(mx::db::xp_db_service_cai* service) { m_database = service; }

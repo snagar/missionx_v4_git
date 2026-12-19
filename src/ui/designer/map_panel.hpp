@@ -20,6 +20,7 @@
 #include "core/map/world_data.hpp"
 #include "core/settings/settings.hpp"
 #include "core/sim/sim_interface.hpp"
+#include "ui/common/airport_layer.hpp"
 #include "ui/common/clipboard.hpp"
 #include "ui/common/panel.hpp"
 #include "ui/common/world_map_view.hpp"
@@ -38,6 +39,11 @@ public:
   {
     m_view.ui_extra_tools = [this] { ui_plane_tools_cai(); };   // build 36: plane / follow toggles (build 37: markers, labels)
     m_view.copy_text      = [](const std::string& text) { return copy_cai(text); };   // build 37: long press
+    m_view.on_user_moved  = [this] {   // build 39
+      if (m_session != nullptr)
+        m_session->settings_cai().map_follow_plane = false;
+    };
+    m_view.draw_layers    = [this](ImDrawList* dl, bool hovered) { draw_airports_cai(dl, hovered); };   // build 38: airports
   }
 
   const char* id_cai() const override { return designer_session_cai::k_map_id; }
@@ -55,6 +61,9 @@ private:
   void update_overlay_cai();
   void update_plane_cai();
   void ui_plane_tools_cai();
+  void draw_airports_cai(ImDrawList* dl, bool hovered);
+  void ui_airport_search_cai();
+  void go_to_airport_cai(const mx::db::airport_row& row);
 
   world_map_view_cai                m_view;
   designer_session_cai*             m_session{ nullptr };
@@ -63,6 +72,11 @@ private:
   mx::map::map_cue_source_cai       m_cues;
   std::string                       m_focus_leg;      // waiting to centre on it
   double                            m_clock{ 0.0 };
+  airport_layer_cai                 m_airports;         // build 38 (M1b)
+  std::string                       m_search;           // the search box
+  std::string                       m_searched;         // the text the results are for
+  std::vector<mx::db::airport_row>  m_found;
+  bool                              m_show_found{ false };
 };
 
 } // namespace mx::ui

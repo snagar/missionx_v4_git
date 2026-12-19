@@ -27,7 +27,13 @@ namespace
 constexpr double k_nm_per_deg_lat = 60.0;
 
 const char* const k_airport_columns =
-  "a.icao_id, a.icao, a.name, a.ap_type, a.lat, a.lon, a.elev_ft, ifnull(a.rw_max_m, 0), a.helipads, a.is_oilrig, a.is_custom, a.rank";
+  "a.icao_id, a.icao, a.name, a.ap_type, a.lat, a.lon, a.elev_ft, ifnull(a.rw_max_m, 0), a.helipads, a.is_oilrig, a.is_custom, a.rank"
+  // build 38 (M1b): ILS / LOC at the airport, the country, the longest hard runway
+  ", exists (select 1 from xp_navaids n where n.icao = a.icao and n.code in (4, 5))"
+  ", ifnull((select c.name from xp_countries c where c.country_id = a.country_id), '')"
+  ", a.rw_hard_max_m";
+// the first column after k_airport_columns
+constexpr int k_after_airport_columns = 15;
 
 airport_row read_airport_cai(const statement& st)
 {
@@ -44,6 +50,9 @@ airport_row read_airport_cai(const statement& st)
   r.is_oilrig = st.column_int_cai(9) != 0;
   r.is_custom = st.column_int_cai(10) != 0;
   r.rank      = static_cast<int>(st.column_int_cai(11));
+  r.has_ils   = st.column_int_cai(12) != 0;
+  r.country   = st.column_text_cai(13);
+  r.rw_hard_max_m = static_cast<int>(st.column_int_cai(14));
   return r;
 }
 
@@ -152,7 +161,7 @@ std::vector<airport_row> xp_queries_cai::box_query_cai(double min_lat, double ma
   while (st.step_cai() == step_result::row)
   {
     airport_row r = read_airport_cai(st);
-    r.distance_nm = st.column_double_cai(12);
+    r.distance_nm = st.column_double_cai(k_after_airport_columns);
     if (with_distance)
       r.bearing_deg = sql_bearing_cai(lat, lon, r.lat, r.lon);
     out.push_back(std::move(r));
@@ -229,7 +238,7 @@ std::optional<airport_row> xp_queries_cai::airport_by_icao_cai(std::string_view 
   if (!st.valid_cai() || st.step_cai() != step_result::row)
     return std::nullopt;
   airport_row r = read_airport_cai(st);
-  r.distance_nm = st.column_double_cai(12);
+  r.distance_nm = st.column_double_cai(k_after_airport_columns);
   if (near)
     r.bearing_deg = sql_bearing_cai(*near_lat, *near_lon, r.lat, r.lon);
   return r;
@@ -281,8 +290,29 @@ select {}, a.how from hit a where a.how > 0 order by a.how, a.dist_m limit 1)", 
     return std::nullopt;
   airport_at_result out;
   out.row             = read_airport_cai(st);
-  out.how             = static_cast<int>(st.column_int_cai(12));
+  out.how             = static_cast<int>(st.column_int_cai(k_after_airport_columns));
   out.row.distance_nm = sql_distance_cai(lat, lon, out.row.lat, out.row.lon, 3440.065);
+  return out;
+}
+
+std::vector<airport_row> xp_queries_cai::airports_search_cai(std::string_view text, int limit)
+{
+  // build 38 (M1b): the ICAO exactly first, then ICAO starting with the text, then the name
+  // containing it; bigger airports first in each group.
+  std::vector<airport_row> out;
+  if (!ready_cai() || text.empty())
+    return out;
+  const std::string sql = fmt::format(
+    "select {}, case when upper(a.icao) = upper(?1) then 0 when upper(a.icao) like upper(?1) || '%' then 1 else 2 end as grp"
+    " from xp_airports a where upper(a.icao) like upper(?1) || '%' or a.name like '%' || ?1 || '%'"
+    " order by grp, a.rank desc, a.icao limit {}",
+    k_airport_columns, limit);
+  statement st = m_db->prepare_cai(sql);
+  if (!st.valid_cai())
+    return out;
+  st.bind_text_cai(1, std::string(text));
+  while (st.step_cai() == step_result::row)
+    out.push_back(read_airport_cai(st));
   return out;
 }
 
