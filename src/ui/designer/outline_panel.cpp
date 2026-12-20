@@ -452,6 +452,15 @@ void outline_panel_cai::ui_toolbar_cai()
 }
 
 // The mission tree.
+// build 62: "  !" when the map found that this item's ramp may not suit the plane type
+std::string outline_panel_cai::ramp_warning_mark_cai(item_kind kind, const std::string& leg) const
+{
+  for (const auto& [item, text] : m_session.ramp_warnings)
+    if (item.kind == kind && item.leg == leg)
+      return "  " ICON_FA_EXCLAMATION_TRIANGLE;
+  return {};
+}
+
 void outline_panel_cai::ui_tree_cai(float height)
 {
   ImGui::BeginChild("##tree", ImVec2(0, height), ImGuiChildFlags_Borders);
@@ -773,7 +782,8 @@ void outline_panel_cai::ui_legs_cai()
                                 ? *m.start.icao + (m.start.name && !m.start.name->empty() ? " - " + *m.start.name : std::string{})
                                 : (m.start.lat == 0.0 && m.start.lon == 0.0 ? std::string("not set yet")
                                                                             : fmt::format("{:.4f}, {:.4f}", m.start.lat, m.start.lon));
-    const std::string start_text = std::string(ICON_FA_PLANE_DEPARTURE " Start  ") + where;
+    // build 62: a ! when its ramp may not suit the plane type (the map checks)
+    const std::string start_text = std::string(ICON_FA_PLANE_DEPARTURE " Start  ") + where + ramp_warning_mark_cai(item_kind::start, "");
     if (ops::matches_filter_cai(start_text, m_filter))
     {
       row_buttons b;
@@ -790,7 +800,7 @@ void outline_panel_cai::ui_legs_cai()
   for (const auto& l : m.flight_plan.legs)
   {
     // step 1: does this leg (or one of its children) match the search?
-    const std::string leg_text  = l.id + (l.title ? "  " + *l.title : std::string{});
+    const std::string leg_text  = l.id + (l.title ? "  " + *l.title : std::string{}) + ramp_warning_mark_cai(item_kind::leg, l.id);   // build 62
     bool              child_hit = false;
     for (const auto& t : l.tasks)
       child_hit = child_hit || ops::matches_filter_cai(t.id, m_filter);

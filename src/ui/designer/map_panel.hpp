@@ -40,6 +40,8 @@ namespace mx::ui
 {
 
 inline constexpr float  k_map_focus_ppd = 400.0f;
+inline constexpr double k_ramp_target_max_m = 60.0;    // build 62: a leg target this small is "park at a ramp"
+inline constexpr double k_ramp_match_m      = 35.0;    // build 62: the ramp at a position: within this
 inline constexpr double k_fit_margin    = 0.12;      // build 48: zoom to the flight plan: room around it (each side)
 inline constexpr float  k_fit_max_ppd   = 4000.0f;   // build 48: one point (or close points): about an airport's size
 inline constexpr double k_start_airport_radius_m        = 3000.0;
@@ -85,6 +87,19 @@ public:
   void update_insets_cai();   // build 54: the panels' width -> the view (centring / fitting)
   void follow_plane_type_cai();   // build 54: re-sort the ramps when the plane type changes
   void setup_layers_cai();        // build 55
+  // build 62 (N5): ramps (Start / leg targets) that may not suit the plane type
+  struct ramp_issue
+  {
+    mx::designer::item_ref item;
+    mx::db::ramp_row       ramp;
+    std::string            text;
+  };
+  void check_ramps_cai();
+  void ui_ramp_warnings_cai();
+  void fix_ramp_cai(const ramp_issue& is);
+  std::vector<ramp_issue> m_ramp_issues;
+  std::string             m_ramp_key;
+  int                     m_ramp_fix_index{ -1 };
 
   world_map_view_cai& view_cai() { return m_view; }
 

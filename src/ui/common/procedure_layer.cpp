@@ -766,6 +766,20 @@ void procedure_layer_cai::update_plate_path_cai(const shown& s, const nav::proce
     return;
   m_plate_path     = nav::build_route_path_cai(*s.ap, p, m_plate->runway, m_plate->enroute, s.mag_var);
   m_plate_profile  = nav::build_profile_cai(*s.ap, p, m_plate_path);
+  // build 62: what the bottom card shows. Approaches: the profile. SIDs: the climb (initial
+  // climb legs and the limits; charts have no profile for them). STARs: the profile when at
+  // least two fixes have an altitude limit (a real descent), else the list of limits.
+  {
+    std::size_t with_alt = 0;
+    for (const auto& pt : m_plate_profile.points)
+      with_alt += pt.alt_ft ? 1u : 0u;
+    if (p.kind == nav::proc_kind::approach)
+      m_bottom = m_plate_profile.points.empty() ? bottom_card::none : bottom_card::profile;
+    else if (p.kind == nav::proc_kind::star && with_alt >= 2)
+      m_bottom = bottom_card::profile;
+    else
+      m_bottom = bottom_card::limits;
+  }
   m_plate_path_key = key;
   // build 60: the box holds everything the procedure uses (not only the picked route), so it
   // stays the same whichever transition is picked: every transition's line, its fixes and
@@ -875,7 +889,7 @@ void procedure_layer_cai::fit_sheet_cai(world_map_view_cai& view)
   const double col_w  = fs * k_plate_column_em + 16.0;
   // build 60: the cards have fixed sizes
   const double top    = fs * static_cast<double>(m_fold_top ? 2.5f : k_plate_top_card_em) + 8.0;
-  const double bot    = m_plate_profile.points.empty() ? 0.0 : fs * static_cast<double>(m_fold_profile ? 2.5f : k_plate_profile_height_em + 2.5f) + 8.0;
+  const double bot    = m_bottom == bottom_card::none ? 0.0 : fs * static_cast<double>(m_fold_profile ? 2.5f : k_plate_profile_height_em + 2.5f) + 8.0;
   const double ppd_col = std::min((vis_w - col_w - 16.0) * 0.95 / span_x, (vis_h - 16.0) * 0.95 / span_y);
   const double ppd_row = std::min((vis_w - 16.0) * 0.95 / span_x, (vis_h - top - bot - 16.0) * 0.95 / span_y);
   m_column             = ppd_col >= ppd_row;
@@ -939,8 +953,11 @@ void procedure_layer_cai::ui_plate_window_cai(world_map_view_cai& view, const sh
       ui_plate_choices_cai(s, p);
       ui_plate_facts_cai(s, p);
       ui_plate_plan_cai(s, p);
-      ImGui::TextColored(paper_cai().dim, "Profile (ft, nm)");
-      ui_plate_profile_cai(p, ImGui::GetFontSize() * k_plate_profile_height_em);
+      if (m_bottom != bottom_card::none)   // build 62: profile, or the climb / descent limits
+      {
+        ImGui::TextColored(paper_cai().dim, "%s", bottom_title_cai(p));
+        ui_plate_bottom_cai(s, p, ImGui::GetFontSize() * k_plate_profile_height_em);
+      }
       ui_plate_legs_cai(s, p);
       ui_plate_info_cai(s, p);
     }
@@ -1044,10 +1061,10 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       if (m_plate && open)
       {
         lmbda_details();
-        if (!m_plate_profile.points.empty())
+        if (m_bottom != bottom_card::none)   // build 62
         {
-          ImGui::TextColored(pp.dim, "Profile (ft, nm)");
-          ui_plate_profile_cai(p, fs * k_plate_profile_height_em);
+          ImGui::TextColored(pp.dim, "%s", bottom_title_cai(p));
+          ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
         }
       }
       drag_block_cai(1, m_off_side, at, nw);
@@ -1086,7 +1103,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   ImGui::EndChild();
   view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
 
-  if (m_plate && !m_plate_profile.points.empty())
+  if (m_plate && m_bottom != bottom_card::none)
   {
     const bool  prof_open = !m_fold_profile;
     const float pad       = ImGui::GetStyle().WindowPadding.y * 2.0f;
@@ -1101,12 +1118,12 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       if (ui_icon_button_cai("##fold_profile", prof_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))
         m_fold_profile = !m_fold_profile;
       if (ImGui::IsItemHovered())
-        ui_tooltip_cai(prof_open ? "Fold the profile to this line" : "Show the profile");
+        ui_tooltip_cai(prof_open ? "Fold this card to one line" : "Open this card");
       ImGui::SameLine();
       ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted("Profile (ft, nm)");
+      ImGui::TextUnformatted(bottom_title_cai(p));
       if (prof_open)
-        ui_plate_profile_cai(p, fs * k_plate_profile_height_em);
+        ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
       drag_block_cai(3, m_off_profile, at, nw);
     }
     ImGui::EndChild();
@@ -1623,6 +1640,56 @@ void procedure_layer_cai::ui_plate_info_cai(const shown& s, const nav::procedure
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("For flight simulation only, not for real-world navigation. Landing minimums, terrain and notes are not in the data. "
                    "Open legs (dashed) end where the plane reaches its altitude or is turned.");
+}
+
+// build 62: the bottom card's title
+const char* procedure_layer_cai::bottom_title_cai(const nav::procedure& p) const
+{
+  if (m_bottom == bottom_card::profile)
+    return "Profile (ft, nm)";
+  return p.kind == nav::proc_kind::sid ? "Climb" : (p.kind == nav::proc_kind::star ? "Descent limits" : "Limits");
+}
+
+// build 62: the profile, or a list: the legs that climb / fly a heading (their end is the
+// plane's) and every fix with an altitude or speed limit, in flying order
+void procedure_layer_cai::ui_plate_bottom_cai(const shown& s, const nav::procedure& p, float height)
+{
+  (void)s;
+  if (m_bottom == bottom_card::profile)
+  {
+    ui_plate_profile_cai(p, height);
+    return;
+  }
+  const paper pp = paper_cai();
+  if (ImGui::BeginChild("##plate_limits", ImVec2(0.0f, height), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove))
+  {
+    bool any = false;
+    for (const auto* t : nav::procedure_route_cai(p, m_plate->runway, m_plate->enroute))
+    {
+      if (!t->name.empty())
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(color_cai(p.kind, false)), "%s", t->name.c_str());
+      for (const auto& l : t->legs)
+      {
+        const std::string alt   = nav::altitude_text_cai(l);
+        const std::string speed = nav::speed_text_cai(l);
+        const bool        open  = l.fix.empty()
+                          || (l.path_term.size() == 2
+                              && (l.path_term[0] == 'V' || l.path_term == "CA" || l.path_term == "CI" || l.path_term == "CD" || l.path_term == "CR"
+                                  || l.path_term == "FA" || l.path_term == "FM"));
+        if (alt.empty() && speed.empty() && !open)
+          continue;
+        any = true;
+        if (open)
+          ImGui::BulletText("%s%s", nav::leg_text_cai(l).c_str(), speed.empty() ? "" : fmt::format(", {} kt", speed).c_str());
+        else
+          ImGui::BulletText("%s  %s%s%s", l.fix.ident.c_str(), alt.empty() ? "" : (alt + " ft").c_str(), (!alt.empty() && !speed.empty()) ? "  " : "",
+                            speed.empty() ? "" : (speed + " kt").c_str());
+      }
+    }
+    if (!any)
+      ImGui::TextColored(pp.dim, "No altitude or speed limits in the data: expect ATC's.");
+  }
+  ImGui::EndChild();
 }
 
 } // namespace mx::ui

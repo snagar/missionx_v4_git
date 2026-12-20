@@ -102,6 +102,10 @@ public:
   // build 41: the ramp under the mouse (at ramp zoom), and its airport when it is in view
   [[nodiscard]] const std::optional<mx::db::ramp_row>& hovered_ramp_cai() const { return m_hovered_ramp; }
   [[nodiscard]] std::optional<mx::db::airport_row>     airport_by_id_cai(std::int64_t id) const;
+  // build 62: the ramp nearest to a point within "within_m", and a ramp's airport (from the
+  // database; std::nullopt when none or the database is not ready)
+  std::optional<mx::db::ramp_row>    ramp_near_cai(double lat, double lon, double within_m);
+  std::optional<mx::db::airport_row> airport_of_ramp_cai(const mx::db::ramp_row& ramp);
   // build 42: marks on the map: the ramp picked in the panel or on the map (ring + name),
   // and the selected leg's target position (a flag)
   struct mark

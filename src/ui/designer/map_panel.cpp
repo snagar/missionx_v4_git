@@ -252,6 +252,7 @@ void map_panel_cai::ui_plane_tools_cai()
     m_layers.ui_menu_cai();
     ImGui::EndPopup();
   }
+  ui_ramp_warnings_cai();   // build 62
   // build 53: the airport search is at the start of the tool row (ui_leading_tools)
   // build 51: where the procedures come from
   if (m_session != nullptr)
@@ -410,9 +411,157 @@ void map_panel_cai::setup_layers_cai()
   m_view.layers = &m_layers;
 }
 
+// build 62 (N5): the Start and the leg targets that are a ramp (a small circle) which may not
+// suit the plane type. Checked again when they or the plane type change.
+void map_panel_cai::check_ramps_cai()
+{
+  if (m_session == nullptr || !m_session->has_mission_cai())
+  {
+    m_ramp_issues.clear();
+    if (m_session != nullptr)
+      m_session->ramp_warnings.clear();
+    return;
+  }
+  namespace mm  = mx::mission;
+  using item_k  = mx::designer::item_kind;
+  const auto& m = m_session->doc_cai().mission_cai();
+  const auto  t = plane_type_cai();
+  struct place
+  {
+    mx::designer::item_ref item;
+    double                 lat{ 0.0 };
+    double                 lon{ 0.0 };
+    std::string            who;
+  };
+  std::vector<place> places;
+  if (m.start.lat != 0.0 || m.start.lon != 0.0)
+    places.push_back({ { item_k::start, "", "", 0 }, m.start.lat, m.start.lon, "The start" });
+  for (const auto& l : m.flight_plan.legs)
+  {
+    // only a "park at a ramp" target: a circle no bigger than a ramp's
+    const mm::task* target = nullptr;
+    for (const auto& tk : l.tasks)
+      if (l.target.has_task() && tk.id == l.target.task)
+        target = &tk;
+    const auto* loc    = target != nullptr ? std::get_if<mm::task_location>(&target->kind) : nullptr;
+    const auto* circle = loc != nullptr ? std::get_if<mm::area_circle>(&loc->where.shape) : nullptr;
+    if (circle == nullptr || circle->radius_m.value_or(1e9) > k_ramp_target_max_m)
+      continue;
+    if (const auto p = mx::designer::ops::item_position_cai(m, { item_k::leg, l.id, "", 0 }))
+      places.push_back({ { item_k::leg, l.id, "", 0 }, p->first, p->second, l.id });
+  }
+  std::string key = std::to_string(static_cast<int>(t.category));
+  for (const auto& p : places)
+    key += fmt::format("|{}:{:.6f},{:.6f}", p.item.leg, p.lat, p.lon);
+  if (key == m_ramp_key)
+    return;
+  m_ramp_key = key;
+  m_ramp_issues.clear();
+  for (const auto& p : places)
+  {
+    const auto r = m_airports.ramp_near_cai(p.lat, p.lon, k_ramp_match_m);
+    if (!r || mx::map::ramp_fits_cai(*r, t.category))
+      continue;
+    ramp_issue is;
+    is.item = p.item;
+    is.ramp = *r;
+    is.text = fmt::format("{} is at {}, which may not suit {} ({})", p.who, r->name.empty() ? std::string("a ramp") : r->name,
+                          mx::db::plane_category_text_cai(t.category), t.source);
+    m_ramp_issues.push_back(std::move(is));
+  }
+  m_session->ramp_warnings.clear();
+  for (const auto& is : m_ramp_issues)
+    m_session->ramp_warnings.emplace_back(is.item, is.text);
+}
+
+// build 62: the ramp warnings on the tool row: each one, and "pick a suitable ramp" (asks first)
+void map_panel_cai::ui_ramp_warnings_cai()
+{
+  if (m_ramp_issues.empty())
+    return;
+  ImGui::SameLine();
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::k_warn_text);
+  const bool open = ui_button_cai(fmt::format(ICON_FA_EXCLAMATION_TRIANGLE " {} ramp{}##ramp_warn", m_ramp_issues.size(), m_ramp_issues.size() > 1 ? "s" : "").c_str());
+  ImGui::PopStyleColor();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Ramps that may not suit the plane type (the start, leg targets). Click for the list and a fix.");
+  if (open)
+    ImGui::OpenPopup("##ramp_warn_menu");
+  if (!ImGui::BeginPopup("##ramp_warn_menu"))
+    return;
+  for (std::size_t i = 0; i < m_ramp_issues.size(); ++i)
+  {
+    const auto& is = m_ramp_issues[i];
+    ImGui::PushID(static_cast<int>(i));
+    ImGui::TextWrapped("%s", is.text.c_str());
+    if (ui_button_cai(ICON_FA_DICE " Pick a suitable ramp"))
+      m_ramp_fix_index = static_cast<int>(i);
+    ImGui::SameLine();
+    if (ui_button_cai(ICON_FA_MAP_MARKED_ALT " Show"))
+      show_point_cai(is.ramp.lat, is.ramp.lon, is.ramp.name);
+    ImGui::Separator();
+    ImGui::PopID();
+  }
+  // asks before replacing
+  if (m_ramp_fix_index >= 0 && m_ramp_fix_index < static_cast<int>(m_ramp_issues.size()))
+  {
+    const auto is = m_ramp_issues[static_cast<std::size_t>(m_ramp_fix_index)];
+    ImGui::TextColored(theme::k_warn_text, "Replace %s with a random ramp that suits the plane type?", is.ramp.name.c_str());
+    if (ui_button_cai(ICON_FA_CHECK " Replace"))
+    {
+      m_ramp_fix_index = -1;
+      fix_ramp_cai(is);
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui_button_cai("Cancel"))
+      m_ramp_fix_index = -1;
+  }
+  ImGui::EndPopup();
+}
+
+// build 62: a random suitable ramp at the same airport, for the Start or the leg's target
+void map_panel_cai::fix_ramp_cai(const ramp_issue& is)
+{
+  const auto ap = m_airports.airport_of_ramp_cai(is.ramp);
+  if (!ap)
+  {
+    m_session->set_status_cai("The ramp's airport is not in the database", true);
+    return;
+  }
+  const auto d = m_airports.details_cai(*ap);
+  if (!d)
+    return;
+  const auto cat = mission_category_cai();
+  if (is.item.kind == mx::designer::item_kind::start)
+  {
+    const auto choices = mx::map::start_choices_cai(d->ramps, d->runways, cat);
+    for (const auto& c : choices)
+      if (c.what != mx::map::start_choice::kind::runway && c.fits)
+      {
+        m_session->doc_cai().select_cai({ mx::designer::item_kind::start, "", "", 0 });
+        set_start_at_cai(*ap, c);
+        m_ramp_key.clear();
+        return;
+      }
+    m_session->set_status_cai("No ramp at " + ap->icao + " suits the plane type", true);
+    return;
+  }
+  const auto i = mx::map::pick_ramp_cai(d->ramps, cat, m_rng);
+  if (!i || !mx::map::ramp_fits_cai(d->ramps[*i], cat))
+  {
+    m_session->set_status_cai("No ramp at " + ap->icao + " suits the plane type", true);
+    return;
+  }
+  m_session->doc_cai().select_cai({ mx::designer::item_kind::leg, is.item.leg, "", 0 });
+  set_target_park_cai(*ap, d->ramps[*i]);
+  m_ramp_key.clear();
+}
+
 void map_panel_cai::ui_draw_cai()
 {
   setup_layers_cai();
+  check_ramps_cai();   // build 62
   update_insets_cai();
   follow_plane_type_cai();
   // build 51: the procedures' data folder (the X-Plane folder of the airport database)

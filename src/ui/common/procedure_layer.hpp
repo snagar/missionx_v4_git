@@ -178,6 +178,16 @@ private:
   void                       ui_plate_facts_cai(const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_plan_cai(const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_profile_cai(const mx::nav::procedure& p, float height);
+  // build 62: the bottom card: the profile, or the climb / descent limits as a list
+  enum class bottom_card
+  {
+    none,
+    profile,
+    limits,
+  };
+  [[nodiscard]] const char* bottom_title_cai(const mx::nav::procedure& p) const;
+  void                      ui_plate_bottom_cai(const shown& s, const mx::nav::procedure& p, float height);
+  bottom_card               m_bottom{ bottom_card::profile };
   void                       ui_plate_legs_cai(const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_info_cai(const shown& s, const mx::nav::procedure& p);
   void                       fit_sheet_cai(world_map_view_cai& view);

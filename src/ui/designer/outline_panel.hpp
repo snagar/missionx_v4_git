@@ -57,6 +57,7 @@ public:
   void ui_draw_cai() override;
 
 private:
+  [[nodiscard]] std::string ramp_warning_mark_cai(mx::designer::item_kind kind, const std::string& leg) const;   // build 62
   // The parts, top to bottom.
   void ui_toolbar_cai();
   void ui_tree_cai(float height);

@@ -297,6 +297,40 @@ std::optional<mx::db::airport_row> airport_layer_cai::airport_by_id_cai(std::int
   return std::nullopt;
 }
 
+std::optional<mx::db::ramp_row> airport_layer_cai::ramp_near_cai(double lat, double lon, double within_m)
+{
+  if (!ready_cai())
+    return std::nullopt;
+  const double dlat = within_m / 111320.0;
+  const double dlon = dlat / std::max(0.05, std::cos(lat * 3.14159265358979323846 / 180.0));
+  std::optional<mx::db::ramp_row> best;
+  double                          best_m = within_m;
+  for (const auto& r : m_q.ramps_in_box_cai(lat - dlat, lat + dlat, lon - dlon, lon + dlon, 50))
+  {
+    const double dy = (r.lat - lat) * 111320.0;
+    const double dx = (r.lon - lon) * 111320.0 * std::cos(lat * 3.14159265358979323846 / 180.0);
+    const double m  = std::sqrt(dx * dx + dy * dy);
+    if (m <= best_m)
+    {
+      best_m = m;
+      best   = r;
+    }
+  }
+  return best;
+}
+
+std::optional<mx::db::airport_row> airport_layer_cai::airport_of_ramp_cai(const mx::db::ramp_row& ramp)
+{
+  if (!ready_cai())
+    return std::nullopt;
+  if (auto a = airport_by_id_cai(ramp.airport_id))
+    return a;
+  for (const auto& a : m_q.airports_near_cai(ramp.lat, ramp.lon, 0.0, 5.0, mx::db::airport_filter{}, 20))
+    if (a.id == ramp.airport_id)
+      return a;
+  return std::nullopt;
+}
+
 std::string airport_layer_cai::boundary_cai(std::int64_t airport_id)
 {
   return ready_cai() ? m_q.boundary_cai(airport_id) : std::string{};
@@ -600,6 +634,8 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
   }
 
   // step 3: the labels, big airports first; one that would overlap a placed label is skipped
+  const mx::db::airport_row* label_hit = nullptr;   // build 62: the airport whose label is under the mouse
+  ImVec2                     label_hit_at{ 0.0f, 0.0f };
   if (opt.show_labels)
   {
     int placed = 0;
@@ -621,6 +657,14 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
       ++placed;
       dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.z, r.w), k_col_halo, 2.0f);
       dl->AddText(at, k_col_label, a.icao.c_str());
+      // build 62: a label is clickable like its symbol (the airport panel, zoomed to it)
+      const ImVec2 mp = ImGui::GetIO().MousePos;
+      if (hovered && label_hit == nullptr && mp.x >= r.x && mp.x < r.z && mp.y >= r.y && mp.y < r.w)
+      {
+        label_hit    = it->row;
+        label_hit_at = it->at;
+        dl->AddRect(ImVec2(r.x - 1.0f, r.y - 1.0f), ImVec2(r.z + 1.0f, r.w + 1.0f), k_col_hover, 2.0f, 0, 1.5f);
+      }
     }
   }
 
@@ -656,7 +700,12 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
         break;
       }
 
-  // step 5: the airport under the mouse (a ramp under it wins)
+  // step 5: the airport under the mouse (a ramp under it wins); build 62: else its label
+  if (best == nullptr && label_hit != nullptr)
+  {
+    best    = label_hit;
+    best_at = label_hit_at;
+  }
   if (best != nullptr && !m_hovered_ramp)
   {
     m_hovered = *best;

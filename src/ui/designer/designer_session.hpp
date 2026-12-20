@@ -204,6 +204,9 @@ public:
   // build 42: opens the Map window and centres it on a point, marked with its label (set by
   // the host). The outline's and the Inspector's map icons use it.
   std::function<void(double lat, double lon, const std::string& label)> show_point_on_map;
+  // build 62: the Start / leg targets at a ramp that may not suit the plane type (filled by
+  // the map, which has the airport database): the outline marks them
+  std::vector<std::pair<mx::designer::item_ref, std::string>> ramp_warnings;
 
 private:
   struct pick_result
