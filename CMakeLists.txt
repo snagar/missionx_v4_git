@@ -458,6 +458,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/common/object_preview.cpp
         src/ui/common/world_map_view.cpp
         src/ui/common/airport_layer.cpp
+        src/ui/common/procedure_layer.cpp
+        src/ui/common/procedure_layer.hpp
         src/ui/common/airport_layer.hpp
         src/ui/common/world_map_view.hpp
         src/ui/designer/map_panel.cpp

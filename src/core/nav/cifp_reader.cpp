@@ -431,6 +431,39 @@ std::string runway_of_approach_cai(const std::string& ident)
   return rw;
 }
 
+namespace
+{
+std::string alt_cai(const altitude& a)
+{
+  return a.flight_level ? "FL" + std::to_string(a.feet / 100) : std::to_string(a.feet);
+}
+} // namespace
+
+std::string altitude_text_cai(const proc_leg& leg)
+{
+  if (!leg.alt1)
+    return {};
+  switch (leg.alt)
+  {
+    case alt_rule::at_or_above: return alt_cai(*leg.alt1) + "+";
+    case alt_rule::at_or_below: return alt_cai(*leg.alt1) + "-";
+    case alt_rule::between: return leg.alt2 ? alt_cai(*leg.alt1) + "/" + alt_cai(*leg.alt2) : alt_cai(*leg.alt1) + "-";   // upper / lower
+    default: return alt_cai(*leg.alt1);
+  }
+}
+
+std::string speed_text_cai(const proc_leg& leg)
+{
+  if (!leg.speed_kt)
+    return {};
+  const std::string kt = std::to_string(*leg.speed_kt);
+  if (leg.speed_rule == '+')
+    return kt + "+";
+  if (leg.speed_rule == '-')
+    return kt + "-";
+  return kt;
+}
+
 std::optional<double> arinc_lat_lon_cai(std::string_view t)
 {
   // N47362709 (DD MM SS ss) or W117405406 (DDD MM SS ss)

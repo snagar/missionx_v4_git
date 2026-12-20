@@ -708,3 +708,17 @@ tested here (tests only with approval).
 - Magnetic courses: `sim_interface::magnetic_variation_cai()` (X-Plane: `XPLMGetMagneticVariation`, main thread only; the test app: 0, `m_mag_var_deg`). Not compile-checked here: `xplane_sim.cpp` (no SDK).
 - Version: build 50 (fix 0).
 - Tests: two "build 50" cases in `tests/test_nav.cpp` (made-up data: ILS with missed approach and hold, RNAV, SID, STAR, DME arc, radius arc, procedure turn, DME leg, radial leg, a missing fix, magnetic variation).
+
+## Build 51: procedures on the map (step 3 of 5)
+
+- **Airport panel > Procedures:** the airport's approaches (by runway; type, RNAV levels such as LPV), SIDs and STARs (their runways), each with a checkbox. A checked one is drawn on the map with all its transitions. Missing fixes are listed (warning). "Hide this airport's procedures".
+- **Map:** `ui/common/procedure_layer.hpp/.cpp`.
+  - Wide see-through band (`k_proc_band_px` 9, alpha 0.35) with a 2 px line in the middle; colours: approach green, missed approach red, SID violet, STAR teal (new `mx_proc_*` values in `colors.hpp`, chosen to stand out on the light map and away from the airport blue / magenta and the orange plane).
+  - Open legs (VA, CA, VM, VI ...) dashed with an arrow.
+  - Fixes: triangles; navaids (the SID / STAR / approach ones): VOR hexagon, NDB circle, localizer diamond, with name and frequency from `k_proc_label_ppd`; altitude / speed limits ("3000+", "FL120/8000", "250-kt") from `k_proc_limits_ppd`. Labels share the map's label list; white halo, dark ink.
+  - Hover a line: tooltip with the procedure, transition and leg; the line is lit. A click selects it (the plate is build 52) and does not open the airport.
+  - SID / STAR parts start where the part before them ends (runway -> common -> en-route).
+- **Map tool row:** "Custom 2612 ▾" / "X-Plane 1802 ▾" picks the data (setting `nav_data_source`); "(not found)" when a folder has no CIFP. Changing it clears the drawn procedures.
+- `xp_db_service_cai::xplane_root_cai()`; `altitude_text_cai()` / `speed_text_cai()` in `cifp_reader`.
+- Version: build 51.
+- Tests: "build 51" case in `tests/test_nav.cpp` (limit texts).

@@ -164,6 +164,11 @@ std::optional<cifp_airport> read_cifp_file_cai(const std::filesystem::path& file
 std::string approach_type_text_cai(const std::string& ident);
 // "RW05" from "I05", "RW16C" from "R16CY"; "" for a circling approach ("VOR-A").
 std::string runway_of_approach_cai(const std::string& ident);
+// build 51: a leg's limits as a chart writes them: "3000", "3000+" (at or above), "5000-"
+// (at or below), "FL120/8000" (between: at or below the first, at or above the second), "" (none); speed: "250-" (at or below 250 kt).
+std::string altitude_text_cai(const proc_leg& leg);
+std::string speed_text_cai(const proc_leg& leg);
+
 // "N47362709" -> 47.6075...; std::nullopt when it is not that form.
 std::optional<double> arinc_lat_lon_cai(std::string_view text);
 

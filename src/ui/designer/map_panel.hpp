@@ -29,6 +29,7 @@
 #include "ui/common/airport_layer.hpp"
 #include "ui/common/clipboard.hpp"
 #include "ui/common/panel.hpp"
+#include "ui/common/procedure_layer.hpp"
 #include "ui/common/world_map_view.hpp"
 #include "ui/designer/designer_session.hpp"
 
@@ -54,8 +55,15 @@ public:
       if (m_session != nullptr)
         m_session->settings_cai().map_follow_plane = false;
     };
-    m_view.draw_layers    = [this](ImDrawList* dl, bool hovered) { draw_airports_cai(dl, hovered); };   // build 38: airports
-    m_view.on_click       = [this](double lat, double lon) { on_map_click_cai(lat, lon); };          // build 40
+    m_view.draw_layers    = [this](ImDrawList* dl, bool hovered) {
+      draw_airports_cai(dl, hovered);       // build 38: airports
+      m_procs.draw_cai(m_view, dl, hovered);   // build 51: procedures, on top
+    };
+    m_view.on_click = [this](double lat, double lon) {   // build 40; build 51: a procedure line first
+      if (m_procs.click_cai(m_view, ImGui::GetIO().MousePos))
+        return;
+      on_map_click_cai(lat, lon);
+    };
   }
 
   const char* id_cai() const override { return designer_session_cai::k_map_id; }
@@ -114,6 +122,7 @@ private:
   std::string                       m_focus_leg;      // waiting to centre on it
   double                            m_clock{ 0.0 };
   airport_layer_cai                 m_airports;         // build 38 (M1b)
+  procedure_layer_cai               m_procs;            // build 51: approaches, SIDs, STARs
   std::string                       m_search;           // the search box
   std::string                       m_searched;         // the text the results are for
   std::vector<mx::db::airport_row>  m_found;

@@ -443,3 +443,17 @@ TEST_CASE("nav: leg paths, arcs, procedure turn, DME and radial legs (build 50)"
   CHECK(bpath.problems.size() == 1);
   CHECK(bpath.segments.empty());
 }
+
+TEST_CASE("nav: limits as a chart writes them (build 51)")
+{
+  const auto  a    = read_cifp_text_cai("XQTS", k_cifp);
+  const auto* star = a.find_cai(proc_kind::star, "BRAVO2");
+  REQUIRE(star != nullptr);
+  CHECK(altitude_text_cai(star->transitions[0].legs[1]) == "FL120/8000");
+  const auto* sid = a.find_cai(proc_kind::sid, "TESTA1");
+  REQUIRE(sid != nullptr);
+  CHECK(altitude_text_cai(sid->transitions[0].legs[0]) == "500+");
+  CHECK(altitude_text_cai(sid->transitions[0].legs[1]).empty());
+  CHECK(speed_text_cai(sid->transitions[0].legs[2]) == "250-");
+  CHECK(altitude_text_cai(a.find_cai(proc_kind::approach, "I09")->final_cai()->legs[1]) == "2500");
+}

@@ -270,6 +270,13 @@ void map_panel_cai::ui_plane_tools_cai()
   ImGui::SameLine();
   ui_toolbar_separator_cai();
   ui_airport_search_cai();
+  // build 51: where the procedures come from
+  if (m_session != nullptr)
+  {
+    ImGui::SameLine();
+    ui_toolbar_separator_cai();
+    m_procs.ui_source_button_cai(m_session->settings_cai().nav_data_source);
+  }
 }
 
 void map_panel_cai::draw_airports_cai(ImDrawList* dl, bool hovered)
@@ -355,6 +362,12 @@ void map_panel_cai::ui_airport_search_cai()
 
 void map_panel_cai::ui_draw_cai()
 {
+  // build 51: the procedures' data folder (the X-Plane folder of the airport database)
+  if (m_session != nullptr && m_session->database != nullptr)
+  {
+    m_procs.set_sim_cai(m_sim);
+    m_procs.set_source_cai(m_session->database->xplane_root_cai(), m_session->settings_cai().nav_data_source);
+  }
   update_overlay_cai();
   update_plane_cai();
   if (m_session != nullptr)
@@ -1121,6 +1134,11 @@ void map_panel_cai::ui_airport_panel_cai()
       for (const auto& f : d.freqs)
         ImGui::Text("%-10s %.3f  %s", freq_kind_text_cai(f.code), f.freq_khz / 1000.0, f.name.c_str());
     }
+
+    // build 51: approaches, SIDs, STARs; a checked one is drawn on the map
+    ui_separator_help_cai("Procedures", "Check a procedure to draw it on the map (all its transitions). Hover a line for its leg; the data "
+                                        "source is on the map's tool row. For flight simulation only, not for real-world navigation.");
+    m_procs.ui_airport_section_cai(a.icao, a.lat, a.lon);
 
     // start positions: every ramp and runway end; the suggestion is only a suggestion
     if (!m_starts.empty())

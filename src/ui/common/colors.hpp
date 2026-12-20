@@ -200,10 +200,13 @@ inline constexpr ImVec4 mx_label_ink          { 0.078f, 0.078f, 0.157f, 1.0f }; 
 inline constexpr ImVec4 mx_ramp_fits          { 0.078f, 0.471f, 0.784f, 1.0f };   // a ramp that suits the plane type (20, 120, 200)
 inline constexpr ImVec4 mx_ramp_other         { 0.471f, 0.471f, 0.510f, 1.0f };   // a ramp that may not suit it (120, 120, 130)
 inline constexpr ImVec4 mx_boundary           { 0.667f, 0.118f, 0.549f, 1.0f };   // airport boundary outline (170, 30, 140)
-inline constexpr ImVec4 mx_proc_sid           { 0.180f, 0.545f, 0.341f, 1.0f };   // departure procedure (seagreen), reserved
-inline constexpr ImVec4 mx_proc_star          { 0.502f, 0.000f, 0.502f, 1.0f };   // arrival procedure (purple), reserved
-inline constexpr ImVec4 mx_proc_approach      { 0.000f, 0.545f, 0.545f, 1.0f };   // approach procedure (darkcyan), reserved
-inline constexpr ImVec4 mx_proc_missed        { 0.863f, 0.078f, 0.235f, 1.0f };   // missed approach (crimson), reserved
+// build 51: procedures, chosen to stand out on the light map and away from the airport
+// blue / magenta and the orange plane / target
+inline constexpr ImVec4 mx_proc_sid           { 0.490f, 0.180f, 0.950f, 1.0f };   // departure (SID): violet (125, 46, 242)
+inline constexpr ImVec4 mx_proc_star          { 0.000f, 0.600f, 0.700f, 1.0f };   // arrival (STAR): teal (0, 153, 179)
+inline constexpr ImVec4 mx_proc_approach      { 0.000f, 0.680f, 0.250f, 1.0f };   // approach: green (0, 173, 64)
+inline constexpr ImVec4 mx_proc_missed        { 0.900f, 0.100f, 0.120f, 1.0f };   // missed approach: red (230, 26, 31)
+inline constexpr ImVec4 mx_proc_ink           { 0.060f, 0.060f, 0.100f, 1.0f };   // procedure label text (15, 15, 25), on a white halo
 // clang-format on
 
 // A packed color for draw lists. alpha < 0 keeps the color's own alpha.

@@ -92,6 +92,9 @@ public:
   [[nodiscard]] bool                         busy_cai() const { return m_busy.load(); }
   [[nodiscard]] const std::filesystem::path& db_file_cai() const { return m_db_file; }
 
+  // build 51: the X-Plane folder it reads (the procedures read from it too)
+  [[nodiscard]] const std::filesystem::path& xplane_root_cai() const { return m_xplane_root; }
+
 private:
   void run_cai(bool force);
   bool build_cai(const std::vector<apt_source>& sources, const std::filesystem::path& nav_file, const std::string& fingerprint);
