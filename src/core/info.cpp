@@ -20,7 +20,8 @@ namespace mx::info
 // The full version text.
 std::string version_text_cai()
 {
-  return fmt::format("v{} build {} ({}, {})", k_version, k_build, MX_GIT_SHA, MX_BUILD_TIME);
+  const std::string fix = k_fix > 0 ? fmt::format(" fix {}", k_fix) : std::string{};
+  return fmt::format("v{} build {}{} ({}, {})", k_version, k_build, fix, MX_GIT_SHA, MX_BUILD_TIME);
 }
 
 } // namespace mx::info

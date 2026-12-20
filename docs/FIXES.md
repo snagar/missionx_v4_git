@@ -695,3 +695,4 @@ tested here (tests only with approval).
   - `nav_index`: earth_fix / earth_nav / earth_msa in memory; places a CIFP fix by its section (terminal or en-route waypoint, VOR, NDB, localizer, runway, airport), then by name and region, nearest first.
   - `procedures`: one airport placed (`airport_procedures`: fixes, missing fixes, MSA, navaids a procedure uses) and `procedures_service_cai`: reads on a worker thread (the first airport also reads the fix files, once per source), keeps the last 24 airports.
 - Tests: `tests/test_nav.cpp` (made-up airport "XQTS"; no real navigation data in the repository).
+- **build 49 fix1:** the version shows the fix: `k_fix` in `core/info.hpp` ("v4.0.0 build 49 fix 1 (...)"); `k_build` had stayed at 47, now 49. From now on every zip bumps them.

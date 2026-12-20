@@ -5,7 +5,7 @@
 //
 // Role:
 //   The plugin's name, version and build number (CODING_STANDARD 14).
-//   k_build goes up by 1 with every delivery, so the running build is always visible:
+//   k_build goes up by 1 with every build zip, k_fix with every fix zip of it (back to 0 on a new build), so the running build is always visible:
 //   the UI shows "v4.0.0 build 7 (abc1234, 2026-12-10 00:55)" and the log starts with it.
 //
 // Functions:
@@ -20,9 +20,10 @@ namespace mx::info
 inline constexpr const char* k_plugin_id   = "missionx_v4";
 inline constexpr const char* k_plugin_name = "Mission-X v4";
 inline constexpr const char* k_version     = "4.0.0";
-inline constexpr int         k_build       = 47;
+inline constexpr int         k_build       = 49;
+inline constexpr int         k_fix         = 1;   // 0 = the build itself; N = its fixN zip (shown as "fix N")
 
-// "v4.0.0 build 1 (abc1234, 2026-12-10 00:55)": version, build, git SHA, build time.
+// "v4.0.0 build 49 fix 1 (abc1234, 2026-12-10 00:55)": version, build, git SHA, build time.
 std::string version_text_cai();
 
 } // namespace mx::info
