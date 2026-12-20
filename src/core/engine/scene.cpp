@@ -213,10 +213,20 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
     }
     const auto   target = m_runner.resolve_cai(lh->at, leg_id);
     const double radius = lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m;
+    const double hover  = lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : mm::k_default_hover_radius_m;
+    // build 47: the rings use "ring_marker" (land_hover01) when the mission has it, else the marker object
+    std::string ring_object = mm::k_default_ring_object;
+    if (std::none_of(objects.begin(), objects.end(), [&](const mm::object_file& o) { return o.id == ring_object; }))
+      ring_object = object;
     if (target)
     {
       add_item_cai(leg_id, true, object, *target, std::nullopt, std::nullopt, 0.0, 0.0, 0.0);
-      add_ring_cai(leg_id, object, *target, radius, mm::k_land_hover_ring_count, std::nullopt);
+      if (lh->rings.value_or(true))   // build 47: opt out with "rings": false
+      {
+        add_ring_cai(leg_id, ring_object, *target, radius, radius > mm::k_land_ring_big_m ? mm::k_land_ring_count_big : mm::k_land_hover_ring_count,
+                     std::nullopt);
+        add_ring_cai(leg_id, ring_object, *target, hover, mm::k_hover_ring_count, std::nullopt);
+      }
     }
   }
   update_cai();

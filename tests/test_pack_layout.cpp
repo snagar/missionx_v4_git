@@ -58,6 +58,7 @@ TEST_CASE("pack layout: paths start at the pack folder")
   // a marker path from another pack is found from the pack folder
   const auto d = fresh_dir_cai("mx_pack_paths");
   touch_cai(d / "random" / "obj" / "land_hover01.obj", "A\n800\nOBJ\n");
+  touch_cai(d / "random" / "obj" / "marker_five_parts_02.obj", "A\n800\nOBJ\n");   // build 47: the target marker
   touch_cai(d / "cairo" / "mission" / "cairo.json");
   io::load_report r;
   const auto      got = io::resolve_file_cai(io::folders_for_file_cai(d / "cairo" / "mission" / "cairo.json"), io::file_kind::object,
@@ -204,15 +205,16 @@ TEST_CASE("random pack: unpacked when a key part is missing; existing files are 
   const auto scenery = d / "missionx_v4";
   test_zip   z;
   z.add_cai("random/obj/land_hover01.obj", "marker v1");
+  z.add_cai("random/obj/marker_five_parts_02.obj", "target marker");   // build 47: a key part too
   z.add_cai("random/obj/car_ambulance.obj", "ambulance");
   z.add_cai("random/mission/should_not_copy.json", "{}");
   z.add_cai("random/../evil.txt", "x");
   touch_cai(zipfile, z.bytes_cai());
 
-  CHECK(io::random_pack_missing_cai(scenery).size() == 3);
+  CHECK(io::random_pack_missing_cai(scenery).size() == 4);
   auto r = io::ensure_random_pack_cai(zipfile, scenery);
   CHECK(r.how == io::pack_install_result::what::extracted);
-  CHECK(r.added == 2);
+  CHECK(r.added == 3);
   CHECK(io::random_pack_missing_cai(scenery).empty());
   CHECK_FALSE(fs::exists(scenery / "random" / "mission" / "should_not_copy.json"));
   CHECK_FALSE(fs::exists(scenery / "evil.txt"));
@@ -249,8 +251,10 @@ TEST_CASE("default marker: the marker object is added once, pointing at the rand
 {
   mx::mission::mission m;
   CHECK(mx::designer::ops::ensure_marker_object_cai(m) == mx::mission::k_default_marker_object);
-  REQUIRE(m.objects.size() == 1);
+  REQUIRE(m.objects.size() == 2);   // build 47: the marker and the ring marker
   CHECK(m.objects[0].file == io::k_default_marker_file);
+  CHECK(m.objects[1].id == mx::mission::k_default_ring_object);
+  CHECK(m.objects[1].file == io::k_default_ring_file);
   mx::designer::ops::ensure_marker_object_cai(m);
-  CHECK(m.objects.size() == 1);
+  CHECK(m.objects.size() == 2);
 }

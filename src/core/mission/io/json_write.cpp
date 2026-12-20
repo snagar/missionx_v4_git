@@ -367,6 +367,7 @@ json task_cai(const task& t)
       put_opt_cai(lw, "hold_sec", lh->land->hold_sec);
       w.put_cai("land", lw.finish_cai(lh->land->comments));
     }
+    put_opt_cai(w, "rings", lh->rings);   // build 47
   }
 
   put_opt_cai(w, "mandatory", t.mandatory);

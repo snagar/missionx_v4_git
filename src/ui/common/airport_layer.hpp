@@ -27,6 +27,7 @@
 #include <array>
 #include <filesystem>
 #include <cstdint>
+#include <future>
 #include <optional>
 #include <set>
 #include <string>
@@ -118,6 +119,7 @@ public:
   // build 41: the boundary or runway land area, for the airport panel
   std::string boundary_cai(std::int64_t airport_id);
   [[nodiscard]] int  drawn_cai() const { return m_drawn; }
+  [[nodiscard]] const std::vector<mx::db::airport_row>& rows_cai() const { return m_rows; }   // build 45: the airports read for the view
   [[nodiscard]] bool limited_cai() const { return m_limited; }
 
   // "LLBG - Ben Gurion · Israel · 3,657 m · ILS"
@@ -126,7 +128,28 @@ public:
 
 private:
   bool ready_cai();
+  // build 46: the box is read on a worker thread with its own connection; the map keeps
+  // drawing what it has until the result arrives (it used to freeze X-Plane at ramp zoom).
+  struct fetch_result
+  {
+    world_map_view_cai::view_box                                                    box{};
+    std::vector<mx::db::airport_row>                                                rows;
+    std::vector<mx::db::runway_row>                                                 runways;
+    std::vector<std::pair<std::int64_t, std::vector<std::pair<double, double>>>>    boundaries;
+    std::vector<mx::db::ramp_row>                                                   ramps;
+  };
+  struct fetch_request
+  {
+    world_map_view_cai::view_box box{};   // already grown and wrapped
+    int                          min_rank{ 5 };
+    bool                         runways{ false };
+    bool                         boundaries{ false };
+    bool                         ramps{ false };
+  };
+  static fetch_result run_fetch_cai(const std::filesystem::path& db_file, fetch_request request);
   void fetch_cai(const world_map_view_cai::view_box& box, int min_rank, bool with_runways);
+  void take_fetch_cai();
+  std::future<fetch_result> m_pending;
   void draw_runways_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from);
   void draw_boundaries_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from);
   void draw_ramps_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from, bool hovered, const airport_layer_options& opt);

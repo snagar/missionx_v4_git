@@ -27,7 +27,11 @@ inline constexpr double k_default_hover_agl_low_ft = 0.0;
 inline constexpr double k_default_hover_agl_high_ft = 30.0;
 inline constexpr int    k_marker_ring_count_low    = 4;
 inline constexpr int    k_marker_ring_count_high   = 72;
-inline constexpr const char* k_default_marker_object = "marker";   // land / hover markers (always shown) use this object id (the Designer adds it as ../random/obj/land_hover01.obj; else the first object)
-inline constexpr int    k_land_hover_ring_count    = 16;
+inline constexpr const char* k_default_marker_object = "marker";   // build 47: ../random/obj/marker_five_parts_02.obj for new missions   // land / hover markers (always shown) use this object id (the Designer adds it as ../random/obj/land_hover01.obj; else the first object)
+inline constexpr int    k_land_hover_ring_count    = 24;    // build 47: the landing ring (v3-like); 36 above k_land_ring_big_m
+inline constexpr int    k_land_ring_count_big      = 36;
+inline constexpr double k_land_ring_big_m          = 800.0;
+inline constexpr int    k_hover_ring_count         = 4;     // build 47: the hover ring
+inline constexpr const char* k_default_ring_object = "ring_marker";   // build 47: the rings' object id (the Designer adds ../random/obj/land_hover01.obj)
 
 } // namespace mx::mission

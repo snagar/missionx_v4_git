@@ -192,6 +192,92 @@ bool move_task_cai(mm::mission& m, const std::string& leg_id, const std::string&
   return l != nullptr && move_in_cai(l->tasks, [&](const mm::task& t) { return t.id == task_id; }, direction);
 }
 
+namespace
+{
+// "land" -> "land_2", "land_2" -> "land_3": the base without a _N ending, then the next free N
+std::string copy_id_cai(const std::string& id, const std::set<std::string>& used)
+{
+  std::string base = id;
+  const auto  us   = base.rfind('_');
+  if (us != std::string::npos && us + 1 < base.size() && base.find_first_not_of("0123456789", us + 1) == std::string::npos)
+    base = base.substr(0, us);
+  for (int n = 2;; ++n)
+  {
+    std::string candidate = base + "_" + std::to_string(n);
+    if (used.count(candidate) == 0)
+      return candidate;
+  }
+}
+
+void repoint_leg_cai(mm::center_ref& c, const std::string& from, const std::string& to)
+{
+  if (c.leg_target && *c.leg_target == from)
+    c.leg_target = to;
+  if (c.task && c.task->leg == from)
+    c.task->leg = to;
+}
+} // namespace
+
+std::string duplicate_leg_cai(mm::mission& m, const std::string& leg_id)
+{
+  auto& legs = m.flight_plan.legs;
+  for (std::size_t i = 0; i < legs.size(); ++i)
+  {
+    if (legs[i].id != leg_id)
+      continue;
+    std::set<std::string> used;
+    for (const auto& l : legs)
+      used.insert(l.id);
+    mm::leg copy = legs[i];
+    copy.id      = copy_id_cai(leg_id, used);
+    // what pointed at the original leg inside it now points at the copy
+    for (auto& t : copy.tasks)
+    {
+      if (auto* lh = std::get_if<mm::task_land_hover>(&t.kind))
+        repoint_leg_cai(lh->at, leg_id, copy.id);
+      if (auto* loc = std::get_if<mm::task_location>(&t.kind))
+        if (auto* c = std::get_if<mm::area_circle>(&loc->where.shape); c != nullptr && c->center)
+          repoint_leg_cai(*c->center, leg_id, copy.id);
+    }
+    for (auto& in : copy.instances)
+      repoint_leg_cai(in.at, leg_id, copy.id);
+    const std::string id = copy.id;
+    legs.insert(legs.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::move(copy));
+    return id;
+  }
+  return {};
+}
+
+std::string duplicate_task_cai(mm::mission& m, const std::string& leg_id, const std::string& task_id)
+{
+  mm::leg* l = find_leg_cai(m, leg_id);
+  if (l == nullptr)
+    return {};
+  std::set<std::string> used;
+  for (const auto& t : l->tasks)
+    used.insert(t.id);
+  for (std::size_t i = 0; i < l->tasks.size(); ++i)
+    if (l->tasks[i].id == task_id)
+    {
+      mm::task copy = l->tasks[i];
+      copy.id       = copy_id_cai(task_id, used);
+      const std::string id = copy.id;
+      l->tasks.insert(l->tasks.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::move(copy));
+      return id;
+    }
+  return {};
+}
+
+std::string duplicate_marker_cai(mm::mission& m, const std::string& leg_id, std::size_t index)
+{
+  mm::leg* l = find_leg_cai(m, leg_id);
+  if (l == nullptr || index >= l->markers.size())
+    return {};
+  mm::marker copy = l->markers[index];
+  l->markers.insert(l->markers.begin() + static_cast<std::ptrdiff_t>(index) + 1, std::move(copy));
+  return std::to_string(index + 1);
+}
+
 // Adds a marker at the leg target.
 bool add_marker_cai(mm::mission& m, const std::string& leg_id, const std::string& object_id)
 {
@@ -623,6 +709,28 @@ std::string move_item_to_cai(mm::mission& m, const item_ref& item, double lat, d
   }
 }
 
+bool make_waypoint_target_cai(mm::mission& m, const std::string& leg_id)
+{
+  mm::leg* l = find_leg_cai(m, leg_id);
+  if (l == nullptr || !l->target.has_task())
+    return false;
+  for (auto& t : l->tasks)
+    if (t.id == l->target.task)
+    {
+      t.mandatory = false;
+      if (auto* loc = std::get_if<mm::task_location>(&t.kind))
+        loc->on_ground.reset();   // any height
+      // "land" -> "waypoint" (when free), so the outline says what it is
+      if (t.id == "land" && std::none_of(l->tasks.begin(), l->tasks.end(), [](const mm::task& x) { return x.id == "waypoint"; }))
+      {
+        t.id          = "waypoint";
+        l->target.task = "waypoint";
+      }
+      return true;
+    }
+  return false;
+}
+
 std::string add_leg_at_cai(mm::mission& m, double lat, double lon, const std::string& icao, const std::string& name, double park_radius_m)
 {
   mx::sim::plane_state p;
@@ -692,16 +800,21 @@ std::string set_leg_target_position_cai(mm::mission& m, const std::string& leg_i
   return {};
 }
 
-// The "marker" object: added (v3's land_hover01.obj from the random pack) when missing.
+// The "marker" object: added when missing. build 47: marker_five_parts_02.obj (the target
+// marker, as v3), plus "ring_marker" = land_hover01.obj for the land / hover rings.
 std::string ensure_marker_object_cai(mm::mission& m)
 {
-  for (const auto& o : m.objects)
-    if (o.id == mm::k_default_marker_object)
-      return o.id;
-  mm::object_file f;
-  f.id   = mm::k_default_marker_object;
-  f.file = mx::mission::io::k_default_marker_file;
-  m.objects.push_back(std::move(f));
+  auto lmbda_add = [&](const char* id, const char* file) {
+    for (const auto& o : m.objects)
+      if (o.id == id)
+        return;
+    mm::object_file f;
+    f.id   = id;
+    f.file = file;
+    m.objects.push_back(std::move(f));
+  };
+  lmbda_add(mm::k_default_marker_object, mx::mission::io::k_default_marker_file);
+  lmbda_add(mm::k_default_ring_object, mx::mission::io::k_default_ring_file);
   return mm::k_default_marker_object;
 }
 

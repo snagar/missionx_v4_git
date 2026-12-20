@@ -193,6 +193,7 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   ImGui::SameLine();
   if (ui_extra_tools)
   {
+    ui_toolbar_separator_cai();   // build 45: groups
     ui_extra_tools();
     ImGui::SameLine();
   }

@@ -564,7 +564,7 @@ private:
                                "task '" + t.id + "' has no effect: it is not in the success rule and no task depends on it");
       }
       if (!l.success && mandatory_ids.empty() && !l.tasks.empty())
-        m_report.add_error(lp, "leg can never succeed: it has no \"success\" rule and no mandatory task");
+        m_report.add_warning(lp, "leg has no mandatory task and no \"success\" rule: it ends at once (its scripts / actions run, then the next leg starts)");   // build 47: was an error
 
       // step 4: more than one mandatory task (no success rule): all must succeed,
       //         so the designer should check they do not conflict

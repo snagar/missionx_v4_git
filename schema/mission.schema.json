@@ -985,6 +985,10 @@
         "at": {
           "$ref": "#/definitions/center"
         },
+        "rings": {
+          "description": "Ring markers around the hover and landing areas (default true). false: no rings.",
+          "type": "boolean"
+        },
         "hover": {
           "type": "object",
           "properties": {

@@ -15,6 +15,7 @@
 #include "ui/designer/outline_panel.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <optional>
 #include <variant>
 
@@ -45,21 +46,77 @@ namespace mm  = mx::mission;
 // Row buttons that were pressed on the selected row.
 struct row_actions
 {
-  bool add{ false };
-  bool up{ false };
-  bool down{ false };
-  bool remove{ false };
-  bool map{ false };   // build 32: show the leg on the Map window
+  bool        add{ false };
+  bool        up{ false };
+  bool        down{ false };
+  bool        remove{ false };
+  bool        map{ false };         // build 32: show the leg on the Map window
+  bool        duplicate{ false };   // build 46
+  std::string dropped_id;           // build 46: a row of the same list was dropped here (its id)
 };
 
-// Which buttons a row offers.
+// What a row offers (build 46: in its ⋮ menu; the map icon on the row).
 struct row_buttons
 {
   bool add{ false };
   bool move{ false };
   bool remove{ false };
   bool map{ false };
+  bool duplicate{ false };
 };
+
+// build 46: drag and drop of a row (plain data: ImGui copies it)
+constexpr const char* k_row_payload = "MX_ROW";
+struct row_payload
+{
+  int         kind{ 0 };
+  char        leg[96]{};
+  char        id[96]{};
+  std::size_t index{ 0 };
+};
+
+// build 46: how many places "from" must move to land where "to" is (0 = not both found)
+template <typename List, typename IdOf>
+int drop_steps_cai(const List& list, IdOf id_of, const std::string& from, const std::string& to)
+{
+  int fi = -1;
+  int ti = -1;
+  for (std::size_t i = 0; i < list.size(); ++i)
+  {
+    if (id_of(list[i]) == from)
+      fi = static_cast<int>(i);
+    if (id_of(list[i]) == to)
+      ti = static_cast<int>(i);
+  }
+  return fi < 0 || ti < 0 ? 0 : ti - fi;
+}
+
+// build 46: a chip word as a small icon ("target" -> flag); nullptr = no chip
+const char* chip_icon_cai(const char* chip)
+{
+  if (chip == nullptr)
+    return nullptr;
+  const std::string c = chip;
+  if (c == "target")
+    return ICON_FA_FLAG_CHECKERED;
+  if (c == "hidden")
+    return ICON_FA_EYE_SLASH;
+  if (c == "sound")
+    return ICON_FA_VOLUME_UP;
+  return ICON_FA_TAG;
+}
+
+const char* chip_tooltip_cai(const char* chip)
+{
+  const std::string c = chip != nullptr ? chip : "";
+  if (c == "target")
+    return "The leg's target";
+  if (c == "hidden")
+    return "Hidden (not shown to the pilot)";
+  if (c == "sound")
+    return "Has a sound";
+  return chip != nullptr ? chip : "";
+}
 
 // Set by ui_tree_cai() while the tree is drawn: true when the selected row should scroll into view.
 bool* g_scroll_pending = nullptr;
@@ -97,6 +154,14 @@ void row_clicked_cai()
 }
 
 // The pencil hint on the selected row while the Inspector is closed.
+// fix1 (build 45): the width of the widest row icon button, so the buttons end inside the
+// highlighted row (ICON_FA_MAP_MARKED_ALT is wider than a square button)
+float row_button_side_cai()
+{
+  return std::max({ ui_icon_button_width_cai(ICON_FA_MAP_MARKED_ALT), ui_icon_button_width_cai(ICON_FA_TRASH), ui_icon_button_width_cai(ICON_FA_PLUS),
+                    ImGui::GetFontSize() + 8.0f });
+}
+
 void ui_edit_hint_cai(bool selected)
 {
   if (!selected || !g_inspector_closed)
@@ -495,8 +560,13 @@ void outline_panel_cai::ui_tree_cai(float height)
 namespace
 {
 
-// One tree row (see the file comment). Returns which row buttons were pressed.
+// One tree row (see the file comment). Returns what was asked for (menu, drag, map icon).
 // "open": nullptr for a leaf; otherwise the row is a tree node and *open tells if it is open.
+// build 46: the row is  [status] [icon name] [chip icon] ........ [map] [⋮]
+//   - map: on every row with a position; the ☰ menu button on every row that has a menu (fix3)
+//   - ⋮ and right-click open the row menu (Add, Move up / down, Duplicate, Show on map, Delete)
+//   - rows of a list that can move can be dragged onto another row of the same list
+//   - Delete key: deletes the selected row when the outline has focus (Undo brings it back)
 row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, const std::string& text, const char* chip,
                        row_buttons buttons, bool* open, bool force_open)
 {
@@ -519,9 +589,37 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
     ImGui::SetNextItemOpen(true, ImGuiCond_Once);   // legs start open (FIXES D31)
   const bool is_open = ImGui::TreeNodeEx("##node", flags);
   scroll_if_selected_cai(selected);
-  // fix3: the click selects the row only when it is not on one of the row's buttons
-  // (drawn below). It used to select first, so the map icon needed a second click.
-  const bool row_click = ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen();
+  // the click selects the row only when it is not on one of the row's buttons (build 42 fix3)
+  const bool row_click   = ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen();
+  const bool right_click = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+  const bool has_menu    = buttons.add || buttons.move || buttons.remove || buttons.duplicate;
+
+  // drag and drop: a row of a list that can move, onto another row of the same list
+  if (buttons.move)
+  {
+    if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None))
+    {
+      row_payload p{};
+      p.kind  = static_cast<int>(ref.kind);
+      p.index = ref.index;
+      std::snprintf(p.leg, sizeof(p.leg), "%s", ref.leg.c_str());
+      std::snprintf(p.id, sizeof(p.id), "%s", ref.id.c_str());
+      ImGui::SetDragDropPayload(k_row_payload, &p, sizeof(p));
+      ImGui::TextUnformatted(text.c_str());
+      ImGui::TextColored(theme::k_text_dim, "Drop it on a row of the same list");
+      ImGui::EndDragDropSource();
+    }
+    if (ImGui::BeginDragDropTarget())
+    {
+      if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(k_row_payload); pl != nullptr && pl->DataSize == sizeof(row_payload))
+      {
+        const auto* p = static_cast<const row_payload*>(pl->Data);
+        if (p->kind == static_cast<int>(ref.kind) && ref.leg == p->leg && ref.id != p->id)
+          out.dropped_id = p->id;   // the caller moves it here
+      }
+      ImGui::EndDragDropTarget();
+    }
+  }
   bool       on_button = false;
   auto lmbda_note_button = [&] {
     if (ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()))
@@ -530,73 +628,89 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
   if (open != nullptr)
     *open = is_open;
 
-  // step 2: icon and text
+  // step 2: status, icon and name (the name gets all the room the two icons leave)
+  const bool  show_menu_btn = has_menu;   // fix3: always visible (not only on hover / selection)
+  const float side          = row_button_side_cai();
+  const int   count         = (buttons.map ? 1 : 0) + (show_menu_btn ? 1 : 0);
   ImGui::SameLine();
   ui_status_icon_cai(mx::designer::item_severity_cai(m, doc.report_cai(), ref, ref.kind == item_kind::leg));
   ImGui::SameLine();
   {
-    // the text stops before the row buttons (FIXES D44): "..." when it does not fit
-    // build 42 fix1: the map icon is on every row that has a position, selected or not
-    const int   count  = (selected ? (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) : 0) + (buttons.map ? 1 : 0);
-    const float side   = ImGui::GetFontSize() + 8.0f;
-    const float chip_w = chip != nullptr ? ImGui::CalcTextSize(chip).x + ImGui::GetFontSize() : 0.0f;
-    const float room   = ImGui::GetContentRegionMax().x - ImGui::GetCursorPosX() - (side + ImGui::GetStyle().ItemSpacing.x) * static_cast<float>(count)
+    const char* chip_icon = chip_icon_cai(chip);
+    const float chip_w    = chip_icon != nullptr ? ImGui::CalcTextSize(chip_icon).x + ImGui::GetStyle().ItemSpacing.x : 0.0f;
+    const float room      = ImGui::GetContentRegionMax().x - ImGui::GetCursorPosX() - (side + ImGui::GetStyle().ItemSpacing.x) * static_cast<float>(count)
                        - chip_w - ImGui::GetStyle().ItemSpacing.x;
-    ui_text_ellipsis_cai(text, room > 20.0f ? room : 20.0f);
+    ui_text_ellipsis_cai(text, room);   // keeps the icon + 10 characters; the whole name in a tooltip
+    if (chip_icon != nullptr)
+    {
+      // the chip as a small icon ("target" -> flag), its word in the tooltip
+      ImGui::SameLine();
+      ImGui::TextColored(theme::k_text_dim, "%s", chip_icon);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai(chip_tooltip_cai(chip));
+    }
   }
-  if (chip != nullptr)
-  {
-    ImGui::SameLine();
-    ui_badge_cai(chip, theme::k_text_dim);
-  }
-  ui_edit_hint_cai(selected);
 
-  // step 3: buttons on the selected row
-  if (buttons.map || (selected && (buttons.add || buttons.move || buttons.remove)))
+  // step 3: map icon and ⋮, at the right edge
+  if (count > 0)
   {
-    const float side  = ImGui::GetFontSize() + 8.0f;
-    const int   count = (selected ? (buttons.add ? 1 : 0) + (buttons.move ? 2 : 0) + (buttons.remove ? 1 : 0) : 0) + (buttons.map ? 1 : 0);
     ImGui::SameLine(ImGui::GetContentRegionMax().x - (side + ImGui::GetStyle().ItemSpacing.x) * static_cast<float>(count));
-    if (!selected)
-      buttons = row_buttons{ false, false, false, buttons.map };   // only the map icon on rows that are not selected
     if (buttons.map)
     {
       out.map = ui_icon_button_cai("##map", ICON_FA_MAP_MARKED_ALT);
       lmbda_note_button();
       if (ImGui::IsItemHovered())
         ui_tooltip_cai(ref.kind == item_kind::leg ? "Show this leg's target on the map" : "Show it on the map");
-      if (buttons.add || buttons.move || buttons.remove)
-        ImGui::SameLine();   // fix2: no SameLine after the last button (the next row went onto this line)
+      if (show_menu_btn)
+        ImGui::SameLine();
     }
-    if (buttons.add)
+    if (show_menu_btn)
     {
-      out.add = ui_icon_button_cai("##add", ICON_FA_PLUS);
+      if (ui_icon_button_cai("##menu", ICON_FA_BARS))   // fix3: a hamburger, about as wide as the map icon
+        ImGui::OpenPopup("##row_menu");
       lmbda_note_button();
       if (ImGui::IsItemHovered())
-        ui_tooltip_cai("Add a task, marker or instance to this leg");
-      ImGui::SameLine();
-    }
-    if (buttons.move)
-    {
-      out.up = ui_icon_button_cai("##up", ICON_FA_ARROW_UP);
-      lmbda_note_button();
-      if (ImGui::IsItemHovered())
-        ui_tooltip_cai("Move up");
-      ImGui::SameLine();
-      out.down = ui_icon_button_cai("##down", ICON_FA_ARROW_DOWN);
-      lmbda_note_button();
-      if (ImGui::IsItemHovered())
-        ui_tooltip_cai("Move down");
-      ImGui::SameLine();
-    }
-    if (buttons.remove)
-    {
-      out.remove = ui_icon_button_cai("##remove", ICON_FA_TRASH, theme::k_error);
-      lmbda_note_button();
-      if (ImGui::IsItemHovered())
-        ui_tooltip_cai("Delete (Undo brings it back)");
+        ui_tooltip_cai("More: add, move, duplicate, delete (also a right-click on the row)");
     }
   }
+  if (right_click && has_menu)
+    ImGui::OpenPopup("##row_menu");
+
+  // step 4: the row menu (the whole name at the top); fix1: at least 16 characters wide
+  ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 16.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
+  if (ImGui::BeginPopup("##row_menu"))
+  {
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::Separator();
+    if (buttons.add && ImGui::MenuItem(ICON_FA_PLUS "  Add a task, marker or instance..."))
+      out.add = true;
+    if (buttons.move)
+    {
+      if (ImGui::MenuItem(ICON_FA_ARROW_UP "  Move up"))
+        out.up = true;
+      if (ImGui::MenuItem(ICON_FA_ARROW_DOWN "  Move down"))
+        out.down = true;
+    }
+    if (buttons.duplicate && ImGui::MenuItem(ICON_FA_CLONE "  Duplicate"))
+      out.duplicate = true;
+    if (buttons.map && ImGui::MenuItem(ICON_FA_MAP_MARKED_ALT "  Show on map"))
+      out.map = true;
+    if (buttons.remove)
+    {
+      ImGui::Separator();
+      ImGui::PushStyleColor(ImGuiCol_Text, theme::k_error);
+      if (ImGui::MenuItem(ICON_FA_TRASH "  Delete", "Del"))
+        out.remove = true;
+      ImGui::PopStyleColor();
+    }
+    ImGui::EndPopup();
+  }
+
+  // the Delete key on the selected row, when the outline has focus (not while typing)
+  if (selected && buttons.remove && !ImGui::GetIO().WantTextInput && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+      ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+    out.remove = true;
+
   if (row_click && !on_button)
   {
     doc.select_cai(ref);
@@ -660,17 +774,38 @@ void outline_panel_cai::ui_legs_cai()
     bool           open = false;
     // a new selection inside this leg opens it
     const bool child_selected = m_scroll_pending && doc.selected_cai().leg == l.id && doc.selected_cai().kind != item_kind::leg;
-    const auto     act  = ui_row_cai(doc, leg_ref, leg_text, l.hidden.value_or(false) ? "hidden" : nullptr, { true, true, true, true }, &open,
+    const auto     act  = ui_row_cai(doc, leg_ref, leg_text, l.hidden.value_or(false) ? "hidden" : nullptr, { true, true, true, true, true }, &open,
                                      !m_filter.empty() || child_selected);
     const std::string leg_id = l.id;   // the leg may move or go away below
     if (act.map && m_session.show_leg_on_map)
       m_session.show_leg_on_map(leg_id);
     if (act.add)
       ImGui::OpenPopup(("##add_to_" + leg_id).c_str());
+    if (act.duplicate)
+      doc.apply_cai("duplicate leg", [&](mm::mission& x) {
+        const auto id = ops::duplicate_leg_cai(x, leg_id);
+        doc.select_cai({ item_kind::leg, id, "", 0 });
+      });
+    if (!act.dropped_id.empty())
+    {
+      // build 46: a leg dragged onto this one takes its place
+      const auto steps = drop_steps_cai(m.flight_plan.legs, [](const mm::leg& x) { return x.id; }, act.dropped_id, leg_id);
+      const auto moved = act.dropped_id;
+      doc.apply_cai("move leg", [&](mm::mission& x) {
+        for (int k = 0; k < std::abs(steps); ++k)
+          ops::move_leg_cai(x, moved, steps > 0 ? +1 : -1);
+      });
+    }
     if (act.up)
       doc.apply_cai("move leg up", [&](mm::mission& x) { ops::move_leg_cai(x, leg_id, -1); });
     if (act.down)
       doc.apply_cai("move leg down", [&](mm::mission& x) { ops::move_leg_cai(x, leg_id, +1); });
+    if (act.duplicate || !act.dropped_id.empty())
+    {
+      if (open)
+        ImGui::TreePop();
+      break;   // the list changed: draw it again next frame
+    }
     if (act.remove)
     {
       doc.apply_cai("delete leg", [&](mm::mission& x) { ops::delete_leg_cai(x, leg_id); });
@@ -742,7 +877,7 @@ void outline_panel_cai::ui_legs_cai()
       const std::string row_text = std::string(std::holds_alternative<mm::task_land_hover>(t.kind) ? ICON_FA_HELICOPTER : ICON_FA_MAP_MARKER_ALT) + "  " + task_id;
       const item_ref    task_ref{ item_kind::task, leg_id, task_id, 0 };
       const auto        task_pos = ops::item_position_cai(m, task_ref);   // build 42: a map icon when it has a position
-      const auto        a = ui_row_cai(doc, task_ref, row_text, l.target.task == task_id ? "target" : nullptr, { false, true, true, task_pos.has_value() },
+      const auto        a = ui_row_cai(doc, task_ref, row_text, l.target.task == task_id ? "target" : nullptr, { false, true, true, task_pos.has_value(), true },
                                        nullptr, false);
       if (a.map && task_pos && m_session.show_point_on_map)
         m_session.show_point_on_map(task_pos->first, task_pos->second, leg_id + " / " + task_id);
@@ -752,7 +887,21 @@ void outline_panel_cai::ui_legs_cai()
         doc.apply_cai("move task down", [&](mm::mission& x) { ops::move_task_cai(x, leg_id, task_id, +1); });
       if (a.remove)
         doc.apply_cai("delete task", [&](mm::mission& x) { ops::delete_task_cai(x, leg_id, task_id); });
-      if (a.up || a.down || a.remove)
+      if (a.duplicate)
+        doc.apply_cai("duplicate task", [&](mm::mission& x) {
+          const auto id = ops::duplicate_task_cai(x, leg_id, task_id);
+          doc.select_cai({ item_kind::task, leg_id, id, 0 });
+        });
+      if (!a.dropped_id.empty())
+      {
+        const auto steps = drop_steps_cai(l.tasks, [](const mm::task& x) { return x.id; }, a.dropped_id, task_id);
+        const auto moved = a.dropped_id;
+        doc.apply_cai("move task", [&](mm::mission& x) {
+          for (int k = 0; k < std::abs(steps); ++k)
+            ops::move_task_cai(x, leg_id, moved, steps > 0 ? +1 : -1);
+        });
+      }
+      if (a.up || a.down || a.remove || a.duplicate || !a.dropped_id.empty())
       {
         changed = true;
         break;
@@ -768,12 +917,18 @@ void outline_panel_cai::ui_legs_cai()
     {
       const item_ref mk_ref{ item_kind::marker, leg_id, "", i };
       const auto     mk_pos = ops::item_position_cai(m, mk_ref);   // build 42
-      const auto a = ui_row_cai(doc, mk_ref, marker_text_cai(l.markers[i], i), nullptr, { false, false, true, mk_pos.has_value() }, nullptr, false);
+      const auto a = ui_row_cai(doc, mk_ref, marker_text_cai(l.markers[i], i), nullptr, { false, false, true, mk_pos.has_value(), true }, nullptr, false);
       if (a.map && mk_pos && m_session.show_point_on_map)
         m_session.show_point_on_map(mk_pos->first, mk_pos->second, leg_id + " / marker " + std::to_string(i + 1));
       if (a.remove)
       {
         doc.apply_cai("delete marker", [&](mm::mission& x) { ops::delete_marker_cai(x, leg_id, i); });
+        changed = true;
+      }
+      else if (a.duplicate)
+      {
+        doc.apply_cai("duplicate marker", [&](mm::mission& x) { ops::duplicate_marker_cai(x, leg_id, i); });
+        doc.select_cai({ item_kind::marker, leg_id, "", i + 1 });
         changed = true;
       }
     }
@@ -838,7 +993,16 @@ void outline_panel_cai::ui_triggers_cai()
       doc.apply_cai("move trigger down", [&](mm::mission& x) { ops::move_trigger_cai(x, id, +1); });
     if (a.remove)
       doc.apply_cai("delete trigger", [&](mm::mission& x) { ops::delete_trigger_cai(x, id); });
-    if (a.up || a.down || a.remove)
+    if (!a.dropped_id.empty())
+    {
+      const auto steps = drop_steps_cai(m.triggers, [](const mm::trigger& x) { return x.id; }, a.dropped_id, id);
+      const auto moved = a.dropped_id;
+      doc.apply_cai("move trigger", [&](mm::mission& x) {
+        for (int k = 0; k < std::abs(steps); ++k)
+          ops::move_trigger_cai(x, moved, steps > 0 ? +1 : -1);
+      });
+    }
+    if (a.up || a.down || a.remove || !a.dropped_id.empty())
       break;
   }
 }

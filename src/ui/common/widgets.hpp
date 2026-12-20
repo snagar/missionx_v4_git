@@ -57,6 +57,13 @@ bool ui_text_size_combo_cai(const char* id, int& text_size);
 // content). "active": the window X-Plane has in front (plugin), or the focused window (test app).
 void ui_active_window_frame_cai(bool active);
 
+// build 46: a shortened text keeps at least this many characters after its leading icons
+inline constexpr std::size_t k_ellipsis_min_chars = 10;
+
+// build 45: a thin vertical line between groups of toolbar buttons (call between two
+// SameLine items: it adds its own SameLine after it).
+void ui_toolbar_separator_cai();
+
 void ui_separator_help_cai(const char* title, const char* help, bool bold = false);   // bold: drawn twice, 1 px apart; help nullptr = no (?)
 
 // Button with its own background colour (hover / pressed shades derived from it), white

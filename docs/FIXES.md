@@ -625,3 +625,39 @@ tested here (tests only with approval).
 - **build 44 fix1:** `test_host.hpp` did not include `widgets.hpp` (the test app did not build).
 - **D87 (build 44 fix2):** map labels no longer cover each other: one list of label boxes per frame (`world_map_view_cai::claim_label_cai`), filled by importance: the selected ramp's mark, the mission's labels, airport ICAOs, ramp names. A label that would cover a placed one is skipped (the tooltip still names it).
 - **D88:** tooltips stay inside their window (moved left / up at the right / bottom edge). The Random ramp tooltip lost its hand-made line breaks; "Not the start airport" wraps.
+- **W2 (for build 45):** removed the unused `rect_overlap_cai` in `airport_layer.cpp` (GCC -Wunused-function, after fix2).
+
+## Build 45
+- **Ramp -> airport:** a click on a ramp opens (or switches) its airport panel too, keeps the ramp marked and scrolls its row into view; the ramp menu's first line is the airport ("ℹ KCLT - ... ›"), which opens its panel. A click on the selected leg's target mark near an airport (5 km) opens that airport.
+- **Map toolbar:** new 🎯 "Focus on the node selected in the outline" (start, leg target, task, marker, instance, trigger; disabled without a position). The buttons are grouped with thin vertical lines (`ui_toolbar_separator_cai`): zoom / world | plane / follow | focus | markers / labels | airports | search.
+- W2: the unused `rect_overlap_cai` removed.
+- **build 45 fix1:**
+  - no active-window frame in the plugin (X-Plane draws its own decoration); the test app keeps it.
+  - popups, menus and tooltips are darker than the window (`theme::k_popup_window_bg`).
+  - a click on a ramp no longer opens the airport panel (more map stays visible); the ramp menu's first line opens it.
+  - Settings > Plane type shows what the plugin read from the plane ("The plane in X-Plane: Jets (used)"); the log writes it when a plane loads.
+  - outline rows: the buttons end inside the highlighted row (the real width of the wide map icon is used) and the pencil hint is counted, so the text and icons no longer overlap.
+
+## Build 46 - the outline rows
+- **D89:** "…" cut through an icon's UTF-8 bytes ("�"). `ellipsis_middle_cai` cuts only between whole characters and always keeps the leading icons + 10 characters (`k_ellipsis_min_chars`), even if wider; a shortened text shows the whole text in a tooltip.
+- **Rows:** `[status] [icon name] [chip icon] … [map] [⋮]`. The "target" chip is a ⚑ (hidden 👁‍🗨, sound 🔊), its word in the tooltip. The map icon on rows with a position; ⋮ on the selected or hovered row (VR: select the row, then ⋮).
+- **⋮ / right-click menu:** the whole name, Add…, Move up / down, Duplicate, Show on map, Delete (red, "Del").
+- **Drag and drop** inside a list (legs, tasks, triggers); one undo step.
+- **Delete key** deletes the selected row while the outline has focus (not while typing). Undo brings it back.
+- **Duplicate** for legs, tasks and markers (`ops::duplicate_leg_cai / _task_cai / _marker_cai`): right after the original, new id "land" -> "land_2"; a leg copy's references to itself point to the copy.
+- **D90 (build 46 fix1):** X-Plane froze at ramp zoom. Cause: `ramps_in_box_cai` joined the airport R-tree with `ramps_vu`, a UNION ALL view, so SQLite scanned every ramp in the world for every airport in view. Now it reads `xp_ramps` and `xp_helipads` directly through their `icao_id` index. Also, the map's airport box (airports, runways, boundaries, ramps) is read on a worker thread with its own connection; the map keeps drawing what it has until the result arrives (`airport_layer_cai::run_fetch_cai`).
+- The ⋮ row menu is at least 16 characters wide.
+- **D91 (test run, build 46):** a ramp with no "for planes" whose name says heli ("Old Heli Spot", apt.dat row 15) counted as fitting props and turboprops, so a Cessna could get a heli spot. It now fits helicopters only.
+- **build 46 fix3:** the row menu button is a ☰ (as wide as a square icon button, near the map icon) and is on every row that has a menu, not only when hovered or selected.
+
+## Build 47
+- **Typed ICAO moves the position (after asking):** in the Inspector, a new ICAO in the Start or in a leg's target, once confirmed (Enter / leaving the field), is looked up. Found and more than 3 km away: a popup asks - leg: 🛬 Land at the airport / 🎲 Park at a ramp / Keep the position; Start: ✈ the suggested ramp or runway / Keep the position. Not found: "Unknown ICAO (kept as text)". One undo step.
+- **Airport panel:** the copy button is before the ICAO in the title (the title shortens with "…"); a second line of buttons with **➕ New leg: land here** (after the selected leg, else at the end; target = land at the airport; a heliport: its helipad, 30 m).
+- New `ui/designer/airport_targets.hpp` (`land_target_cai`, `park_target_cai`), shared by the map and the Inspector.
+- **build 47 fix1:**
+  - ICAO popup: "Keep the position" is now **Cancel** and puts the old ICAO back; closing the popup without a choice does the same.
+  - **🔍 ICAO finder** next to the Start's and the leg target's ICAO: ICAO or name, nearest first (country, nm); picking one asks to move as a typed ICAO does.
+  - **➕ New leg ▾** in the airport panel: 🛬 Land here / 📍 Waypoint (a 2 nm area at any height, not mandatory; the target task is named "waypoint", `ops::make_waypoint_target_cai`) / 📜 None (script based, disabled until scripts exist).
+  - A leg with no mandatory task (and no success rule) is a **warning**, not an error: it ends at once, after its scripts / actions.
+  - **Markers:** new missions use `marker_five_parts_02.obj` as the target marker ("marker") and `land_hover01.obj` for the rings ("ring_marker"); both are random-pack key parts. Land / hover tasks show a landing ring (24 markers, 36 above 800 m) and a hover ring (4) around the center marker; opt out per task with "Ring markers around the areas" (`"rings": false`, schema updated).
+  - Airport panel: a round **⬆ back to top** button once the list is scrolled down more than a screen.

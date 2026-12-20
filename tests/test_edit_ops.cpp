@@ -462,3 +462,53 @@ TEST_CASE("edit_ops: use a ramp for the selected node (build 43)")
 
   CHECK_FALSE(ops::move_item_to_cai(m, { item_kind::briefer, "", "", 0 }, 1.0, 2.0).empty());
 }
+
+TEST_CASE("edit_ops: duplicate a leg, a task and a marker (build 46)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "dup", "Duplicate");
+  auto       m    = doc.mission_cai();
+  const auto leg  = m.flight_plan.legs.front().id;
+  const auto task = m.flight_plan.legs.front().target.task;
+
+  const auto t2 = ops::duplicate_task_cai(m, leg, task);
+  CHECK_FALSE(t2.empty());
+  CHECK(t2 != task);
+  REQUIRE(m.flight_plan.legs.front().tasks.size() >= 2);
+  CHECK(m.flight_plan.legs.front().tasks[1].id == t2);   // right after the original
+  CHECK(ops::duplicate_task_cai(m, leg, t2) != t2);       // land_2 -> land_3
+
+  CHECK(ops::add_marker_cai(m, leg, ops::ensure_marker_object_cai(m)));
+  CHECK(ops::duplicate_marker_cai(m, leg, 0) == "1");
+  CHECK(m.flight_plan.legs.front().markers.size() == 2);
+
+  const auto l2 = ops::duplicate_leg_cai(m, leg);
+  REQUIRE(m.flight_plan.legs.size() == 2);
+  CHECK(m.flight_plan.legs[1].id == l2);
+  CHECK(m.flight_plan.legs[1].tasks.size() == m.flight_plan.legs[0].tasks.size());
+  CHECK(ops::duplicate_leg_cai(m, "no_such_leg").empty());
+}
+
+TEST_CASE("edit_ops: a waypoint leg (build 47)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "wpt", "Waypoint");
+  auto       m  = doc.mission_cai();
+  const auto id = ops::add_leg_at_cai(m, 35.2, -80.9, "KCLT", "Charlotte");
+  CHECK(ops::make_waypoint_target_cai(m, id));
+  const auto& l = m.flight_plan.legs.back();
+  CHECK(l.target.task == "waypoint");
+  bool found = false;
+  for (const auto& t : l.tasks)
+    if (t.id == "waypoint")
+    {
+      found = true;
+      CHECK_FALSE(t.mandatory.value_or(true));
+      if (const auto* loc = std::get_if<mm::task_location>(&t.kind))
+        CHECK_FALSE(loc->on_ground.has_value());
+    }
+  CHECK(found);
+  CHECK_FALSE(ops::make_waypoint_target_cai(m, "no_such_leg"));
+}

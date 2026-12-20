@@ -389,13 +389,17 @@ std::vector<runway_row> xp_queries_cai::runways_in_box_cai(double min_lat, doubl
 
 std::vector<ramp_row> xp_queries_cai::ramps_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit)
 {
+  // fix (build 46): the tables directly, through their icao_id index. Joining the R-tree with
+  // ramps_vu (a UNION ALL view) made SQLite scan every ramp for every airport: X-Plane froze
+  // for seconds at ramp zoom.
   std::vector<ramp_row> out;
   if (!ready_cai())
     return out;
   const std::string lon_cond = min_lon <= max_lon ? "r.max_lon >= ?3 and r.min_lon <= ?4" : "(r.max_lon >= ?3 or r.min_lon <= ?4)";
-  statement st = m_db->prepare_cai("select v.icao_id, v.name, v.lat, v.lon, v.heading_deg, v.for_planes, v.width_code, v.which_table"
-                                   " from xp_airports_rtree r join ramps_vu v on v.icao_id = r.id"
-                                   " where r.max_lat >= ?1 and r.min_lat <= ?2 and " + lon_cond + " limit ?5");
+  const std::string ids      = "(select r.id from xp_airports_rtree r where r.max_lat >= ?1 and r.min_lat <= ?2 and " + lon_cond + ")";
+  statement st = m_db->prepare_cai("select icao_id, name, lat, lon, heading_deg, ifnull(for_planes, ''), ifnull(width_code, ''), 1 from xp_ramps where icao_id in " + ids +
+                                   " union all select icao_id, name, lat, lon, heading_deg, '|helos|', 'B', 2 from xp_helipads where icao_id in " + ids +
+                                   " limit ?5");
   st.bind_double_cai(1, min_lat).bind_double_cai(2, max_lat).bind_double_cai(3, min_lon).bind_double_cai(4, max_lon).bind_int_cai(5, limit);
   while (st.step_cai() == step_result::row)
   {
@@ -404,7 +408,7 @@ std::vector<ramp_row> xp_queries_cai::ramps_in_box_cai(double min_lat, double ma
     r.name        = st.column_text_cai(1);
     r.lat         = st.column_double_cai(2);
     r.lon         = st.column_double_cai(3);
-    r.heading_deg = heading_360_cai(st.column_double_cai(4));   // build 42 fix1: -7 -> 353
+    r.heading_deg = heading_360_cai(st.column_double_cai(4));
     r.for_planes  = st.column_text_cai(5);
     r.width_code  = st.column_text_cai(6);
     r.is_helipad  = st.column_int_cai(7) == 2;

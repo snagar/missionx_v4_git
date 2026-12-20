@@ -306,7 +306,7 @@ TEST_CASE("mission checks: success rule and task use")
   doc2["flight_plan"]["legs"][0]["tasks"][0]["mandatory"] = false;
   auto res2 = load_json_cai("task_use_2", doc2);
   INFO(dump_cai(res2.report));
-  CHECK(has_cai(res2.report, severity::error, "/flight_plan/legs/0", "can never succeed"));
+  CHECK(has_cai(res2.report, severity::warning, "/flight_plan/legs/0", "no mandatory task"));   // build 47: a warning (the leg ends at once)
 }
 
 TEST_CASE("mission checks: leg flow")

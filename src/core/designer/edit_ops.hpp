@@ -70,6 +70,13 @@ bool delete_task_cai(mx::mission::mission& m, const std::string& leg_id, const s
 // Moves a task one place up (-1) or down (+1) inside its leg.
 bool move_task_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& task_id, int direction);
 
+// build 46: copies placed right after the original, with a new id ("land" -> "land_2").
+// The copy of a leg keeps its tasks, markers and instances; references to its own leg point
+// to the copy. Returns the new id ("" = not found). A marker copy returns its index as text.
+std::string duplicate_leg_cai(mx::mission::mission& m, const std::string& leg_id);
+std::string duplicate_task_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& task_id);
+std::string duplicate_marker_cai(mx::mission::mission& m, const std::string& leg_id, std::size_t index);
+
 // Adds a marker at the leg target. "object_id" may be empty (the checks then ask for one).
 bool add_marker_cai(mx::mission::mission& m, const std::string& leg_id, const std::string& object_id);
 
@@ -129,6 +136,10 @@ std::optional<std::pair<double, double>> item_position_cai(const mx::mission::mi
 // Any other kind: nothing ("" = done, else why not).
 std::string move_item_to_cai(mx::mission::mission& m, const item_ref& item, double lat, double lon, std::optional<double> heading_deg = std::nullopt,
                              const std::string& icao = {}, const std::string& name = {});
+
+// build 47: the leg's target task becomes a waypoint: airborne (on_ground off) and not mandatory
+// (the leg ends at once unless something else waits). False when the leg has no target task.
+bool make_waypoint_target_cai(mx::mission::mission& m, const std::string& leg_id);
 
 // build 43: nothing selected: a new leg whose target parks at the point. Returns the leg id.
 std::string add_leg_at_cai(mx::mission::mission& m, double lat, double lon, const std::string& icao = {}, const std::string& name = {},

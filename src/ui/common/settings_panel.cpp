@@ -166,6 +166,12 @@ void settings_panel_cai::ui_general_cai()
   ui_help_marker_cai("Which ramps suit your plane (the map, random ramps).\n"
                      "Auto: read from the plane in X-Plane. In the test app there is no plane: props first.\n"
                      "A mission's own plane type (Mission info) wins over this.");
+  {
+    // build 45 fix1: what the plugin read from the plane
+    const std::string guess = plane_type_guess ? plane_type_guess() : std::string{};
+    ImGui::TextColored(theme::k_text_dim, "The plane in X-Plane: %s%s", guess.empty() ? "not known" : plane_type_label_cai(guess, "").c_str(),
+                       m_settings.forced_plane_type.empty() ? (guess.empty() ? " (props first)" : " (used)") : " (not used: forced)");
+  }
 
   ui_separator_help_cai("Missions folder", nullptr, true);
   if (!m_folder_loaded)

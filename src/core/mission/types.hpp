@@ -367,6 +367,7 @@ struct task_land_hover
   center_ref                at;          // where to land or hover (its own position, never "own target")
   std::optional<hover_rule> hover;
   std::optional<land_rule>  land;
+  std::optional<bool>       rings;   // build 47: the ring markers around the areas (default true; false = opt out)
 };
 
 using task_kind_var = std::variant<task_location, task_land_hover>;

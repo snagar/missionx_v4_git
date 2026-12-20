@@ -41,9 +41,12 @@ bool ramp_fits_cai(const mx::db::ramp_row& ramp, std::optional<mx::db::plane_cat
   switch (*category)
   {
     case pc::helos:          return ramp.is_helipad || has_cai(fp, "helos") || has_cai(name, "heli");
+    // tests fix (build 46): a ramp with no "for planes" whose name says heli ("Old Heli Spot",
+    // apt.dat row 15) is for helicopters only, not "any plane"
     case pc::props:
-    case pc::prop_floats:    return !ramp.is_helipad && (has_cai(fp, "|props|") || has_cai(name, "general") || fp.empty());
-    case pc::turboprops:     return !ramp.is_helipad && (has_cai(fp, "turboprops") || has_cai(fp, "|props|") || has_cai(name, "general") || fp.empty());
+    case pc::prop_floats:    return !ramp.is_helipad && (has_cai(fp, "|props|") || has_cai(name, "general") || (fp.empty() && !has_cai(name, "heli")));
+    case pc::turboprops:
+      return !ramp.is_helipad && (has_cai(fp, "turboprops") || has_cai(fp, "|props|") || has_cai(name, "general") || (fp.empty() && !has_cai(name, "heli")));
     case pc::jets:           return !ramp.is_helipad && (has_cai(fp, "jet") || has_cai(fp, "heavy"));
     case pc::airliner:       return !ramp.is_helipad && (has_cai(fp, "jet") || has_cai(fp, "heavy") || has_cai(name, "term"));
     case pc::heavy_airliner: return !ramp.is_helipad && (has_cai(fp, "heavy") || ramp.width_code == "E" || ramp.width_code == "F");

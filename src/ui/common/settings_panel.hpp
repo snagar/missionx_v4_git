@@ -70,6 +70,8 @@ public:
   std::function<void()> on_missions_folder_changed;
   // build 39: drawn at the top of the Database tab (the test app's folders). Not set in X-Plane.
   std::function<void()> ui_database_extra;
+  // build 45 fix1: the plane type read from the plane in X-Plane ("" = none: the test app)
+  std::function<std::string()> plane_type_guess;
 
   // The database worker (nullptr: the Database tab says it is not available, test app).
   void set_database_cai(mx::db::xp_db_service_cai* service) { m_database = service; }

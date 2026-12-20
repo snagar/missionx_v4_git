@@ -26,7 +26,12 @@
 //   ui_draw_cai() - draws the header and the form of the selected item.
 // =====================================================================================
 
+#include <optional>
+#include <random>
+#include <vector>
 #include <string>
+
+#include "core/db/xp_queries.hpp"
 
 #include "ui/common/panel.hpp"
 #include "ui/common/object_preview.hpp"
@@ -98,6 +103,30 @@ private:
   designer_session_cai& m_session;
   object_preview_cai*   m_preview{ nullptr };
   std::string           m_icao_find_note;   // build 37: the ICAO button's result ("" = none)
+  // build 47: a typed ICAO asks to move the start / the leg's target there
+  struct icao_move
+  {
+    bool                            is_start{ false };
+    std::string                     leg;
+    mx::db::airport_row             row;
+    std::vector<mx::db::runway_row> runways;
+    std::vector<mx::db::ramp_row>   ramps;
+    std::string                     boundary;
+    std::optional<std::string>      old_icao;   // fix1: Cancel puts it back
+  };
+  std::optional<icao_move> m_icao_move;
+  bool                     m_icao_popup{ false };
+  std::string              m_icao_unknown;
+  std::mt19937             m_rng{ std::random_device{}() };
+  static constexpr double  k_icao_same_place_m = 3000.0;   // already this close: nothing to ask
+  void ask_icao_move_cai(bool is_start, const std::string& leg_id, const std::string& icao, double cur_lat, double cur_lon,
+                         std::optional<std::string> old_icao);
+  void revert_icao_cai();
+  std::optional<std::string> ui_icao_finder_cai(const char* id, double ref_lat, double ref_lon);
+  std::string                      m_finder_text;   // fix1: the ICAO finder
+  std::vector<mx::db::airport_row> m_finder_rows;
+  static constexpr int             k_icao_finder_rows = 12;
+  void ui_icao_move_popup_cai(const form_ctx& ctx);
   bool                  m_icao_find_failed{ false };
   std::string           m_header_kind;   // the fixed bar's title (set by the form's ui_header_cai)
   std::string           m_header_id;

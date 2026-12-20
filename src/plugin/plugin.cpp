@@ -168,6 +168,7 @@ public:
     // the shared Settings window (FIXES M3): from the Missions window and the Designer's ⚙
     m_settings_panel  = std::make_unique<mx::ui::settings_panel_cai>(m_settings, mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys)));
     m_settings_panel->on_sound_changed           = [this] { m_sound_changed = true; };
+    m_settings_panel->plane_type_guess           = [this] { return m_sim->plane_type_guess_cai(); };   // build 45 fix1
     m_settings_panel->on_missions_folder_changed = [this, root = std::string(sys)] {
       if (m_random_pack)   // build 33: the random pack follows the missions folder
       {
@@ -437,7 +438,7 @@ public:
   {
     if (m_dataref_registry)
       m_dataref_registry->refresh_all_cai();
-    LOG_INFO("plane loaded: datarefs found again");
+    LOG_INFO("plane loaded: datarefs found again; plane type: {}", m_sim ? (m_sim->plane_type_guess_cai().empty() ? std::string("not known") : m_sim->plane_type_guess_cai()) : std::string("-"));
   }
 
   // The local coordinates moved: the visible objects probe their ground again and move,

@@ -6,6 +6,7 @@
 #include "ui/common/airport_layer.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include <IconsFontAwesome5.h>
@@ -66,11 +67,6 @@ double wrap_cai(double lon)
   return lon;
 }
 
-bool rect_overlap_cai(const ImVec4& a, const ImVec4& b)
-{
-  return a.x < b.z && b.x < a.z && a.y < b.w && b.y < a.w;
-}
-
 } // namespace
 
 int airport_layer_cai::min_rank_for_ppd_cai(float ppd)
@@ -108,6 +104,9 @@ void airport_layer_cai::set_source_cai(const std::filesystem::path& db_file, boo
   if (busy || db_file != m_db_file)
   {
     // a build replaces the data: read it again when the build is done
+    if (m_pending.valid())
+      m_pending.wait();   // a read in flight ends first (short)
+    m_pending = {};
     if (m_open)
       m_q.close_cai();
     m_open        = false;
@@ -139,8 +138,31 @@ bool airport_layer_cai::ready_cai()
   return m_open;
 }
 
+// build 46: runs on a worker thread, with its own read-only connection
+airport_layer_cai::fetch_result airport_layer_cai::run_fetch_cai(const std::filesystem::path& db_file, fetch_request rq)
+{
+  fetch_result           out;
+  mx::db::xp_queries_cai q;
+  if (!q.open_reader_cai(db_file))
+    return out;
+  const auto& f = rq.box;
+  out.box       = f;
+  out.rows      = q.airports_in_box_cai(f.min_lat, f.max_lat, f.min_lon, f.max_lon, rq.min_rank);
+  if (rq.runways)
+    out.runways = q.runways_in_box_cai(f.min_lat, f.max_lat, f.min_lon, f.max_lon);
+  if (rq.boundaries)
+    for (auto& [id, text] : q.boundaries_in_box_cai(f.min_lat, f.max_lat, f.min_lon, f.max_lon))
+      if (auto pts = mx::map::parse_boundary_cai(text); !pts.empty())
+        out.boundaries.emplace_back(id, std::move(pts));
+  if (rq.ramps)
+    out.ramps = q.ramps_in_box_cai(f.min_lat, f.max_lat, f.min_lon, f.max_lon);
+  return out;
+}
+
 void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int min_rank, bool with_runways)
 {
+  if (m_pending.valid())
+    return;   // one read at a time; the next frame asks again if the view still needs it
   // the box read: 50% larger on each side, so a small pan does not read again
   const double w = box.max_lon - box.min_lon;
   const double h = box.max_lat - box.min_lat;
@@ -150,38 +172,45 @@ void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int m
   f.min_lon = box.min_lon - w * k_airport_fetch_pad;
   f.max_lon = box.max_lon + w * k_airport_fetch_pad;
 
-  double min_lon = -180.0;
-  double max_lon = 180.0;
-  if (f.max_lon - f.min_lon < 360.0)
+  fetch_request rq;
+  rq.box = f;
+  if (f.max_lon - f.min_lon >= 360.0)
   {
-    min_lon = wrap_cai(f.min_lon);   // min > max: the box crosses the date line
-    max_lon = wrap_cai(f.max_lon);
+    rq.box.min_lon = -180.0;
+    rq.box.max_lon = 180.0;
   }
-  m_rows         = m_q.airports_in_box_cai(f.min_lat, f.max_lat, min_lon, max_lon, min_rank);
-  m_fetched      = f;
-  m_fetched_rank = min_rank;
-  m_runways.clear();
-  m_runway_airports.clear();
-  if (with_runways)
+  else
   {
-    m_runways = m_q.runways_in_box_cai(f.min_lat, f.max_lat, min_lon, max_lon);
-    for (const auto& rw : m_runways)
-      m_runway_airports.insert(rw.airport_id);
+    rq.box.min_lon = wrap_cai(f.min_lon);   // min > max: the box crosses the date line
+    rq.box.max_lon = wrap_cai(f.max_lon);
   }
-  m_fetched_runways = with_runways;
+  rq.min_rank   = min_rank;
+  rq.runways    = with_runways;
+  rq.boundaries = m_last_ppd >= k_boundary_ppd;
+  rq.ramps      = m_last_ppd >= k_ramp_ppd;
 
-  // build 41: boundaries and ramps, only when that close
-  const float ppd = m_last_ppd;
-  m_boundaries.clear();
-  m_ramps.clear();
-  m_fetched_boundaries = ppd >= k_boundary_ppd;
-  m_fetched_ramps      = ppd >= k_ramp_ppd;
-  if (m_fetched_boundaries)
-    for (auto& [id, text] : m_q.boundaries_in_box_cai(f.min_lat, f.max_lat, min_lon, max_lon))
-      if (auto pts = mx::map::parse_boundary_cai(text); !pts.empty())
-        m_boundaries.emplace_back(id, std::move(pts));
-  if (m_fetched_ramps)
-    m_ramps = m_q.ramps_in_box_cai(f.min_lat, f.max_lat, min_lon, max_lon);
+  // what is asked for counts as read (no new request every frame); the data comes later
+  m_fetched            = f;
+  m_fetched_rank       = min_rank;
+  m_fetched_runways    = rq.runways;
+  m_fetched_boundaries = rq.boundaries;
+  m_fetched_ramps      = rq.ramps;
+  m_pending            = std::async(std::launch::async, &airport_layer_cai::run_fetch_cai, m_db_file, rq);
+}
+
+// build 46: the worker's result, when it is ready (never waits)
+void airport_layer_cai::take_fetch_cai()
+{
+  if (!m_pending.valid() || m_pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return;
+  fetch_result r = m_pending.get();
+  m_rows       = std::move(r.rows);
+  m_runways    = std::move(r.runways);
+  m_boundaries = std::move(r.boundaries);
+  m_ramps      = std::move(r.ramps);
+  m_runway_airports.clear();
+  for (const auto& rw : m_runways)
+    m_runway_airports.insert(rw.airport_id);
 }
 
 void airport_layer_cai::mark_cai(const mx::db::airport_row& row)
@@ -437,6 +466,7 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
   if (min_rank != m_fetched_rank || !inside || with_runways != m_fetched_runways || (ppd >= k_boundary_ppd) != m_fetched_boundaries ||
       (ppd >= k_ramp_ppd) != m_fetched_ramps)
     fetch_cai(box, min_rank, with_runways);
+  take_fetch_cai();
   m_hovered_ramp.reset();
 
   // step 2: the symbols, small ranks first so the big ones are on top

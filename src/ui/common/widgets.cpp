@@ -103,7 +103,7 @@ void theme::apply_base_style_cai(int text_size)
     ImVec4* colors = style.Colors;
     colors[ImGuiCol_WindowBg]          = k_panel_bg;
     colors[ImGuiCol_ChildBg]           = ImVec4(0, 0, 0, 0);
-    colors[ImGuiCol_PopupBg]           = k_popup_bg;
+    colors[ImGuiCol_PopupBg]           = k_popup_window_bg;   // build 45 fix1: darker than the window
     colors[ImGuiCol_Text]              = k_text;
     colors[ImGuiCol_TextDisabled]      = k_text_dim;
     colors[ImGuiCol_Button]            = k_button;
@@ -508,25 +508,58 @@ void ui_centered_text_cai(const char* text)
     ImGui::TextUnformatted(text);
 }
 
-// `text` shortened in the middle to fit `max_width`.
-std::string ellipsis_middle_cai(const std::string& text, float max_width)
+namespace
 {
-    std::string shown = text;
-    if (ImGui::CalcTextSize(text.c_str()).x > max_width && text.size() > 4) {
-        std::size_t keep = text.size();
-        while (keep > 2) {
-            --keep;
-            const std::size_t head = (keep * 2) / 3;
-            const std::size_t tail = keep - head;
-            shown = text.substr(0, head) + "..." + text.substr(text.size() - tail);
-            if (ImGui::CalcTextSize(shown.c_str()).x <= max_width)
-                break;
-        }
-    }
-    return shown;
+// build 46: the byte offsets where each UTF-8 character starts (a cut never splits an icon)
+std::vector<std::size_t> utf8_starts_cai(const std::string& text)
+{
+    std::vector<std::size_t> starts;
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80)
+            starts.push_back(i);
+    return starts;
 }
 
-// One line of text no wider than `max_width`.
+// a Font Awesome icon: U+E000..U+F8FF, 3 bytes starting with 0xEE / 0xEF
+bool is_icon_at_cai(const std::string& text, std::size_t at)
+{
+    const auto c = static_cast<unsigned char>(text[at]);
+    return (c == 0xEE || c == 0xEF) && at + 2 < text.size();
+}
+} // namespace
+
+// `text` shortened in the middle to fit `max_width`, cut only between whole UTF-8 characters
+// (build 46, FIXES D89). The start always keeps its leading icons and spaces plus
+// k_ellipsis_min_chars characters, even when that is wider than max_width.
+std::string ellipsis_middle_cai(const std::string& text, float max_width)
+{
+    if (ImGui::CalcTextSize(text.c_str()).x <= max_width)
+        return text;
+    const auto starts = utf8_starts_cai(text);
+    const std::size_t n = starts.size();
+    // the part that always stays: leading icons / spaces, then k_ellipsis_min_chars characters
+    std::size_t lead = 0;
+    while (lead < n && (is_icon_at_cai(text, starts[lead]) || text[starts[lead]] == ' '))
+        ++lead;
+    const std::size_t min_head = std::min(n, lead + k_ellipsis_min_chars);
+    if (n <= min_head + 2)
+        return text;   // too short to shorten usefully
+    auto lmbda_byte = [&](std::size_t ch) { return ch < n ? starts[ch] : text.size(); };
+    std::string shown = text.substr(0, lmbda_byte(min_head)) + "...";
+    for (std::size_t keep = n - 1; keep > min_head; --keep)
+    {
+        // keep `keep` characters: 2/3 at the start (at least min_head), the rest at the end
+        const std::size_t head = std::max(min_head, (keep * 2) / 3);
+        const std::size_t tail = keep > head ? keep - head : 0;
+        const std::string candidate = text.substr(0, lmbda_byte(head)) + "..." + text.substr(lmbda_byte(n - tail));
+        if (ImGui::CalcTextSize(candidate.c_str()).x <= max_width)
+            return candidate;
+    }
+    return shown;   // the minimum, even when wider than max_width
+}
+
+// One line of text no wider than `max_width` (but never shorter than the minimum above).
+// build 46: a shortened text shows the whole text in a tooltip.
 void ui_text_ellipsis_cai(const std::string& text, float max_width, const ImVec4* color)
 {
     const std::string shown = ellipsis_middle_cai(text, max_width);
@@ -534,6 +567,8 @@ void ui_text_ellipsis_cai(const std::string& text, float max_width, const ImVec4
         ImGui::TextColored(*color, "%s", shown.c_str());
     else
         ImGui::TextUnformatted(shown.c_str());
+    if (shown.size() != text.size() && ImGui::IsItemHovered())
+        ui_tooltip_cai(text.c_str());
 }
 
 // Text wrapped at the window edge, optionally coloured.
@@ -769,6 +804,22 @@ void ui_active_window_frame_cai(bool active)
   ImDrawList*  dl = ImGui::GetForegroundDrawList();
   dl->AddRect(ImVec2(p0.x + 1.0f, p0.y + 1.0f), ImVec2(p0.x + sz.x - 1.0f, p0.y + sz.y - 1.0f), color::u32_cai(color::darkorange), 4.0f,
               ImDrawFlags_None, 3.0f);
+}
+
+} // namespace mx::ui
+
+namespace mx::ui
+{
+
+void ui_toolbar_separator_cai()
+{
+  const float  h  = ImGui::GetFrameHeight();
+  const ImVec2 p  = ImGui::GetCursorScreenPos();
+  const float  sp = ImGui::GetStyle().ItemSpacing.x;
+  ImGui::Dummy(ImVec2(1.0f + sp * 0.5f, h));
+  ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + sp * 0.25f, p.y + 3.0f), ImVec2(p.x + sp * 0.25f, p.y + h - 3.0f),
+                                      ImGui::GetColorU32(ImGuiCol_Separator), 1.5f);
+  ImGui::SameLine();
 }
 
 } // namespace mx::ui

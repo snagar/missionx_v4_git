@@ -22,6 +22,9 @@
 #include "core/db/xp_db_service.hpp"
 #include "core/db/xp_queries.hpp"
 #include "ui/common/plane_type_combo.hpp"
+#include "ui/designer/airport_targets.hpp"
+#include <misc/cpp/imgui_stdlib.h>
+#include "core/db/sqlite_db.hpp"
 #include "core/designer/edit_ops.hpp"
 #include "core/engine/runner.hpp"
 #include "core/designer/rename_ops.hpp"
@@ -537,7 +540,17 @@ void inspector_panel_cai::ui_start_cai(const form_ctx& ctx)
                               : "The airport database is not ready yet.");
     ImGui::SameLine(label_width_cai());
   }
-  ch |= ui_icao_field_cai("##icao", e.icao, field_width_cai(), "optional, e.g. KCHA");
+  const bool start_icao_typed = ui_icao_field_cai("##icao", e.icao, field_width_cai(), "optional, e.g. KCHA");
+  ch |= start_icao_typed;
+  if (start_icao_typed && e.icao)
+    ask_icao_move_cai(true, "", *e.icao, ctx.mission.start.lat, ctx.mission.start.lon, ctx.mission.start.icao);   // build 47
+  // build 47 fix1: the ICAO finder
+  if (const auto found = ui_icao_finder_cai("##find_start_icao", ctx.mission.start.lat, ctx.mission.start.lon))
+  {
+    e.icao = *found;
+    ch     = true;
+    ask_icao_move_cai(true, "", *found, ctx.mission.start.lat, ctx.mission.start.lon, ctx.mission.start.icao);
+  }
   if (!m_icao_find_note.empty())
   {
     ImGui::SameLine();
@@ -553,6 +566,7 @@ void inspector_panel_cai::ui_start_cai(const form_ctx& ctx)
   ch |= ui_optional_bool_cai("##cd", e.cold_and_dark, "default (no)", "yes", "no", field_width_cai());
   if (ch)
     m_session.doc_cai().apply_cai("edit start", [&](mm::mission& x) { x.start = e; });
+  ui_icao_move_popup_cai(ctx);   // build 47
 }
 
 void inspector_panel_cai::ui_briefer_cai(const form_ctx& ctx)
@@ -787,7 +801,27 @@ void inspector_panel_cai::ui_leg_cai(const form_ctx& ctx)
   ch |= ui_opt_text_cai("##tname", e.target.name, field_width_cai() * 1.5f, "shown to the pilot");
   ui_label_cai("ICAO", "Optional: the airport code when the target is at an airport (for example KCHA).\n"
                        "Shown to the pilot and used for the GPS waypoint.");
-  ch |= ui_icao_field_cai("##ticao", e.target.icao, field_width_cai(), "optional, e.g. KCHA");
+  const bool leg_icao_typed = ui_icao_field_cai("##ticao", e.target.icao, field_width_cai(), "optional, e.g. KCHA");
+  ch |= leg_icao_typed;
+  {
+    const auto pos = mx::designer::ops::item_position_cai(ctx.mission, { item_kind::leg, leg_id, "", 0 });
+    if (leg_icao_typed && e.target.icao)
+      ask_icao_move_cai(false, leg_id, *e.target.icao, pos ? pos->first : 0.0, pos ? pos->second : 0.0, src->target.icao);   // build 47
+    // build 47 fix1: the ICAO finder
+    const double ref_lat = pos ? pos->first : ctx.mission.start.lat;
+    const double ref_lon = pos ? pos->second : ctx.mission.start.lon;
+    if (const auto found = ui_icao_finder_cai("##find_leg_icao", ref_lat, ref_lon))
+    {
+      e.target.icao = *found;
+      ch            = true;
+      ask_icao_move_cai(false, leg_id, *found, ref_lat, ref_lon, src->target.icao);
+    }
+  }
+  if (!m_icao_unknown.empty())
+  {
+    ImGui::SameLine();
+    ImGui::TextColored(theme::k_warn_text, "%s", m_icao_unknown.c_str());
+  }
 
   // the leg's tasks: click = select (FIXES D31)
   ui_section_title_cai("Tasks");
@@ -843,6 +877,201 @@ void inspector_panel_cai::ui_leg_cai(const form_ctx& ctx)
       if (target_task_changed)
         m_session.after_target_change_cai(x, leg_id);   // the opt-in auto marker
     });
+  ui_icao_move_popup_cai(ctx);   // build 47
+}
+
+// fix1: puts the ICAO back as it was before the popup (Cancel, or the popup closed)
+void inspector_panel_cai::revert_icao_cai()
+{
+  if (!m_icao_move)
+    return;
+  const auto mv = *m_icao_move;
+  m_session.doc_cai().apply_cai("ICAO back", [&](mm::mission& x) {
+    if (mv.is_start)
+      x.start.icao = mv.old_icao;
+    else
+      for (auto& l : x.flight_plan.legs)
+        if (l.id == mv.leg)
+          l.target.icao = mv.old_icao;
+  });
+}
+
+// fix1: a 🔍 next to an ICAO field: search by ICAO or name, nearest first. Returns the ICAO picked.
+std::optional<std::string> inspector_panel_cai::ui_icao_finder_cai(const char* id, double ref_lat, double ref_lon)
+{
+  std::optional<std::string> out;
+  ImGui::SameLine();
+  ImGui::PushID(id);
+  const bool can = m_session.database != nullptr && !m_session.database->busy_cai();
+  ImGui::BeginDisabled(!can);
+  if (ui_icon_button_cai("##find", ICON_FA_SEARCH))
+  {
+    m_finder_text.clear();
+    m_finder_rows.clear();
+    ImGui::OpenPopup("##icao_finder");
+  }
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(can ? "Find an airport by ICAO or name (nearest first)" : "The airport database is not ready yet");
+  ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 22.0f, 0.0f), ImVec2(ImGui::GetFontSize() * 34.0f, ImGui::GetFontSize() * 24.0f));
+  if (ImGui::BeginPopup("##icao_finder"))
+  {
+    if (ImGui::IsWindowAppearing())
+      ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputTextWithHint("##text", ICON_FA_SEARCH " ICAO or name", &m_finder_text))
+    {
+      m_finder_rows.clear();
+      mx::db::xp_queries_cai q;
+      if (m_finder_text.size() >= 2 && q.open_reader_cai(m_session.database->db_file_cai()))
+      {
+        m_finder_rows = q.airports_search_cai(m_finder_text, k_icao_finder_rows);
+        // nearest first (to the start / the leg's target)
+        std::stable_sort(m_finder_rows.begin(), m_finder_rows.end(), [&](const mx::db::airport_row& x, const mx::db::airport_row& y) {
+          return mx::db::sql_distance_cai(ref_lat, ref_lon, x.lat, x.lon, 3440.065) < mx::db::sql_distance_cai(ref_lat, ref_lon, y.lat, y.lon, 3440.065);
+        });
+      }
+    }
+    if (m_finder_text.size() < 2)
+      ImGui::TextColored(theme::k_text_dim, "Type 2 letters or more");
+    else if (m_finder_rows.empty())
+      ImGui::TextColored(theme::k_warn_text, "No airport found");
+    for (const auto& a : m_finder_rows)
+    {
+      const double nm = mx::db::sql_distance_cai(ref_lat, ref_lon, a.lat, a.lon, 3440.065);
+      if (ImGui::Selectable(fmt::format("{}  {}  ({}{:.0f} nm)##{}", a.icao, a.name, a.country.empty() ? "" : a.country + ", ", nm, a.id).c_str()))
+      {
+        out = a.icao;
+        ImGui::CloseCurrentPopup();
+      }
+    }
+    ImGui::EndPopup();
+  }
+  ImGui::PopID();
+  return out;
+}
+
+// ---- build 47: a typed ICAO can move the start / the leg's target to that airport ------
+
+void inspector_panel_cai::ask_icao_move_cai(bool is_start, const std::string& leg_id, const std::string& icao, double cur_lat, double cur_lon,
+                                            std::optional<std::string> old_icao)
+{
+  m_icao_unknown.clear();
+  if (m_session.database == nullptr || m_session.database->busy_cai())
+    return;
+  mx::db::xp_queries_cai q;
+  if (!q.open_reader_cai(m_session.database->db_file_cai()))
+    return;
+  const auto ap = q.airport_by_icao_cai(icao);
+  if (!ap)
+  {
+    m_icao_unknown = "Unknown ICAO (kept as text)";
+    return;
+  }
+  // already there: nothing to ask
+  if (mx::db::sql_distance_cai(cur_lat, cur_lon, ap->lat, ap->lon, 6371000.0) <= k_icao_same_place_m)
+    return;
+  icao_move m;
+  m.is_start = is_start;
+  m.leg      = leg_id;
+  m.row      = *ap;
+  m.runways  = q.runways_cai(ap->id);
+  m.ramps    = q.ramps_cai(ap->id);
+  m.boundary = q.boundary_cai(ap->id);
+  m.old_icao = std::move(old_icao);
+  m_icao_move    = std::move(m);
+  m_icao_popup   = true;
+}
+
+void inspector_panel_cai::ui_icao_move_popup_cai(const form_ctx& ctx)
+{
+  if (m_icao_popup)
+  {
+    ImGui::OpenPopup("##icao_move");
+    m_icao_popup = false;
+  }
+  if (!ImGui::BeginPopup("##icao_move"))
+  {
+    // fix1: closed without a choice (Esc, a click outside): the old ICAO comes back
+    if (m_icao_move)
+    {
+      revert_icao_cai();
+      m_icao_move.reset();
+    }
+    return;
+  }
+  if (!m_icao_move)
+  {
+    ImGui::EndPopup();
+    return;
+  }
+  auto&       doc = m_session.doc_cai();
+  const auto& mv  = *m_icao_move;
+  const auto& a   = mv.row;
+  const auto  ptype = mx::map::effective_plane_type_cai(ctx.mission.info.plane_type.value_or(""), m_session.settings_cai().forced_plane_type,
+                                                       m_session.sim_cai().plane_type_guess_cai());
+  bool done = false;
+  if (mv.is_start)
+  {
+    ImGui::Text("Move the start to %s - %s?", a.icao.c_str(), a.name.c_str());
+    const auto choices = mx::map::start_choices_cai(mv.ramps, mv.runways, ptype.category);
+    ImGui::BeginDisabled(choices.empty());
+    if (ImGui::Button(ICON_FA_PLANE " The suggested ramp or runway"))
+    {
+      const auto& c = choices.front();
+      doc.apply_cai("start at " + a.icao, [&](mm::mission& x) {
+        mx::designer::ops::move_item_to_cai(x, { item_kind::start, "", "", 0 }, c.lat, c.lon, c.heading_deg, a.icao, a.name);
+      });
+      m_session.set_status_cai(fmt::format("Start: {}, {} ({:.8f}, {:.8f})", a.icao, c.label, c.lat, c.lon), false);
+      done = true;
+    }
+    ImGui::EndDisabled();
+    if (!choices.empty() && ImGui::IsItemHovered())
+      ui_tooltip_cai((choices.front().label + " (for " + mx::db::plane_category_text_cai(ptype.category) + ")").c_str());
+  }
+  else
+  {
+    ImGui::Text("Move %s's target to %s - %s?", mv.leg.c_str(), a.icao.c_str(), a.name.c_str());
+    auto lmbda_apply = [&](const airport_target& t) {
+      auto              copy    = doc.mission_cai();
+      const std::string problem = mx::designer::ops::set_leg_target_area_cai(copy, mv.leg, t.area, a.icao, a.name);
+      if (!problem.empty())
+      {
+        m_session.set_status_cai("Not moved: " + problem, true);
+        return;
+      }
+      doc.apply_cai("target at " + a.icao, [&](mm::mission& x) {
+        mx::designer::ops::set_leg_target_area_cai(x, mv.leg, t.area, a.icao, a.name);
+        m_session.after_target_change_cai(x, mv.leg);
+      });
+      m_session.set_status_cai("Target of " + mv.leg + ": " + a.icao + ", " + t.what, false);
+    };
+    if (ImGui::Button(ICON_FA_PLANE_ARRIVAL " Land at the airport"))
+    {
+      lmbda_apply(land_target_cai(a, mv.boundary, mv.runways, mv.ramps));
+      done = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(ICON_FA_DICE " Park at a ramp"))
+    {
+      lmbda_apply(park_target_cai(a, mv.runways, mv.ramps, ptype.category, m_rng));
+      done = true;
+    }
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel"))   // fix1: the old ICAO comes back
+  {
+    revert_icao_cai();
+    done = true;
+  }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Nothing moves, and the ICAO goes back to what it was");
+  if (done)
+  {
+    m_icao_move.reset();
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
 }
 
 void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
@@ -1005,7 +1234,19 @@ void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
       ch |= ui_number_field_cai("##lh", lh->land->hold_sec, "sec", 90.0f * ImGui::GetFontSize() / theme::k_body_font_size, "5");
       ImGui::Unindent();
     }
-    ImGui::TextColored(theme::k_text_dim, ICON_FA_FLAG " The plugin always shows a center marker and a ring at the landing radius.");
+    // build 47: the rings can be turned off (the center marker stays)
+    bool rings = lh->rings.value_or(true);
+    if (ImGui::Checkbox("Ring markers around the areas", &rings))
+    {
+      if (rings)
+        lh->rings.reset();   // the default
+      else
+        lh->rings = false;
+      ch = true;
+    }
+    ImGui::SameLine();
+    ui_help_marker_cai("A ring at the landing radius (24 markers, 36 above 800 m) and one at the hover radius (4),\n"
+                       "using the \"ring_marker\" object (land_hover01). The center marker is always shown.");
   }
 
   if (ch)

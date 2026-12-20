@@ -25,7 +25,8 @@ namespace mx::ui::theme
 // Panel and text
 inline const ImVec4 k_panel_bg       = {0.725f, 0.737f, 0.800f, 1.0f};   // window background (grey-blue)
 inline const ImVec4 k_panel_bg_dark   = {0.650f, 0.663f, 0.733f, 1.0f};   // headers, separators, neutral strips
-inline const ImVec4 k_popup_bg       = {0.850f, 0.860f, 0.910f, 1.0f};   // popups, group headers
+inline const ImVec4 k_popup_bg       = {0.850f, 0.860f, 0.910f, 1.0f};   // group headers, locked fields
+inline const ImVec4 k_popup_window_bg = {0.580f, 0.596f, 0.675f, 1.0f};  // build 45 fix1: popups, menus, tooltips: darker than the window
 inline const ImVec4 k_input_bg       = {0.960f, 0.960f, 0.980f, 1.0f};   // inputs, list background
 inline const ImVec4 k_list_row_line   = {0.880f, 0.886f, 0.918f, 1.0f};
 inline const ImVec4 k_text          = {0.000f, 0.000f, 0.000f, 1.0f};

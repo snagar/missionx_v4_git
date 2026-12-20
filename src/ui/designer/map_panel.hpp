@@ -21,6 +21,7 @@
 
 #include "core/designer/edit_ops.hpp"
 #include "core/map/airport_start.hpp"
+#include "ui/designer/airport_targets.hpp"
 #include "core/map/map_cue_source.hpp"
 #include "core/map/world_data.hpp"
 #include "core/settings/settings.hpp"
@@ -35,8 +36,9 @@ namespace mx::ui
 {
 
 inline constexpr float  k_map_focus_ppd = 400.0f;
-inline constexpr double k_default_airport_land_radius_m = 1000.0;
-inline constexpr double k_start_airport_radius_m        = 3000.0;   // build 43 fix1: a start without ICAO this close = at this airport   // build 41: no boundary and no runway: this circle   // the zoom a leg's Map icon uses (about 2 km across 760 px)
+inline constexpr double k_start_airport_radius_m        = 3000.0;
+inline constexpr double k_default_waypoint_radius_nm    = 2.0;      // build 47 fix1: a waypoint leg's area
+inline constexpr double k_mark_airport_radius_m         = 5000.0;   // build 45: a mission mark this close to an airport opens it   // build 43 fix1: a start without ICAO this close = at this airport   // build 41: no boundary and no runway: this circle   // the zoom a leg's Map icon uses (about 2 km across 760 px)
 
 class map_panel_cai : public panel_cai
 {
@@ -77,7 +79,7 @@ private:
   void go_to_airport_cai(const mx::db::airport_row& row);
   // build 40: the airport panel and "Pick on map"
   void on_map_click_cai(double lat, double lon);
-  void open_airport_cai(const mx::db::airport_row& row);
+  void open_airport_cai(const mx::db::airport_row& row, bool zoom = true);   // build 45: zoom = false keeps the view
   void ui_airport_panel_cai();
   void ui_pick_banner_cai();
   void set_start_cai(const mx::map::start_choice& choice);
@@ -85,6 +87,12 @@ private:
   void set_start_at_cai(const mx::db::airport_row& row, const mx::map::start_choice& choice);
   void apply_target_cai(const mx::db::airport_row& row, const mx::designer::ops::target_area& area, const std::string& what);
   void set_target_land_cai();
+  enum class new_leg_kind
+  {
+    land,
+    waypoint,
+  };
+  void add_leg_here_cai(new_leg_kind kind);   // build 47
   void set_target_park_cai(const mx::db::airport_row& row, std::optional<mx::db::ramp_row> ramp);
   void ui_ramp_menu_cai();
   void select_ramp_cai(const std::string& name, double lat, double lon);   // build 42
@@ -92,6 +100,8 @@ private:
   // build 43: "use this position" for the node selected in the outline
   [[nodiscard]] std::string use_label_cai() const;
   [[nodiscard]] bool        is_start_airport_cai(const mx::db::airport_row& airport) const;   // build 43 fix1
+  [[nodiscard]] std::optional<std::pair<double, double>> selected_position_cai() const;          // build 45
+  std::optional<mx::db::airport_row>                     airport_at_mark_cai(double lat, double lon);
   void use_point_cai(const std::string& label, double lat, double lon, double heading_deg, const mx::db::airport_row& airport);
   [[nodiscard]] std::optional<airport_layer_cai::mark> target_mark_cai() const;
   [[nodiscard]] std::optional<mx::db::plane_category> mission_category_cai() const;
@@ -114,6 +124,7 @@ private:
   std::optional<mx::db::ramp_row>    m_ramp_menu;       // build 41: the ramp clicked on the map
   std::optional<mx::db::airport_row> m_ramp_menu_airport;
   bool                               m_open_ramp_menu{ false };
+  bool                               m_scroll_to_selected{ false };   // build 45: show the marked ramp's row
   mx::map::plane_type_choice         m_starts_type;      // build 42: the plane type m_starts was sorted for
   std::optional<mx::db::ramp_row>    m_random_ramp;
   std::string                        m_metar;            // build 42: the airport panel's METAR

@@ -38,8 +38,9 @@ namespace mx::mission::io
 
 inline constexpr const char* k_random_pack_name    = "random";
 inline constexpr const char* k_random_pack_zip     = "random_pack.zip";
-inline constexpr const char* k_default_marker_file = "../random/obj/land_hover01.obj";   // v3's land and hover marker
-inline constexpr const char* k_random_pack_keys[]  = { "", "obj/land_hover01.obj", "mission/" };   // under random/
+inline constexpr const char* k_default_marker_file = "../random/obj/marker_five_parts_02.obj";   // build 47: the target marker (as v3)
+inline constexpr const char* k_default_ring_file   = "../random/obj/land_hover01.obj";          // the ring markers (v3's land and hover marker)
+inline constexpr const char* k_random_pack_keys[]  = { "", "obj/land_hover01.obj", "obj/marker_five_parts_02.obj", "mission/" };   // under random/
 
 struct pack_install_result
 {
