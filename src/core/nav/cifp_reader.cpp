@@ -9,6 +9,7 @@
 #include "core/nav/cifp_reader.hpp"
 
 #include <cctype>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 
@@ -462,6 +463,95 @@ std::string speed_text_cai(const proc_leg& leg)
   if (leg.speed_rule == '-')
     return kt + "-";
   return kt;
+}
+
+std::string leg_text_cai(const proc_leg& l)
+{
+  auto crs = [&]() {
+    if (!l.course_deg)
+      return std::string("?");
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%03.0f%s", *l.course_deg, l.course_true ? "T" : "");
+    return std::string(buf);
+  };
+  auto nm = [](double v) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%.1f", v);
+    return std::string(buf);
+  };
+  const std::string fix   = l.fix.ident;
+  const std::string nav   = l.navaid.ident;
+  const std::string alt   = altitude_text_cai(l);
+  const std::string to_alt = alt.empty() ? std::string("an altitude") : alt + " ft";
+  const std::string dme   = l.distance_nm ? nm(*l.distance_nm) + " nm DME " + nav : std::string("a DME distance");
+  auto deg3 = [](double v) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%03.0f", v);
+    return std::string(buf);
+  };
+  const std::string radial = l.theta_deg ? nav + " radial " + deg3(*l.theta_deg) : nav + " radial";
+  std::string       turn  = l.turn == 'R' ? "Turn right, " : (l.turn == 'L' ? "Turn left, " : "");
+  const std::string& p    = l.path_term;
+  std::string        s;
+  if (p == "IF")
+    return "Start at " + fix;
+  if (p == "TF")
+    s = "Track to " + fix;
+  else if (p == "CF")
+    s = "Course " + crs() + " to " + fix;
+  else if (p == "DF")
+    s = "Direct to " + fix;
+  else if (p == "FA")
+    s = "From " + fix + " course " + crs() + " to " + to_alt;
+  else if (p == "FC")
+    s = "From " + fix + " course " + crs() + (l.distance_nm ? " for " + nm(*l.distance_nm) + " nm" : std::string{});
+  else if (p == "FD")
+    s = "From " + fix + " course " + crs() + " to " + dme;
+  else if (p == "FM")
+    s = "From " + fix + " course " + crs() + ", then vectors";
+  else if (p == "CA")
+    s = "Climb on course " + crs() + " to " + to_alt;
+  else if (p == "CD")
+    s = "Course " + crs() + " to " + dme;
+  else if (p == "CI")
+    s = "Course " + crs() + " to intercept the next leg";
+  else if (p == "CR")
+    s = "Course " + crs() + " to " + radial;
+  else if (p == "RF")
+    s = "Arc around " + l.center.ident + " to " + fix;
+  else if (p == "AF")
+    s = "DME arc " + (l.rho_nm ? nm(*l.rho_nm) + " nm " : std::string{}) + nav + " to " + fix;
+  else if (p == "VA")
+    s = "Climb on heading " + crs() + " to " + to_alt;
+  else if (p == "VD")
+    s = "Heading " + crs() + " to " + dme;
+  else if (p == "VI")
+    s = "Heading " + crs() + " to intercept the next leg";
+  else if (p == "VM")
+    s = "Heading " + crs() + ", then vectors";
+  else if (p == "VR")
+    s = "Heading " + crs() + " to " + radial;
+  else if (p == "PI")
+    s = "Procedure turn at " + fix + ": outbound " + crs() + (l.turn == 'L' ? ", left turn" : ", right turn");
+  else if (p == "HA" || p == "HF" || p == "HM")
+  {
+    s = "Hold at " + fix + ": inbound " + crs() + (l.turn == 'L' ? ", left turns" : ", right turns");
+    if (l.hold_minutes)
+      s += ", " + nm(*l.hold_minutes) + " min";
+    else if (l.distance_nm)
+      s += ", " + nm(*l.distance_nm) + " nm legs";
+    s += p == "HA" ? " (until " + to_alt + ")" : (p == "HF" ? " (one turn)" : "");
+    turn.clear();
+  }
+  else
+    s = p + " " + fix;
+  if (p == "PI")
+    turn.clear();
+  if (turn.empty())
+    return s;
+  // "Turn right, climb ..." (but "Turn right, DME arc ...")
+  const bool word = s.size() > 1 && std::islower(static_cast<unsigned char>(s[1]));
+  return turn + (word ? static_cast<char>(std::tolower(static_cast<unsigned char>(s[0]))) : s[0]) + s.substr(1);
 }
 
 std::optional<double> arinc_lat_lon_cai(std::string_view t)

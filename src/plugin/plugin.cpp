@@ -261,12 +261,18 @@ public:
 
     // the windows the Designer's "Windows" button opens and closes
     auto lmbda_add = [this](const char* id, const char* label, mx::ui::xp_window_cai* w) {
-      m_windows.add_cai(id, label, [w] { return w->GetVisible(); }, [w](bool open) {
-        if (open)
+      m_windows.add_cai(
+        id, label, [w] { return w->GetVisible(); },
+        [w](bool open) {
+          if (open)
+            w->show_cai();
+          else
+            w->hide_cai();
+        },
+        [w] {   // build 54: on top (keyboard focus stays with X-Plane until a field is clicked)
           w->show_cai();
-        else
-          w->hide_cai();
-      });
+          w->BringWindowToFront();
+        });
     };
     lmbda_add(mx::ui::designer_session_cai::k_outline_id, "Designer outline", m_outline_window.get());
     lmbda_add(mx::ui::designer_session_cai::k_inspector_id, "Inspector", m_inspector_window.get());

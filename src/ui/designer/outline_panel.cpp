@@ -555,9 +555,10 @@ void outline_panel_cai::ui_tree_cai(float height)
   ImGui::PopStyleColor();
   ImGui::EndChild();
 
-  // a click on a row opens the Inspector (also on the row that was selected already)
+  // a click on a row opens the Inspector (also on the row that was selected already);
+  // build 54: and brings it in front with the focus, even when it was open behind others
   if (open_inspector && m_session.windows_cai() != nullptr && doc.selected_cai().kind != item_kind::none)
-    m_session.windows_cai()->set_open_cai(designer_session_cai::k_inspector_id, true);
+    m_session.windows_cai()->bring_front_cai(designer_session_cai::k_inspector_id);
 }
 
 namespace

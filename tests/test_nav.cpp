@@ -457,3 +457,53 @@ TEST_CASE("nav: limits as a chart writes them (build 51)")
   CHECK(speed_text_cai(sid->transitions[0].legs[2]) == "250-");
   CHECK(altitude_text_cai(a.find_cai(proc_kind::approach, "I09")->final_cai()->legs[1]) == "2500");
 }
+
+TEST_CASE("nav: legs in plain words for the plate (build 52)")
+{
+  const auto  a   = read_cifp_text_cai("XQTS", k_cifp);
+  const auto* fin = a.find_cai(proc_kind::approach, "I09")->final_cai();
+  REQUIRE(fin != nullptr);
+  CHECK(leg_text_cai(fin->legs[0]) == "Start at CHARL");
+  CHECK(leg_text_cai(fin->legs[1]) == "Course 090 to DELTA");
+  CHECK(leg_text_cai(fin->legs[3]) == "Turn right, climb on course 090 to 1500+ ft");
+  CHECK(leg_text_cai(fin->legs[4]) == "Direct to TSV");
+  CHECK(leg_text_cai(fin->legs[5]) == "Hold at TSV: inbound 270, right turns, 1.0 min");
+  const auto  b  = read_cifp_text_cai("XQTS", k_cifp_arcs);
+  const auto* v  = b.find_cai(proc_kind::approach, "V27");
+  REQUIRE(v != nullptr);
+  CHECK(leg_text_cai(v->find_cai("ARC")->legs[1]) == "Turn right, DME arc 8.4 nm TSV to BRAVO");
+  CHECK(leg_text_cai(v->final_cai()->legs[2]) == "Procedure turn at ALPHA: outbound 225, right turn");
+  CHECK(leg_text_cai(v->final_cai()->legs[4]) == "Heading 000 to TSV radial 300");
+}
+
+#include "core/nav/proc_profile.hpp"
+
+TEST_CASE("nav: the profile (build 53)")
+{
+  const auto  ap  = placed_cai(k_cifp);
+  const auto* ils = ap.cifp.find_cai(proc_kind::approach, "I09");
+  REQUIRE(ils != nullptr);
+  const auto path = build_route_path_cai(ap, *ils, "", "TSV", 0.0);
+  const auto prof = build_profile_cai(ap, *ils, path);
+  // TSV, CHARL (once, though it ends the transition and starts the final part), DELTA, RW09
+  REQUIRE(prof.points.size() == 4);
+  CHECK(prof.points[0].ident == "TSV");
+  CHECK(prof.points[0].dist_nm == doctest::Approx(0.0));
+  CHECK(prof.points[1].ident == "CHARL");
+  CHECK(prof.points[1].alt_ft.value_or(0) == doctest::Approx(3000));
+  CHECK(prof.points[2].faf);
+  CHECK(prof.points[2].alt_ft.value_or(0) == doctest::Approx(2500));
+  CHECK(prof.points[3].map);
+  CHECK(prof.points[3].runway);
+  CHECK(prof.points[3].dist_nm > prof.points[2].dist_nm);
+  CHECK(prof.points[3].dist_nm - prof.points[2].dist_nm == doctest::Approx(nm_cai({ 10.0, 19.9 }, { 10.0, 19.0 + 55.0 / 60.0 })).epsilon(0.01));
+  CHECK(prof.glide_deg.value_or(0) == doctest::Approx(3.0));
+  CHECK(prof.threshold_ft.value_or(0) == 500);
+  CHECK(prof.has_missed);
+  CHECK(prof.total_nm == doctest::Approx(prof.points.back().dist_nm));
+
+  // between: the lower altitude
+  const auto  a    = read_cifp_text_cai("XQTS", k_cifp);
+  const auto* star = a.find_cai(proc_kind::star, "BRAVO2");
+  CHECK(profile_altitude_cai(star->transitions[0].legs[1]).value_or(0) == doctest::Approx(8000));
+}

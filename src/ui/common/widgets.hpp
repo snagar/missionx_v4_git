@@ -22,8 +22,17 @@ namespace mx::ui
 // The running version and build in small grey text: "v4.0.0 build 1 (abc1234, 2026-12-10 00:55)".
 void ui_version_line_cai();
 
-// A tooltip with the help font size (theme::k_help_font_size), wrapped. Call after the item.
+// A tooltip with the help font size, wrapped. Call after the item, when it is hovered.
+// build 54: timed and stationary (ImGee TimedTooltip): it shows after the mouse rests
+// k_tooltip_delay_frames, stays put, hides after k_tooltip_show_frames.
+inline constexpr int         k_tooltip_delay_frames  = 25;    // about 0.4 s
+inline constexpr int         k_tooltip_show_frames   = 600;   // about 10 s (longer for long text)
+inline constexpr float       k_tooltip_wrap_px       = 360.0f;
+inline constexpr const char* k_default_tooltip_style = "yellow_black";
 void ui_tooltip_cai(const char* text);
+void ui_tooltip_now_cai(const char* text);   // the same with almost no delay
+// "yellow_black" (yellow text on black, default), "blue" (white on blue), "note" (black on pale yellow)
+void set_tooltip_style_cai(const std::string& style);
 
 // Disabled "(?)" marker; hovering it shows `desc`, wrapped inside the window.
 void ui_help_marker_cai(const char* desc);   // desc nullptr or "" = nothing drawn

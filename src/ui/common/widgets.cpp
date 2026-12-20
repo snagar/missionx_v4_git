@@ -17,6 +17,7 @@
 #include <IconsFontAwesome5.h>
 #include <fmt/format.h>
 #include <imgui_internal.h>   // PushItemFlag: a (?) marker works in a disabled block
+#include <imgui_tooltip_ext.h> // build 54: ImGee TimedTooltip (libs/ImgWindow/contrib)
 
 #include "core/log/log.hpp"
 #include "ui/common/clipboard.hpp"
@@ -155,42 +156,77 @@ const char* text_or_empty_cai(const char* text)
 }
 } // namespace
 
+// build 54: timed, stationary tooltips (ImgWindow contrib: ImGee TimedTooltip). They wait until
+// the mouse rests on the item, stay where they appear (beside it, kept inside the screen,
+// flipped above near the bottom), and hide on their own after a while or on scroll / drag.
+namespace
+{
+std::string g_tooltip_style = k_default_tooltip_style;
+
+ImGui::TimedTooltip::TooltipConfig& tooltip_config_cai()
+{
+  static ImGui::TimedTooltip::TooltipConfig cfg;
+  static std::string                        built_for;
+  static float                              built_size = 0.0f;
+  const float                               size       = theme::help_font_size_cai();
+  if (built_for == g_tooltip_style && built_size == size)
+    return cfg;
+  built_for          = g_tooltip_style;
+  built_size         = size;
+  cfg                = ImGui::TimedTooltip::TooltipConfig{};
+  cfg.hover_delay_cycles = k_tooltip_delay_frames;
+  cfg.max_display_cycles = k_tooltip_show_frames;
+  cfg.default_wrap_width = k_tooltip_wrap_px;
+  cfg.font_scale         = size / 14.0f;   // the help text size (14 = the extension's base)
+  if (g_tooltip_style == "blue")
+  {
+    cfg.bg_color     = ImVec4(0.08f, 0.20f, 0.45f, 0.97f);
+    cfg.border_color = ImVec4(0.35f, 0.55f, 0.90f, 1.0f);
+    cfg.text_color   = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+  }
+  else if (g_tooltip_style == "note")
+  {
+    cfg.bg_color     = ImVec4(1.0f, 0.95f, 0.6f, 1.0f);
+    cfg.border_color = ImVec4(0.8f, 0.75f, 0.4f, 1.0f);
+    cfg.text_color   = ImVec4(0.0f, 0.0f, 0.0f, 1.0f);
+  }
+  else   // "yellow_black" (default): yellow text on black
+  {
+    cfg.bg_color     = ImVec4(0.06f, 0.06f, 0.07f, 0.96f);
+    cfg.border_color = ImVec4(0.55f, 0.48f, 0.10f, 1.0f);
+    cfg.text_color   = ImVec4(1.0f, 0.86f, 0.20f, 1.0f);
+  }
+  return cfg;
+}
+
+// one tooltip per item and text: an item with no id (plain text) or a map hover (the text
+// changes) still gets its own delay
+ImGuiID tooltip_id_cai(const char* text)
+{
+  const ImGuiID item = ImGui::GetItemID();
+  return ImHashStr(text, 0, item != 0 ? item : ImGui::GetID("##tooltip"));
+}
+} // namespace
+
+void set_tooltip_style_cai(const std::string& style)
+{
+  g_tooltip_style = style.empty() ? std::string(k_default_tooltip_style) : style;
+}
+
 void ui_tooltip_cai(const char* text)
 {
-    // build 36: never wider than the window it belongs to (less its scrollbar and padding),
-    // and at most about 30 characters wide
-    const ImGuiWindow* host  = ImGui::GetCurrentWindowRead();
-    const ImGuiWindow* root  = host != nullptr ? host->RootWindow : nullptr;
-    float              room  = root != nullptr ? root->Size.x - root->ScrollbarSizes.x : 600.0f;
-    room -= ImGui::GetStyle().WindowPadding.x * 4.0f;
+  // callers ask IsItemHovered() first: the item is hovered when this runs
+  const char* t = text_or_empty_cai(text);
+  ImGui::TimedTooltip::TextProxy(tooltip_id_cai(t), true, &tooltip_config_cai(), "%s", t);
+}
 
-    // build 44 fix2: kept inside the window: placed at the mouse, moved left / up when it would
-    // leave the window's right or bottom edge
-    ImGui::PushFont(nullptr, theme::help_font_size_cai());
-    const float  wrap = std::max(ImGui::GetFontSize() * 10.0f, std::min(ImGui::GetFontSize() * 30.0f, room));
-    const ImVec2 text_size = ImGui::CalcTextSize(text_or_empty_cai(text), nullptr, false, wrap);
-    ImGui::PopFont();
-    if (root != nullptr)
-    {
-      const ImVec2 pad  = ImGui::GetStyle().WindowPadding;
-      const ImVec2 size(text_size.x + pad.x * 2.0f, text_size.y + pad.y * 2.0f);
-      const ImVec2 mouse = ImGui::GetIO().MousePos;
-      ImVec2       at(mouse.x + 16.0f, mouse.y + 18.0f);
-      const float  right  = root->Pos.x + root->Size.x;
-      const float  bottom = root->Pos.y + root->Size.y;
-      if (at.x + size.x > right)
-        at.x = std::max(root->Pos.x, right - size.x);
-      if (at.y + size.y > bottom)
-        at.y = std::max(root->Pos.y, mouse.y - size.y - 4.0f);
-      ImGui::SetNextWindowPos(at);
-    }
-    ImGui::BeginTooltip();
-    ImGui::PushFont(nullptr, theme::help_font_size_cai());
-    ImGui::PushTextWrapPos(wrap);
-    ImGui::TextUnformatted(text);
-    ImGui::PopTextWrapPos();
-    ImGui::PopFont();
-    ImGui::EndTooltip();
+void ui_tooltip_now_cai(const char* text)
+{
+  // build 54: at once (no delay), for a map hover that already waited
+  auto cfg               = tooltip_config_cai();
+  cfg.hover_delay_cycles = 6;
+  const char* t          = text_or_empty_cai(text);
+  ImGui::TimedTooltip::TextProxy(tooltip_id_cai(t), true, &cfg, "%s", t);
 }
 
 // Disabled "(?)" marker; hovering it shows `desc`.
@@ -212,17 +248,8 @@ void ui_help_marker_cai(const char* desc)
     // Hover shows it; a click keeps it open (VR pointers do not hover well).
     if (ImGui::IsItemClicked())
         ImGui::OpenPopup("##help");
-    if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("##help")) {
-        ImGui::PushStyleColor(ImGuiCol_Text, theme::k_help_text);
-        ImGui::BeginTooltip();
-        ImGui::PushFont(nullptr, theme::help_font_size_cai());
-        ImGui::PushTextWrapPos(wrap);
-        ImGui::TextUnformatted(desc);
-        ImGui::PopTextWrapPos();
-        ImGui::PopFont();
-        ImGui::EndTooltip();
-        ImGui::PopStyleColor();
-    }
+    if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("##help"))
+        ui_tooltip_cai(desc);   // build 54: timed, stationary
     if (ImGui::BeginPopup("##help")) {
         ImGui::PushStyleColor(ImGuiCol_Text, theme::k_help_text);
         ImGui::PushFont(nullptr, theme::help_font_size_cai());
@@ -252,8 +279,18 @@ void ui_separator_help_cai(const char* title, const char* help, bool bold)
     const float lead = style.SeparatorTextPadding.x;          // the short line before the title, like SeparatorText
     draw->AddLine(ImVec2(left, line_y), ImVec2(left + lead - 6.0f, line_y), line_color, style.SeparatorTextBorderSize);
     ImGui::SetCursorScreenPos(ImVec2(left + lead, ImGui::GetCursorScreenPos().y));
-    ImGui::TextUnformatted(title);
     const bool has_help = help != nullptr && *help != '\0';
+    // build 54: a title wider than the room (the (?) and the scrollbar too) ends with "...";
+    // the whole title in its tooltip
+    const float room = ImGui::GetContentRegionAvail().x - (has_help ? ImGui::CalcTextSize("(?)").x + 8.0f : 0.0f) - 2.0f;
+    if (ImGui::CalcTextSize(title).x > room) {
+        ui_text_ellipsis_cai(title, std::max(room, ImGui::GetFontSize() * 3.0f));
+        if (ImGui::IsItemHovered())
+            ui_tooltip_cai(title);
+        bold = false;   // the ellipsis text is drawn once
+    } else {
+        ImGui::TextUnformatted(title);
+    }
     if (bold) {                                   // no bold font loaded: the title again, 1 px to the right
         const ImVec2 at = ImGui::GetItemRectMin();
         draw->AddText(ImVec2(at.x + 1.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), title);

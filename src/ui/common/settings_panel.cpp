@@ -173,6 +173,25 @@ void settings_panel_cai::ui_general_cai()
                        m_settings.forced_plane_type.empty() ? (guess.empty() ? " (props first)" : " (used)") : " (not used: forced)");
   }
 
+  // build 54: the tooltips' colours
+  ui_separator_help_cai("Tooltips", nullptr, true);
+  {
+    struct style
+    {
+      const char* key;
+      const char* label;
+    };
+    const style k_styles[] = { { "yellow_black", "Yellow on black" }, { "blue", "White on blue" }, { "note", "Black on pale yellow" } };
+    for (const auto& st : k_styles)
+    {
+      if (ImGui::RadioButton(st.label, m_settings.tooltip_style == st.key))
+        m_settings.tooltip_style = st.key;
+      ImGui::SameLine();
+    }
+    ui_help_marker_cai("Tooltips show when the mouse rests on an item, stay where they appear, and hide after a while "
+                       "(or when you scroll or drag).");
+  }
+
   ui_separator_help_cai("Missions folder", nullptr, true);
   if (!m_folder_loaded)
   {

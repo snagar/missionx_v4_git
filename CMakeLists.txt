@@ -288,6 +288,8 @@ add_library(mx_core STATIC
     src/core/nav/nav_source.cpp
     src/core/nav/nav_source.hpp
     src/core/nav/proc_path.cpp
+    src/core/nav/proc_profile.cpp
+    src/core/nav/proc_profile.hpp
     src/core/nav/proc_path.hpp
     src/core/nav/procedures.cpp
     src/core/nav/procedures.hpp
@@ -478,6 +480,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/user/user_panel.cpp
         src/ui/user/user_panel.hpp)
     target_link_libraries(mx_ui PUBLIC mx_core mx_imgui mx_fonts OpenGL::GL)   # gl_texture: OpenGL 1.1 calls
+    # build 54: ImGee TimedTooltip (header only, BSD 3-Clause), part of ImgWindow's contrib
+    target_include_directories(mx_ui SYSTEM PRIVATE "${IMGWINDOW_DIR}/contrib/ImGee/extensions/TimedTooltip")
     mx_set_warnings(mx_ui)
     if(WIN32)
         target_link_libraries(mx_ui PRIVATE shell32)   # links.cpp: ShellExecute (Donate opens the browser)

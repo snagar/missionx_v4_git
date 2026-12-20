@@ -49,7 +49,8 @@ public:
   map_panel_cai(mx::map::world_data_loader_cai& loader, designer_session_cai* session, const mx::sim::sim_interface_cai* sim)
     : m_view(loader), m_session(session), m_sim(sim), m_cues(m_cue_settings)
   {
-    m_view.ui_extra_tools = [this] { ui_plane_tools_cai(); };   // build 36: plane / follow toggles (build 37: markers, labels)
+    m_view.ui_extra_tools   = [this] { ui_plane_tools_cai(); };
+    m_view.ui_leading_tools = [this] { ui_airport_search_cai(); };   // build 53: the ICAO search first   // build 36: plane / follow toggles (build 37: markers, labels)
     m_view.copy_text      = [](const std::string& text) { return copy_cai(text); };   // build 37: long press
     m_view.on_user_moved  = [this] {   // build 39
       if (m_session != nullptr)
@@ -78,6 +79,8 @@ public:
   // build 42: centre on a point, close in, and mark it (ring + label)
   void show_point_cai(double lat, double lon, const std::string& label);
   void fit_points_cai(const std::vector<std::pair<double, double>>& points);   // build 48
+  void update_insets_cai();   // build 54: the panels' width -> the view (centring / fitting)
+  void follow_plane_type_cai();   // build 54: re-sort the ramps when the plane type changes
 
   world_map_view_cai& view_cai() { return m_view; }
 
@@ -135,6 +138,7 @@ private:
   bool                               m_scroll_to_selected{ false };   // build 45: show the marked ramp's row
   mx::map::plane_type_choice         m_starts_type;      // build 42: the plane type m_starts was sorted for
   std::optional<mx::db::ramp_row>    m_random_ramp;
+  std::optional<mx::map::plane_type_choice> m_type_seen;   // build 54: the plane type last frame
   std::string                        m_metar;            // build 42: the airport panel's METAR
   std::string                        m_metar_source;
   double                             m_metar_at{ 0.0 };      // the "Random ramp" pick, waiting for Start / Park

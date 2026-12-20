@@ -168,6 +168,10 @@ std::string runway_of_approach_cai(const std::string& ident);
 // (at or below), "FL120/8000" (between: at or below the first, at or above the second), "" (none); speed: "250-" (at or below 250 kt).
 std::string altitude_text_cai(const proc_leg& leg);
 std::string speed_text_cai(const proc_leg& leg);
+// build 52: one leg in plain words for the plate: "Course 090 to DELTA", "Climb on heading
+// 090 to 1500+ ft", "Hold at TSV: inbound 270, right turns, 1.0 min". Courses magnetic.
+std::string leg_text_cai(const proc_leg& leg);
+
 
 // "N47362709" -> 47.6075...; std::nullopt when it is not that form.
 std::optional<double> arinc_lat_lon_cai(std::string_view text);

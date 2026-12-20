@@ -24,6 +24,7 @@
 //   + / - / whole world. The position under the mouse shows at the bottom.
 // =====================================================================================
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
@@ -94,6 +95,8 @@ public:
 
   // build 36: extra buttons on the tool row (drawn after "World"); the host's own toggles.
   std::function<void()> ui_extra_tools;
+  // build 53: the host's tools at the start of the tool row (before the zoom buttons).
+  std::function<void()> ui_leading_tools;
 
   // build 36: the plane (nullopt = not shown). Drawn as a symbol; at close zoom to scale
   // (its wing span), pointing along its heading.
@@ -142,7 +145,16 @@ public:
   // "-19.20000000, -45.60000000"
   static std::string coord_text_cai(double lat, double lon);
 
+  // build 54: the point goes to the middle of the visible part (see set_insets_cai())
   void                                center_on_cai(double lat, double lon, std::optional<float> ppd = std::nullopt);
+  // build 54: pixels covered by the host's panels on the left / right (the airport panel, the
+  // plate window); centring and fitting use the part between them
+  void set_insets_cai(float left, float right)
+  {
+    m_inset_left  = left;
+    m_inset_right = right;
+  }
+  [[nodiscard]] float visible_width_cai() const { return std::max(1.0f, m_size.x - m_inset_left - m_inset_right); }
   [[nodiscard]] const map_view_state& state_cai() const { return m_state; }
   void                                set_state_cai(const map_view_state& state);
 
@@ -177,6 +189,8 @@ private:
   void                                     draw_plane_cai(ImDrawList* dl);
   void                                     long_press_cai(ImDrawList* dl, bool hovered, bool active);
   std::vector<ImVec4>                      m_label_boxes;   // build 44 fix2
+  float                                    m_inset_left{ 0.0f };    // build 54
+  float                                    m_inset_right{ 0.0f };
   bool                                     m_press_done{ false };   // this press already copied
   double                                   m_press_at{ -100.0 };    // build 40: when the map was pressed
   double                                   m_copied_at{ -100.0 };   // ImGui time of the last copy

@@ -117,6 +117,7 @@ void xp_window_cai::buildInterface()
   // step 0: follow the text size setting; the size is pushed for this frame (popped at the end)
   follow_text_size_cai();
   theme::push_text_size_cai(m_text_size);
+  set_tooltip_style_cai(m_settings.tooltip_style);   // build 54
 
   // step 1: keep the title in step with the panel
   const std::string title = m_panel.title_cai();

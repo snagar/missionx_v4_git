@@ -37,11 +37,26 @@ public:
     std::string                label;
     std::function<bool()>      is_open;
     std::function<void(bool)>  set_open;
+    std::function<void()>      bring_front;   // build 54: open, on top, with keyboard focus
   };
 
-  void add_cai(std::string id, std::string label, std::function<bool()> lmbda_is_open, std::function<void(bool)> lmbda_set_open)
+  void add_cai(std::string id, std::string label, std::function<bool()> lmbda_is_open, std::function<void(bool)> lmbda_set_open,
+               std::function<void()> lmbda_bring_front = {})
   {
-    m_entries.push_back({ std::move(id), std::move(label), std::move(lmbda_is_open), std::move(lmbda_set_open) });
+    m_entries.push_back({ std::move(id), std::move(label), std::move(lmbda_is_open), std::move(lmbda_set_open), std::move(lmbda_bring_front) });
+  }
+
+  // build 54: open the window and bring it in front of the others (even when it was open)
+  void bring_front_cai(const std::string& id) const
+  {
+    for (const auto& e : m_entries)
+      if (e.id == id)
+      {
+        if (e.bring_front)
+          e.bring_front();
+        else if (e.set_open)
+          e.set_open(true);
+      }
   }
 
   bool is_open_cai(const std::string& id) const

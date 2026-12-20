@@ -147,6 +147,7 @@ void map_panel_cai::update_overlay_cai()
   // a leg's Map icon: centre once its (bright) target is known
   if (!m_focus_leg.empty() && in.selected_leg == m_focus_leg && focus)
   {
+    update_insets_cai();
     m_view.center_on_cai(focus->first, focus->second, std::max(m_view.state_cai().ppd, k_map_focus_ppd));
     m_focus_leg.clear();
   }
@@ -267,9 +268,7 @@ void map_panel_cai::ui_plane_tools_cai()
     ImGui::TextColored(theme::k_text_dim, "Smaller airports appear as you zoom in.");
     ImGui::EndPopup();
   }
-  ImGui::SameLine();
-  ui_toolbar_separator_cai();
-  ui_airport_search_cai();
+  // build 53: the airport search is at the start of the tool row (ui_leading_tools)
   // build 51: where the procedures come from
   if (m_session != nullptr)
   {
@@ -360,12 +359,46 @@ void map_panel_cai::ui_airport_search_cai()
   ImGui::End();
 }
 
+// build 54: the map area the airport panel (right) and the plate window (left) cover
+void map_panel_cai::update_insets_cai()
+{
+  const float  fs    = ImGui::GetFontSize();
+  const ImVec2 sz    = m_view.size_cai();
+  const float  right = m_details ? std::min(fs * 20.0f, sz.x * 0.55f) + 12.0f : 0.0f;
+  m_view.set_insets_cai(m_procs.window_inset_cai(m_view), right);
+}
+
+// build 54: a new plane type (Mission info, Settings > Force plane type, another plane in
+// X-Plane): the airport panel sorts its ramps again and drops a random pick that no longer
+// suits; the map follows every frame anyway
+void map_panel_cai::follow_plane_type_cai()
+{
+  const auto ptype = plane_type_cai();
+  if (m_type_seen && ptype.category == m_type_seen->category)
+    return;
+  const bool first = !m_type_seen;
+  m_type_seen      = ptype;
+  if (first)
+    return;
+  LOG_INFO("map: plane type now {} ({})", mx::db::plane_category_text_cai(ptype.category), ptype.source);
+  if (m_details)
+  {
+    m_starts_type = ptype;
+    m_starts      = mx::map::start_choices_cai(m_details->ramps, m_details->runways, ptype.category);
+  }
+  if (m_random_ramp && !mx::map::ramp_fits_cai(*m_random_ramp, ptype.category))
+    m_random_ramp.reset();
+}
+
 void map_panel_cai::ui_draw_cai()
 {
+  update_insets_cai();
+  follow_plane_type_cai();
   // build 51: the procedures' data folder (the X-Plane folder of the airport database)
   if (m_session != nullptr && m_session->database != nullptr)
   {
     m_procs.set_sim_cai(m_sim);
+    m_procs.set_settings_cai(&m_session->settings_cai());   // build 53: plate mode / paper / opacity
     m_procs.set_source_cai(m_session->database->xplane_root_cai(), m_session->settings_cai().nav_data_source);
   }
   update_overlay_cai();
@@ -387,6 +420,7 @@ void map_panel_cai::ui_draw_cai()
   m_view.ui_draw_cai("designer_map");
   ui_pick_banner_cai();
   ui_ramp_menu_cai();
+  m_procs.ui_plate_cai(m_view);   // build 52: the plate, left side over the map
   ui_airport_panel_cai();
 }
 
@@ -547,6 +581,7 @@ void map_panel_cai::open_airport_cai(const mx::db::airport_row& row, bool zoom)
   m_starts      = mx::map::start_choices_cai(m_details->ramps, m_details->runways, m_starts_type.category);
   m_selected_ramp.reset();
   m_random_ramp.reset();   // fix4: the pick belongs to the airport it came from
+  update_insets_cai();     // build 54: the panel is open now: centre beside it
   // zoom in so the runways show (never out)
   if (zoom && m_view.state_cai().ppd < k_runway_ppd * 2.0f)
     m_view.center_on_cai(row.lat, row.lon, k_runway_ppd * 2.0f);
@@ -730,6 +765,7 @@ std::optional<mx::db::airport_row> map_panel_cai::airport_at_mark_cai(double lat
 
 void map_panel_cai::show_point_cai(double lat, double lon, const std::string& label)
 {
+  update_insets_cai();   // build 54
   m_view.center_on_cai(lat, lon, std::max(m_view.state_cai().ppd, k_map_focus_ppd * 10.0f));
   m_selected_ramp = airport_layer_cai::mark{ label, lat, lon };
   if (m_session != nullptr)
@@ -752,10 +788,12 @@ void map_panel_cai::fit_points_cai(const std::vector<std::pair<double, double>>&
   const double c_lat   = (min_lat + max_lat) * 0.5;
   const double c_lon   = (min_lon + max_lon) * 0.5;
   const double cos_lat = std::max(0.1, std::cos(std::min(std::abs(c_lat), 80.0) * 3.14159265358979323846 / 180.0));
+  update_insets_cai();   // build 54: fit into the part the panels do not cover
   const ImVec2 sz      = m_view.size_cai();
+  const double vis_w   = static_cast<double>(m_view.visible_width_cai());
   const double use     = 1.0 - 2.0 * k_fit_margin;
   const double ppd_y   = max_lat > min_lat ? static_cast<double>(sz.y) * use / (max_lat - min_lat) : static_cast<double>(k_fit_max_ppd);
-  const double ppd_x   = max_lon > min_lon ? static_cast<double>(sz.x) * use / ((max_lon - min_lon) * cos_lat) : static_cast<double>(k_fit_max_ppd);
+  const double ppd_x   = max_lon > min_lon ? vis_w * use / ((max_lon - min_lon) * cos_lat) : static_cast<double>(k_fit_max_ppd);
   const float  ppd     = std::clamp(static_cast<float>(std::min(ppd_x, ppd_y)), k_map_min_ppd, k_fit_max_ppd);
   m_view.center_on_cai(c_lat, c_lon, ppd);
   if (m_session != nullptr)
@@ -1153,9 +1191,11 @@ void map_panel_cai::ui_airport_panel_cai()
         m_starts_type = ptype;   // the type changed (Mission info, settings, another plane): sort again
         m_starts      = mx::map::start_choices_cai(d.ramps, d.runways, ptype.category);
       }
-      ui_separator_help_cai(fmt::format("Ramps and runway ends ({} ramps, {} helipads)", static_cast<int>(d.ramps.size()) - helipads, helipads).c_str(),
+      // build 54: the counts on their own line (the title stays short: no scrollbar over it)
+      ui_separator_help_cai("Ramps and runway ends",
                             "Any position can be used, for the start or as a target. A check mark: it suits the plane type.\n"
                             "A ! means it may not suit it; it is your choice.");
+      ImGui::TextColored(theme::k_text_dim, "%d ramps, %d helipads", static_cast<int>(d.ramps.size()) - helipads, helipads);
       ImGui::TextColored(theme::k_text_dim, "Plane type: %s (%s)", mx::db::plane_category_text_cai(ptype.category), ptype.source.c_str());
       // fix4: a split button. "Random ramp" picks and marks a ramp at once; the arrow opens
       // the menu for it (Start here / Copy position).

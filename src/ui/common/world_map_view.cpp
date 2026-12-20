@@ -114,6 +114,13 @@ void world_map_view_cai::center_on_cai(double lat, double lon, std::optional<flo
   if (ppd)
     s.ppd = *ppd;
   set_state_cai(s);
+  // build 54: the point goes to the middle of the part of the map not covered by panels
+  const float shift_px = (m_inset_left - m_inset_right) * 0.5f;
+  if (shift_px != 0.0f)
+  {
+    s.center_lon = lon - static_cast<double>(shift_px) / kx_cai();
+    set_state_cai(s);
+  }
 }
 
 ImVec2 world_map_view_cai::to_screen_cai(double lat, double lon) const
@@ -177,7 +184,13 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
 {
   ImGui::PushID(id);
 
-  // tool row: zoom buttons, whole world, the level and the mouse position
+  // tool row: (the host's first tools), zoom buttons, whole world, the level and the mouse position
+  if (ui_leading_tools)   // build 53: for example the airport search, at the start
+  {
+    ui_leading_tools();
+    ImGui::SameLine();
+    ui_toolbar_separator_cai();
+  }
   if (ui_button_cai(ICON_FA_SEARCH_PLUS "##zin"))
     zoom_at_cai(ImVec2(m_origin.x + m_size.x * 0.5f, m_origin.y + m_size.y * 0.5f), k_map_button_zoom);
   ImGui::SameLine();

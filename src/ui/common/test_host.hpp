@@ -28,6 +28,13 @@ namespace mx::ui
 // Shows "panel" for this frame in an ImGui window; "geometry" is read the first time and
 // updated every frame. Returns false when the window was closed.
 // "text_size": the settings' text size; default and minimum sizes grow with it.
+// build 54: the window to bring in front on its next frame ("" = none)
+inline std::string& pending_focus_id_cai()
+{
+  static std::string s_id;
+  return s_id;
+}
+
 inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& geometry, int text_size)
 {
   // step 1: where and how big (the remembered geometry, or the panel's default)
@@ -43,6 +50,12 @@ inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& g
   // step 2: the window ("###id" keeps it the same window when the title changes)
   bool              open  = true;
   const std::string title = panel.title_cai() + "###" + panel.id_cai();
+  if (pending_focus_id_cai() == panel.id_cai())   // build 54: brought in front
+  {
+    ImGui::SetNextWindowFocus();
+    ImGui::SetNextWindowCollapsed(false);
+    pending_focus_id_cai().clear();
+  }
   theme::push_text_size_cai(text_size);   // before Begin: the title bar follows too
   const bool        shown = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoSavedSettings);
   if (shown)

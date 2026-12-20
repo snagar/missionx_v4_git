@@ -722,3 +722,42 @@ tested here (tests only with approval).
 - `xp_db_service_cai::xplane_root_cai()`; `altitude_text_cai()` / `speed_text_cai()` in `cifp_reader`.
 - Version: build 51.
 - Tests: "build 51" case in `tests/test_nav.cpp` (limit texts).
+
+## Build 52: the plate (step 4 of 5)
+
+- **The plate:** a panel over the map (left side; the airport panel stays on the right), white and see-through: 50% at first (`k_plate_default_alpha`), a slider in its header (15%-100%). Opens from a click on a procedure line (with the clicked transition / runway) or the 📄 button next to a procedure in the airport panel. × closes it.
+  - Header: ICAO, type, runway, ident (in the procedure's colour); the data source and the magnetic variation; approach facts (localizer ident / frequency / course, FAF and its altitude, glide path angle, threshold elevation, RNAV levels).
+  - Choices: approach "Transition"; SID / STAR "Runway" and "Transition" (the plate and its plan view follow them).
+  - Plan view: the route as flown (missed approach red, open legs dashed), the runway, fixes with altitude limits and FAF / MAP, north, a scale bar, the MSA circle (sectors and altitudes).
+  - Every leg in plain words ("Course 090 to DELTA", "Turn right, climb on course 090 to 1500+ ft", "Hold at TSV: inbound 270, right turns, 1.0 min"), with altitude and speed columns; "Missed approach" row after the MAP (red).
+  - Navaids used (ident, type, frequency, name), MSA, and: "For flight simulation only, not for real-world navigation. Landing minimums are not in the data."
+- `leg_text_cai()` in `cifp_reader`.
+- Version: build 52.
+- Tests: "build 52" case in `tests/test_nav.cpp` (leg texts).
+
+## Build 53: plate on the map, profile, paper colours, search first (step 5 of 5)
+
+- **Plate as a sheet on the map** (new default, setting `plate_mode` "map" / "window"): a see-through sheet covers the route + runway with room around it (`k_plate_sheet_margin`, at least `k_plate_sheet_min_nm`); it moves and zooms with the map, the procedure lines are drawn on it (the map is the plan view). Blocks on its edges, kept inside the map area, readable text at any zoom:
+  - top: title and tools, data source / variation, the transition / runway choices, approach facts, "Legs" (folded), navaids, MSA, the note;
+  - bottom: the profile.
+  - A sheet shorter than `k_plate_sheet_small_em` on screen shows only its title block.
+  - Tools: paper, opacity, ⌖ zoom the map to the sheet, ▢ switch to the window plate (and back), ×. The 📄 button in the airport panel zooms to the sheet; a click on a line does not.
+- **Window plate** (build 52) keeps its plan view and gets the profile under it.
+- **Paper colours:** white, pale yellow, black (setting `plate_paper`), text colours follow; opacity is saved too (`plate_opacity`).
+- **Profile** (`core/nav/proc_profile.hpp/.cpp`): fixes by distance along the drawn route with their altitude limits (between: the lower one), FAF / MAP, the glide path from the FAF to the threshold (+50 ft), the ground at the threshold, distances between fixes, "Missed" arrow. Holds, open legs and the missed approach are left out.
+- **Map tool row:** the ICAO / name search is first (`world_map_view_cai::ui_leading_tools`).
+- Version: build 53.
+- Tests: "build 53" case in `tests/test_nav.cpp` (profile).
+
+## Noted for a next build (2026-12-20, after build 53)
+
+- N4. Map layers: everything on the map becomes a layer in one list (base map, airports, procedures / charts, weather, mission markers, the plane, later traffic / terrain ...). Each layer: on / off, opacity, its own options, draw order, click / hover in reverse order; one "Layers" menu on the map tool row; saved in the settings. The airport and procedure layers move onto it first.
+
+## Build 54: fit beside the panels, Inspector in front, timed tooltips, titles, plane type
+
+- **Zoom / centre beside the panels:** the map knows how much the airport panel (right) and the plate window (left) cover (`world_map_view_cai::set_insets_cai()`, `map_panel_cai::update_insets_cai()`). Centring puts the point in the middle of the visible part, and fitting (⤢ flight plan / a leg, the plate sheet) uses the visible width. Following the plane does the same.
+- **Inspector in front:** a click on an outline row brings the Inspector in front, even when it is open behind other windows (`window_list_cai::bring_front_cai()`; X-Plane: `BringWindowToFront`; test app: ImGui focus on its next frame, `pending_focus_id_cai()`). Keyboard focus stays with X-Plane until a field is clicked.
+- **Timed tooltips everywhere:** `ui_tooltip_cai()` (and the (?) markers) use ImGee TimedTooltip from ImgWindow's contrib (already in the repository; header only): shown after the mouse rests about 0.4 s (`k_tooltip_delay_frames`), stationary, kept on screen (flipped above near the bottom), hidden after about 10 s or on scroll / drag. Colours: Settings > Tooltips: yellow on black (default), white on blue, black on pale yellow (setting `tooltip_style`). `ui_tooltip_now_cai()` for no delay.
+- **No text under the scrollbar:** a section title wider than its room ends with "..." (full title in the tooltip), the (?) stays visible; the airport panel's ramp counts are on their own line.
+- **Plane type changes:** when the plane type changes (Mission info, Settings > Force plane type, another plane in X-Plane) the airport panel sorts its ramps again and drops a random ramp that no longer suits; the log says so. The map already followed every frame.
+- Version: build 54. Not compile-checked here: `plugin.cpp`, `xp_window.cpp` (no SDK).

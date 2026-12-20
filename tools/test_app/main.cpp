@@ -351,7 +351,11 @@ int main(int argc, char** argv)
   mx::ui::window_list_cai windows;
   auto lmbda_add = [&](const char* id, const char* label) {
     windows.add_cai(id, label, [&settings, id] { return settings.window_cai(id).open; },
-                    [&settings, id](bool open) { settings.window_cai(id).open = open; });
+                    [&settings, id](bool open) { settings.window_cai(id).open = open; },
+                    [&settings, id] {   // build 54: on top, with the focus
+                      settings.window_cai(id).open    = true;
+                      mx::ui::pending_focus_id_cai() = id;
+                    });
   };
   lmbda_add(outline.id_cai(), "Designer outline");
   lmbda_add(inspector.id_cai(), "Inspector");
@@ -387,6 +391,7 @@ int main(int argc, char** argv)
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
+    mx::ui::set_tooltip_style_cai(settings.tooltip_style);   // build 54
 
     // the outline is the main window: always open
     settings.window_cai(outline.id_cai()).open = true;

@@ -11,7 +11,12 @@
 //     - open legs (their end depends on the plane) dashed, with an arrow;
 //     - fixes (triangles) and navaids (VOR hexagon, NDB circle) with their names, and the
 //       altitude / speed limits when zoomed in (labels share the map's label list);
-//     - hovering a line shows what it is; a click selects it (the plate comes in build 52).
+//     - hovering a line shows what it is; a click selects it and opens its plate.
+//   Build 52: the plate, a panel over the map (left side), see-through (50% at first, a
+//   slider changes it): header (procedure, runway, data, localizer, glide path, FAF, RNAV
+//   levels), transition / runway choice, a plan view (the route, fixes with limits, the
+//   runway, a scale, north, the MSA circle), every leg in words, the missed approach, the
+//   navaids and the MSA. Landing minimums are not in the data, the plate says so.
 //   The data source (Custom Data / X-Plane data) is picked on the map's tool row.
 //
 // Classes:
@@ -27,11 +32,16 @@
 #include <imgui.h>
 
 #include "core/nav/proc_path.hpp"
+#include "core/nav/proc_profile.hpp"
 #include "core/nav/procedures.hpp"
 
 namespace mx::sim
 {
 class sim_interface_cai;
+}
+namespace mx::settings
+{
+struct settings_data;
 }
 
 namespace mx::ui
@@ -46,6 +56,18 @@ inline constexpr float k_proc_hover_px       = 7.0f;     // a click / hover this
 inline constexpr float k_proc_label_ppd      = 250.0f;   // fix names from this zoom
 inline constexpr float k_proc_limits_ppd     = 600.0f;   // + altitude / speed limits from this zoom
 inline constexpr float k_proc_dash_px        = 8.0f;
+// build 52: the plate (drawn over the map, see-through)
+inline constexpr float k_plate_default_alpha  = 0.50f;    // its background at first (settings.plate_opacity)
+inline constexpr float k_plate_min_alpha      = 0.15f;
+inline constexpr float k_plate_width_em       = 27.0f;
+inline constexpr float k_plate_plan_height_em = 15.0f;    // the plan view
+// build 53: the plate as a sheet on the map
+inline constexpr float  k_plate_profile_height_em = 8.0f;    // the profile (side view)
+inline constexpr float  k_plate_block_min_em      = 18.0f;   // the sheet's blocks: at least this wide
+inline constexpr float  k_plate_block_max_em      = 30.0f;   // ... at most
+inline constexpr float  k_plate_sheet_small_em    = 14.0f;   // a sheet shorter than this on screen: only its title block
+inline constexpr double k_plate_sheet_margin      = 0.18;    // room around the route (each side, of its size)
+inline constexpr double k_plate_sheet_min_nm      = 3.0;     // ... at least
 
 class procedure_layer_cai
 {
@@ -69,6 +91,8 @@ public:
   // The X-Plane folder and the setting text ("custom" / "xplane"); changes drop what is shown.
   void set_source_cai(const std::filesystem::path& xplane_root, const std::string& source_text);
   void set_sim_cai(const mx::sim::sim_interface_cai* sim) { m_sim = sim; }
+  // build 53: the plate's mode, paper and opacity live in the settings
+  void set_settings_cai(mx::settings::settings_data* settings) { m_settings = settings; }
 
   // The tool row button: "Nav: Custom Data 2612 ▾" (true = the source changed; "source_text" is updated).
   bool ui_source_button_cai(std::string& source_text);
@@ -80,6 +104,14 @@ public:
   void draw_cai(world_map_view_cai& view, ImDrawList* dl, bool hovered);
   // A click on the map: true when it hit a procedure line (it becomes the selected one).
   bool click_cai(world_map_view_cai& view, ImVec2 screen);
+
+  // build 52: the plate (drawn by the map panel after the map)
+  void ui_plate_cai(world_map_view_cai& view);
+  void open_plate_cai(const std::string& icao, mx::nav::proc_kind kind, const std::string& ident, const std::string& runway = {},
+                      const std::string& enroute = {}, bool fit = false);   // build 53: fit = zoom the map to its sheet
+  [[nodiscard]] bool plate_open_cai() const { return m_plate.has_value(); }
+  // build 54: the map width the plate window covers on the left (0 = none / on the map)
+  [[nodiscard]] float window_inset_cai(const world_map_view_cai& view) const;
 
   [[nodiscard]] const std::vector<shown>& shown_cai() const { return m_shown; }
   [[nodiscard]] const std::optional<hit>& selected_cai() const { return m_selected; }
@@ -105,6 +137,47 @@ private:
   std::vector<shown>                               m_shown;
   std::optional<hit>                               m_selected;
   std::optional<hit>                               m_hover;
+
+  // build 52: the plate
+  struct plate
+  {
+    std::string        icao;
+    mx::nav::proc_kind kind{ mx::nav::proc_kind::approach };
+    std::string        ident;
+    std::string        runway;    // SID / STAR runway part ("" = the first)
+    std::string        enroute;   // SID / STAR en-route part, or the approach transition ("" = none)
+  };
+  // build 53: the paper colours
+  struct paper
+  {
+    ImVec4 bg;
+    ImVec4 ink;
+    ImVec4 dim;
+    ImVec4 warn;
+  };
+  [[nodiscard]] const shown* plate_shown_cai() const;
+  [[nodiscard]] paper        paper_cai() const;
+  [[nodiscard]] float        opacity_cai() const;
+  [[nodiscard]] bool         map_mode_cai() const;
+  void                       update_plate_path_cai(const shown& s, const mx::nav::procedure& p);
+  void                       ui_plate_window_cai(world_map_view_cai& view, const shown& s, const mx::nav::procedure& p);
+  void                       ui_plate_sheet_cai(world_map_view_cai& view, const shown& s, const mx::nav::procedure& p);
+  void                       ui_plate_title_cai(world_map_view_cai& view, const shown& s, const mx::nav::procedure& p);
+  void                       ui_plate_choices_cai(const shown& s, const mx::nav::procedure& p);
+  void                       ui_plate_facts_cai(const shown& s, const mx::nav::procedure& p);
+  void                       ui_plate_plan_cai(const shown& s, const mx::nav::procedure& p);
+  void                       ui_plate_profile_cai(const mx::nav::procedure& p, float height);
+  void                       ui_plate_legs_cai(const shown& s, const mx::nav::procedure& p);
+  void                       ui_plate_info_cai(const shown& s, const mx::nav::procedure& p);
+  void                       fit_sheet_cai(world_map_view_cai& view) const;
+  std::optional<plate>          m_plate;
+  mx::settings::settings_data*  m_settings{ nullptr };
+  mx::nav::proc_path            m_plate_path;     // the route as flown with the plate's choices
+  mx::nav::proc_profile         m_plate_profile;  // build 53: its side view
+  std::string                   m_plate_path_key; // what m_plate_path was built for
+  mx::engine::geo_point         m_sheet_min;      // build 53: the sheet (south-west, north-east corners)
+  mx::engine::geo_point         m_sheet_max;
+  bool                          m_fit_sheet{ false };   // zoom the map to the sheet (next frame)
 };
 
 } // namespace mx::ui
