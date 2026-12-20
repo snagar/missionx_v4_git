@@ -124,6 +124,14 @@ private:
 
 
 // Creates the window and runs the frame loop.
+// build 61: the main window's remembered geometry (settings "windows" entry)
+constexpr const char* k_main_window_id        = "test_app_main";
+constexpr int         k_main_window_default_w = 1280;
+constexpr int         k_main_window_default_h = 720;
+constexpr int         k_main_window_min_w     = 640;
+constexpr int         k_main_window_min_h     = 400;
+constexpr int         k_main_window_fill_slack_px = 80;   // fix1: this close to the work area = maximized (title bar, panels)
+
 int main(int argc, char** argv)
 {
   // step 0 (build 39): the folders, from missionx_test_paths.json next to the executable.
@@ -168,12 +176,36 @@ int main(int argc, char** argv)
 #endif
   // the version in the title: you see at once which build runs (FIXES D43)
   const std::string window_title = "Mission-X test app  -  " + mx::info::version_text_cai();
-  GLFWwindow*       window       = glfwCreateWindow(1280, 720, window_title.c_str(), nullptr, nullptr);
+  // build 61: the main window opens where and as big as it was when the test app closed
+  auto&             main_geo     = settings.window_cai(k_main_window_id);
+  const int         main_w       = main_geo.width >= k_main_window_min_w ? main_geo.width : k_main_window_default_w;
+  const int         main_h       = main_geo.height >= k_main_window_min_h ? main_geo.height : k_main_window_default_h;
+  // fix1: maximized is asked for at creation (Wayland: part of the window's first state; a
+  // glfwMaximizeWindow() right after creation can be ignored by the desktop)
+  glfwWindowHint(GLFW_MAXIMIZED, main_geo.maximized ? GLFW_TRUE : GLFW_FALSE);
+  std::fprintf(stderr, "test app: main window from the settings: %dx%d at %d,%d%s\n", main_w, main_h, main_geo.left, main_geo.top,
+               main_geo.maximized ? ", maximized" : "");
+  GLFWwindow*       window       = glfwCreateWindow(main_w, main_h, window_title.c_str(), nullptr, nullptr);
   if (window == nullptr)
   {
     std::fprintf(stderr, "test app: cannot create the window\n");
     glfwTerminate();
     return 1;
+  }
+  if (main_geo.width > 0)
+  {
+    // a position that is still on a monitor (a monitor may be gone since)
+    int        count    = 0;
+    GLFWmonitor** mons  = glfwGetMonitors(&count);
+    bool       on_screen = false;
+    for (int i = 0; i < count; ++i)
+    {
+      int mx = 0, my = 0, mw = 0, mh = 0;
+      glfwGetMonitorWorkarea(mons[i], &mx, &my, &mw, &mh);
+      on_screen = on_screen || (main_geo.left >= mx - 50 && main_geo.left < mx + mw - 100 && main_geo.top >= my - 50 && main_geo.top < my + mh - 100);
+    }
+    if (on_screen)
+      glfwSetWindowPos(window, main_geo.left, main_geo.top);   // (Wayland ignores it: the compositor places windows)
   }
   glfwMakeContextCurrent(window);
   glfwSwapInterval(1);
@@ -388,6 +420,31 @@ int main(int argc, char** argv)
   while (!glfwWindowShouldClose(window))
   {
     glfwPollEvents();
+    // build 61 fix1: follow the main window every frame (not only at exit): maximized, or its
+    // normal size and place. A window that fills its monitor's work area counts as maximized
+    // too (some Wayland desktops do not report the maximized state to GLFW).
+    if (glfwGetWindowAttrib(window, GLFW_ICONIFIED) == 0)
+    {
+      int ww = 0, wh = 0;
+      glfwGetWindowSize(window, &ww, &wh);
+      bool fills = false;
+      if (GLFWmonitor* mon = glfwGetPrimaryMonitor())
+      {
+        int ax = 0, ay = 0, aw = 0, ah = 0;
+        glfwGetMonitorWorkarea(mon, &ax, &ay, &aw, &ah);
+        fills = aw > 0 && ah > 0 && ww >= aw - k_main_window_fill_slack_px && wh >= ah - k_main_window_fill_slack_px;
+      }
+      const bool maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) != 0 || fills;
+      if (maximized != main_geo.maximized)
+        std::fprintf(stderr, "test app: main window %s\n", maximized ? "maximized" : "restored");
+      main_geo.maximized = maximized;
+      if (!maximized && ww >= k_main_window_min_w && wh >= k_main_window_min_h)
+      {
+        glfwGetWindowPos(window, &main_geo.left, &main_geo.top);
+        main_geo.width  = ww;
+        main_geo.height = wh;
+      }
+    }
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
@@ -436,6 +493,8 @@ int main(int argc, char** argv)
     glfwSwapBuffers(window);
   }
 
+  std::fprintf(stderr, "test app: main window saved: %dx%d at %d,%d%s\n", main_geo.width, main_geo.height, main_geo.left, main_geo.top,
+               main_geo.maximized ? ", maximized" : "");
   // step 6: unsaved Designer changes to the recovery folder, save the settings, clean up
   designer.before_mission_use = nullptr;   // build 42 fix5: random_pack goes before designer and user
   user.before_mission_use     = nullptr;

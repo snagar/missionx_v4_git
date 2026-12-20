@@ -822,3 +822,9 @@ tested here (tests only with approval).
 - The cards no longer fold or slide by themselves (builds 57-59): they stay on the box's edges (moving with the map) or where they were dragged; ▾ folds; ⌖ fits again and puts them back. The fit uses the cards' fixed sizes.
 - Version: build 60.
 - **build 60 fix1:** folding the column (beside a tall box) moved its title row to the middle of the box: the column was centred on its own height. It now keeps the open column's top, so the title row stays put. Version: build 60 fix 1.
+
+## Build 61: the test app remembers its main window
+
+- The test app's main window opens where and as big as it was when it closed, and maximized if it was (settings "windows" entry `test_app_main`; new `window_geometry::maximized`). A saved position that is no longer on any monitor is not used; Wayland places windows itself (the size is still kept). The inner windows (Outline, Inspector, Map, ...) already kept their place, size, folded state and open / closed.
+- Version: build 61.
+- **build 61 fix1:** the test app saved "maximized": false for a maximized window (the settings file had 1280x720 at 0,0). The state was read only once at exit, from GLFW's maximized flag, which some Wayland desktops do not report. Now: the main window is followed every frame; maximized = GLFW's flag, or the window fills its monitor's work area (`k_main_window_fill_slack_px`); the normal size / place is kept only while not maximized. Maximized is asked for at creation (`GLFW_MAXIMIZED` hint) instead of `glfwMaximizeWindow()` afterwards. The terminal shows what was read at start, each maximize / restore, and what is saved at exit. Version: build 61 fix 1.

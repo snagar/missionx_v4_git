@@ -226,6 +226,7 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
         read_if_cai(item.value(), "width", g.width);
         read_if_cai(item.value(), "height", g.height);
         read_if_cai(item.value(), "minimized", g.minimized);
+        read_if_cai(item.value(), "maximized", g.maximized);
         read_if_cai(item.value(), "open", g.open);
         windows[item.key()] = g;
       }
@@ -266,7 +267,8 @@ bool settings_data::save_cai(std::string& error) const
     json win = json::object();
     for (const auto& [id, g] : windows)
       win[id] = { { "left", g.left }, { "top", g.top },           { "width", g.width },
-                  { "height", g.height }, { "minimized", g.minimized }, { "open", g.open } };
+                  { "height", g.height }, { "minimized", g.minimized }, { "open", g.open },
+                  { "maximized", g.maximized } };
     root["windows"]       = win;
     root["log_to_xplane"] = log_to_xplane;
     root["text_size"]     = text_size;

@@ -46,6 +46,7 @@ struct window_geometry
   int  height{ 0 };
   bool minimized{ false };
   bool open{ false };
+  bool maximized{ false };   // build 61: the test app's main window
 };
 
 // settings_data
