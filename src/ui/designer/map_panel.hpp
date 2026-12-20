@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include <IconsFontAwesome5.h>
+
 #include "core/designer/edit_ops.hpp"
 #include "core/map/airport_start.hpp"
 #include "ui/designer/airport_targets.hpp"
@@ -28,6 +30,7 @@
 #include "core/sim/sim_interface.hpp"
 #include "ui/common/airport_layer.hpp"
 #include "ui/common/clipboard.hpp"
+#include "ui/common/map_layer.hpp"
 #include "ui/common/panel.hpp"
 #include "ui/common/procedure_layer.hpp"
 #include "ui/common/world_map_view.hpp"
@@ -60,8 +63,8 @@ public:
       draw_airports_cai(dl, hovered);       // build 38: airports
       m_procs.draw_cai(m_view, dl, hovered);   // build 51: procedures, on top
     };
-    m_view.on_click = [this](double lat, double lon) {   // build 40; build 51: a procedure line first
-      if (m_procs.click_cai(m_view, ImGui::GetIO().MousePos))
+    m_view.on_click = [this](double lat, double lon) {   // build 40; build 55: the layers first (top first)
+      if (m_layers_ready && m_layers.click_cai(m_view, ImGui::GetIO().MousePos))
         return;
       on_map_click_cai(lat, lon);
     };
@@ -81,6 +84,7 @@ public:
   void fit_points_cai(const std::vector<std::pair<double, double>>& points);   // build 48
   void update_insets_cai();   // build 54: the panels' width -> the view (centring / fitting)
   void follow_plane_type_cai();   // build 54: re-sort the ramps when the plane type changes
+  void setup_layers_cai();        // build 55
 
   world_map_view_cai& view_cai() { return m_view; }
 
@@ -126,6 +130,13 @@ private:
   double                            m_clock{ 0.0 };
   airport_layer_cai                 m_airports;         // build 38 (M1b)
   procedure_layer_cai               m_procs;            // build 51: approaches, SIDs, STARs
+  // build 55: the map's layers
+  map_layer_list_cai m_layers;
+  bool               m_layers_ready{ false };
+  map_layer_fn_cai   m_layer_airports{ "airports", "Airports", ICON_FA_PLANE_DEPARTURE, "Airports; runways, ramps and boundaries as you zoom in" };
+  map_layer_fn_cai   m_layer_procs{ "procedures", "Procedures (charts)", ICON_FA_ROUTE, "Approaches, SIDs and STARs you show, and the plate on the map" };
+  map_layer_fn_cai   m_layer_mission{ "mission", "Mission markers", ICON_FA_MAP_MARKER_ALT, "The start, targets, tasks and their areas" };
+  map_layer_fn_cai   m_layer_plane{ "plane", "Plane", ICON_FA_PLANE, "Your plane (to scale when zoomed in close)" };
   std::string                       m_search;           // the search box
   std::string                       m_searched;         // the text the results are for
   std::vector<mx::db::airport_row>  m_found;

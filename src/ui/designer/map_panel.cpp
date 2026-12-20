@@ -235,37 +235,21 @@ void map_panel_cai::ui_plane_tools_cai()
   }
   ImGui::SameLine();
   ui_toolbar_separator_cai();
-  // build 37: the mission markers and their labels
-  if (ui_icon_button_cai("##show_markers", ICON_FA_MAP_MARKER_ALT, theme::k_button, s.map_show_markers))
-    s.map_show_markers = !s.map_show_markers;
-  if (ImGui::IsItemHovered())
-    ui_tooltip_cai(s.map_show_markers ? "Hide the mission markers (target, tasks, start)" : "Show the mission markers (target, tasks, start)");
-  ImGui::SameLine();
+  // build 37: the labels (every layer's)
   if (ui_icon_button_cai("##show_labels", ICON_FA_TAG, theme::k_button, s.map_show_labels))
     s.map_show_labels = !s.map_show_labels;
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai(s.map_show_labels ? "Hide the labels (mission markers and airports)" : "Show the labels (mission markers and airports)");
+    ui_tooltip_cai(s.map_show_labels ? "Hide the labels (every layer)" : "Show the labels (every layer)");
   ImGui::SameLine();
-  ui_toolbar_separator_cai();
-  // build 38: the airports, and a menu for the small ones
-  if (ui_icon_button_cai("##show_airports", ICON_FA_PLANE_DEPARTURE, theme::k_button, s.map_show_airports))
-    s.map_show_airports = !s.map_show_airports;
+  // build 55: the layers (airports, procedures, mission, plane): on / off, opacity, order, options
+  if (ui_button_cai(ICON_FA_LAYER_GROUP " Layers " ICON_FA_CARET_DOWN))
+    ImGui::OpenPopup("##layers_menu");
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai(s.map_show_airports ? "Hide the airports" : "Show the airports (more appear as you zoom in)");
-  ImGui::SameLine(0.0f, 1.0f);
-  if (ui_button_cai(ICON_FA_CARET_DOWN "##airport_kinds"))
-    ImGui::OpenPopup("##airport_kinds_menu");
-  if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Which airports");
-  if (ImGui::BeginPopup("##airport_kinds_menu"))
+    ui_tooltip_cai("What the map shows: each layer on / off, how solid, its order and its options");
+  ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 24.0f, 0.0f), ImVec2(ImGui::GetFontSize() * 34.0f, FLT_MAX));
+  if (ImGui::BeginPopup("##layers_menu"))
   {
-    ImGui::BeginDisabled(!s.map_show_airports);
-    ImGui::Checkbox("Grass, dirt and gravel strips", &s.map_show_strips);
-    ImGui::Checkbox("Heliports, seaplane bases, oil rigs", &s.map_show_heliports);
-    ImGui::EndDisabled();
-    ImGui::Separator();
-    ImGui::TextColored(theme::k_text_dim, "Blue: has an ILS.  Magenta: no ILS.");
-    ImGui::TextColored(theme::k_text_dim, "Smaller airports appear as you zoom in.");
+    m_layers.ui_menu_cai();
     ImGui::EndPopup();
   }
   // build 53: the airport search is at the start of the tool row (ui_leading_tools)
@@ -284,7 +268,7 @@ void map_panel_cai::draw_airports_cai(ImDrawList* dl, bool hovered)
     return;
   const auto& s = m_session->settings_cai();
   m_airports.set_source_cai(m_session->database->db_file_cai(), m_session->database->busy_cai());
-  if (!s.map_show_airports)
+  if (!s.map_show_airports)   // build 55: also the layer's switch (kept: the old path without layers)
     return;
   airport_layer_options opt;
   opt.show_strips    = s.map_show_strips;
@@ -390,8 +374,45 @@ void map_panel_cai::follow_plane_type_cai()
     m_random_ramp.reset();
 }
 
+// build 55: the layers, bottom to top: airports, procedures, mission markers, plane
+void map_panel_cai::setup_layers_cai()
+{
+  if (m_layers_ready || m_session == nullptr)
+    return;
+  m_layers_ready = true;
+  auto& s        = m_session->settings_cai();
+  m_layers.bind_cai(&s.map_layer_opacity, &s.map_layer_order);
+
+  m_layer_airports.draw    = [this](world_map_view_cai&, ImDrawList* dl, bool hovered) { draw_airports_cai(dl, hovered); };
+  m_layer_airports.options = [this] {
+    auto& st = m_session->settings_cai();
+    ImGui::Checkbox("Grass, dirt and gravel strips", &st.map_show_strips);
+    ImGui::Checkbox("Heliports, seaplane bases, oil rigs", &st.map_show_heliports);
+    ImGui::TextColored(theme::k_text_dim, "Blue: has an ILS. Magenta: no ILS. Smaller ones appear as you zoom in.");
+  };
+  m_layer_procs.draw    = [this](world_map_view_cai& view, ImDrawList* dl, bool hovered) { m_procs.draw_cai(view, dl, hovered); };
+  m_layer_procs.click   = [this](world_map_view_cai& view, ImVec2 at) { return m_procs.click_cai(view, at); };
+  m_layer_procs.options = [this] {
+    ImGui::TextColored(theme::k_text_dim, "%zu shown. Pick them in an airport's panel (Procedures).", m_procs.shown_cai().size());
+    if (!m_procs.shown_cai().empty() && ui_button_cai(ICON_FA_EYE_SLASH " Hide them all"))
+      m_procs.hide_all_cai();
+    bool several = !m_procs.single_cai();   // build 58
+    if (ImGui::Checkbox("Show several procedures", &several))
+      m_procs.set_single_cai(!several);
+  };
+  m_layer_mission.draw = [](world_map_view_cai& view, ImDrawList* dl, bool) { view.draw_mission_markers_cai(dl); };
+  m_layer_plane.draw   = [](world_map_view_cai& view, ImDrawList* dl, bool) { view.draw_plane_marker_cai(dl); };
+
+  m_layers.add_cai(&m_layer_airports, &s.map_show_airports);
+  m_layers.add_cai(&m_layer_procs, &s.map_show_procedures);
+  m_layers.add_cai(&m_layer_mission, &s.map_show_markers);
+  m_layers.add_cai(&m_layer_plane, &s.map_show_plane);
+  m_view.layers = &m_layers;
+}
+
 void map_panel_cai::ui_draw_cai()
 {
+  setup_layers_cai();
   update_insets_cai();
   follow_plane_type_cai();
   // build 51: the procedures' data folder (the X-Plane folder of the airport database)
@@ -980,7 +1001,7 @@ void map_panel_cai::ui_airport_panel_cai()
   ImGui::SetCursorScreenPos(ImVec2(o.x + sz.x - w - 6.0f, o.y + 6.0f));
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.97f, 0.97f, 0.99f, 0.96f));
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
-  if (ImGui::BeginChild("##airport_panel", ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_None))
+  if (ImGui::BeginChild("##airport_panel", ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // build 58 fix2: a drag here never moves the Map window
   {
     const auto& a = d.row;
     // header: ICAO - name, close
@@ -1318,6 +1339,7 @@ void map_panel_cai::ui_airport_panel_cai()
     }
   }
   ImGui::EndChild();
+  m_view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
   ImGui::PopStyleVar();
   ImGui::PopStyleColor();
 }

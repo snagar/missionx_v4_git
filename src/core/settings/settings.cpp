@@ -25,7 +25,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "tooltip_style", "log_level", "trace_categories",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "tooltip_style", "map_show_procedures", "map_procedures_single", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
                                      "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
@@ -59,6 +59,13 @@ void read_if_cai(const json& j, const char* key, T& out)
     if (it->is_string())
       out = it->get<std::string>();
   }
+  else if constexpr (std::is_floating_point_v<T>)   // build 55: plate_opacity was not read back (no float case)
+  {
+    if (it->is_number())
+      out = it->get<T>();
+  }
+  else
+    static_assert(sizeof(T) == 0, "read_if_cai: add this type");
 }
 
 // map_cue_show <-> JSON (FIXES M3). Missing keys keep the defaults.
@@ -160,6 +167,22 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "plate_paper", plate_paper);
     read_if_cai(root, "plate_opacity", plate_opacity);
     read_if_cai(root, "tooltip_style", tooltip_style);
+    read_if_cai(root, "map_show_procedures", map_show_procedures);   // build 55: layers
+    read_if_cai(root, "map_procedures_single", map_procedures_single);
+    if (auto it = root.find("map_layer_opacity"); it != root.end() && it->is_object())
+    {
+      map_layer_opacity.clear();
+      for (auto o = it->begin(); o != it->end(); ++o)
+        if (o.value().is_number())
+          map_layer_opacity[o.key()] = o.value().get<float>();
+    }
+    if (auto it = root.find("map_layer_order"); it != root.end() && it->is_array())
+    {
+      map_layer_order.clear();
+      for (const auto& x : *it)
+        if (x.is_string())
+          map_layer_order.push_back(x.get<std::string>());
+    }
     read_if_cai(root, "log_level", log_level);
     if (auto it = root.find("trace_categories"); it != root.end() && it->is_array())
     {
@@ -268,6 +291,10 @@ bool settings_data::save_cai(std::string& error) const
     root["plate_paper"]            = plate_paper;
     root["plate_opacity"]          = plate_opacity;
     root["tooltip_style"]          = tooltip_style;
+    root["map_show_procedures"]    = map_show_procedures;
+    root["map_procedures_single"]  = map_procedures_single;
+    root["map_layer_opacity"]      = map_layer_opacity;
+    root["map_layer_order"]        = map_layer_order;
     root["log_level"]              = log_level;
     root["trace_categories"]       = trace_categories;
     root["map_cue_show"]           = { { "designer", write_cue_show_cai(map_cue_designer) }, { "pilot", write_cue_show_cai(map_cue_pilot) } };

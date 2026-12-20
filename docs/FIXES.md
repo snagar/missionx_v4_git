@@ -761,3 +761,64 @@ tested here (tests only with approval).
 - **No text under the scrollbar:** a section title wider than its room ends with "..." (full title in the tooltip), the (?) stays visible; the airport panel's ramp counts are on their own line.
 - **Plane type changes:** when the plane type changes (Mission info, Settings > Force plane type, another plane in X-Plane) the airport panel sorts its ramps again and drops a random ramp that no longer suits; the log says so. The map already followed every frame.
 - Version: build 54. Not compile-checked here: `plugin.cpp`, `xp_window.cpp` (no SDK).
+
+## Build 55: map layers (N4)
+
+- New `ui/common/map_layer.hpp/.cpp`: `map_layer_cai` (draw, click, options), `map_layer_fn_cai` (a layer made of functions), `map_layer_list_cai` (order, on / off, opacity, clicks top first, the menu). Opacity works for any layer: the vertices a layer adds get their alpha scaled.
+- The map's layers, bottom to top: **Airports** (its options: strips, heliports), **Procedures (charts)** (count, "Hide them all"; the plate sheet is part of it), **Mission markers**, **Plane**. The land lines stay the map's background. Weather and others come as new layers.
+- Map tool row: **Layers ▾** (each layer: ↑ ↓ order, on / off, opacity slider, options) replaces the markers / airports buttons and the airports ▾ menu; the plane, follow, labels buttons stay. A map click goes to the layers top first (a procedure line), then to the map (airports, ramps).
+- Settings: `map_show_procedures`, `map_layer_opacity` (id -> 0.1..1), `map_layer_order` (ids, bottom first).
+- Fix: settings now read float values back (`plate_opacity` was saved but not read).
+- Version: build 55.
+
+## Noted for a next build (after build 55)
+
+- N5. A ramp set as the Start or a leg target that does not suit the plane type: a warning in the checks (with the leg and the type), a one-click "pick a suitable ramp" (asks first), a ! on the target chip in the outline.
+
+## Build 56: plate blocks beside the route, hide button
+
+- Airport panel > Procedures: "Hide procedures" (this airport's) is a small button on the data source line.
+- Plate on the map: the title block sits just above the sheet (its bottom on the sheet's top edge) and the profile just below it, so the route and the airport stay clear. Opening a plate (📄 or a click on a line) and changing its transition / runway zoom the map so title block + sheet + profile fit the visible part (twice: the second time with the blocks' real heights). Zoomed in further, the blocks stay inside the map (over the route): ▾ folds each one to one line. A short map folds both by itself.
+- The title block sizes to its content: Legs, Navaids and MSA are folded lines (the first navaid / MSA on the folded line, "(+n)"); "Legs" is no longer a green bar.
+- Profile: names that would touch take turns on two rows; an altitude limit that would touch the one before goes under its point.
+- Version: build 56.
+
+## Build 57: route first, details where there is room
+
+- Fitting a plate fits the route (the sheet) first, into the visible map, keeping room for its details either beside it (a column, `k_plate_column_em` = 22 em) or above and below it (rows), whichever leaves the route bigger: a north-south route gets the column, an east-west route the rows. The column goes on the side with more room, centred on the route, and holds title, details and profile in one block.
+- Zoomed in by hand: a block that would cover the route moves to the map's edge and folds to its title line (▾ / ⌖ bring it back).
+- The title row: paper, opacity and plate mode are in one ⚙ menu (the tools fit on the title row); the note is one short line ("Simulation only · no minimums") with the full text in its tooltip.
+- `world_map_view_cai::inset_left_cai()` / `inset_right_cai()`.
+- Version: build 57.
+
+## Build 58: movable plate blocks, one procedure at a time, faded transitions
+
+- Plate blocks (the column, the title block, the profile) move: press on an empty part (not a button, picker or slider) and drag. A moved block keeps its offset from the sheet's corner (it moves and zooms with the map) and the automatic layout leaves it alone; a double-click on its empty part, ⌖, or opening another plate puts it back.
+- One procedure on the map at a time (setting `map_procedures_single`, on by default): checking one replaces the one shown, and an open plate switches to it. "Show several procedures" in the airport panel's Procedures section and in Layers > Procedures turns it off; turning it back on keeps the plate's procedure (else the last one).
+- While a plate is open, its route is drawn as before and the procedure's other transitions thin and faded (`k_proc_faded_alpha`); picking a transition in the plate makes it the strong one.
+- Version: build 58.
+- **build 58 fix1:** dragging a plate block (or using the wheel / double-click on it, or on the airport panel) also moved / zoomed the map: the panels are child windows drawn after the map, so the map still saw the mouse under them. The host now tells the map where its panels are (`world_map_view_cai::add_blocked_rect_cai()`, used from the next frame): no hover, wheel, click or pan there, and a press that starts on a panel never pans the map. Version: build 58 fix 1.
+- **build 58 fix2:** in the test app the whole Map window moved when a plate block (or the airport panel) was dragged: ImGui moves a window when its empty space is dragged, and the panels are child windows of the Map window. They now have `ImGuiWindowFlags_NoMove`. Version: build 58 fix 2.
+
+## Build 59: plate blocks fold / open without jumps
+
+- The fold chevron shows what is on screen (▸ folded, by the user or for lack of room; ▾ open). Before, it showed only the user's choice, so the first click on an auto-folded block folded it "for real" and the second opened it.
+- ▸ always opens: the map zooms out so the block fits beside the route (moved blocks keep their place); when that is not enough it stays open over the route (it can be dragged). ▾ folds it until it is opened again.
+- A folded block keeps its anchor (the title block's bottom on the sheet's top edge, the profile's top on its bottom edge, the column beside the route): it no longer jumps to the map's edge.
+- The folded height is the real title row (no scrollbar on a folded block).
+- Version: build 59.
+
+## Noted for a next build (after build 59): STAR plates (examples from Navigraph, KPDX HELNS6 and HHOOD6)
+
+- N6. A STAR's sheet covers every transition and every navaid the STAR uses (VORs it names as recommended navaids too, e.g. SEA and BTG for HELNS6), not only the chosen route.
+- Seen on those plates, for later thought: per-fix boxes with speed and altitude limits (e.g. "At 250 KT / 15000 / 9000"), the en-route transitions drawn "not to scale" in a side area, a "Landing" table per runway (what to expect after the last fix), lost-comms text, the routing text, MSA / grid altitudes. Waiting for more information from Snagar.Dev before planning.
+- N7. An approach plate (example: Navigraph KPDX ILS or LOC Rwy 10L) does the same as a STAR, but for the approach only: its sheet covers the approach's own fixes and navaids (the localizer, the VOR the missed approach holds at, e.g. BTG, the fixes BUXOM / TRAYL / BLAZR / JALAG), with extra room on the side opposite the final approach course (beyond the runway, where the missed approach turns), not only around the chosen route. Seen there too: the briefing strip on top (frequencies, final course, FAF altitude, minimums, missed approach text, MSA circle) and the profile with the glide path under the plan view. Waiting for more information before planning.
+
+## Build 60: the plate box holds what the procedure uses; fixed-size cards (N6, N7)
+
+- The box holds everything the procedure uses, not only the picked route (so it stays the same whichever transition is picked): every transition's line, its fixes and navaids (recommended navaids, arc centres), the runway(s) ("ALL" = every runway). An approach also gets room past the runway along the final approach course (`k_plate_missed_room_part` of the box size, at least `k_plate_missed_room_min_nm`), where the missed approach turns.
+- Box size limit: points farther than `k_plate_box_max_nm` (40 nm) from the airport stay outside; they are still drawn on the map, and the box edge shows an arrow toward each with its name and distance ("EASON 62 nm").
+- Cards have a fixed size and scroll inside: the top card `k_plate_top_card_em` (its details scroll under the title row), the profile card, the column (at most `k_plate_column_h_em`). Opening Legs no longer makes a card grow over the box.
+- The cards no longer fold or slide by themselves (builds 57-59): they stay on the box's edges (moving with the map) or where they were dragged; ▾ folds; ⌖ fits again and puts them back. The fit uses the cards' fixed sizes.
+- Version: build 60.
+- **build 60 fix1:** folding the column (beside a tall box) moved its title row to the middle of the box: the column was centred on its own height. It now keeps the open column's top, so the title row stays put. Version: build 60 fix 1.

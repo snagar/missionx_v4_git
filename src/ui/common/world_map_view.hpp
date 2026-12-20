@@ -82,6 +82,8 @@ struct map_view_state
   float  ppd{ k_map_default_ppd };   // pixels per degree of latitude
 };
 
+class map_layer_list_cai;
+
 class world_map_view_cai
 {
 public:
@@ -129,6 +131,11 @@ public:
   // build 38: layers the host draws between the land lines and the mission markers
   // (the airports). hovered = the mouse is over the map.
   std::function<void(ImDrawList* dl, bool hovered)> draw_layers;
+  // build 55: the layers (when set, they replace draw_layers and the map's own mission
+  // markers and plane: those are layers too, drawn with the two functions below)
+  map_layer_list_cai* layers{ nullptr };
+  void draw_mission_markers_cai(ImDrawList* dl) { draw_overlay_cai(dl); }
+  void draw_plane_marker_cai(ImDrawList* dl) { draw_plane_cai(dl); }
 
   // The area last drawn, and the map box it shows (lon may pass +-180; lon span >= 360 = all).
   [[nodiscard]] ImVec2 origin_cai() const { return m_origin; }
@@ -154,6 +161,11 @@ public:
     m_inset_left  = left;
     m_inset_right = right;
   }
+  // build 58 fix1: a panel the host draws over the map this frame (screen rect): the map ignores
+  // the mouse there from the next frame on
+  void add_blocked_rect_cai(ImVec2 min, ImVec2 max) { m_blocked_next.emplace_back(min.x, min.y, max.x, max.y); }
+  [[nodiscard]] float inset_left_cai() const { return m_inset_left; }
+  [[nodiscard]] float inset_right_cai() const { return m_inset_right; }
   [[nodiscard]] float visible_width_cai() const { return std::max(1.0f, m_size.x - m_inset_left - m_inset_right); }
   [[nodiscard]] const map_view_state& state_cai() const { return m_state; }
   void                                set_state_cai(const map_view_state& state);
@@ -190,6 +202,8 @@ private:
   void                                     long_press_cai(ImDrawList* dl, bool hovered, bool active);
   std::vector<ImVec4>                      m_label_boxes;   // build 44 fix2
   float                                    m_inset_left{ 0.0f };    // build 54
+  std::vector<ImVec4>                      m_blocked;               // build 58 fix1: panels over the map (last frame)
+  std::vector<ImVec4>                      m_blocked_next;
   float                                    m_inset_right{ 0.0f };
   bool                                     m_press_done{ false };   // this press already copied
   double                                   m_press_at{ -100.0 };    // build 40: when the map was pressed

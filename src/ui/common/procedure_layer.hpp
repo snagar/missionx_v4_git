@@ -56,6 +56,7 @@ inline constexpr float k_proc_hover_px       = 7.0f;     // a click / hover this
 inline constexpr float k_proc_label_ppd      = 250.0f;   // fix names from this zoom
 inline constexpr float k_proc_limits_ppd     = 600.0f;   // + altitude / speed limits from this zoom
 inline constexpr float k_proc_dash_px        = 8.0f;
+inline constexpr float k_proc_faded_alpha    = 0.30f;    // build 58: the other transitions while a plate is open
 // build 52: the plate (drawn over the map, see-through)
 inline constexpr float k_plate_default_alpha  = 0.50f;    // its background at first (settings.plate_opacity)
 inline constexpr float k_plate_min_alpha      = 0.15f;
@@ -68,6 +69,13 @@ inline constexpr float  k_plate_block_max_em      = 30.0f;   // ... at most
 inline constexpr float  k_plate_sheet_small_em    = 14.0f;   // a sheet shorter than this on screen: only its title block
 inline constexpr double k_plate_sheet_margin      = 0.18;    // room around the route (each side, of its size)
 inline constexpr double k_plate_sheet_min_nm      = 3.0;     // ... at least
+inline constexpr float  k_plate_column_em         = 22.0f;   // build 57: the details column beside a tall route
+// build 60: the box and its cards
+inline constexpr double k_plate_box_max_nm        = 40.0;    // the box holds what is within this of the airport
+inline constexpr double k_plate_missed_room_part  = 0.25;    // approaches: room past the runway (part of the box size)
+inline constexpr double k_plate_missed_room_min_nm = 3.0;    // ... at least
+inline constexpr float  k_plate_top_card_em       = 13.0f;   // the top card's height (its content scrolls inside)
+inline constexpr float  k_plate_column_h_em       = 30.0f;   // the column's height at most (scrolls inside)
 
 class procedure_layer_cai
 {
@@ -119,6 +127,9 @@ public:
   void                                    show_cai(const std::shared_ptr<const mx::nav::airport_procedures>& ap, const mx::nav::procedure& p);
   void                                    hide_cai(const std::string& icao, mx::nav::proc_kind kind, const std::string& ident);
   void                                    hide_all_cai();
+  // build 58: one procedure on the map at a time (settings.map_procedures_single, default on)
+  [[nodiscard]] bool single_cai() const;
+  void               set_single_cai(bool single);
 
   [[nodiscard]] static ImU32       color_cai(mx::nav::proc_kind kind, bool missed, float alpha = 1.0f);
   [[nodiscard]] static std::string kind_text_cai(mx::nav::proc_kind kind);   // "Approach", "SID", "STAR"
@@ -169,7 +180,8 @@ private:
   void                       ui_plate_profile_cai(const mx::nav::procedure& p, float height);
   void                       ui_plate_legs_cai(const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_info_cai(const shown& s, const mx::nav::procedure& p);
-  void                       fit_sheet_cai(world_map_view_cai& view) const;
+  void                       fit_sheet_cai(world_map_view_cai& view);
+  void                       drag_block_cai(int id, std::optional<ImVec2>& offset, ImVec2 at, ImVec2 nw);   // build 58
   std::optional<plate>          m_plate;
   mx::settings::settings_data*  m_settings{ nullptr };
   mx::nav::proc_path            m_plate_path;     // the route as flown with the plate's choices
@@ -178,6 +190,24 @@ private:
   mx::engine::geo_point         m_sheet_min;      // build 53: the sheet (south-west, north-east corners)
   mx::engine::geo_point         m_sheet_max;
   bool                          m_fit_sheet{ false };   // zoom the map to the sheet (next frame)
+  bool                          m_fit_again{ false };     // build 56: the second fit is pending
+  bool                          m_fold_top{ false };      // build 56: the title block folded to its title line
+  bool                          m_fold_profile{ false };  // build 56: the profile folded
+  bool                          m_top_shown_open{ true }; // build 59: the title block / column is open on screen
+  bool                          m_column{ false };        // build 57: details in a column beside the route (a tall route)
+  struct far_fix   // build 60: a fix beyond k_plate_box_max_nm: the box edge points to it
+  {
+    std::string ident;
+    double      lat{ 0.0 };
+    double      lon{ 0.0 };
+    double      dist_nm{ 0.0 };
+  };
+  std::vector<far_fix>          m_far;
+  std::optional<ImVec2>         m_off_side;               // build 58: blocks the user moved (offset from the sheet's corner)
+  std::optional<ImVec2>         m_off_top;
+  std::optional<ImVec2>         m_off_profile;
+  int                           m_drag_block{ 0 };        // build 58: the block being dragged (0 = none)
+  int                           m_drag_frame{ -1 };       // build 60: the frame the drag last moved it
 };
 
 } // namespace mx::ui

@@ -8,6 +8,8 @@
 
 #include "ui/common/world_map_view.hpp"
 
+#include "ui/common/map_layer.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -224,14 +226,25 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   m_origin = ImGui::GetCursorScreenPos();
   m_size   = size;
   ImGui::InvisibleButton("##map", size, ImGuiButtonFlags_MouseButtonLeft);
-  const bool hovered = ImGui::IsItemHovered();
-  const bool active  = ImGui::IsItemActive();
-
   ImGuiIO& io = ImGui::GetIO();
+  // build 58 fix1: the host's panels drawn over the map (plate blocks, the airport panel) are
+  // child windows submitted after the map, so the map still sees the mouse under them. Their
+  // areas from the last frame: no hover, wheel, click or pan there (a press that starts there
+  // never pans the map).
+  m_blocked = std::move(m_blocked_next);
+  m_blocked_next.clear();
+  auto lmbda_blocked = [&](ImVec2 p) {
+    for (const auto& r : m_blocked)
+      if (p.x >= r.x && p.x < r.z && p.y >= r.y && p.y < r.w)
+        return true;
+    return false;
+  };
+  const bool hovered = ImGui::IsItemHovered() && !lmbda_blocked(io.MousePos);
+  const bool active  = ImGui::IsItemActive() && !lmbda_blocked(io.MouseClickedPos[0]);
   // build 40: a click = pressed and released without moving, shorter than a long press
   if (ImGui::IsItemActivated())
     m_press_at = ImGui::GetTime();
-  const bool clicked = ImGui::IsItemDeactivated() && hovered &&
+  const bool clicked = ImGui::IsItemDeactivated() && hovered && !lmbda_blocked(io.MouseClickedPos[0]) &&
                        io.MouseDragMaxDistanceSqr[0] <= k_map_long_press_move_px * k_map_long_press_move_px &&
                        ImGui::GetTime() - m_press_at < static_cast<double>(k_map_long_press_s) * 0.8;
   if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, k_map_long_press_move_px))
@@ -277,11 +290,16 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
         const ImVec2 ts = ImGui::CalcTextSize(item.label.c_str());
         m_label_boxes.emplace_back(at.x - 2.0f, at.y - 1.0f, at.x + ts.x + 2.0f, at.y + ts.y + 1.0f);
       }
-  if (draw_layers)
-    draw_layers(dl, hovered);
-  if (show_overlay)
-    draw_overlay_cai(dl);
-  draw_plane_cai(dl);
+  if (layers != nullptr)   // build 55: every layer in its order, with its opacity
+    layers->draw_cai(*this, dl, hovered);
+  else
+  {
+    if (draw_layers)
+      draw_layers(dl, hovered);
+    if (show_overlay)
+      draw_overlay_cai(dl);
+    draw_plane_cai(dl);
+  }
   long_press_cai(dl, hovered, active);
   if (clicked && on_click)
   {
