@@ -696,3 +696,15 @@ tested here (tests only with approval).
   - `procedures`: one airport placed (`airport_procedures`: fixes, missing fixes, MSA, navaids a procedure uses) and `procedures_service_cai`: reads on a worker thread (the first airport also reads the fix files, once per source), keeps the last 24 airports.
 - Tests: `tests/test_nav.cpp` (made-up airport "XQTS"; no real navigation data in the repository).
 - **build 49 fix1:** the version shows the fix: `k_fix` in `core/info.hpp` ("v4.0.0 build 49 fix 1 (...)"); `k_build` had stayed at 47, now 49. From now on every zip bumps them.
+
+## Build 50: procedure leg paths (step 2 of 5)
+
+- New `core/nav/proc_path.hpp/.cpp`: every CIFP leg type becomes a line of points, the way a chart draws it: IF, TF, CF, DF (with its left / right turn), FC, FD, CD, VD, VR, CR, RF (radius arc), AF (DME arc), HM / HA / HF (racetrack hold), PI (procedure turn), and VA, CA, FA, VM, FM, VI, CI as short "open" lines (their end depends on the plane: draw dashed).
+  - Each segment knows its leg, its transition, and whether it is open, missed approach (after the MAP) or a hold.
+  - `procedure_route_cai()`: the transitions in flying order (SID runway / common / en-route; STAR en-route / common / runway; approach transition + final). `build_route_path_cai()` joins them.
+  - A SID runway transition starts at the far end of its runway.
+  - Legs with a fix that is not found are listed in `problems` (not drawn).
+  - Limits, on purpose: legs meet at the fixes (no fly-by curves); turns use 180 kt (approaches) / 210 kt and 25 degrees bank; open legs are 3 nm.
+- Magnetic courses: `sim_interface::magnetic_variation_cai()` (X-Plane: `XPLMGetMagneticVariation`, main thread only; the test app: 0, `m_mag_var_deg`). Not compile-checked here: `xplane_sim.cpp` (no SDK).
+- Version: build 50 (fix 0).
+- Tests: two "build 50" cases in `tests/test_nav.cpp` (made-up data: ILS with missed approach and hold, RNAV, SID, STAR, DME arc, radius arc, procedure turn, DME leg, radial leg, a missing fix, magnetic variation).

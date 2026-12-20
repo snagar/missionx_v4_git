@@ -57,6 +57,10 @@ public:
   // m_time_sec: tests and the test app move it.
   double sim_time_sec_cai() const override { return m_time_sec; }
 
+  // build 50: a fixed variation for the test app and the tests (east positive)
+  std::optional<double> magnetic_variation_cai(double /*lat*/, double /*lon*/) const override { return m_mag_var_deg; }
+  std::optional<double> m_mag_var_deg{ 0.0 };
+
   // True for a path in m_virtual_paths.
   bool find_virtual_cai(const std::string& virtual_path) const override
   {

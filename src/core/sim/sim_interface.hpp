@@ -104,6 +104,11 @@ public:
 
   // build 42: the METAR X-Plane uses for an airport (live weather). "" = none.
   virtual std::string metar_cai(const std::string& /*icao*/) const { return {}; }
+
+  // build 50: the magnetic variation at a place, degrees, east positive (true = magnetic +
+  // variation). std::nullopt = not known (then the caller uses k_default_mag_var_deg).
+  // X-Plane: main thread only.
+  virtual std::optional<double> magnetic_variation_cai(double /*lat*/, double /*lon*/) const { return std::nullopt; }
 };
 
 } // namespace mx::sim

@@ -89,6 +89,9 @@ public:
   // build 42: XPLMGetMETARForAirport (XPLM400); "" when live weather has none.
   std::string metar_cai(const std::string& icao) const override;
 
+  // build 50: XPLMGetMagneticVariation (XPLM300, main thread).
+  std::optional<double> magnetic_variation_cai(double lat, double lon) const override;
+
 private:
   struct impl;                     // dataref handles and the probe; keeps XPLM out of this header
   std::unique_ptr<impl> m_impl;

@@ -253,3 +253,193 @@ TEST_CASE("nav: data source folders and the service (build 49)")
   CHECK_FALSE(none->has_file);
   fs::remove_all(root, ec);
 }
+
+// ------------------------------------------------------------------------------------
+// build 50: the leg paths
+// ------------------------------------------------------------------------------------
+
+#include "core/nav/proc_path.hpp"
+
+namespace
+{
+
+// Made up too: a VOR approach with a DME arc (AF), a radius arc (RF), a procedure turn (PI),
+// a DME leg (FD) and a radial leg (VR) around the "TSV" VOR.
+const char* const k_cifp_arcs = R"(APPCH:010,A,V27,ARC,ALPHA,ZZ,P,C,E   , ,   ,IF, , , , , , , , , , , , , , , , , ,   , , , , ,0,N,S;
+APPCH:020,A,V27,ARC,BRAVO,ZZ,E,A,E   ,R,   ,AF, ,TSV,ZZ,D, , ,0450,0084,2250, ,+,04000, , , , , ,   , , , , ,0,N,S;
+APPCH:010,V,V27, ,BRAVO,ZZ,E,A,E   , ,   ,IF, , , , , , , , , , , , , , , , , ,   , , , , ,0,N,S;
+APPCH:020,V,V27, ,ALPHA,ZZ,P,C,E  F,L,   ,RF, , , , , ,008400, , , ,0130, , , , , , , ,   ,TSV,ZZ,D, ,0,N,S;
+APPCH:030,V,V27, ,ALPHA,ZZ,P,C,E   ,R,   ,PI, ,TSV,ZZ,D, , , , ,2250,0060,+,03000, , , , , ,   , , , , ,0,N,S;
+APPCH:040,V,V27, ,DELTA,ZZ,P,C,E  M, ,   ,FD, ,TSV,ZZ,D, , , , ,2700,0250, , , , , , , ,   , , , , ,0,N,S;
+APPCH:050,V,V27, , , , , ,    , ,   ,VR, ,TSV,ZZ,D, , ,3000, ,0000, , , , , , , , ,   , , , , ,0,N,S;
+)";
+
+airport_procedures placed_cai(const char* cifp)
+{
+  static nav_index_cai index;
+  static bool          loaded = false;
+  if (!loaded)
+  {
+    index.load_text_cai(k_fix, k_nav, k_msa);
+    loaded = true;
+  }
+  nav_source_info src;
+  src.available = true;
+  return assemble_procedures_cai(index, read_cifp_text_cai("XQTS", cifp), src, 10.0, 20.0);
+}
+
+double nm_cai(const geo_point& a, const geo_point& b) { return mx::engine::distance_m_cai(a, b) / 1852.0; }
+
+// every line starts where the one before ended (holds and IF points too)
+void check_connected_cai(const proc_path& path)
+{
+  for (std::size_t i = 1; i < path.segments.size(); ++i)
+  {
+    const auto& prev = path.segments[i - 1].points.back();
+    const auto& next = path.segments[i].points.front();
+    INFO("segment " << i);
+    CHECK(nm_cai(prev, next) < 0.05);
+  }
+}
+
+} // namespace
+
+TEST_CASE("nav: leg paths, ILS / RNAV / SID / STAR (build 50)")
+{
+  const auto ap = placed_cai(k_cifp);
+  CHECK(turn_radius_nm_cai(180.0) == doctest::Approx(1.01).epsilon(0.02));
+
+  const auto* ils = ap.cifp.find_cai(proc_kind::approach, "I09");
+  REQUIRE(ils != nullptr);
+  CHECK(procedure_route_cai(*ils, "", "TSV").size() == 2);
+  CHECK(procedure_route_cai(*ils, "", "").size() == 1);
+  const auto path = build_route_path_cai(ap, *ils, "", "TSV", 0.0);
+  INFO(path.problems.size());
+  CHECK(path.problems.empty());
+  check_connected_cai(path);
+  // the CA after the MAP: missed and open, heading 090; the hold: missed, back at TSV
+  bool saw_open = false;
+  bool saw_hold = false;
+  for (const auto& s : path.segments)
+  {
+    const auto& leg = s.transition->legs[s.leg_index];
+    if (leg.path_term == "CA")
+    {
+      saw_open = true;
+      CHECK(s.open);
+      CHECK(s.missed);
+      CHECK(mx::engine::bearing_deg_cai(s.points.front(), s.points.back()) == doctest::Approx(90.0).epsilon(0.01));
+    }
+    if (leg.path_term == "HM")
+    {
+      saw_hold = true;
+      CHECK(s.hold);
+      CHECK(s.missed);
+      CHECK(nm_cai(s.points.back(), { 10.2, 20.2 }) < 0.05);
+      CHECK(s.points.size() > 20);
+    }
+    if (leg.path_term == "CF" && leg.is_faf())
+      CHECK_FALSE(s.missed);
+  }
+  CHECK(saw_open);
+  CHECK(saw_hold);
+  REQUIRE(path.end.has_value());
+  CHECK(nm_cai(*path.end, { 10.2, 20.2 }) < 0.05);
+
+  // a magnetic variation turns the open leg: 090 magnetic + 10 east = 100 true
+  const auto turned = build_route_path_cai(ap, *ils, "", "", 10.0);
+  for (const auto& s : turned.segments)
+    if (s.transition->legs[s.leg_index].path_term == "CA")
+      CHECK(mx::engine::bearing_deg_cai(s.points.front(), s.points.back()) == doctest::Approx(100.0).epsilon(0.01));
+
+  // RNAV: three legs, no problems
+  const auto* rnav = ap.cifp.find_cai(proc_kind::approach, "R09Y");
+  REQUIRE(rnav != nullptr);
+  const auto rpath = build_route_path_cai(ap, *rnav, "", "", 0.0);
+  CHECK(rpath.problems.empty());
+  CHECK(rpath.segments.size() == 3);
+
+  // SID: starts at the far end of RW09 (the RW27 threshold), flies 090 (open), then ALPHA, TSV
+  const auto* sid = ap.cifp.find_cai(proc_kind::sid, "TESTA1");
+  REQUIRE(sid != nullptr);
+  const auto spath = build_route_path_cai(ap, *sid, "RW09", "", 0.0);
+  CHECK(spath.problems.empty());
+  REQUIRE(spath.segments.size() == 3);
+  CHECK(spath.segments[0].open);
+  CHECK(nm_cai(spath.segments[0].points.front(), { 10.0, 20.0 + 5.0 / 60.0 }) < 0.05);
+  CHECK(nm_cai(spath.segments[1].points.back(), { 10.1, 20.1 }) < 0.05);
+  CHECK(nm_cai(spath.segments[2].points.back(), { 10.2, 20.2 }) < 0.05);
+  check_connected_cai(spath);
+
+  // STAR: TSV then BRAVO
+  const auto* star = ap.cifp.find_cai(proc_kind::star, "BRAVO2");
+  REQUIRE(star != nullptr);
+  const auto tpath = build_route_path_cai(ap, *star, "", "TSV", 0.0);
+  CHECK(tpath.problems.empty());
+  REQUIRE(tpath.end.has_value());
+  CHECK(nm_cai(*tpath.end, { 10.3, 20.3 }) < 0.05);
+}
+
+TEST_CASE("nav: leg paths, arcs, procedure turn, DME and radial legs (build 50)")
+{
+  const auto  ap = placed_cai(k_cifp_arcs);
+  const auto* v  = ap.cifp.find_cai(proc_kind::approach, "V27");
+  REQUIRE(v != nullptr);
+  const auto path = build_route_path_cai(ap, *v, "", "ARC", 0.0);
+  for (const auto& p : path.problems)
+    MESSAGE(p);
+  CHECK(path.problems.empty());
+  check_connected_cai(path);
+  const geo_point tsv{ 10.2, 20.2 };
+  int             found = 0;
+  for (const auto& s : path.segments)
+  {
+    const auto& leg = s.transition->legs[s.leg_index];
+    if (leg.path_term == "AF")
+    {
+      ++found;
+      CHECK(s.points.size() > 20);   // half a circle, a point every 5 degrees
+      for (std::size_t i = 1; i < s.points.size(); ++i)
+        CHECK(nm_cai(s.points[i], tsv) == doctest::Approx(8.4).epsilon(0.04));
+      CHECK(nm_cai(s.points.back(), { 10.3, 20.3 }) < 0.3);
+    }
+    if (leg.path_term == "RF")
+    {
+      ++found;
+      for (const auto& p : s.points)
+        CHECK(nm_cai(p, tsv) == doctest::Approx(nm_cai({ 10.1, 20.1 }, tsv)).epsilon(0.03));
+      // a left turn from BRAVO (north-east of TSV) goes by the north-west
+      bool north_west = false;
+      for (const auto& p : s.points)
+        north_west = north_west || (p.lat > 10.25 && p.lon < 20.15);
+      CHECK(north_west);
+    }
+    if (leg.path_term == "PI")
+    {
+      ++found;
+      CHECK(s.points.size() > 10);
+      CHECK_FALSE(s.missed);
+    }
+    if (leg.path_term == "FD")
+    {
+      ++found;
+      CHECK(nm_cai(s.points.back(), tsv) == doctest::Approx(25.0).epsilon(0.01));
+    }
+    if (leg.path_term == "VR")
+    {
+      ++found;
+      CHECK(s.missed);
+      CHECK_FALSE(s.open);
+      CHECK(mx::engine::bearing_deg_cai(tsv, s.points.back()) == doctest::Approx(300.0).epsilon(0.005));
+    }
+  }
+  CHECK(found == 5);
+
+  // a leg whose fix is missing: a problem, not a crash
+  const auto bad = placed_cai("APPCH:010,R,R27, ,NOFIX,ZZ,P,C,E   , ,   ,IF, , , , , , , , , , , , , , , , , ,   , , , , ,0,N,S;\n");
+  const auto* r  = bad.cifp.find_cai(proc_kind::approach, "R27");
+  REQUIRE(r != nullptr);
+  const auto bpath = build_route_path_cai(bad, *r, "", "", 0.0);
+  CHECK(bpath.problems.size() == 1);
+  CHECK(bpath.segments.empty());
+}

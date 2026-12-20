@@ -246,6 +246,18 @@ std::string xplane_sim_cai::metar_cai(const std::string& icao) const
 #endif
 }
 
+// build 50: X-Plane's own variation (the same as its instruments show).
+std::optional<double> xplane_sim_cai::magnetic_variation_cai(double lat, double lon) const
+{
+#if defined(XPLM300)
+  return static_cast<double>(XPLMGetMagneticVariation(lat, lon));
+#else
+  (void)lat;
+  (void)lon;
+  return std::nullopt;
+#endif
+}
+
 // True when the path is a virtual path in X-Plane's library.
 bool xplane_sim_cai::find_virtual_cai(const std::string& virtual_path) const
 {

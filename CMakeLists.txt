@@ -287,6 +287,8 @@ add_library(mx_core STATIC
     src/core/nav/nav_index.hpp
     src/core/nav/nav_source.cpp
     src/core/nav/nav_source.hpp
+    src/core/nav/proc_path.cpp
+    src/core/nav/proc_path.hpp
     src/core/nav/procedures.cpp
     src/core/nav/procedures.hpp
     src/core/sim/sim_interface.hpp
