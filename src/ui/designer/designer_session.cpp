@@ -27,6 +27,7 @@
 
 #include "core/log/log.hpp"
 #include "core/util/utf8_path.hpp"
+#include "ui/common/fields.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
 
@@ -493,7 +494,7 @@ void designer_session_cai::ui_new_popup_cai()
     return;
 
   ImGui::SetNextItemWidth(220.0f);
-  ImGui::InputText("Id", &m_new_id);
+  ImGui::InputText("Id", &m_new_id, ImGuiInputTextFlags_CallbackCharFilter, id_char_filter_cai);   // build 49: lower case as typed
   ImGui::SameLine();
   ui_help_marker_cai("Lowercase letters, digits and _ only. It is also the folder name when you save.");
   ImGui::SetNextItemWidth(220.0f);

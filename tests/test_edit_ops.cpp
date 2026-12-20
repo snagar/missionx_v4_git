@@ -18,6 +18,7 @@
 #include "core/designer/edit_ops.hpp"
 #include "core/designer/mission_list.hpp"
 #include "core/designer/rename_ops.hpp"
+#include "core/mission/defaults.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/sim/fake/fake_sim.hpp"
 
@@ -511,4 +512,78 @@ TEST_CASE("edit_ops: a waypoint leg (build 47)")
     }
   CHECK(found);
   CHECK_FALSE(ops::make_waypoint_target_cai(m, "no_such_leg"));
+}
+
+TEST_CASE("edit_ops: waypoint task, convert to start, start from the plane, zoom points (build 48)")
+{
+  mx::sim::fake_sim_cai      sim;
+  mx::designer::document_cai doc(ops_checker_cai(), &sim);
+  doc.new_mission_cai(sim.plane_cai(), "b48", "Build 48");
+  auto m = doc.mission_cai();
+
+  // the new mission's heading has at most 2 decimals
+  if (m.start.heading_deg)
+    CHECK(*m.start.heading_deg == doctest::Approx(mm::round_heading_cai(*m.start.heading_deg)));
+  CHECK(mm::round_heading_cai(292.594452) == doctest::Approx(292.59));
+
+  const auto leg_a = ops::add_leg_at_cai(m, 35.2, -80.9, "KCLT", "Charlotte");
+  const auto leg_b = ops::add_leg_at_cai(m, 42.37, -122.87, "KMFR", "Medford");
+
+  SUBCASE("add waypoint: a task in the leg, not mandatory, any height; the target stays")
+  {
+    const auto target_before = m.flight_plan.legs[m.flight_plan.legs.size() - 2].target.task;
+    const auto id            = ops::add_waypoint_task_cai(m, leg_a, 35.5, -81.0, 3704.0);
+    CHECK(id == "waypoint_1");
+    const auto& l = m.flight_plan.legs[m.flight_plan.legs.size() - 2];
+    CHECK(l.target.task == target_before);
+    const auto& t = l.tasks.back();
+    CHECK_FALSE(t.mandatory.value_or(true));
+    const auto* loc = std::get_if<mm::task_location>(&t.kind);
+    REQUIRE(loc != nullptr);
+    CHECK_FALSE(loc->on_ground.has_value());
+    CHECK(ops::add_waypoint_task_cai(m, leg_a, 35.6, -81.1, 3704.0) == "waypoint_2");
+    CHECK(ops::add_waypoint_task_cai(m, "no_such_leg", 0, 0, 10).empty());
+  }
+
+  SUBCASE("convert to start: position, ICAO and name; the leg goes; the heading stays")
+  {
+    m.start.heading_deg   = 123.45;
+    const auto count      = m.flight_plan.legs.size();
+    CHECK(ops::convert_leg_to_start_cai(m, leg_b).empty());
+    CHECK(m.flight_plan.legs.size() == count - 1);
+    CHECK(m.start.icao.value_or("") == "KMFR");
+    CHECK(m.start.lat == doctest::Approx(42.37).epsilon(0.001));
+    CHECK(m.start.lon == doctest::Approx(-122.87).epsilon(0.001));
+    CHECK_FALSE(m.start.elev_ft.has_value());
+    CHECK(m.start.heading_deg.value_or(0) == doctest::Approx(123.45));
+    CHECK_FALSE(ops::convert_leg_to_start_cai(m, leg_b).empty());   // gone now
+  }
+
+  SUBCASE("start from the plane: far away drops the ICAO, close keeps it")
+  {
+    m.start.icao = "KMFR";
+    m.start.lat  = 42.37;
+    m.start.lon  = -122.87;
+    mx::sim::plane_state p;
+    p.lat         = 42.371;
+    p.lon         = -122.871;
+    p.elev_m      = 400.0;
+    p.heading_deg = 158.123456;
+    ops::set_start_from_plane_cai(m, p);
+    CHECK(m.start.icao.value_or("") == "KMFR");
+    CHECK(m.start.heading_deg.value_or(0) == doctest::Approx(158.12));
+    p.lat = 35.2;
+    p.lon = -80.9;
+    ops::set_start_from_plane_cai(m, p);
+    CHECK_FALSE(m.start.icao.has_value());
+  }
+
+  SUBCASE("zoom points: the start plus every leg, or one leg")
+  {
+    const auto all = ops::flight_plan_points_cai(m);
+    const auto one = ops::flight_plan_points_cai(m, leg_b);
+    CHECK(all.size() > one.size());
+    CHECK_FALSE(one.empty());
+    CHECK(ops::flight_plan_points_cai(m, "no_such_leg").empty());
+  }
 }

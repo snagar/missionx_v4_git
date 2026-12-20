@@ -36,6 +36,8 @@ namespace mx::ui
 {
 
 inline constexpr float  k_map_focus_ppd = 400.0f;
+inline constexpr double k_fit_margin    = 0.12;      // build 48: zoom to the flight plan: room around it (each side)
+inline constexpr float  k_fit_max_ppd   = 4000.0f;   // build 48: one point (or close points): about an airport's size
 inline constexpr double k_start_airport_radius_m        = 3000.0;
 inline constexpr double k_default_waypoint_radius_nm    = 2.0;      // build 47 fix1: a waypoint leg's area
 inline constexpr double k_mark_airport_radius_m         = 5000.0;   // build 45: a mission mark this close to an airport opens it   // build 43 fix1: a start without ICAO this close = at this airport   // build 41: no boundary and no runway: this circle   // the zoom a leg's Map icon uses (about 2 km across 760 px)
@@ -67,6 +69,7 @@ public:
 
   // build 42: centre on a point, close in, and mark it (ring + label)
   void show_point_cai(double lat, double lon, const std::string& label);
+  void fit_points_cai(const std::vector<std::pair<double, double>>& points);   // build 48
 
   world_map_view_cai& view_cai() { return m_view; }
 
@@ -87,12 +90,8 @@ private:
   void set_start_at_cai(const mx::db::airport_row& row, const mx::map::start_choice& choice);
   void apply_target_cai(const mx::db::airport_row& row, const mx::designer::ops::target_area& area, const std::string& what);
   void set_target_land_cai();
-  enum class new_leg_kind
-  {
-    land,
-    waypoint,
-  };
-  void add_leg_here_cai(new_leg_kind kind);   // build 47
+  void add_leg_here_cai();       // build 47: a leg that lands here
+  void add_waypoint_here_cai();  // build 48: a waypoint task in the selected leg
   void set_target_park_cai(const mx::db::airport_row& row, std::optional<mx::db::ramp_row> ramp);
   void ui_ramp_menu_cai();
   void select_ramp_cai(const std::string& name, double lat, double lon);   // build 42

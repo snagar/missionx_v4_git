@@ -281,6 +281,14 @@ add_library(mx_core STATIC
     src/core/db/xp_db_service.hpp
     src/core/db/xp_queries.cpp
     src/core/db/xp_queries.hpp
+    src/core/nav/cifp_reader.cpp
+    src/core/nav/cifp_reader.hpp
+    src/core/nav/nav_index.cpp
+    src/core/nav/nav_index.hpp
+    src/core/nav/nav_source.cpp
+    src/core/nav/nav_source.hpp
+    src/core/nav/procedures.cpp
+    src/core/nav/procedures.hpp
     src/core/sim/sim_interface.hpp
     src/core/sim/fake/fake_sim.hpp
     src/core/sim/fake/fake_datarefs.hpp
@@ -367,7 +375,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)

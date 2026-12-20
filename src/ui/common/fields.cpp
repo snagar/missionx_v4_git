@@ -235,20 +235,62 @@ bool ui_text_field_cai(const char* id, std::string& value, float width, const ch
   return true;
 }
 
+// build 49: the character rules, used by the fields and by plain InputText calls. See fields.hpp.
+int icao_char_filter_cai(ImGuiInputTextCallbackData* data)
+{
+  const ImWchar c = data->EventChar;
+  if (c >= 'a' && c <= 'z')
+  {
+    data->EventChar = static_cast<ImWchar>(c - 'a' + 'A');
+    return 0;
+  }
+  return ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) ? 0 : 1;   // 1 = drop the character
+}
+
+int id_char_filter_cai(ImGuiInputTextCallbackData* data)
+{
+  const ImWchar c = data->EventChar;
+  if (c >= 'A' && c <= 'Z')
+  {
+    data->EventChar = static_cast<ImWchar>(c - 'A' + 'a');
+    return 0;
+  }
+  if (c == ' ' || c == '-')
+  {
+    data->EventChar = static_cast<ImWchar>('_');
+    return 0;
+  }
+  return ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') ? 0 : 1;
+}
+
+// build 49: an id field. See fields.hpp.
+bool ui_id_text_field_cai(const char* id, std::string& value, float width, const char* hint)
+{
+  std::string edited;
+  if (!committed_input_cai(id, value, width, edited, hint, ImGuiInputTextFlags_CallbackCharFilter, id_char_filter_cai))
+    return false;
+  // pasted text skips the filter: the same rule here
+  std::string clean;
+  for (char ch : edited)
+  {
+    if (ch >= 'A' && ch <= 'Z')
+      ch = static_cast<char>(ch - 'A' + 'a');
+    else if (ch == ' ' || ch == '-')
+      ch = '_';
+    if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_')
+      clean.push_back(ch);
+  }
+  if (clean == value)
+    return false;
+  value = clean;
+  return true;
+}
+
 // An ICAO code: upper case, letters and digits only (FIXES D61). See fields.hpp.
 bool ui_icao_field_cai(const char* id, std::optional<std::string>& value, float width, const char* hint)
 {
-  auto lmbda_filter = [](ImGuiInputTextCallbackData* data) -> int {
-    const ImWchar c = data->EventChar;
-    if (c >= 'a' && c <= 'z')
-    {
-      data->EventChar = static_cast<ImWchar>(c - 'a' + 'A');
-      return 0;
-    }
-    return ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) ? 0 : 1;   // 1 = drop the character
-  };
   std::string edited;
-  if (!committed_input_cai(id, value.value_or(""), width, edited, hint, ImGuiInputTextFlags_CallbackCharFilter, lmbda_filter))
+  if (!committed_input_cai(id, value.value_or(""), width, edited, hint, ImGuiInputTextFlags_CallbackCharFilter, icao_char_filter_cai))
     return false;
   edited = mx::mission::icao_upper_cai(edited);   // pasted text too
   if (edited == value.value_or(""))

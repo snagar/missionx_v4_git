@@ -9,8 +9,14 @@
 //   always agree.
 // =====================================================================================
 
+#include <cmath>
+
 namespace mx::mission
 {
+
+// build 48: headings keep at most 2 decimals, in every field and in the file.
+inline constexpr double k_heading_decimals_scale = 100.0;
+inline double round_heading_cai(double deg) { return std::round(deg * k_heading_decimals_scale) / k_heading_decimals_scale; }
 
 inline constexpr bool   k_default_task_mandatory   = true;    // a task is mandatory unless "mandatory": false
 inline constexpr double k_default_hover_radius_m   = 40.0;    // land_hover: hover area
@@ -27,7 +33,7 @@ inline constexpr double k_default_hover_agl_low_ft = 0.0;
 inline constexpr double k_default_hover_agl_high_ft = 30.0;
 inline constexpr int    k_marker_ring_count_low    = 4;
 inline constexpr int    k_marker_ring_count_high   = 72;
-inline constexpr const char* k_default_marker_object = "marker";   // build 47: ../random/obj/marker_five_parts_02.obj for new missions   // land / hover markers (always shown) use this object id (the Designer adds it as ../random/obj/land_hover01.obj; else the first object)
+inline constexpr const char* k_default_marker_object = "marker";   // the target marker object id; the Designer adds it as ../random/obj/marker_five_parts_02.obj (build 47; else the first object)
 inline constexpr int    k_land_hover_ring_count    = 24;    // build 47: the landing ring (v3-like); 36 above k_land_ring_big_m
 inline constexpr int    k_land_ring_count_big      = 36;
 inline constexpr double k_land_ring_big_m          = 800.0;

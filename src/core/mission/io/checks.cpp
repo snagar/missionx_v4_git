@@ -559,7 +559,11 @@ private:
           mandatory_ids.push_back(t.id);
 
         const bool counts = l.success ? used.count(t.id) != 0 : (mandatory || used.count(t.id) != 0);
-        if (!counts)
+        // build 49 (N3): a waypoint (not mandatory, a location task at any height) is on purpose:
+        // it is shown on the map and flown past, it never decides the leg
+        const auto* loc         = std::get_if<task_location>(&t.kind);
+        const bool  is_waypoint = !mandatory && loc != nullptr && !loc->on_ground.value_or(false);
+        if (!counts && !is_waypoint)
           m_report.add_warning(lp + "/tasks/" + std::to_string(k),
                                "task '" + t.id + "' has no effect: it is not in the success rule and no task depends on it");
       }

@@ -53,6 +53,7 @@ struct row_actions
   bool        map{ false };         // build 32: show the leg on the Map window
   bool        duplicate{ false };   // build 46
   std::string dropped_id;           // build 46: a row of the same list was dropped here (its id)
+  bool        from_plane{ false };  // build 48: the Start row: set it from the plane
 };
 
 // What a row offers (build 46: in its ⋮ menu; the map icon on the row).
@@ -63,6 +64,7 @@ struct row_buttons
   bool remove{ false };
   bool map{ false };
   bool duplicate{ false };
+  bool from_plane{ false };   // build 48: the Start row's "Set from the plane"
 };
 
 // build 46: drag and drop of a row (plain data: ImGui copies it)
@@ -518,10 +520,11 @@ void outline_panel_cai::ui_tree_cai(float height)
   };
   if (ImGui::BeginTable("##top", 2, ImGuiTableFlags_SizingStretchSame))
   {
-    // order by row (FIXES D35): Mission info, Start / Briefer, Variables / GPS options, Scoring
-    const std::pair<const char*, item_kind> k_top[] = { { "Mission info", item_kind::mission_info }, { "Start", item_kind::start },
-                                                        { "Briefer", item_kind::briefer },           { "Variables", item_kind::variables },
-                                                        { "GPS options", item_kind::gps },           { "Scoring", item_kind::scoring } };
+    // order by row (FIXES D35): Mission info, Briefer / Variables, GPS options / Scoring
+    // build 48: the Start is the first row of the flight plan (not here)
+    const std::pair<const char*, item_kind> k_top[] = { { "Mission info", item_kind::mission_info }, { "Briefer", item_kind::briefer },
+                                                        { "Variables", item_kind::variables },       { "GPS options", item_kind::gps },
+                                                        { "Scoring", item_kind::scoring } };
     for (const auto& [label, kind] : k_top)
     {
       ImGui::TableNextColumn();
@@ -592,7 +595,7 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
   // the click selects the row only when it is not on one of the row's buttons (build 42 fix3)
   const bool row_click   = ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen();
   const bool right_click = ImGui::IsItemClicked(ImGuiMouseButton_Right);
-  const bool has_menu    = buttons.add || buttons.move || buttons.remove || buttons.duplicate;
+  const bool has_menu    = buttons.add || buttons.move || buttons.remove || buttons.duplicate || buttons.from_plane;
 
   // drag and drop: a row of a list that can move, onto another row of the same list
   if (buttons.move)
@@ -670,7 +673,8 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
         ImGui::OpenPopup("##row_menu");
       lmbda_note_button();
       if (ImGui::IsItemHovered())
-        ui_tooltip_cai("More: add, move, duplicate, delete (also a right-click on the row)");
+        ui_tooltip_cai(buttons.from_plane ? "More: show on map, set from the plane (also a right-click on the row)"
+                                          : "More: add, move, duplicate, delete (also a right-click on the row)");
     }
   }
   if (right_click && has_menu)
@@ -695,6 +699,8 @@ row_actions ui_row_cai(mx::designer::document_cai& doc, const item_ref& ref, con
       out.duplicate = true;
     if (buttons.map && ImGui::MenuItem(ICON_FA_MAP_MARKED_ALT "  Show on map"))
       out.map = true;
+    if (buttons.from_plane && ImGui::MenuItem(ICON_FA_PLANE "  Set from the plane (position and heading)"))
+      out.from_plane = true;
     if (buttons.remove)
     {
       ImGui::Separator();
@@ -740,8 +746,10 @@ void outline_panel_cai::ui_legs_cai()
   const auto  plane = m_session.sim_cai().plane_cai();
 
   const auto& sel      = doc.selected_cai();
-  const bool  in_legs  = m_scroll_pending && !sel.leg.empty()
-                      && (sel.kind == item_kind::leg || sel.kind == item_kind::task || sel.kind == item_kind::marker || sel.kind == item_kind::instance);
+  const bool  in_legs  = m_scroll_pending
+                      && (sel.kind == item_kind::start
+                          || (!sel.leg.empty()
+                              && (sel.kind == item_kind::leg || sel.kind == item_kind::task || sel.kind == item_kind::marker || sel.kind == item_kind::instance)));
   const auto  sec      = ui_section_cai("legs", "Flight plan: legs", m.flight_plan.legs.size(), "Add a leg (its target starts at the plane)",
                                         in_legs || !m_filter.empty(), section_open_cai("legs"));
   if (sec.add)
@@ -752,10 +760,31 @@ void outline_panel_cai::ui_legs_cai()
     });
   if (!sec.open)
     return;
-  std::size_t rows = m.flight_plan.legs.size();
+  std::size_t rows = m.flight_plan.legs.size() + 1;   // + the Start row (build 48)
   for (const auto& l : m.flight_plan.legs)
     rows += l.tasks.size() + l.markers.size() + l.instances.size() + 3;   // + the three group rows
   const section_body body("##legs_body", rows);
+
+  // build 48: the Start: always the first row. It is not a leg: no drag (and nothing can be
+  // dropped on it, so no leg can go above it), no delete or duplicate.
+  {
+    const std::string where = m.start.icao && !m.start.icao->empty()
+                                ? *m.start.icao + (m.start.name && !m.start.name->empty() ? " - " + *m.start.name : std::string{})
+                                : (m.start.lat == 0.0 && m.start.lon == 0.0 ? std::string("not set yet")
+                                                                            : fmt::format("{:.4f}, {:.4f}", m.start.lat, m.start.lon));
+    const std::string start_text = std::string(ICON_FA_PLANE_DEPARTURE " Start  ") + where;
+    if (ops::matches_filter_cai(start_text, m_filter))
+    {
+      row_buttons b;
+      b.map        = true;
+      b.from_plane = true;
+      const auto act = ui_row_cai(doc, { item_kind::start, "", "", 0 }, start_text, nullptr, b, nullptr, false);
+      if (act.map && m_session.show_point_on_map)
+        m_session.show_point_on_map(m.start.lat, m.start.lon, "Start");
+      if (act.from_plane)
+        doc.apply_cai("start from the plane", [&](mm::mission& x) { ops::set_start_from_plane_cai(x, plane); });
+    }
+  }
 
   for (const auto& l : m.flight_plan.legs)
   {

@@ -27,12 +27,14 @@
 //   add_message_cai(), delete_message_cai()
 //   add_object_cai(), delete_object_cai()
 //   matches_filter_cai()         - the outline's search (case-insensitive, ASCII).
+//   convert_leg_to_start_cai(), set_start_from_plane_cai() - build 48
 // =====================================================================================
 
 #include <set>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "core/designer/item_ref.hpp"
 #include "core/mission/types.hpp"
@@ -125,6 +127,11 @@ std::string set_leg_target_area_cai(mx::mission::mission& m, const std::string& 
 // offsets are left out. std::nullopt = no fixed position (for example "at the plane").
 std::optional<std::pair<double, double>> item_position_cai(const mx::mission::mission& m, const item_ref& item);
 
+// build 48: the fixed positions for "zoom to the flight plan": leg_id "" = the start and every
+// leg; else that leg only. A leg gives its target, tasks, markers and instances (each once
+// it has a fixed position; see item_position_cai()).
+std::vector<std::pair<double, double>> flight_plan_points_cai(const mx::mission::mission& m, const std::string& leg_id = {});
+
 // build 43: "use this ramp" for the node selected in the outline. Moves only the position:
 //   start     - lat, lon, heading (on the ground; icao / name when given)
 //   task      - a circle's centre / a land-hover "at" (fixed point), a polygon is shifted;
@@ -140,6 +147,21 @@ std::string move_item_to_cai(mx::mission::mission& m, const item_ref& item, doub
 // build 47: the leg's target task becomes a waypoint: airborne (on_ground off) and not mandatory
 // (the leg ends at once unless something else waits). False when the leg has no target task.
 bool make_waypoint_target_cai(mx::mission::mission& m, const std::string& leg_id);
+
+// build 48: "Add waypoint": a task in the leg, not mandatory, a circle at any height
+// ("waypoint_N"). The leg's target does not change. Returns the task id ("" = no such leg).
+std::string add_waypoint_task_cai(mx::mission::mission& m, const std::string& leg_id, double lat, double lon, double radius_m);
+
+// build 48: "Convert to start": the start takes the leg target's position (on the ground),
+// and the target's ICAO and name (left out when the target has none); heading and cold and
+// dark stay. Then the leg is deleted (links to it become errors; undo brings it back).
+// "" = done, else why not (no such leg, or its target has no fixed position).
+std::string convert_leg_to_start_cai(mx::mission::mission& m, const std::string& leg_id);
+
+// build 48: the start takes the plane's position, height and heading. ICAO and name stay when
+// the plane is within k_start_same_airport_m of the old start, else they are left out.
+inline constexpr double k_start_same_airport_m = 3000.0;
+void set_start_from_plane_cai(mx::mission::mission& m, const mx::sim::plane_state& plane);
 
 // build 43: nothing selected: a new leg whose target parks at the point. Returns the leg id.
 std::string add_leg_at_cai(mx::mission::mission& m, double lat, double lon, const std::string& icao = {}, const std::string& name = {},

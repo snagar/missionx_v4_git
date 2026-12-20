@@ -229,7 +229,7 @@ TEST_CASE("random pack: unpacked when a key part is missing; existing files are 
   r = io::ensure_random_pack_cai(zipfile, scenery);
   CHECK(r.how == io::pack_install_result::what::extracted);
   CHECK(r.added == 1);
-  CHECK(r.kept == 1);
+  CHECK(r.kept == 2);   // build 47: the ambulance and the target marker were there
   std::ifstream amb(scenery / "random" / "obj" / "car_ambulance.obj");
   std::string   text;
   std::getline(amb, text);

@@ -378,11 +378,11 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   scene->set_markers_visible_cai(true);
   CHECK(scene->shown_count_cai() == 9);
 
-  // leg_a done -> its items go, leg_b's land_hover markers come: center + 16
+  // leg_a done -> its items go, leg_b's land_hover markers come: center + 24 + 4 (build 47)
   fly_cai(sim, *flight.runner_cai(), 32.01, 34.8, 1);
   flight.update_cai();
   CHECK(flight.runner_cai()->active_leg_cai()->id == "leg_b");
-  CHECK(scene->shown_count_cai() == 17);
+  CHECK(scene->shown_count_cai() == 29);   // build 47: center + 24 landing ring + 4 hover ring
 
   flight.clear_cai();
   CHECK(objects.m_instances.empty());

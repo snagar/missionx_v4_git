@@ -23,6 +23,7 @@
 
 #include "core/db/xp_db_service.hpp"
 #include "core/designer/edit_ops.hpp"
+#include "core/mission/defaults.hpp"
 #include "core/log/log.hpp"
 #include "ui/common/colors.hpp"
 #include "ui/common/theme.hpp"
@@ -197,6 +198,39 @@ void map_panel_cai::ui_plane_tools_cai()
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       ui_tooltip_cai(pos ? "Focus on the node selected in the outline" : "Select a node with a position in the outline (start, leg, task, marker, ...)");
+  }
+  // build 48: zoom to the whole flight plan, or to one leg
+  {
+    const bool has_mission = m_session->has_mission_cai();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!has_mission);
+    if (ui_icon_button_cai("##fit_plan", ICON_FA_EXPAND_ARROWS_ALT, theme::k_button))
+      fit_points_cai(mx::designer::ops::flight_plan_points_cai(m_session->doc_cai().mission_cai()));
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(has_mission ? "Zoom to the flight plan: the start and every leg" : "Open a mission first.");
+    ImGui::SameLine(0.0f, 1.0f);
+    if (ui_button_cai(ICON_FA_CARET_DOWN "##fit_leg"))
+      ImGui::OpenPopup("##fit_leg_menu");
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Zoom to the start, or to one leg");
+    if (has_mission && ImGui::BeginPopup("##fit_leg_menu"))
+    {
+      const auto& m = m_session->doc_cai().mission_cai();
+      if (ImGui::MenuItem(ICON_FA_EXPAND_ARROWS_ALT "  The whole flight plan"))
+        fit_points_cai(mx::designer::ops::flight_plan_points_cai(m));
+      ImGui::Separator();
+      const std::string start_text = std::string(ICON_FA_PLANE_DEPARTURE "  Start") + (m.start.icao ? "  " + *m.start.icao : std::string{});
+      if (ImGui::MenuItem(start_text.c_str()))
+        show_point_cai(m.start.lat, m.start.lon, "Start");
+      for (const auto& l : m.flight_plan.legs)
+      {
+        const std::string text = l.id + (l.target.icao ? "  " + *l.target.icao : (l.title ? "  " + *l.title : std::string{}));
+        if (ImGui::MenuItem(text.c_str()))
+          fit_points_cai(mx::designer::ops::flight_plan_points_cai(m, l.id));
+      }
+      ImGui::EndPopup();
+    }
   }
   ImGui::SameLine();
   ui_toolbar_separator_cai();
@@ -689,6 +723,32 @@ void map_panel_cai::show_point_cai(double lat, double lon, const std::string& la
     m_session->settings_cai().map_follow_plane = false;
 }
 
+// build 48: the view that shows all the points (a margin around them); one point: as "focus".
+void map_panel_cai::fit_points_cai(const std::vector<std::pair<double, double>>& points)
+{
+  if (points.empty())
+    return;
+  double min_lat = 90.0, max_lat = -90.0, min_lon = 180.0, max_lon = -180.0;
+  for (const auto& [lat, lon] : points)
+  {
+    min_lat = std::min(min_lat, lat);
+    max_lat = std::max(max_lat, lat);
+    min_lon = std::min(min_lon, lon);
+    max_lon = std::max(max_lon, lon);
+  }
+  const double c_lat   = (min_lat + max_lat) * 0.5;
+  const double c_lon   = (min_lon + max_lon) * 0.5;
+  const double cos_lat = std::max(0.1, std::cos(std::min(std::abs(c_lat), 80.0) * 3.14159265358979323846 / 180.0));
+  const ImVec2 sz      = m_view.size_cai();
+  const double use     = 1.0 - 2.0 * k_fit_margin;
+  const double ppd_y   = max_lat > min_lat ? static_cast<double>(sz.y) * use / (max_lat - min_lat) : static_cast<double>(k_fit_max_ppd);
+  const double ppd_x   = max_lon > min_lon ? static_cast<double>(sz.x) * use / ((max_lon - min_lon) * cos_lat) : static_cast<double>(k_fit_max_ppd);
+  const float  ppd     = std::clamp(static_cast<float>(std::min(ppd_x, ppd_y)), k_map_min_ppd, k_fit_max_ppd);
+  m_view.center_on_cai(c_lat, c_lon, ppd);
+  if (m_session != nullptr)
+    m_session->settings_cai().map_follow_plane = false;
+}
+
 void map_panel_cai::select_ramp_cai(const std::string& name, double lat, double lon)
 {
   m_selected_ramp = airport_layer_cai::mark{ name, lat, lon };
@@ -722,7 +782,7 @@ void map_panel_cai::set_start_at_cai(const mx::db::airport_row& row, const mx::m
   m_session->doc_cai().apply_cai("start at " + row.icao, [&](mx::mission::mission& x) {
     x.start.lat         = std::round(choice.lat * 1e8) / 1e8;
     x.start.lon         = std::round(choice.lon * 1e8) / 1e8;
-    x.start.heading_deg = std::round(choice.heading_deg * 10.0) / 10.0;
+    x.start.heading_deg = mx::mission::round_heading_cai(choice.heading_deg);
     x.start.elev_ft.reset();   // on the ground
     x.start.icao        = row.icao;
     x.start.name        = row.name;
@@ -766,31 +826,20 @@ void map_panel_cai::set_target_land_cai()
   apply_target_cai(m_details->row, t.area, t.what);
 }
 
-// build 47: a new leg (after the selected leg, else at the end) at this airport.
-// land: its target lands inside the airport; waypoint (fix1): a 2 nm airborne area, not mandatory.
-void map_panel_cai::add_leg_here_cai(new_leg_kind kind)
+// build 47: a new leg (after the selected leg, else at the end) that lands at this airport.
+// build 48: land only (a waypoint is a task: add_waypoint_here_cai()).
+void map_panel_cai::add_leg_here_cai()
 {
   if (m_session == nullptr || !m_session->has_mission_cai() || !m_details)
     return;
-  auto&             doc   = m_session->doc_cai();
-  const auto&       row   = m_details->row;
-  airport_target    t;
-  if (kind == new_leg_kind::land)
-    t = land_target_cai(row, m_airports.boundary_cai(row.id), m_details->runways, m_details->ramps);
-  else
-  {
-    t.area.center_lat = row.lat;
-    t.area.center_lon = row.lon;
-    t.area.radius_m   = k_default_waypoint_radius_nm * 1852.0;
-    t.what            = fmt::format("waypoint: within {:.0f} nm of {}, any height", k_default_waypoint_radius_nm, row.icao);
-  }
+  auto&                doc = m_session->doc_cai();
+  const auto&          row = m_details->row;
+  const airport_target t   = land_target_cai(row, m_airports.boundary_cai(row.id), m_details->runways, m_details->ramps);
   const std::string after = doc.selected_cai().leg;
   std::string       new_leg;
   doc.apply_cai("new leg at " + row.icao, [&](mx::mission::mission& x) {
     new_leg = mx::designer::ops::add_leg_at_cai(x, row.lat, row.lon, row.icao, row.name);
     mx::designer::ops::set_leg_target_area_cai(x, new_leg, t.area, row.icao, row.name);
-    if (kind == new_leg_kind::waypoint)
-      mx::designer::ops::make_waypoint_target_cai(x, new_leg);   // airborne, not mandatory
     // after the selected leg: move it up from the end
     if (!after.empty())
     {
@@ -810,6 +859,26 @@ void map_panel_cai::add_leg_here_cai(new_leg_kind kind)
   });
   doc.select_cai({ mx::designer::item_kind::leg, new_leg, "", 0 });
   m_session->set_status_cai("New " + new_leg + ": " + t.what, false);
+}
+
+// build 48: "Add waypoint": a task in the selected leg, not mandatory, any height.
+void map_panel_cai::add_waypoint_here_cai()
+{
+  if (m_session == nullptr || !m_session->has_mission_cai() || !m_details)
+    return;
+  auto&             doc = m_session->doc_cai();
+  const auto&       row = m_details->row;
+  const std::string leg = doc.selected_cai().leg;
+  if (leg.empty())
+    return;
+  std::string task;
+  doc.apply_cai("add waypoint at " + row.icao, [&](mx::mission::mission& x) {
+    task = mx::designer::ops::add_waypoint_task_cai(x, leg, row.lat, row.lon, k_default_waypoint_radius_nm * 1852.0);
+  });
+  if (task.empty())
+    return;
+  doc.select_cai({ mx::designer::item_kind::task, leg, task, 0 });
+  m_session->set_status_cai(fmt::format("{}: waypoint {} within {:.0f} nm of {} (not mandatory)", leg, task, k_default_waypoint_radius_nm, row.icao), false);
 }
 
 void map_panel_cai::set_target_park_cai(const mx::db::airport_row& row, std::optional<mx::db::ramp_row> ramp)
@@ -883,18 +952,25 @@ void map_panel_cai::ui_airport_panel_cai()
       return;
     }
     const char* type = a.is_oilrig ? "oil rig" : (a.ap_type == 17 ? "heliport" : (a.ap_type == 16 ? "seaplane base" : "airport"));
-    ui_wrapped_text_cai(fmt::format("{}{}{} \xC2\xB7 {} ft \xC2\xB7 {}", a.country, a.country.empty() ? "" : " \xC2\xB7 ", type, a.elev_ft,
+    // build 48: "USA United States" -> "United States" (the region code is left out)
+    std::string country = a.country;
+    if (const auto sp = country.find(' '); sp != std::string::npos && sp >= 2 && sp <= 3
+        && std::all_of(country.begin(), country.begin() + static_cast<std::ptrdiff_t>(sp), [](char ch) { return ch >= 'A' && ch <= 'Z'; }))
+      country = country.substr(sp + 1);
+    ui_wrapped_text_cai(fmt::format("{}{}{} \xC2\xB7 {} ft \xC2\xB7 {}", country, country.empty() ? "" : " \xC2\xB7 ", type, a.elev_ft,
                                     a.is_custom ? "custom scenery" : "global scenery"));
     // build 41: the airport's datum
+    // build 48: small icons like the title's copy button (not big blue buttons)
+    ImGui::AlignTextToFramePadding();
     ImGui::TextColored(theme::k_text_dim, "%.8f, %.8f", a.lat, a.lon);
     ImGui::SameLine();
-    if (ImGui::SmallButton(ICON_FA_COPY "##copy_datum"))
+    if (ui_icon_button_cai("##copy_datum", ICON_FA_COPY, theme::k_button))
       copy_cai(fmt::format("{:.8f}, {:.8f}", a.lat, a.lon));
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("Copy the airport's position");
     // build 42: METAR, with its source
     {
-      if (ImGui::SmallButton(ICON_FA_SYNC "##metar"))
+      if (ui_icon_button_cai("##metar", ICON_FA_SYNC, theme::k_button))
         read_metar_cai();
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("Read the METAR again");
@@ -915,26 +991,62 @@ void map_panel_cai::ui_airport_panel_cai()
                          mx::db::sql_bearing_cai(p.lat, p.lon, a.lat, a.lon));
     }
 
-    // the Designer buttons
+    // the Designer buttons (build 48): they follow the node selected in the outline
+    //   Start selected          -> Set as start
+    //   a leg (or inside one)   -> Set as target ▾ (of that leg), Add waypoint (to that leg)
+    //   always                  -> New leg ▾
     const bool can_edit = m_session != nullptr && m_session->has_mission_cai();
+    using mx::designer::item_kind;
+    const auto        sel        = can_edit ? m_session->doc_cai().selected_cai() : mx::designer::item_ref{};
+    const bool        start_sel  = can_edit && sel.kind == item_kind::start;
+    const std::string leg        = can_edit && !start_sel ? sel.leg : std::string{};
     ImGui::Spacing();
-    ImGui::BeginDisabled(!can_edit || m_starts.empty());
-    if (ui_button_cai(ICON_FA_PLANE " Set as start"))
-      set_start_cai(m_starts.front());
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(!can_edit ? "Open a mission first."
-                               : (m_starts.empty() ? "This airport has no ramps and no runways."
-                                                   : ("The suggested position: " + m_starts.front().label + ". Pick another one under Start positions.").c_str()));
-    ImGui::SameLine();
-    const std::string leg = can_edit ? m_session->doc_cai().selected_cai().leg : std::string{};
-    ImGui::BeginDisabled(!can_edit || leg.empty());
-    if (ui_button_cai(ICON_FA_FLAG_CHECKERED " Set as target " ICON_FA_CARET_DOWN))
-      ImGui::OpenPopup("##target_menu");
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(!can_edit ? "Open a mission first."
-                               : (leg.empty() ? "Select a leg first (in the outline)." : ("Make this airport the target of " + leg + ": choose how.").c_str()));
+    // build 49: the next button goes on the same line when it fits (N2)
+    // "row_end": the right edge (screen x) of the last button, taken right after it (a popup
+    // drawn in between changes the "last item")
+    auto lmbda_same_line_if_fits = [](const char* next_label, float row_end) {
+      const ImGuiStyle& st   = ImGui::GetStyle();
+      const float       need = ImGui::CalcTextSize(next_label, nullptr, true).x + st.FramePadding.x * 2.0f + st.ItemSpacing.x;
+      if (row_end - ImGui::GetWindowPos().x + need <= ImGui::GetContentRegionMax().x)
+        ImGui::SameLine();
+    };
+    float row_end = 0.0f;
+    const char* k_new_leg_label = ICON_FA_PLUS " New leg " ICON_FA_CARET_DOWN;
+    bool        has_buttons     = false;
+    if (start_sel)
+    {
+      ImGui::BeginDisabled(m_starts.empty());
+      if (ui_button_cai(ICON_FA_PLANE_DEPARTURE " Set as start"))
+        set_start_cai(m_starts.front());
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ui_tooltip_cai(m_starts.empty() ? "This airport has no ramps and no runways."
+                                        : ("\"You begin here.\" The suggested position: " + m_starts.front().label
+                                           + ". Pick another one under Start positions.").c_str());
+      ImGui::SameLine();
+      ui_help_marker_cai("Replaces the current start (position, heading, ICAO and name).");
+      row_end     = ImGui::GetItemRectMax().x;
+      has_buttons = true;
+    }
+    if (!leg.empty())
+    {
+      if (ui_button_cai(fmt::format(ICON_FA_FLAG_CHECKERED " Set as target of {} " ICON_FA_CARET_DOWN, leg).c_str()))
+        ImGui::OpenPopup("##target_menu");
+      row_end = ImGui::GetItemRectMax().x;
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai(("\"" + leg + " ends here\": make this airport its target (land, or park at a ramp).").c_str());
+      const std::string wpt_label = fmt::format(ICON_FA_MAP_PIN " Add waypoint to {}", leg);
+      lmbda_same_line_if_fits(wpt_label.c_str(), row_end);
+      if (ui_button_cai(wpt_label.c_str()))
+        add_waypoint_here_cai();
+      row_end = ImGui::GetItemRectMax().x;
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai(fmt::format("\"Fly past here on the way\": a task in {}, within {:.0f} nm at any height, not mandatory. "
+                                   "The leg's target does not change.",
+                                   leg, k_default_waypoint_radius_nm)
+                         .c_str());
+      has_buttons = true;
+    }
     // build 41: the two airport targets, each says what it means for the pilot
     if (ImGui::BeginPopup("##target_menu"))
     {
@@ -956,14 +1068,20 @@ void map_panel_cai::ui_airport_panel_cai()
       ImGui::PopTextWrapPos();
       ImGui::EndPopup();
     }
-    // build 47: a new leg that lands here (the second line of buttons)
+    if (has_buttons)
+      lmbda_same_line_if_fits(k_new_leg_label, row_end);
     ImGui::BeginDisabled(!can_edit);
-    if (ui_button_cai(ICON_FA_PLUS " New leg " ICON_FA_CARET_DOWN))
+    if (ui_button_cai(k_new_leg_label))
       ImGui::OpenPopup("##new_leg_menu");
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(can_edit ? "Add a leg at this airport (after the selected leg, or at the end)" : "Open a mission first.");
-    // fix1: what kind of leg
+      ui_tooltip_cai(can_edit ? "\"Then fly on to here\": a new leg at this airport (after the selected leg, or at the end)" : "Open a mission first.");
+    if (can_edit && !start_sel && leg.empty())
+    {
+      ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_dim);
+      ImGui::TextWrapped("Select the Start or a leg in the outline for more.");
+      ImGui::PopStyleColor();
+    }
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 18.0f, 0.0f), ImVec2(ImGui::GetFontSize() * 26.0f, FLT_MAX));
     if (ImGui::BeginPopup("##new_leg_menu"))
     {
@@ -973,17 +1091,11 @@ void map_panel_cai::ui_airport_panel_cai()
         ImGui::PopTextWrapPos();
       };
       if (ImGui::MenuItem(ICON_FA_PLANE_ARRIVAL " Land here"))
-        add_leg_here_cai(new_leg_kind::land);
+        add_leg_here_cai();
       lmbda_note("Land anywhere inside the airport (a heliport: on its helipad). Random ramp can change it to a ramp afterwards.");
       ImGui::Separator();
-      if (ImGui::MenuItem(ICON_FA_MAP_PIN " Waypoint"))
-        add_leg_here_cai(new_leg_kind::waypoint);
-      lmbda_note("Part of the flight plan and the GPS route: a 2 nm area at any height, not a mandatory task (the leg ends at once "
-                 "unless its scripts wait).");
-      ImGui::Separator();
-      ImGui::MenuItem(ICON_FA_SCROLL " None (script based)", nullptr, false, false);
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ui_tooltip_cai("Scripts come in a later build");
+      ImGui::MenuItem(ICON_FA_SCROLL " Script based (no place)", nullptr, false, false);
+      lmbda_note("A leg that is not tied to a place: its scripts decide when it ends. Comes in a later build.");
       ImGui::EndPopup();
     }
 
@@ -1085,7 +1197,7 @@ void map_panel_cai::ui_airport_panel_cai()
       if (!is_start_airport && can_edit)
       {
         ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_dim);
-        ImGui::TextWrapped("Not the start airport: \"Set as start\" at the top makes it one.");   // fix2: wraps
+        ImGui::TextWrapped("Not the start airport: select the Start in the outline, then \"Set as start\" at the top makes it one.");   // fix2: wraps
         ImGui::PopStyleColor();
       }
       for (std::size_t i = 0; i < m_starts.size(); ++i)

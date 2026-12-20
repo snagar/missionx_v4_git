@@ -640,7 +640,7 @@ std::string move_item_to_cai(mm::mission& m, const item_ref& item, double lat, d
       m.start.lat = std::round(lat * 1e8) / 1e8;
       m.start.lon = std::round(lon * 1e8) / 1e8;
       if (heading_deg)
-        m.start.heading_deg = std::round(*heading_deg * 10.0) / 10.0;
+        m.start.heading_deg = mm::round_heading_cai(*heading_deg);
       m.start.elev_ft.reset();   // on the ground
       if (!icao.empty())
         m.start.icao = icao;
@@ -695,7 +695,7 @@ std::string move_item_to_cai(mm::mission& m, const item_ref& item, double lat, d
         {
           in.at = fixed_point_cai(lat, lon);
           if (heading_deg)
-            in.heading_deg = std::round(*heading_deg * 10.0) / 10.0;
+            in.heading_deg = mm::round_heading_cai(*heading_deg);
           return {};
         }
       return "the instance was not found";
@@ -707,6 +707,101 @@ std::string move_item_to_cai(mm::mission& m, const item_ref& item, double lat, d
       return "the trigger was not found";
     default: return "select the start, a leg, a task, a marker, an instance or a trigger first";
   }
+}
+
+// build 48: the positions to fit on the map. See edit_ops.hpp.
+std::vector<std::pair<double, double>> flight_plan_points_cai(const mm::mission& m, const std::string& leg_id)
+{
+  std::vector<std::pair<double, double>> out;
+  auto lmbda_add = [&](const item_ref& r) {
+    if (const auto p = item_position_cai(m, r))
+      out.push_back(*p);
+  };
+  if (leg_id.empty())
+    lmbda_add({ item_kind::start, "", "", 0 });
+  for (const auto& l : m.flight_plan.legs)
+  {
+    if (!leg_id.empty() && l.id != leg_id)
+      continue;
+    lmbda_add({ item_kind::leg, l.id, "", 0 });
+    for (const auto& t : l.tasks)
+      lmbda_add({ item_kind::task, l.id, t.id, 0 });
+    for (std::size_t i = 0; i < l.markers.size(); ++i)
+      lmbda_add({ item_kind::marker, l.id, "", i });
+    for (const auto& in : l.instances)
+      lmbda_add({ item_kind::instance, l.id, in.id, 0 });
+  }
+  return out;
+}
+
+// build 48: "Add waypoint". See edit_ops.hpp.
+std::string add_waypoint_task_cai(mm::mission& m, const std::string& leg_id, double lat, double lon, double radius_m)
+{
+  mm::leg* l = find_leg_cai(m, leg_id);
+  if (l == nullptr)
+    return {};
+  std::set<std::string> used;
+  for (const auto& t : l->tasks)
+    used.insert(t.id);
+  mm::task          t;
+  mm::task_location loc;
+  mm::area_circle   circle;
+  t.id            = unique_id_cai("waypoint", used);
+  t.mandatory     = false;
+  mm::point         p;
+  p.lat           = std::round(lat * 1e8) / 1e8;
+  p.lon           = std::round(lon * 1e8) / 1e8;
+  mm::center_ref    c;
+  c.at            = p;
+  circle.center   = c;
+  circle.radius_m = radius_m;
+  loc.where.shape = circle;   // on_ground left out: any height
+  t.kind          = std::move(loc);
+  l->tasks.push_back(std::move(t));
+  if (!l->target.has_task())
+    l->target.task = l->tasks.back().id;   // a leg without a target: this becomes it
+  return l->tasks.back().id;
+}
+
+// build 48: "Convert to start". See edit_ops.hpp.
+std::string convert_leg_to_start_cai(mm::mission& m, const std::string& leg_id)
+{
+  const mm::leg* l = find_leg_const_cai(m, leg_id);
+  if (l == nullptr)
+    return "There is no leg " + leg_id + ".";
+  const auto p = item_position_cai(m, { item_kind::leg, leg_id, "", 0 });
+  if (!p)
+    return "The leg's target has no fixed position.";
+  const auto icao = l->target.icao;
+  const auto name = l->target.name;
+  m.start.lat     = std::round(p->first * 1e8) / 1e8;
+  m.start.lon     = std::round(p->second * 1e8) / 1e8;
+  m.start.elev_ft.reset();   // on the ground
+  m.start.icao = icao;
+  m.start.name = name;
+  delete_leg_cai(m, leg_id);
+  return {};
+}
+
+// build 48: the start at the plane. See edit_ops.hpp.
+void set_start_from_plane_cai(mm::mission& m, const mx::sim::plane_state& plane)
+{
+  constexpr double k_earth_radius_m = 6371000.0;
+  constexpr double k_rad            = 3.14159265358979323846 / 180.0;
+  const double     dlat             = (plane.lat - m.start.lat) * k_rad;
+  const double     dlon             = (plane.lon - m.start.lon) * k_rad;
+  const double     a = std::sin(dlat / 2) * std::sin(dlat / 2)
+                   + std::cos(m.start.lat * k_rad) * std::cos(plane.lat * k_rad) * std::sin(dlon / 2) * std::sin(dlon / 2);
+  const double moved_m = 2.0 * k_earth_radius_m * std::asin(std::min(1.0, std::sqrt(a)));
+  if (moved_m > k_start_same_airport_m)
+  {
+    m.start.icao.reset();
+    m.start.name.reset();
+  }
+  m.start.lat         = std::round(plane.lat * 1e8) / 1e8;
+  m.start.lon         = std::round(plane.lon * 1e8) / 1e8;
+  m.start.elev_ft     = std::round(plane.elev_m / 0.3048);
+  m.start.heading_deg = mm::round_heading_cai(plane.heading_deg);
 }
 
 bool make_waypoint_target_cai(mm::mission& m, const std::string& leg_id)

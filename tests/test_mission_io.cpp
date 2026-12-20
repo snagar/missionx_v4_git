@@ -307,6 +307,14 @@ TEST_CASE("mission checks: success rule and task use")
   auto res2 = load_json_cai("task_use_2", doc2);
   INFO(dump_cai(res2.report));
   CHECK(has_cai(res2.report, severity::warning, "/flight_plan/legs/0", "no mandatory task"));   // build 47: a warning (the leg ends at once)
+
+  // build 49 (N3): a waypoint (not mandatory, any height) has no "no effect" warning
+  auto doc3 = base_mission_cai();
+  doc3["flight_plan"]["legs"][0]["tasks"].push_back(ordered_json::parse(R"({ "id": "waypoint_1", "type": "location", "mandatory": false,
+                                                 "area": { "shape": "circle", "radius_m": 3704 } })"));
+  auto res3 = load_json_cai("task_use_3", doc3);
+  INFO(dump_cai(res3.report));
+  CHECK_FALSE(has_cai(res3.report, severity::warning, "/flight_plan/legs/0/tasks/1", "has no effect"));
 }
 
 TEST_CASE("mission checks: leg flow")

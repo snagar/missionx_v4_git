@@ -30,6 +30,8 @@
 
 #include "core/settings/settings.hpp"
 
+struct ImGuiInputTextCallbackData;
+
 namespace mx::ui
 {
 
@@ -65,6 +67,14 @@ bool ui_coordinate_field_cai(const char* id, double& value, float width);
 
 // A text. Returns true when committed.
 bool ui_text_field_cai(const char* id, std::string& value, float width, const char* hint = nullptr);
+
+// build 49: an id (lowercase letters, digits and _): upper-case letters become lower case
+// and a space becomes "_" as typed; other characters are not taken. Returns true when committed.
+bool ui_id_text_field_cai(const char* id, std::string& value, float width, const char* hint = nullptr);
+// The same rule for a plain ImGui::InputText (flags: ImGuiInputTextFlags_CallbackCharFilter).
+int id_char_filter_cai(ImGuiInputTextCallbackData* data);
+// The ICAO rule (upper case letters and digits) for a plain ImGui::InputText.
+int icao_char_filter_cai(ImGuiInputTextCallbackData* data);
 
 // An optional ICAO code: letters become upper case as typed; other characters are not
 // taken (FIXES D61). Empty = left out. Returns true when committed and changed.

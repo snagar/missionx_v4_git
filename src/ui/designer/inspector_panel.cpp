@@ -123,7 +123,11 @@ bool ui_mandatory_cai(std::optional<bool>& value)
 bool ui_heading_cai(const char* id, std::optional<double>& value, const form_ctx& ctx)
 {
   ImGui::PushID(id);
-  bool changed = ui_number_field_cai("##hdg", value, "deg", 80.0f * ImGui::GetFontSize() / theme::k_body_font_size, "none (north)");
+  // build 48: shown and stored with at most 2 decimals
+  std::optional<double> shown = value ? std::optional<double>(mm::round_heading_cai(*value)) : std::nullopt;
+  bool changed = ui_number_field_cai("##hdg", shown, "deg", 80.0f * ImGui::GetFontSize() / theme::k_body_font_size, "none (north)");
+  if (changed)
+    value = shown ? std::optional<double>(mm::round_heading_cai(*shown)) : std::nullopt;
   ImGui::SameLine();
   if (ui_icon_button_cai("##caph", ICON_FA_PLANE))
   {
@@ -203,7 +207,7 @@ bool inspector_panel_cai::ui_id_field_cai(const std::string& id, const char* lab
 {
   ui_label_cai(label, "Lowercase letters, digits and _ only.\nRenaming also updates every place that uses this id.");
   std::string edited = id;
-  if (!ui_text_field_cai("##id", edited, field_width_cai()))
+  if (!ui_id_text_field_cai("##id", edited, field_width_cai()))   // build 49: lower case as typed
     return false;
   if (!ops::is_valid_id_cai(edited))
   {
@@ -437,7 +441,7 @@ void inspector_panel_cai::ui_mission_info_cai(const form_ctx& ctx)
 
   ui_label_cai("id", "The mission's id: lowercase letters, digits and _.");
   std::string id = e.id;
-  if (ui_text_field_cai("##mid", id, field_width_cai()))
+  if (ui_id_text_field_cai("##mid", id, field_width_cai()))
   {
     if (ops::is_valid_id_cai(id))
     {
@@ -515,7 +519,7 @@ void inspector_panel_cai::ui_start_cai(const form_ctx& ctx)
     ImGui::AlignTextToFramePadding();
     const bool can_find = m_session.database != nullptr && !m_session.database->busy_cai();
     ImGui::BeginDisabled(!can_find);
-    if (ImGui::SmallButton(ICON_FA_SEARCH " ICAO"))
+    if (ImGui::SmallButton(ICON_FA_CROSSHAIRS " ICAO"))   // build 48: not the finder's 🔍
     {
       const auto plane = ctx.sim.plane_cai();
       mx::db::xp_queries_cai q;
@@ -536,7 +540,7 @@ void inspector_panel_cai::ui_start_cai(const form_ctx& ctx)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(can_find ? "Find the airport the plane is at now (inside its boundary or on a runway), and fill in ICAO and name."
+      ui_tooltip_cai(can_find ? "The airport the plane is at now: find it (inside its boundary or on a runway), and fill in ICAO and name."
                               : "The airport database is not ready yet.");
     ImGui::SameLine(label_width_cai());
   }
@@ -601,7 +605,7 @@ void inspector_panel_cai::ui_variables_cai(const form_ctx& ctx)
     auto              v      = ctx.mission.variables[i];
     const std::string old_id = v.id;
     std::string       id     = v.id;
-    if (ui_text_field_cai("##vid", id, 140.0f * ImGui::GetFontSize() / theme::k_body_font_size))
+    if (ui_id_text_field_cai("##vid", id, 140.0f * ImGui::GetFontSize() / theme::k_body_font_size))
     {
       bool done = false;
       if (ops::is_valid_id_cai(id))
@@ -783,6 +787,31 @@ void inspector_panel_cai::ui_leg_cai(const form_ctx& ctx)
           m_session.show_leg_on_map(leg_id);
         if (ImGui::IsItemHovered())
           ui_tooltip_cai("Show this leg on the map");
+      }
+      // build 48: the leg's target becomes the Start, and the leg goes
+      ImGui::SameLine();
+      if (ImGui::SmallButton(ICON_FA_PLANE_DEPARTURE " Convert to start"))
+        ImGui::OpenPopup("##to_start");
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("The Start moves to this leg's target (with its ICAO and name), and this leg is deleted.");
+      if (ImGui::BeginPopup("##to_start"))
+      {
+        const std::string where = e.target.icao ? " (" + *e.target.icao + ")" : std::string{};
+        ImGui::TextUnformatted(fmt::format("The Start moves to {}'s target{}, and {} is deleted.", leg_id, where, leg_id).c_str());
+        ImGui::TextColored(theme::k_text_dim, "The Start keeps its heading. Undo brings the leg back.");
+        if (ui_button_cai(ICON_FA_CHECK " Convert"))
+        {
+          const std::string id = leg_id;   // the leg goes away
+          doc.apply_cai("convert leg to start", [&](mm::mission& x) { mx::designer::ops::convert_leg_to_start_cai(x, id); });
+          doc.select_cai({ item_kind::start, "", "", 0 });
+          ImGui::CloseCurrentPopup();
+          ImGui::EndPopup();
+          return;   // the leg is gone: nothing more to draw for it
+        }
+        ImGui::SameLine();
+        if (ui_button_cai("Cancel"))
+          ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
       }
     }
     else

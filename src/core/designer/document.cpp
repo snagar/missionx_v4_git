@@ -14,6 +14,7 @@
 
 #include <utility>
 
+#include "core/mission/defaults.hpp"
 #include "core/mission/io/checks.hpp"
 #include "core/mission/io/json_write.hpp"
 #include "core/util/utf8_path.hpp"
@@ -63,7 +64,7 @@ void document_cai::new_mission_cai(const mx::sim::plane_state& plane, const std:
   m.start.lat         = plane.lat;
   m.start.lon         = plane.lon;
   m.start.elev_ft     = plane.elev_m * k_feet_per_meter;
-  m.start.heading_deg = plane.heading_deg;
+  m.start.heading_deg = mm::round_heading_cai(plane.heading_deg);   // build 48: 2 decimals
 
   mm::briefer_info b;
   b.text.how = mm::text_block::form::lines;

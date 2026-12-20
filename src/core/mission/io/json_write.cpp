@@ -17,6 +17,8 @@
 #include "core/mission/io/json_write.hpp"
 
 #include <cmath>
+
+#include "core/mission/defaults.hpp"
 #include <string>
 #include <utility>
 #include <vector>
@@ -94,6 +96,12 @@ void put_opt_cai(object_writer_cai& w, const char* key, const std::optional<std:
 }
 
 // Adds an optional number key.
+// build 48: headings are written with at most 2 decimals.
+std::optional<double> heading_2dp_cai(const std::optional<double>& v)
+{
+  return v ? std::optional<double>(mx::mission::round_heading_cai(*v)) : std::nullopt;
+}
+
 void put_opt_cai(object_writer_cai& w, const char* key, const std::optional<double>& v)
 {
   if (v)
@@ -318,7 +326,7 @@ json instance_cai(const instance& in)
   w.put_cai("id", in.id);
   w.put_cai("object", in.object);
   w.put_cai("at", at_cai(in.at));
-  put_opt_cai(w, "heading_deg", in.heading_deg);
+  put_opt_cai(w, "heading_deg", heading_2dp_cai(in.heading_deg));   // build 48
   if (in.heading_from)
     w.put_cai("heading_from", bearing_ref_name_cai(*in.heading_from));
   put_opt_cai(w, "pitch_deg", in.pitch_deg);
@@ -532,7 +540,7 @@ json start_cai(const start_location& s)
   w.put_cai("lat", num_cai(s.lat));
   w.put_cai("lon", num_cai(s.lon));
   put_opt_cai(w, "elev_ft", s.elev_ft);
-  put_opt_cai(w, "heading_deg", s.heading_deg);
+  put_opt_cai(w, "heading_deg", heading_2dp_cai(s.heading_deg));   // build 48
   put_opt_cai(w, "cold_and_dark", s.cold_and_dark);
   return w.finish_cai(s.comments);
 }

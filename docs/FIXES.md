@@ -661,3 +661,37 @@ tested here (tests only with approval).
   - A leg with no mandatory task (and no success rule) is a **warning**, not an error: it ends at once, after its scripts / actions.
   - **Markers:** new missions use `marker_five_parts_02.obj` as the target marker ("marker") and `land_hover01.obj` for the rings ("ring_marker"); both are random-pack key parts. Land / hover tasks show a landing ring (24 markers, 36 above 800 m) and a hover ring (4) around the center marker; opt out per task with "Ring markers around the areas" (`"rings": false`, schema updated).
   - Airport panel: a round **⬆ back to top** button once the list is scrolled down more than a screen.
+- **build 47 fix2 (test run):** two test expectations updated for fix1: the land_hover scene shows 29 items (center + 24 + 4, was 17), and the random pack test keeps 2 files (the target marker is a key part now).
+
+## Build 48: start row, waypoint task, zoom to flight plan
+
+- **Start ICAO:** the "airport the plane is at" button is now ⌖ (crosshairs); 🔍 stays the finder.
+- **Headings: at most 2 decimals**, everywhere: shown and stored in the heading fields, the new mission's start, ramps / start choices, and when saving (`mm::round_heading_cai`, `k_heading_decimals_scale`).
+- **The Start is the first row of the flight plan** (the top grid no longer has it): ICAO and name, else its position, else "not set yet". It cannot be dragged, and nothing can be dropped on it, so no leg goes above it. Its ☰ menu: Show on map, Set from the plane (`ops::set_start_from_plane_cai`: ICAO and name stay only within `k_start_same_airport_m` = 3 km).
+- **Convert to start** (leg Inspector, next to the position): the Start takes the leg target's position, ICAO and name (heading and cold-and-dark stay), then the leg is deleted. One undo step (`ops::convert_leg_to_start_cai`).
+- **Airport panel buttons follow the outline selection:**
+  - the Start selected: Set as start;
+  - a leg (or a node inside it): Set as target of <leg> ▾, Add waypoint to <leg>;
+  - always: New leg ▾ (Land here; Script based: disabled, later).
+  - **Add waypoint** adds a task to the leg (`ops::add_waypoint_task_cai`): "waypoint_N", a 2 nm circle at any height, not mandatory; the leg's target does not change. The build 47 "Waypoint" leg is gone from New leg.
+  - The country shows without its region code ("United States"); the copy-position and METAR buttons are small icons.
+- **Map toolbar: ⤢ zoom to the flight plan** (the start and every leg's target, tasks, markers and instances), and ▾: the whole plan, the Start, or one leg (`ops::flight_plan_points_cai`, `map_panel_cai::fit_points_cai`, `k_fit_margin`, `k_fit_max_ppd`). Turns "follow the plane" off.
+- Tests: `test_edit_ops.cpp` "build 48" case (waypoint task, convert to start, start from the plane, zoom points, heading rounding).
+
+## Noted for the next effort (2026-12-20, after build 48)
+
+- N1. Upper-case / lower-case only fields: enforce it in the ImGui widget itself (a shared input callback that changes the letter as it is typed), not after the edit.
+- N2. Airport panel, Start selected: "Set as start" and "New leg" on one line when they fit; "Set as start" gets a (?) help marker: "Replaces the current start".
+- N3. A waypoint task (not mandatory) must not get the "task has no effect" warning; only the leg-level warning when the leg has no mandatory task at all.
+
+## Build 49: procedures data (CIFP, fixes, navaids, MSA) + N1-N3
+
+- **N1:** id fields (leg / task / variable / mission ids, the New mission "Id") take lower case only, as typed: upper case becomes lower, space and "-" become "_", other characters are not taken (`ui_id_text_field_cai`, `id_char_filter_cai`; the ICAO rule is now `icao_char_filter_cai`). Pasted text gets the same rule.
+- **N2:** airport panel: the buttons share a line when they fit (Set as start + New leg); "Set as start" has a (?): "Replaces the current start".
+- **N3:** a waypoint task (not mandatory, a location at any height) no longer gets "task has no effect". The leg warning "no mandatory task" stays.
+- **Procedures, step 1 of 5 (data only, nothing drawn yet):** new folder `src/core/nav/`.
+  - `nav_source`: "custom" = `Custom Data`, "xplane" = `Resources/default data`; setting `nav_data_source` (default "custom"); when the chosen one has no CIFP folder the other is used (`fallback`). The AIRAC cycle from `cycle_info.txt` or the file headers. The data is the user's: read at run time only, never copied.
+  - `cifp_reader`: one airport's `CIFP/<ICAO>.dat`: approaches, SIDs, STARs (transitions, every leg field: path and terminator, course, distance / hold time, arc, altitude rules incl. FL and "between", speed, glide path angle, FAF / MAP flags), runways (threshold position, elevation, localizer), PRDAT RNAV levels (LPV, LNAV/VNAV, LNAV). Approach type and runway from the ident.
+  - `nav_index`: earth_fix / earth_nav / earth_msa in memory; places a CIFP fix by its section (terminal or en-route waypoint, VOR, NDB, localizer, runway, airport), then by name and region, nearest first.
+  - `procedures`: one airport placed (`airport_procedures`: fixes, missing fixes, MSA, navaids a procedure uses) and `procedures_service_cai`: reads on a worker thread (the first airport also reads the fix files, once per source), keeps the last 24 airports.
+- Tests: `tests/test_nav.cpp` (made-up airport "XQTS"; no real navigation data in the repository).
