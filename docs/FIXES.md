@@ -861,3 +861,14 @@ tested here (tests only with approval).
   - Trace (Settings > General, "ui" category): plate open / fit / card pinned / drag start-end / clicks, with the reason.
   - New **UI tests** (`tools/missionx_ui_tests`): Dear ImGui without a window or OpenGL, fed mouse input frame by frame (`tests/ui_harness.*`). `tests/test_ui_plate.cpp`: pan, zoom out, fix click, line click, card drag + pan + double-click, airport card on top. The made-up nav data moved to `tests/nav_test_data.hpp` (shared with `test_nav.cpp`). CMake: new library `mx_ui_map` (map, layers, procedure layer, widgets; no OpenGL), part of `mx_ui`.
   - Version: build 63 fix 3.
+- **build 63 fix4:**
+  - Crash (MSVC debug, "invalid bounds arguments passed to std::clamp") when zooming out with a plate open: the far-fix labels were clamped inside the box, and a box smaller than the label gave max < min. Such a label is now not drawn (only its arrow). Two more clamps that could get max < min (the top card's width on a narrow map, the profile's fix labels) now keep max >= min.
+  - Version: build 63 fix 4.
+- **build 63 fix5:**
+  - Zooming out left the cards where they were on the screen while the box shrank toward the mouse, so the gap grew. Now a zoom moves the cards like map points: they keep their place beside the box, the gap scales with the map (`m_pin_ppd`, `m_pin_nw`). Zooming back returns them to the same place. A pan still leaves them where they are; a drag still moves them. Zoomed in past the fitted zoom they keep their size and are drawn inside the map area.
+  - UI test: "a zoom moves the cards with the box; zooming back returns them" (replaces the fix3 zoom test).
+  - Version: build 63 fix 5.
+- **build 63 fix6:**
+  - Plate cards are pinned to the **map**, not the screen (Snagar.Dev): each card's top-left corner is a lat / lon, set where it first appears beside the box. Pans and zooms move it with the map and the procedure, like a printed plate lying on it; zoomed out it shrinks, zoomed in past the fitted zoom it keeps its size. A drag moves its map position; a double-click puts it back where it first appeared. The cards are no longer kept inside the map area (panned away, they go off screen with their procedure). Replaces fix2's screen pins and fix5's zoom transform (`card_pin::geo`; `drag_block_cai(view, ...)`).
+  - UI tests updated: a pan moves the cards with the box; a dragged card moves with a later pan; the airport card test drags a card under it.
+  - Version: build 63 fix 6.

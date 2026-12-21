@@ -600,6 +600,10 @@ void procedure_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, boo
       const std::string text = fmt::format("{} {:.0f} nm", f.ident, f.dist_nm);
       const ImVec2      ts   = ImGui::CalcTextSize(text.c_str());
       ImVec2            at(back.x - (dx < 0.0f ? 0.0f : ts.x), back.y - (dy < 0.0f ? 0.0f : ts.y));
+      // build 63 fix4: zoomed out, the box can be smaller than the text (std::clamp with
+      // max < min: undefined, MSVC debug stops): then only the arrow
+      if (se.x - nw.x < ts.x + 4.0f || se.y - nw.y < ts.y + 4.0f)
+        continue;
       at.x = std::clamp(at.x, nw.x + 2.0f, se.x - ts.x - 2.0f);
       at.y = std::clamp(at.y, nw.y + 2.0f, se.y - ts.y - 2.0f);
       dl->AddRectFilled(ImVec2(at.x - 2.0f, at.y), ImVec2(at.x + ts.x + 2.0f, at.y + ts.y), k_col_halo, 2.0f);
@@ -1165,10 +1169,10 @@ void procedure_layer_cai::ui_plate_window_cai(world_map_view_cai& view, const sh
 // and dragging; it then keeps its offset from the sheet's corner (it moves and zooms with the
 // map). A double-click on its empty part puts it back in the automatic layout. Call inside
 // the block (between BeginChild and EndChild).
-void procedure_layer_cai::drag_block_cai(int id, card_pin& pin)
+void procedure_layer_cai::drag_block_cai(const world_map_view_cai& view, int id, card_pin& pin)
 {
-  // build 63 fix2: a drag moves the card's pinned place on the screen; a double-click puts it
-  // back where it first appeared
+  // build 63 fix2: a drag moves the card's pinned place; a double-click puts it back where it
+  // first appeared. fix6: the place is a map position (lat, lon)
   if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered())
   {
     ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
@@ -1191,8 +1195,9 @@ void procedure_layer_cai::drag_block_cai(int id, card_pin& pin)
     else if (pin.at && m_drag_frame != ImGui::GetFrameCount())   // once a frame
     {
       m_drag_frame = ImGui::GetFrameCount();
-      pin.at->x += ImGui::GetIO().MouseDelta.x;
-      pin.at->y += ImGui::GetIO().MouseDelta.y;
+      const ImVec2 now = view.to_screen_cai(pin.at->lat, pin.at->lon);
+      const auto [lat, lon] = view.to_lat_lon_cai(ImVec2(now.x + ImGui::GetIO().MouseDelta.x, now.y + ImGui::GetIO().MouseDelta.y));
+      pin.at = card_pin::geo{ lat, lon };
     }
   }
 }
@@ -1226,27 +1231,24 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   // may cover them. The visible part (left of the airport panel) is used for their first place.
   const float vl     = o.x + view.inset_left_cai() + k_plate_card_margin_px;
   const float vr     = o.x + sz.x - view.inset_right_cai() - k_plate_card_margin_px;   // the visible part
-  const float vr_all = o.x + sz.x - k_plate_card_margin_px;
   const float vt     = o.y + k_plate_card_margin_px;
   const float vb     = o.y + sz.y - k_plate_card_margin_px;
-  // build 63 fix2: a card is pinned to the screen where it first appeared (beside the box) and
-  // stays there when the map pans or zooms; only a drag moves it. Kept inside the map area.
-  auto lmbda_place = [&](ImVec2 at, ImVec2 size) {
-    at.x = std::clamp(at.x, vl, std::max(vl, vr_all - size.x));
-    at.y = std::clamp(at.y, vt, std::max(vt, vb - size.y));
-    return at;
-  };
+  // build 63 fix6: a card is pinned to the map where it first appeared (beside the box): its
+  // top-left corner is a lat / lon, so it pans and zooms with the map and the procedure, like a
+  // printed plate lying on it (its size follows the zoom out, see "scale"). A drag moves it.
+  // Not kept inside the map area: panned away, it goes off screen with its procedure.
   auto lmbda_at = [&](card_pin& pin, ImVec2 dflt) {
     if (!pin.at && !m_fit_sheet)   // pinned once the fit is done (its second frame)
     {
       // its first place: inside the visible part (left of the airport panel)
       dflt.x    = std::clamp(dflt.x, vl, std::max(vl, vr - 40.0f));
-      pin.at    = ImVec2(dflt.x - o.x, dflt.y - o.y);
+      dflt.y    = std::clamp(dflt.y, vt, std::max(vt, vb - 40.0f));
+      const auto [lat, lon] = view.to_lat_lon_cai(dflt);
+      pin.at    = card_pin::geo{ lat, lon };
       pin.first = pin.at;
-      LOG_TRACE(ui, "plate: card {} pinned at {:.0f}, {:.0f} (map area)", &pin == &m_pin_side ? 1 : (&pin == &m_pin_top ? 2 : 3), pin.at->x,
-                pin.at->y);
+      LOG_TRACE(ui, "plate: card {} pinned at {:.5f}, {:.5f}", &pin == &m_pin_side ? 1 : (&pin == &m_pin_top ? 2 : 3), lat, lon);
     }
-    return pin.at ? ImVec2(o.x + pin.at->x, o.y + pin.at->y) : dflt;
+    return pin.at ? view.to_screen_cai(pin.at->lat, pin.at->lon) : dflt;
   };
   const ImGuiStyle& st     = ImGui::GetStyle();
   const float       pad    = st.WindowPadding.y * 2.0f;
@@ -1287,8 +1289,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     const float max_h  = std::min(base * k_plate_column_h_em, vb - vt);
     const float h      = open ? std::min(m_side_content > 0.0f ? m_side_content : max_h, max_h) * scale : fold_h;
     const bool  right  = (vr - se.x) >= (nw.x - vl);
-    const ImVec2 at    = lmbda_place(lmbda_at(m_pin_side, ImVec2(right ? se.x + 8.0f * scale : nw.x - 8.0f * scale - w, nw.y))   /* fix2: top on the box's top */,
-                                     ImVec2(w, h));
+    const ImVec2 at    = lmbda_at(m_pin_side, ImVec2(right ? se.x + 8.0f * scale : nw.x - 8.0f * scale - w, nw.y))   /* fix2: top on the box's top */;
     m_top_shown_open   = open;
     m_card_rect[1]     = ImVec4(at.x, at.y, at.x + w, at.y + h);   // fix3
     if (tiny)
@@ -1309,7 +1310,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
           }
           m_side_content = (ImGui::GetCursorPosY() + st.WindowPadding.y) / scale;   // build 63: fit to content
         }
-        drag_block_cai(1, m_pin_side);
+        drag_block_cai(view, 1, m_pin_side);
       }
       ImGui::EndChild();
       view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
@@ -1321,11 +1322,12 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   }
 
   // rows: the top card above the box, the bottom card below it
-  const float w        = std::clamp(se.x - nw.x, base * k_plate_block_min_em * scale, std::min(base * k_plate_block_max_em * scale, scaled ? 1e9f : vr - vl));
+  const float w_min    = base * k_plate_block_min_em * scale;   // build 63 fix4: max never below min (narrow map)
+  const float w        = std::clamp(se.x - nw.x, w_min, std::max(w_min, std::min(base * k_plate_block_max_em * scale, scaled ? 1e9f : vr - vl)));
   const bool  top_open = !m_fold_top;
   const float top_max  = base * k_plate_top_card_em;
   const float top_h    = top_open ? std::min(m_top_content > 0.0f ? m_top_content : top_max, top_max) * scale : fold_h;
-  const ImVec2 top_at  = lmbda_place(lmbda_at(m_pin_top, ImVec2(nw.x, nw.y - top_h)), ImVec2(w, top_h));
+  const ImVec2 top_at  = lmbda_at(m_pin_top, ImVec2(nw.x, nw.y - top_h));
   m_top_shown_open     = top_open;
   m_card_rect[2]       = ImVec4(top_at.x, top_at.y, top_at.x + w, top_at.y + top_h);   // fix3
   if (tiny)
@@ -1345,11 +1347,11 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
           lmbda_details();
           // build 63: fit to content (the title row + the details), in reference pixels
           m_top_content = (title_end + ImGui::GetCursorPosY() + st.WindowPadding.y * 2.0f + 2.0f) / scale;
-          drag_block_cai(2, m_pin_top);
+          drag_block_cai(view, 2, m_pin_top);
         }
         ImGui::EndChild();
       }
-      drag_block_cai(2, m_pin_top);
+      drag_block_cai(view, 2, m_pin_top);
     }
     ImGui::EndChild();
     view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
@@ -1362,7 +1364,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     // the profile keeps its height; a list fits its content
     const float body_h = m_bottom == bottom_card::profile ? body_max : std::min(m_bottom_content > 0.0f ? m_bottom_content : body_max, body_max);
     const float ph     = prof_open ? (body_h + row_h + pad + 4.0f) * scale : fold_h;
-    const ImVec2 at    = lmbda_place(lmbda_at(m_pin_profile, ImVec2(nw.x, se.y)), ImVec2(w, ph));
+    const ImVec2 at    = lmbda_at(m_pin_profile, ImVec2(nw.x, se.y));
     m_card_rect[3]     = ImVec4(at.x, at.y, at.x + w, at.y + ph);   // fix3
     if (tiny)
       lmbda_outline(at, ImVec2(w, ph));
@@ -1380,7 +1382,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
         ImGui::TextUnformatted(bottom_title_cai(p));
         if (prof_open)
           ui_plate_bottom_cai(s, p, body_h * scale);
-        drag_block_cai(3, m_pin_profile);
+        drag_block_cai(view, 3, m_pin_profile);
       }
       ImGui::EndChild();
       view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
@@ -1765,7 +1767,7 @@ void procedure_layer_cai::ui_plate_profile_cai(const nav::procedure& p, float he
     // on two rows
     std::string name = pt.ident + (pt.faf ? " FAF" : "") + (pt.map ? " MAP" : "");
     const float tw   = ImGui::CalcTextSize(name.c_str()).x;
-    const float nx   = std::clamp(x - tw * 0.5f, a.x + 2.0f, a.x + sz.x - tw - 2.0f);
+    const float nx   = std::clamp(x - tw * 0.5f, a.x + 2.0f, std::max(a.x + 2.0f, a.x + sz.x - tw - 2.0f));   // fix4: max >= min
     int         row  = 0;
     if (nx < name_right[0] + 6.0f)
       row = nx < name_right[1] + 6.0f ? (name_right[0] < name_right[1] ? 0 : 1) : 1;

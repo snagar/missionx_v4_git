@@ -224,10 +224,16 @@ private:
   // build 63 fix2: a card's place, pinned to the screen (relative to the map area's corner)
   struct card_pin
   {
-    std::optional<ImVec2> at;      // where it is now (set once the plate is fitted)
-    std::optional<ImVec2> first;   // where it first appeared (a double-click goes back)
+    // build 63 fix6: its top-left corner on the map (lat, lon): it moves and zooms with the map
+    struct geo
+    {
+      double lat{ 0.0 };
+      double lon{ 0.0 };
+    };
+    std::optional<geo> at;      // where it is now (set once the plate is fitted)
+    std::optional<geo> first;   // where it first appeared (a double-click goes back)
   };
-  void                       drag_block_cai(int id, card_pin& pin);   // build 58, 63 fix2
+  void                       drag_block_cai(const world_map_view_cai& view, int id, card_pin& pin);   // build 58, 63 fix2, fix6
   [[nodiscard]] bool         cards_scale_cai() const;   // build 63
   std::optional<plate>          m_plate;
   mx::settings::settings_data*  m_settings{ nullptr };
