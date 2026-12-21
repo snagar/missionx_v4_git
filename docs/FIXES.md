@@ -836,3 +836,28 @@ tested here (tests only with approval).
 - N5: the map checks the Start and every leg target that is a ramp (a circle up to `k_ramp_target_max_m`): the ramp within `k_ramp_match_m` that may not suit the plane type gives a warning. The map tool row shows "⚠ n ramps" (list, Show, "Pick a suitable ramp" which asks before replacing: a random suitable ramp at the same airport); the outline marks the Start / leg with ⚠. Checked again when the positions or the plane type change. `airport_layer_cai::ramp_near_cai()`, `airport_of_ramp_cai()`; `designer_session_cai::ramp_warnings`.
 - Not done: the far-fix label overlap (only at a far zoom out; Snagar.Dev: not a real issue).
 - Version: build 62.
+
+## Build 63: heliports & oil rigs layer, "Show from", plate cards scale with the map
+
+- New map layer **Heliports & oil rigs** (heliports, seaplane bases, oil rigs): its own on / off (the old "Heliports, seaplane bases, oil rigs" checkbox), opacity and order. The airport layer draws in two passes (`airport_pass::main` / `small`), the database is read once a frame; one hover tooltip after both (`ui_hover_tooltip_cai()`).
+- **Show from** in Layers > Airports and Layers > Heliports & oil rigs: when the smaller places appear as you zoom in, from "much later" to "much sooner" (settings `map_airports_detail`, `map_small_detail`, -3..+3; each step = one zoom doubling).
+- **Plate cards scale with the map** (default; ⚙ > "Cards scale with the map", setting `plate_cards_scale`): like a printed plate, the cards have their normal size at the fitted zoom, get smaller as you zoom out and bigger as you zoom in (at most `k_plate_scale_max` = 2x). When their text would be smaller than `k_plate_min_text_px` (6 px) only their outlines are drawn. Scaled cards go where the map takes them (not kept inside it); dragged cards keep their place on the "paper". Off: build 60's fixed size.
+- **Cards fit their content** (up to their maximum): a short Climb / Descent list or short details leave no empty band. The profile keeps its height.
+- Fix: dragging a card could stop by itself (a second call in the same frame ended the drag).
+- Version: build 63.
+- **build 63 fix1:**
+  - Plate cards: zoomed in past the fitted zoom they keep their size and their place on the screen (anchored where they were; `k_plate_scale_max` = 1), so the route can be looked at closely without the cards growing over it; zoomed out they still shrink with the map. Dragged while anchored: the screen place moves, and that place is kept on the "paper" when zooming out. ⌖ / a double-click reset.
+  - Heliports & oil rigs "Show from: sooner" did not work while zooming in: the small places came in the same read as the airports, biggest first, and the row limit cut them off. They are now read apart (`airports_in_box_cai(..., max_rank)`; fetch flag `small`).
+  - Version: build 63 fix 1.
+- **build 63 fix2:**
+  - Plate cards are pinned to the screen where they first appear (beside the box, once the plate is fitted) and stay there when the map pans or zooms; only a drag moves them (a double-click: back to where they first appeared). Zooming out still shrinks them (outline below 6 px text), from their pinned corner. New places only after ⌖, another plate, another transition, or a mode switch. Kept inside the map area. Replaces the build 58-63 "offset on the paper" and anchors (`card_pin`).
+  - The column (beside a tall box) was centred on the box with its maximum height, so a short card sat too high: its top is now on the box's top.
+  - Version: build 63 fix 2.
+- **build 63 fix3:**
+  - A click on a **fix or navaid** of a shown procedure opens a small note beside it (name, kind, frequency, its altitude / speed limits in the procedure, the navaid it is defined from with radial / distance when the data has them, position with a copy button). No zoom, no fit, the cards stay. A click on empty map closes it.
+  - A click on a **line of the open plate's procedure** only switches the plate's route to the clicked part (a common part changes nothing). No zoom, no fit. Only a line of another procedure, the plate button and ⌖ fit the map.
+  - Likely cause of "the card follows the map": a fix sits on its procedure's line, so a click on it re-opened the plate, which refitted the map and placed the cards again. Also fixed: a card drag that never ended when the card was not drawn on the release frame (folded, too small): the next map pan moved it. The drag now ends on any release, and starts only on a press inside the card.
+  - The airport card has precedence: plate cards may go under it (kept inside the whole map area; first placed in the visible part).
+  - Trace (Settings > General, "ui" category): plate open / fit / card pinned / drag start-end / clicks, with the reason.
+  - New **UI tests** (`tools/missionx_ui_tests`): Dear ImGui without a window or OpenGL, fed mouse input frame by frame (`tests/ui_harness.*`). `tests/test_ui_plate.cpp`: pan, zoom out, fix click, line click, card drag + pan + double-click, airport card on top. The made-up nav data moved to `tests/nav_test_data.hpp` (shared with `test_nav.cpp`). CMake: new library `mx_ui_map` (map, layers, procedure layer, widgets; no OpenGL), part of `mx_ui`.
+  - Version: build 63 fix 3.

@@ -62,7 +62,7 @@ public:
         m_session->settings_cai().map_follow_plane = false;
     };
     m_view.draw_layers    = [this](ImDrawList* dl, bool hovered) {
-      draw_airports_cai(dl, hovered);       // build 38: airports
+      draw_airports_cai(dl, hovered, airport_pass::main);       // build 38: airports
       m_procs.draw_cai(m_view, dl, hovered);   // build 51: procedures, on top
     };
     m_view.on_click = [this](double lat, double lon) {   // build 40; build 55: the layers first (top first)
@@ -107,7 +107,7 @@ private:
   void update_overlay_cai();
   void update_plane_cai();
   void ui_plane_tools_cai();
-  void draw_airports_cai(ImDrawList* dl, bool hovered);
+  void draw_airports_cai(ImDrawList* dl, bool hovered, airport_pass pass);
   void ui_airport_search_cai();
   void go_to_airport_cai(const mx::db::airport_row& row);
   // build 40: the airport panel and "Pick on map"
@@ -149,6 +149,7 @@ private:
   map_layer_list_cai m_layers;
   bool               m_layers_ready{ false };
   map_layer_fn_cai   m_layer_airports{ "airports", "Airports", ICON_FA_PLANE_DEPARTURE, "Airports; runways, ramps and boundaries as you zoom in" };
+  map_layer_fn_cai   m_layer_small{ "small_places", "Heliports & oil rigs", ICON_FA_HELICOPTER, "Heliports, seaplane bases and oil rigs (build 63)" };
   map_layer_fn_cai   m_layer_procs{ "procedures", "Procedures (charts)", ICON_FA_ROUTE, "Approaches, SIDs and STARs you show, and the plate on the map" };
   map_layer_fn_cai   m_layer_mission{ "mission", "Mission markers", ICON_FA_MAP_MARKER_ALT, "The start, targets, tasks and their areas" };
   map_layer_fn_cai   m_layer_plane{ "plane", "Plane", ICON_FA_PLANE, "Your plane (to scale when zoomed in close)" };

@@ -399,13 +399,9 @@ if(MX_BUILD_WORLD_CONVERT)
     set_target_properties(missionx_world_convert PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
 endif()
 
-# --- OpenGL and Dear ImGui (plugin and test app) --------------------------------------
-if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
-    if(MX_PLATFORM_DIR STREQUAL "lin_x64")
-        set(OpenGL_GL_PREFERENCE GLVND)
-    endif()
-    find_package(OpenGL REQUIRED)              # Ubuntu/Debian: apt install libgl-dev
-
+# --- Dear ImGui (plugin, test app, UI tests) ------------------------------------------
+# build 63 fix3: the UI tests (tools/missionx_ui_tests) run ImGui without a window or OpenGL
+if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP OR MX_BUILD_TESTS)
     foreach(_check "${IMGUI_DIR}/imgui.h" "${FONTS_DIR}/IconsFontAwesome5.h" "${FONTS_DIR}/fa-solid-900.inc")
         if(NOT EXISTS "${_check}")
             message(FATAL_ERROR "Missing dependency: ${_check}")
@@ -428,22 +424,47 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
     add_library(mx_fonts INTERFACE)
     target_include_directories(mx_fonts SYSTEM INTERFACE "${FONTS_DIR}")
 
-    # --- Shared UI parts (ui/common) and developer screens: plain ImGui, no X-Plane -----
-    # Used by the plugin and the test app. ui/common/xp_window.cpp (ImgWindow) is plugin only.
-    add_library(mx_ui STATIC
+    # build 63 fix3: the map and its procedure layer, plain ImGui without OpenGL (so the UI
+    # tests can link them). Part of mx_ui.
+    add_library(mx_ui_map STATIC
         src/ui/common/theme.hpp
-        src/ui/common/panel.hpp
-        src/ui/common/test_host.hpp
         src/ui/common/widgets.cpp
         src/ui/common/widgets.hpp
-        src/ui/common/fields.cpp
-        src/ui/common/fields.hpp
-        src/ui/common/fonts.cpp
-        src/ui/common/fonts.hpp
         src/ui/common/clipboard.cpp
         src/ui/common/clipboard.hpp
         src/ui/common/links.cpp
         src/ui/common/links.hpp
+        src/ui/common/world_map_view.cpp
+        src/ui/common/world_map_view.hpp
+        src/ui/common/map_layer.cpp
+        src/ui/common/map_layer.hpp
+        src/ui/common/procedure_layer.cpp
+        src/ui/common/procedure_layer.hpp)
+    target_link_libraries(mx_ui_map PUBLIC mx_core mx_imgui mx_fonts)
+    # build 54: ImGee TimedTooltip (header only, BSD 3-Clause), part of ImgWindow's contrib
+    target_include_directories(mx_ui_map SYSTEM PRIVATE "${IMGWINDOW_DIR}/contrib/ImGee/extensions/TimedTooltip")
+    mx_set_warnings(mx_ui_map)
+    if(WIN32)
+        target_link_libraries(mx_ui_map PRIVATE shell32)   # links.cpp: ShellExecute (Donate opens the browser)
+    endif()
+endif()
+
+# --- OpenGL and the UI (plugin and test app) ------------------------------------------
+if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
+    if(MX_PLATFORM_DIR STREQUAL "lin_x64")
+        set(OpenGL_GL_PREFERENCE GLVND)
+    endif()
+    find_package(OpenGL REQUIRED)              # Ubuntu/Debian: apt install libgl-dev
+
+    # --- Shared UI parts (ui/common) and developer screens: plain ImGui, no X-Plane -----
+    # Used by the plugin and the test app. ui/common/xp_window.cpp (ImgWindow) is plugin only.
+    add_library(mx_ui STATIC
+        src/ui/common/panel.hpp
+        src/ui/common/test_host.hpp
+        src/ui/common/fields.cpp
+        src/ui/common/fields.hpp
+        src/ui/common/fonts.cpp
+        src/ui/common/fonts.hpp
         src/ui/ui_check/ui_check_panel.cpp
         src/ui/ui_check/ui_check_panel.hpp
         src/ui/common/window_list.hpp
@@ -458,14 +479,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/common/gl_texture.cpp
         src/ui/common/gl_texture.hpp
         src/ui/common/object_preview.cpp
-        src/ui/common/world_map_view.cpp
         src/ui/common/airport_layer.cpp
-        src/ui/common/map_layer.cpp
-        src/ui/common/map_layer.hpp
-        src/ui/common/procedure_layer.cpp
-        src/ui/common/procedure_layer.hpp
         src/ui/common/airport_layer.hpp
-        src/ui/common/world_map_view.hpp
         src/ui/designer/map_panel.cpp
         src/ui/designer/map_panel.hpp
         src/ui/common/object_preview.hpp
@@ -481,13 +496,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/flight/flight_panel.hpp
         src/ui/user/user_panel.cpp
         src/ui/user/user_panel.hpp)
-    target_link_libraries(mx_ui PUBLIC mx_core mx_imgui mx_fonts OpenGL::GL)   # gl_texture: OpenGL 1.1 calls
-    # build 54: ImGee TimedTooltip (header only, BSD 3-Clause), part of ImgWindow's contrib
-    target_include_directories(mx_ui SYSTEM PRIVATE "${IMGWINDOW_DIR}/contrib/ImGee/extensions/TimedTooltip")
+    target_link_libraries(mx_ui PUBLIC mx_ui_map mx_core mx_imgui mx_fonts OpenGL::GL)   # gl_texture: OpenGL 1.1 calls
     mx_set_warnings(mx_ui)
-    if(WIN32)
-        target_link_libraries(mx_ui PRIVATE shell32)   # links.cpp: ShellExecute (Donate opens the browser)
-    endif()
 
     # The fonts shipped next to the plugin (Noto Sans; Font Awesome is built in).
     set(MX_FONT_FILES
@@ -500,6 +510,17 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
             list(REMOVE_ITEM MX_FONT_FILES "${_font}")
         endif()
     endforeach()
+endif()
+
+# --- build 63 fix3: UI tests (doctest): ImGui without a window, mouse input frame by frame
+if(MX_BUILD_TESTS)
+    add_executable(missionx_ui_tests tests/test_ui_main.cpp tests/ui_harness.cpp tests/test_ui_plate.cpp)
+    target_include_directories(missionx_ui_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
+    target_include_directories(missionx_ui_tests PRIVATE tests)
+    target_link_libraries(missionx_ui_tests PRIVATE mx_ui_map)
+    mx_set_warnings(missionx_ui_tests)
+    set_target_properties(missionx_ui_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
+    add_test(NAME missionx_ui_tests COMMAND missionx_ui_tests)
 endif()
 
 # --- X-Plane SDK, ImgWindow and the plugin --------------------------------------------

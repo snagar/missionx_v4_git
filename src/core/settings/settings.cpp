@@ -25,7 +25,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "tooltip_style", "map_show_procedures", "map_procedures_single", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "tooltip_style", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
                                      "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
@@ -166,9 +166,12 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "plate_mode", plate_mode);
     read_if_cai(root, "plate_paper", plate_paper);
     read_if_cai(root, "plate_opacity", plate_opacity);
+    read_if_cai(root, "plate_cards_scale", plate_cards_scale);
     read_if_cai(root, "tooltip_style", tooltip_style);
     read_if_cai(root, "map_show_procedures", map_show_procedures);   // build 55: layers
     read_if_cai(root, "map_procedures_single", map_procedures_single);
+    read_if_cai(root, "map_airports_detail", map_airports_detail);
+    read_if_cai(root, "map_small_detail", map_small_detail);
     if (auto it = root.find("map_layer_opacity"); it != root.end() && it->is_object())
     {
       map_layer_opacity.clear();
@@ -292,9 +295,12 @@ bool settings_data::save_cai(std::string& error) const
     root["plate_mode"]             = plate_mode;
     root["plate_paper"]            = plate_paper;
     root["plate_opacity"]          = plate_opacity;
+    root["plate_cards_scale"]      = plate_cards_scale;
     root["tooltip_style"]          = tooltip_style;
     root["map_show_procedures"]    = map_show_procedures;
     root["map_procedures_single"]  = map_procedures_single;
+    root["map_airports_detail"]    = map_airports_detail;
+    root["map_small_detail"]       = map_small_detail;
     root["map_layer_opacity"]      = map_layer_opacity;
     root["map_layer_order"]        = map_layer_order;
     root["log_level"]              = log_level;

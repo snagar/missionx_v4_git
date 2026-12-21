@@ -255,10 +255,13 @@ std::optional<airport_row> xp_queries_cai::airport_by_icao_cai(std::string_view 
   return r;
 }
 
-std::vector<airport_row> xp_queries_cai::airports_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int min_rank, int limit)
+std::vector<airport_row> xp_queries_cai::airports_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int min_rank, int limit,
+                                                             int max_rank)
 {
   m_bind_exclude.clear();
-  const std::string where = min_rank > 0 ? fmt::format(" and a.rank >= {}", min_rank) : std::string();
+  std::string where = min_rank > 0 ? fmt::format(" and a.rank >= {}", min_rank) : std::string();
+  if (max_rank < 5)
+    where += fmt::format(" and a.rank <= {}", max_rank);
   if (min_lon > max_lon)   // the box crosses the date line
   {
     auto out = box_query_cai(min_lat, max_lat, min_lon, 180.0, where, "order by a.rank desc", limit, 0, 0, false);

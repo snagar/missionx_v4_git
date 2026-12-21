@@ -15,8 +15,10 @@
 #include <IconsFontAwesome5.h>
 #include <fmt/format.h>
 
+#include "core/log/log.hpp"
 #include "core/settings/settings.hpp"
 #include "core/sim/sim_interface.hpp"
+#include "ui/common/clipboard.hpp"
 #include "ui/common/colors.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
@@ -472,7 +474,9 @@ std::string procedure_layer_cai::hit_text_cai(const hit& h) const
     t += "  " + sp + " kt";
   if (seg.open)
     t += "\nOpen: it ends where the plane reaches its altitude / is turned (drawn " + fmt::format("{:.0f}", nav::k_open_leg_nm) + " nm)";
-  t += "\nClick: open its plate";
+  // build 63 fix3: the open plate's procedure only switches its route
+  const bool on_plate = m_plate && m_plate->icao == s.icao && m_plate->kind == s.kind && m_plate->ident == s.ident;
+  t += on_plate ? "\nClick: show this route on the plate" : "\nClick: open its plate";
   return t;
 }
 
@@ -646,6 +650,14 @@ void procedure_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, boo
 
 bool procedure_layer_cai::click_cai(world_map_view_cai& view, ImVec2 screen)
 {
+  // build 63 fix3: a fix or navaid first: its note opens, the map and the cards stay
+  if (auto note = fix_hit_cai(view, screen))
+  {
+    LOG_TRACE(ui, "plate: click on fix {}: its note (no fit)", note->f.ident);
+    m_fix_note = std::move(note);
+    return true;
+  }
+  m_fix_note.reset();
   const auto h = hit_test_cai(view, screen);
   if (!h)
     return false;
@@ -660,8 +672,149 @@ bool procedure_layer_cai::click_cai(world_map_view_cai& view, ImVec2 screen)
     runway = tr.name;
   else if (!is_one_of_cai(tr.route_type, s.kind == nav::proc_kind::sid ? "25M" : "258M"))
     enroute = tr.name;
+  // build 63 fix3: the open plate's procedure: only its route changes (the part that was
+  // clicked; a common part changes nothing). The box holds every route: no fit, the cards stay.
+  if (m_plate && m_plate->icao == s.icao && m_plate->kind == s.kind && m_plate->ident == s.ident)
+  {
+    const std::string before = m_plate->runway + "|" + m_plate->enroute;
+    if (!runway.empty())
+      m_plate->runway = runway;
+    if (!enroute.empty())
+      m_plate->enroute = enroute;
+    if (m_plate->runway + "|" + m_plate->enroute != before)
+      m_plate_path_key.clear();
+    LOG_TRACE(ui, "plate: click on a line of the open plate {}: route {} -> {}|{} (no fit)", s.ident, before, m_plate->runway, m_plate->enroute);
+    return true;
+  }
+  LOG_TRACE(ui, "plate: click on a line of {} {}: open its plate (fit)", s.icao, s.ident);
   open_plate_cai(s.icao, s.kind, s.ident, runway, enroute, true);   // build 56: zoom so the plate fits beside the route
   return true;
+}
+
+// build 63 fix3: the fix or navaid of a shown procedure under the mouse (the nearest within
+// k_proc_fix_hit_px), as a note: what it is, its limits in the procedure, where it is defined from
+std::optional<procedure_layer_cai::fix_note> procedure_layer_cai::fix_hit_cai(const world_map_view_cai& view, ImVec2 screen) const
+{
+  std::optional<fix_note> best;
+  float                   best_d = k_proc_fix_hit_px;
+  auto lmbda_try = [&](const nav::resolved_fix* f, const shown& s, const nav::proc_leg* leg) {
+    if (f == nullptr || !f->found)
+      return;
+    const ImVec2 c  = view.to_screen_cai(f->lat, f->lon);
+    const float  dx = c.x - screen.x;
+    const float  dy = c.y - screen.y;
+    const float  d  = std::sqrt(dx * dx + dy * dy);
+    const bool   same = best && best->f.ident == f->ident && best->f.region == f->region;
+    if (d >= best_d && !same)
+      return;
+    if (!same)
+    {
+      best_d = d;
+      best   = fix_note{};
+      best->f         = *f;
+      best->procedure = s.icao + " " + s.ident;
+    }
+    // its first limits, and where it is defined from (a leg that names it)
+    if (leg == nullptr)
+      return;
+    if (best->limits.empty())
+    {
+      const auto a  = nav::altitude_text_cai(*leg);
+      const auto sp = nav::speed_text_cai(*leg);
+      best->limits  = (a.empty() ? std::string{} : a + " ft") + (sp.empty() ? std::string{} : (a.empty() ? "" : "  ") + sp + " kt");
+    }
+    if (best->defined.empty() && !leg->navaid.empty())
+    {
+      std::string t = leg->navaid.ident;
+      if (leg->theta_deg)
+        t += fmt::format(" R-{:03.0f}", *leg->theta_deg);
+      if (leg->rho_nm)
+        t += fmt::format(" D{:.1f}", *leg->rho_nm);
+      best->defined = t;
+    }
+  };
+  for (const auto& s : m_shown)
+  {
+    const nav::procedure* p = s.ap->cifp.find_cai(s.kind, s.ident);
+    if (p == nullptr)
+      continue;
+    for (const auto& t : p->transitions)
+      for (const auto& l : t.legs)
+        if (!l.fix.empty() && !(l.fix.section == 'P' && l.fix.subsection == 'G'))   // not the runway (drawn by the airport)
+          lmbda_try(s.ap->fix_cai(l.fix), s, &l);
+    for (const auto* n : s.ap->navaids_of_cai(*p))
+      lmbda_try(n, s, nullptr);
+  }
+  return best;
+}
+
+// build 63 fix3: the fix note: beside its fix (it moves with the map, like the fix), over the cards
+void procedure_layer_cai::ui_fix_note_cai(world_map_view_cai& view)
+{
+  if (!m_fix_note)
+    return;
+  if (m_shown.empty())
+  {
+    m_fix_note.reset();
+    return;
+  }
+  const auto&  n  = *m_fix_note;
+  const ImVec2 o  = view.origin_cai();
+  const ImVec2 sz = view.size_cai();
+  const ImVec2 c  = view.to_screen_cai(n.f.lat, n.f.lon);
+  if (c.x < o.x || c.y < o.y || c.x > o.x + sz.x || c.y > o.y + sz.y)
+    return;   // off screen: hidden until it is back
+  const bool is_nav = n.f.kind == nav::fix_kind::vor || n.f.kind == nav::fix_kind::dme || n.f.kind == nav::fix_kind::ndb
+                      || n.f.kind == nav::fix_kind::localizer;
+  std::vector<std::string> lines;
+  {
+    std::string kind = !n.f.type.empty() ? n.f.type : (is_nav ? std::string("navaid") : std::string("waypoint"));
+    lines.push_back(n.f.name.empty() ? kind : kind + "  " + n.f.name);
+  }
+  if (is_nav && n.f.freq_mhz > 0.0)
+    lines.push_back(n.f.kind == nav::fix_kind::ndb ? fmt::format("{:.0f} kHz", n.f.freq_mhz) : fmt::format("{:.2f} MHz", n.f.freq_mhz));
+  if (!n.limits.empty())
+    lines.push_back(n.procedure + ":  " + n.limits);
+  if (!n.defined.empty())
+    lines.push_back("From " + n.defined);
+  const std::string coord = world_map_view_cai::coord_text_cai(n.f.lat, n.f.lon);
+
+  const float fs = ImGui::GetFontSize();
+  float       w  = ImGui::CalcTextSize(coord.c_str()).x + fs * 2.5f;
+  for (const auto& l : lines)
+    w = std::max(w, ImGui::CalcTextSize(l.c_str()).x);
+  w += ImGui::GetStyle().WindowPadding.x * 2.0f + 4.0f;
+  w = std::max(w, fs * 10.0f);
+  const float h = ImGui::GetFrameHeightWithSpacing() * 2.0f + ImGui::GetTextLineHeightWithSpacing() * static_cast<float>(lines.size())
+                  + ImGui::GetStyle().WindowPadding.y * 2.0f;
+  ImVec2 at(c.x + 12.0f, c.y + 12.0f);
+  at.x = std::clamp(at.x, o.x + k_plate_card_margin_px, std::max(o.x + k_plate_card_margin_px, o.x + sz.x - w - k_plate_card_margin_px));
+  at.y = std::clamp(at.y, o.y + k_plate_card_margin_px, std::max(o.y + k_plate_card_margin_px, o.y + sz.y - h - k_plate_card_margin_px));
+  ImGui::SetCursorScreenPos(at);
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::k_panel_bg);
+  bool close = false;
+  if (ImGui::BeginChild("##fix_note", ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+  {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(color::mx_proc_ink, "%s", n.f.ident.c_str());
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight()));
+    if (ui_icon_button_cai("##fix_note_close", ICON_FA_TIMES, theme::k_button))
+      close = true;
+    for (const auto& l : lines)
+      ImGui::TextUnformatted(l.c_str());
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(theme::k_text_dim, "%s", coord.c_str());
+    ImGui::SameLine();
+    if (ui_icon_button_cai("##fix_note_copy", ICON_FA_COPY, theme::k_button))
+      copy_cai(fmt::format("{:.8f}, {:.8f}", n.f.lat, n.f.lon));
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Copy its position");
+  }
+  ImGui::EndChild();
+  view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+  ImGui::PopStyleColor();
+  if (close)
+    m_fix_note.reset();
 }
 
 // ---- build 52: the plate ------------------------------------------------------------
@@ -719,11 +872,18 @@ double nice_nm_cai(double max_nm)
 void procedure_layer_cai::open_plate_cai(const std::string& icao, nav::proc_kind kind, const std::string& ident, const std::string& runway,
                                          const std::string& enroute, bool fit)
 {
+  LOG_TRACE(ui, "plate: open {} {} route {}|{}{}", icao, ident, runway, enroute, fit ? " (fit)" : "");
   m_plate = plate{ icao, kind, ident, runway, enroute };
+  m_drag_block = 0;   // build 63 fix3
   m_plate_path_key.clear();
-  m_off_side.reset();   // build 58: a new plate starts with the automatic layout
-  m_off_top.reset();
-  m_off_profile.reset();
+  m_ref_ppd        = 0.0f;   // build 63: set by the fit (or the first frame)
+  m_pin_side    = card_pin{};   // fix2
+  m_pin_top     = card_pin{};
+  m_pin_profile = card_pin{};
+  m_top_content    = 0.0f;
+  m_side_content   = 0.0f;
+  m_bottom_content = 0.0f;
+
   m_fit_sheet = fit;
 }
 
@@ -752,6 +912,12 @@ float procedure_layer_cai::opacity_cai() const
 {
   const float a = m_settings != nullptr ? m_settings->plate_opacity : k_plate_default_alpha;
   return std::clamp(a, k_plate_min_alpha, 1.0f);
+}
+
+// build 63: the plate's cards scale with the map (the default), or keep their size
+bool procedure_layer_cai::cards_scale_cai() const
+{
+  return m_settings == nullptr || m_settings->plate_cards_scale;
 }
 
 bool procedure_layer_cai::map_mode_cai() const
@@ -874,9 +1040,11 @@ float procedure_layer_cai::window_inset_cai(const world_map_view_cai& view) cons
 void procedure_layer_cai::fit_sheet_cai(world_map_view_cai& view)
 {
   // build 58: the blocks the user moved go back to the automatic layout
-  m_off_side.reset();
-  m_off_top.reset();
-  m_off_profile.reset();
+  ++m_fit_count;   // build 63 fix3
+  m_drag_block  = 0;
+  m_pin_side    = card_pin{};   // fix2: placed again after the fit
+  m_pin_top     = card_pin{};
+  m_pin_profile = card_pin{};
   const ImVec2 sz     = view.size_cai();
   const double fs     = static_cast<double>(ImGui::GetFontSize());
   const double vis_w  = static_cast<double>(view.visible_width_cai());
@@ -894,25 +1062,40 @@ void procedure_layer_cai::fit_sheet_cai(world_map_view_cai& view)
   const double ppd_row = std::min((vis_w - 16.0) * 0.95 / span_x, (vis_h - top - bot - 16.0) * 0.95 / span_y);
   m_column             = ppd_col >= ppd_row;
   const double ppd     = std::max(1.0, m_column ? ppd_col : ppd_row);
+  m_ref_ppd            = static_cast<float>(ppd);   // build 63: the cards' normal size at this zoom
   if (m_column)
     // the column goes on the right: the route's middle moves left by half its width
     view.center_on_cai(c_lat, c_lon + (col_w * 0.5) / (ppd * kx), static_cast<float>(ppd));
   else
     // the title above and the profile below: the route's middle moves down / up for them
     view.center_on_cai(c_lat + ((top - bot) * 0.5) / ppd, c_lon, static_cast<float>(ppd));
+  LOG_TRACE(ui, "plate: fit #{} ({}), zoom {:.0f} px/deg", m_fit_count, m_column ? "column" : "rows", ppd);
 }
 
 void procedure_layer_cai::ui_plate_cai(world_map_view_cai& view)
 {
+  // build 63 fix3: a card drag ends when the mouse is released anywhere, drawn card or not
+  // (a card folded or too small on that frame kept its drag, and the next map pan moved it)
+  if (m_drag_block != 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+  {
+    LOG_TRACE(ui, "plate: card {} drag ends", m_drag_block);
+    m_drag_block = 0;
+  }
+  for (auto& r : m_card_rect)
+    r.reset();
   const shown* s = plate_shown_cai();
   if (s == nullptr)
   {
     m_plate.reset();
+    ui_fix_note_cai(view);
     return;
   }
   const nav::procedure* p = s->ap->cifp.find_cai(s->kind, s->ident);
   if (p == nullptr)
+  {
+    ui_fix_note_cai(view);
     return;
+  }
   update_plate_path_cai(*s, *p);
   if (m_fit_sheet && map_mode_cai())
   {
@@ -934,11 +1117,20 @@ void procedure_layer_cai::ui_plate_cai(world_map_view_cai& view)
     ui_plate_window_cai(view, *s, *p);
   ImGui::PopStyleVar();
   ImGui::PopStyleColor();
+  ui_fix_note_cai(view);   // build 63 fix3: over the cards
+}
+
+std::optional<ImVec4> procedure_layer_cai::card_rect_cai(int id) const
+{
+  if (id < 0 || id >= static_cast<int>(m_card_rect.size()))
+    return std::nullopt;
+  return m_card_rect[static_cast<std::size_t>(id)];
 }
 
 // the build 52 plate: a panel on the left of the map
 void procedure_layer_cai::ui_plate_window_cai(world_map_view_cai& view, const shown& s, const nav::procedure& p)
 {
+  m_card_scale = 1.0f;   // build 63
   const paper  pp = paper_cai();
   const ImVec2 o  = view.origin_cai();
   const ImVec2 sz = view.size_cai();
@@ -973,61 +1165,106 @@ void procedure_layer_cai::ui_plate_window_cai(world_map_view_cai& view, const sh
 // and dragging; it then keeps its offset from the sheet's corner (it moves and zooms with the
 // map). A double-click on its empty part puts it back in the automatic layout. Call inside
 // the block (between BeginChild and EndChild).
-void procedure_layer_cai::drag_block_cai(int id, std::optional<ImVec2>& offset, ImVec2 at, ImVec2 nw)
+void procedure_layer_cai::drag_block_cai(int id, card_pin& pin)
 {
+  // build 63 fix2: a drag moves the card's pinned place on the screen; a double-click puts it
+  // back where it first appeared
   if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered())
   {
     ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
     {
-      offset.reset();
+      pin.at       = pin.first;
       m_drag_block = 0;
       return;
     }
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
       m_drag_block = id;
-      if (!offset)
-        offset = ImVec2(at.x - nw.x, at.y - nw.y);
+      LOG_TRACE(ui, "plate: card {} drag starts", id);
     }
   }
   if (m_drag_block == id)
   {
-    if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && offset && m_drag_frame != ImGui::GetFrameCount())   // build 60: once a frame
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+      m_drag_block = 0;
+    else if (pin.at && m_drag_frame != ImGui::GetFrameCount())   // once a frame
     {
       m_drag_frame = ImGui::GetFrameCount();
-      offset->x += ImGui::GetIO().MouseDelta.x;
-      offset->y += ImGui::GetIO().MouseDelta.y;
+      pin.at->x += ImGui::GetIO().MouseDelta.x;
+      pin.at->y += ImGui::GetIO().MouseDelta.y;
     }
-    else
-      m_drag_block = 0;
   }
 }
 
-// build 53: the plate as a sheet on the map. build 60: its cards have a fixed size and scroll
-// inside, so opening Legs never makes them grow over the box. They sit on the box's edges
-// (the column beside it for a tall box, the top card above and the profile below for a wide
-// one: fit_sheet_cai() chooses) and move with the map, or stay where the user dragged them.
+// build 53: the plate as a sheet on the map. build 60: fixed-size cards on the box's edges
+// (the column beside a tall box; the top card above and the bottom card below a wide one).
+// build 63: by default the cards scale with the map, like a printed plate lying on it: at the
+// fitted zoom they have their normal size, zoomed out they get smaller (content hidden, only
+// their outline, when the text would be too small to read), zoomed in bigger (up to
+// k_plate_scale_max). Their height fits their content (up to their maximum), so a short list
+// leaves no empty band. Settings > plate "Cards: scale with the map" off = build 60's fixed size.
 void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const shown& s, const nav::procedure& p)
 {
-  const paper  pp = paper_cai();
-  const ImVec2 o  = view.origin_cai();
-  const ImVec2 sz = view.size_cai();
-  const float  fs = ImGui::GetFontSize();
-  const ImVec2 nw = view.to_screen_cai(m_sheet_max.lat, m_sheet_min.lon);
-  const ImVec2 se = view.to_screen_cai(m_sheet_min.lat, m_sheet_max.lon);
-  const float  vl = o.x + view.inset_left_cai() + 6.0f;
-  const float  vr = o.x + sz.x - view.inset_right_cai() - 6.0f;
-  const float  vt = o.y + 6.0f;
-  const float  vb = o.y + sz.y - 6.0f;
-  auto lmbda_clamp = [&](ImVec2 at, ImVec2 size) {
-    at.x = std::clamp(at.x, vl, std::max(vl, vr - size.x));
+  const paper  pp   = paper_cai();
+  const ImVec2 o    = view.origin_cai();
+  const ImVec2 sz   = view.size_cai();
+  const float  base = ImGui::GetFontSize();
+  const ImVec2 nw   = view.to_screen_cai(m_sheet_max.lat, m_sheet_min.lon);
+  const ImVec2 se   = view.to_screen_cai(m_sheet_min.lat, m_sheet_max.lon);
+  const float  ppd  = view.state_cai().ppd;
+  if (m_ref_ppd <= 0.0f)
+    m_ref_ppd = ppd;
+  const bool  scaled = cards_scale_cai();
+  // build 63: the cards shrink as the map zooms out (normal size at the fitted zoom and closer)
+  const float ratio    = ppd / m_ref_ppd;
+  const float scale    = scaled ? std::min(ratio, 1.0f) : 1.0f;
+  const float fs     = base * scale;   // the cards' text size
+  const bool  tiny   = fs < k_plate_min_text_px;   // too small to read: only the cards' outlines
+  m_card_scale       = scale;
+  // build 63 fix3: the cards stay inside the whole map area; the airport panel (drawn later)
+  // may cover them. The visible part (left of the airport panel) is used for their first place.
+  const float vl     = o.x + view.inset_left_cai() + k_plate_card_margin_px;
+  const float vr     = o.x + sz.x - view.inset_right_cai() - k_plate_card_margin_px;   // the visible part
+  const float vr_all = o.x + sz.x - k_plate_card_margin_px;
+  const float vt     = o.y + k_plate_card_margin_px;
+  const float vb     = o.y + sz.y - k_plate_card_margin_px;
+  // build 63 fix2: a card is pinned to the screen where it first appeared (beside the box) and
+  // stays there when the map pans or zooms; only a drag moves it. Kept inside the map area.
+  auto lmbda_place = [&](ImVec2 at, ImVec2 size) {
+    at.x = std::clamp(at.x, vl, std::max(vl, vr_all - size.x));
     at.y = std::clamp(at.y, vt, std::max(vt, vb - size.y));
     return at;
   };
-  const float  fold_h = std::max(ImGui::GetFrameHeight(), fs + 8.0f) + ImGui::GetStyle().WindowPadding.y * 2.0f + 2.0f;
-  const ImVec4 bg(pp.bg.x, pp.bg.y, pp.bg.z, std::max(opacity_cai(), 0.85f));   // cards: text stays readable
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, bg);
+  auto lmbda_at = [&](card_pin& pin, ImVec2 dflt) {
+    if (!pin.at && !m_fit_sheet)   // pinned once the fit is done (its second frame)
+    {
+      // its first place: inside the visible part (left of the airport panel)
+      dflt.x    = std::clamp(dflt.x, vl, std::max(vl, vr - 40.0f));
+      pin.at    = ImVec2(dflt.x - o.x, dflt.y - o.y);
+      pin.first = pin.at;
+      LOG_TRACE(ui, "plate: card {} pinned at {:.0f}, {:.0f} (map area)", &pin == &m_pin_side ? 1 : (&pin == &m_pin_top ? 2 : 3), pin.at->x,
+                pin.at->y);
+    }
+    return pin.at ? ImVec2(o.x + pin.at->x, o.y + pin.at->y) : dflt;
+  };
+  const ImGuiStyle& st     = ImGui::GetStyle();
+  const float       pad    = st.WindowPadding.y * 2.0f;
+  const float       row_h  = std::max(ImGui::GetFrameHeight(), base + 8.0f);   // the title row (reference size)
+  const float       fold_h = (row_h + pad + 2.0f) * scale;
+  const ImVec4      bg(pp.bg.x, pp.bg.y, pp.bg.z, std::max(opacity_cai(), 0.85f));   // cards: text stays readable
+  const ImU32       bg32   = ImGui::ColorConvertFloat4ToU32(bg);
+  const ImU32       edge32 = ImGui::ColorConvertFloat4ToU32(ImVec4(pp.ink.x, pp.ink.y, pp.ink.z, 0.6f));
+
+  // a card: tiny = only its outline on the map; else a child window at the cards' text size
+  auto lmbda_outline = [&](ImVec2 at, ImVec2 size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), bg32, 3.0f);
+    dl->AddRect(at, ImVec2(at.x + size.x, at.y + size.y), edge32, 3.0f);
+    // a few grey lines: "there is text here, zoom in"
+    for (float y = at.y + 4.0f; y + 2.0f < at.y + size.y - 3.0f && y < at.y + 40.0f; y += 6.0f)
+      dl->AddLine(ImVec2(at.x + 4.0f, y), ImVec2(at.x + size.x * 0.7f, y), edge32, 1.0f);
+  };
   auto lmbda_details = [&]() {
     ui_plate_choices_cai(s, p);
     ui_plate_facts_cai(s, p);
@@ -1039,96 +1276,118 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     }
     ui_plate_info_cai(s, p);
   };
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, bg);
+  if (!tiny)
+    ImGui::PushFont(nullptr, fs);
 
   if (m_column)
   {
-    const float  w    = std::min(fs * k_plate_column_em, vr - vl);
-    const bool   open = !m_fold_top;
-    const float  h    = open ? std::min(fs * k_plate_column_h_em, vb - vt) : fold_h;
-    const bool   right = (vr - se.x) >= (nw.x - vl);
-    // build 60 fix1: the column's top is where the open column's top is, so folding keeps the
-    // title row in place (it was centred on its own height, so a folded one jumped to the middle)
-    const float  open_h = std::min(fs * k_plate_column_h_em, vb - vt);
-    ImVec2       at(right ? se.x + 8.0f : nw.x - 8.0f - w, (nw.y + se.y) * 0.5f - open_h * 0.5f);
-    if (m_off_side)   // build 58: where the user put it
-      at = ImVec2(nw.x + m_off_side->x, nw.y + m_off_side->y);
-    at = lmbda_clamp(at, ImVec2(w, h));
-    m_top_shown_open = open;
-    ImGui::SetCursorScreenPos(at);
-    if (ImGui::BeginChild("##plate_side", ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2
+    const float w      = std::min(base * k_plate_column_em, vr - vl) * scale;
+    const bool  open   = !m_fold_top;
+    const float max_h  = std::min(base * k_plate_column_h_em, vb - vt);
+    const float h      = open ? std::min(m_side_content > 0.0f ? m_side_content : max_h, max_h) * scale : fold_h;
+    const bool  right  = (vr - se.x) >= (nw.x - vl);
+    const ImVec2 at    = lmbda_place(lmbda_at(m_pin_side, ImVec2(right ? se.x + 8.0f * scale : nw.x - 8.0f * scale - w, nw.y))   /* fix2: top on the box's top */,
+                                     ImVec2(w, h));
+    m_top_shown_open   = open;
+    m_card_rect[1]     = ImVec4(at.x, at.y, at.x + w, at.y + h);   // fix3
+    if (tiny)
+      lmbda_outline(at, ImVec2(w, h));
+    else
     {
-      ui_plate_title_cai(view, s, p);
-      if (m_plate && open)
+      ImGui::SetCursorScreenPos(at);
+      if (ImGui::BeginChild("##plate_side", ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2
       {
-        lmbda_details();
-        if (m_bottom != bottom_card::none)   // build 62
+        ui_plate_title_cai(view, s, p);
+        if (m_plate && open)
         {
-          ImGui::TextColored(pp.dim, "%s", bottom_title_cai(p));
-          ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
+          lmbda_details();
+          if (m_bottom != bottom_card::none)   // build 62
+          {
+            ImGui::TextColored(pp.dim, "%s", bottom_title_cai(p));
+            ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
+          }
+          m_side_content = (ImGui::GetCursorPosY() + st.WindowPadding.y) / scale;   // build 63: fit to content
         }
+        drag_block_cai(1, m_pin_side);
       }
-      drag_block_cai(1, m_off_side, at, nw);
+      ImGui::EndChild();
+      view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
     }
-    ImGui::EndChild();
-    view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
+    if (!tiny)
+      ImGui::PopFont();
     ImGui::PopStyleColor();
     return;
   }
 
-  // rows: the top card above the box, the profile below it
-  const float w     = std::clamp(se.x - nw.x, fs * k_plate_block_min_em, std::min(fs * k_plate_block_max_em, vr - vl));
+  // rows: the top card above the box, the bottom card below it
+  const float w        = std::clamp(se.x - nw.x, base * k_plate_block_min_em * scale, std::min(base * k_plate_block_max_em * scale, scaled ? 1e9f : vr - vl));
   const bool  top_open = !m_fold_top;
-  const float top_h = top_open ? fs * k_plate_top_card_em : fold_h;
-  ImVec2      top_at(nw.x, nw.y - top_h);
-  if (m_off_top)
-    top_at = ImVec2(nw.x + m_off_top->x, nw.y + m_off_top->y);
-  top_at           = lmbda_clamp(top_at, ImVec2(w, top_h));
-  m_top_shown_open = top_open;
-  ImGui::SetCursorScreenPos(top_at);
-  if (ImGui::BeginChild("##plate_top", ImVec2(w, top_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2
+  const float top_max  = base * k_plate_top_card_em;
+  const float top_h    = top_open ? std::min(m_top_content > 0.0f ? m_top_content : top_max, top_max) * scale : fold_h;
+  const ImVec2 top_at  = lmbda_place(lmbda_at(m_pin_top, ImVec2(nw.x, nw.y - top_h)), ImVec2(w, top_h));
+  m_top_shown_open     = top_open;
+  m_card_rect[2]       = ImVec4(top_at.x, top_at.y, top_at.x + w, top_at.y + top_h);   // fix3
+  if (tiny)
+    lmbda_outline(top_at, ImVec2(w, top_h));
+  else
   {
-    ui_plate_title_cai(view, s, p);
-    if (m_plate && top_open)
+    ImGui::SetCursorScreenPos(top_at);
+    if (ImGui::BeginChild("##plate_top", ImVec2(w, top_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2
     {
-      // build 60: the details scroll in their own area under the title row
-      if (ImGui::BeginChild("##plate_top_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove))
+      ui_plate_title_cai(view, s, p);
+      const float title_end = ImGui::GetCursorPosY();
+      if (m_plate && top_open)
       {
-        lmbda_details();
-        drag_block_cai(2, m_off_top, top_at, nw);
+        // build 60: the details scroll in their own area under the title row
+        if (ImGui::BeginChild("##plate_top_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove))
+        {
+          lmbda_details();
+          // build 63: fit to content (the title row + the details), in reference pixels
+          m_top_content = (title_end + ImGui::GetCursorPosY() + st.WindowPadding.y * 2.0f + 2.0f) / scale;
+          drag_block_cai(2, m_pin_top);
+        }
+        ImGui::EndChild();
       }
-      ImGui::EndChild();
-    }
-    drag_block_cai(2, m_off_top, top_at, nw);
-  }
-  ImGui::EndChild();
-  view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
-
-  if (m_plate && m_bottom != bottom_card::none)
-  {
-    const bool  prof_open = !m_fold_profile;
-    const float pad       = ImGui::GetStyle().WindowPadding.y * 2.0f;
-    const float ph        = prof_open ? fs * k_plate_profile_height_em + std::max(ImGui::GetFrameHeight(), fs + 8.0f) + pad + 4.0f : fold_h;
-    ImVec2      at(nw.x, se.y);
-    if (m_off_profile)
-      at = ImVec2(nw.x + m_off_profile->x, nw.y + m_off_profile->y);
-    at = lmbda_clamp(at, ImVec2(w, ph));
-    ImGui::SetCursorScreenPos(at);
-    if (ImGui::BeginChild("##plate_profile", ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove))   // fix2
-    {
-      if (ui_icon_button_cai("##fold_profile", prof_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))
-        m_fold_profile = !m_fold_profile;
-      if (ImGui::IsItemHovered())
-        ui_tooltip_cai(prof_open ? "Fold this card to one line" : "Open this card");
-      ImGui::SameLine();
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(bottom_title_cai(p));
-      if (prof_open)
-        ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
-      drag_block_cai(3, m_off_profile, at, nw);
+      drag_block_cai(2, m_pin_top);
     }
     ImGui::EndChild();
     view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
   }
+
+  if (m_plate && m_bottom != bottom_card::none)
+  {
+    const bool  prof_open = !m_fold_profile;
+    const float body_max  = base * k_plate_profile_height_em;
+    // the profile keeps its height; a list fits its content
+    const float body_h = m_bottom == bottom_card::profile ? body_max : std::min(m_bottom_content > 0.0f ? m_bottom_content : body_max, body_max);
+    const float ph     = prof_open ? (body_h + row_h + pad + 4.0f) * scale : fold_h;
+    const ImVec2 at    = lmbda_place(lmbda_at(m_pin_profile, ImVec2(nw.x, se.y)), ImVec2(w, ph));
+    m_card_rect[3]     = ImVec4(at.x, at.y, at.x + w, at.y + ph);   // fix3
+    if (tiny)
+      lmbda_outline(at, ImVec2(w, ph));
+    else
+    {
+      ImGui::SetCursorScreenPos(at);
+      if (ImGui::BeginChild("##plate_profile", ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove))   // fix2
+      {
+        if (ui_icon_button_cai("##fold_profile", prof_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))
+          m_fold_profile = !m_fold_profile;
+        if (ImGui::IsItemHovered())
+          ui_tooltip_cai(prof_open ? "Fold this card to one line" : "Open this card");
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(bottom_title_cai(p));
+        if (prof_open)
+          ui_plate_bottom_cai(s, p, body_h * scale);
+        drag_block_cai(3, m_pin_profile);
+      }
+      ImGui::EndChild();
+      view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
+    }
+  }
+  if (!tiny)
+    ImGui::PopFont();
   ImGui::PopStyleColor();
 }
 
@@ -1210,6 +1469,11 @@ void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const sho
       }
       if (ImGui::RadioButton("As a window (left side)", !on_map))
         m_settings->plate_mode = "window";
+      // build 63
+      ImGui::Separator();
+      ImGui::Checkbox("Cards scale with the map", &m_settings->plate_cards_scale);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("On: like a printed plate, the cards get smaller as you zoom out (zoom in to read them). Off: the cards keep their size.");
       ImGui::EndPopup();
     }
     ImGui::SameLine();
@@ -1688,6 +1952,8 @@ void procedure_layer_cai::ui_plate_bottom_cai(const shown& s, const nav::procedu
     }
     if (!any)
       ImGui::TextColored(pp.dim, "No altitude or speed limits in the data: expect ATC's.");
+    // build 63: its content height, in reference pixels (the card fits it next frame)
+    m_bottom_content = (ImGui::GetCursorPosY() + 2.0f) / std::max(m_card_scale, 0.01f);
   }
   ImGui::EndChild();
 }

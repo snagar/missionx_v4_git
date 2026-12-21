@@ -24,7 +24,9 @@
 //   - build 40: from k_runway_ppd the runways are drawn (real length, width and heading,
 //     numbers at each end) instead of the airport's symbol.
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <cstdint>
 #include <future>
@@ -46,6 +48,8 @@ inline constexpr std::array<float, 6> k_airport_min_rank_ppd   = { 200.0f, 90.0f
 // pixels per degree from which each rank gets its ICAO label
 inline constexpr std::array<float, 6> k_airport_label_ppd      = { 600.0f, 300.0f, 120.0f, 40.0f, 15.0f, 5.0f };
 inline constexpr int                  k_airport_max_labels     = 150;
+inline constexpr int                  k_detail_shift_min       = -3;   // build 63: "show from" range
+inline constexpr int                  k_detail_shift_max       = 3;
 inline constexpr int                  k_airport_vertex_budget  = 30000;
 inline constexpr float                k_airport_hover_px       = 9.0f;
 inline constexpr double               k_airport_fetch_pad      = 0.5;      // the box read: the view + 50% on each side
@@ -71,10 +75,20 @@ struct airport_details
   std::vector<mx::db::freq_row>    freqs;
 };
 
+// build 63: the layer draws in two passes, each a map layer of its own: the airports (with
+// their runways, ramps, boundaries) and the small places (heliports, seaplane bases, oil rigs)
+enum class airport_pass
+{
+  main,
+  small,
+};
+
 struct airport_layer_options
 {
   bool show_strips{ true };      // rank 1
-  bool show_heliports{ true };   // rank 0
+  bool show_heliports{ true };   // rank 0 (build 63: the small places' layer is on)
+  int  detail_shift{ 0 };        // build 63: "show from": +1 = smaller airports one zoom step sooner, -1 = later
+  int  small_detail_shift{ 0 };  // build 63: the same for the small places
   bool show_labels{ true };
   std::optional<mx::db::plane_category> category;   // build 41: ramps that suit it are blue
 };
@@ -85,7 +99,11 @@ public:
   // The database file, and whether it is being built (then nothing is read, the cache is dropped).
   void set_source_cai(const std::filesystem::path& db_file, bool busy);
 
-  void draw_cai(world_map_view_cai& view, ImDrawList* dl, bool hovered, const airport_layer_options& opt);
+  void draw_cai(world_map_view_cai& view, ImDrawList* dl, bool hovered, const airport_layer_options& opt, airport_pass pass = airport_pass::main);
+  // build 63: the tooltip of the airport / ramp under the mouse (after every pass)
+  void ui_hover_tooltip_cai() const;
+  // the zoom factor of a "show from" shift: 2^shift
+  static float detail_factor_cai(int shift) { return std::ldexp(1.0f, std::clamp(shift, -3, 3)); }
 
   // The map's search box. Empty when the database is not ready.
   std::vector<mx::db::airport_row> search_cai(const std::string& text);
@@ -146,18 +164,21 @@ private:
   {
     world_map_view_cai::view_box box{};   // already grown and wrapped
     int                          min_rank{ 5 };
+    bool                         small{ false };   // build 63 fix1: also the small places (rank 0), read apart
     bool                         runways{ false };
     bool                         boundaries{ false };
     bool                         ramps{ false };
   };
   static fetch_result run_fetch_cai(const std::filesystem::path& db_file, fetch_request request);
-  void fetch_cai(const world_map_view_cai::view_box& box, int min_rank, bool with_runways);
+  void fetch_cai(const world_map_view_cai::view_box& box, int min_rank, bool with_runways, bool small);
   void take_fetch_cai();
   std::future<fetch_result> m_pending;
   void draw_runways_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from);
   void draw_boundaries_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from);
   void draw_ramps_cai(world_map_view_cai& view, ImDrawList* dl, int vtx_from, bool hovered, const airport_layer_options& opt);
 
+  int                              m_pass_frame{ -1 };   // build 63: the frame the first pass ran
+  std::string                      m_tooltip;            // build 63: the hover tooltip of this frame
   std::filesystem::path            m_db_file;
   bool                             m_busy{ false };
   bool                             m_open{ false };
@@ -166,6 +187,7 @@ private:
   std::vector<mx::db::airport_row> m_rows;   // rank high to low
   world_map_view_cai::view_box     m_fetched{};
   int                              m_fetched_rank{ -1 };
+  bool                             m_fetched_small{ false };   // build 63 fix1
   bool                             m_fetched_runways{ false };
   std::vector<mx::db::runway_row>  m_runways;           // build 40: at runway zoom only
   std::set<std::int64_t>           m_runway_airports;   // airports drawn by their runways

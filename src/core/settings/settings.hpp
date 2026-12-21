@@ -129,10 +129,13 @@ struct settings_data
   std::string                            plate_mode{ "map" };      // build 53: "map" (a sheet on the map) or "window"
   std::string                            plate_paper{ "white" };   // build 53: "white", "yellow" (pale), "black"
   float                                  plate_opacity{ 0.5f };
+  bool                                   plate_cards_scale{ true };   // build 63: the plate's cards scale with the map (like a printed plate)
   std::string                            tooltip_style{ "yellow_black" };
   // build 55: the map's layers (on / off of the others: map_show_airports, map_show_markers, map_show_plane)
   bool                                   map_show_procedures{ true };
-  bool                                   map_procedures_single{ true };   // build 58: one procedure on the map at a time
+  bool                                   map_procedures_single{ true };
+  int                                    map_airports_detail{ 0 };   // build 63: "show from" of the airports layer (-3 later .. +3 sooner)
+  int                                    map_small_detail{ 0 };      // build 63: ... of the heliports & oil rigs layer   // build 58: one procedure on the map at a time
   std::map<std::string, float>           map_layer_opacity;   // layer id -> 0.1 .. 1 (missing = 1)
   std::vector<std::string>               map_layer_order;     // layer ids, bottom first (empty = the default order)   // build 54: "yellow_black", "blue", "note"    // build 53: the plate's background, 0.15 .. 1   // build 49: procedures from "custom" (Custom Data) or "xplane" (default data)
   bool                                   map_cues_designer{ k_default_map_cues_designer };   // 2D map cues while the Designer is active

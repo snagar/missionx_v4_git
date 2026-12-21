@@ -18,11 +18,15 @@
 //   runway, a scale, north, the MSA circle), every leg in words, the missed approach, the
 //   navaids and the MSA. Landing minimums are not in the data, the plate says so.
 //   The data source (Custom Data / X-Plane data) is picked on the map's tool row.
+//   Build 63 fix3: a click on a fix or navaid shows its info in a small note (no zoom, the
+//   cards stay); a click on a line of the open plate's procedure only switches its route.
+//   Only a line of another procedure, the plate button and the fit button zoom the map.
 //
 // Classes:
 //   procedure_layer_cai - the shown procedures, their paths, drawing, hit test, UI parts.
 // =====================================================================================
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -76,6 +80,10 @@ inline constexpr double k_plate_missed_room_part  = 0.25;    // approaches: room
 inline constexpr double k_plate_missed_room_min_nm = 3.0;    // ... at least
 inline constexpr float  k_plate_top_card_em       = 13.0f;   // the top card's height (its content scrolls inside)
 inline constexpr float  k_plate_column_h_em       = 30.0f;   // the column's height at most (scrolls inside)
+inline constexpr float  k_plate_scale_max         = 1.0f;    // build 63 fix1: zoomed in, the cards keep their size (and place)
+inline constexpr float  k_plate_min_text_px       = 6.0f;    // build 63: smaller text: only the cards' outlines
+inline constexpr float  k_proc_fix_hit_px         = 9.0f;    // build 63 fix3: a click this close to a fix shows its note
+inline constexpr float  k_plate_card_margin_px    = 6.0f;    // build 63 fix3: cards stay this far inside the map area
 
 class procedure_layer_cai
 {
@@ -110,7 +118,9 @@ public:
 
   // Drawn by the map (layers); "hovered" = the mouse is over the map.
   void draw_cai(world_map_view_cai& view, ImDrawList* dl, bool hovered);
-  // A click on the map: true when it hit a procedure line (it becomes the selected one).
+  // A click on the map: true when it hit a fix / navaid (its note opens) or a procedure line
+  // (it becomes the selected one). build 63 fix3: only a line of a procedure whose plate is
+  // not open zooms the map; a click on nothing closes the fix note (and returns false).
   bool click_cai(world_map_view_cai& view, ImVec2 screen);
 
   // build 52: the plate (drawn by the map panel after the map)
@@ -136,10 +146,30 @@ public:
   // "I09  ILS RW09  LPV" / "TESTA1  RW09"
   [[nodiscard]] static std::string procedure_text_cai(const mx::nav::procedure& p);
 
+  // build 63 fix3: a fix's note (a click on a fix or navaid of a shown procedure)
+  struct fix_note
+  {
+    mx::nav::resolved_fix f;
+    std::string           procedure;   // "XQTS I09"
+    std::string           limits;      // "3000A 250kt" (its first limits in the procedure)
+    std::string           defined;     // "TSV R-270 D5.0" (the navaid it is defined from), "" = none
+  };
+  [[nodiscard]] const std::optional<fix_note>& fix_note_cai() const { return m_fix_note; }
+  // build 63 fix3: for tests and the trace: the cards' screen rectangles (last frame; id 1 the
+  // column, 2 the top card, 3 the bottom card; empty = not drawn), how many fits ran, the
+  // plate's route choice
+  [[nodiscard]] std::optional<ImVec4> card_rect_cai(int id) const;
+  [[nodiscard]] int                   fit_count_cai() const { return m_fit_count; }
+  [[nodiscard]] std::string           plate_route_cai() const { return m_plate ? m_plate->runway + "|" + m_plate->enroute : std::string{}; }
+  [[nodiscard]] bool                  dragging_card_cai() const { return m_drag_block != 0; }
+
 private:
   [[nodiscard]] std::optional<hit> hit_test_cai(const world_map_view_cai& view, ImVec2 screen) const;
   void                             draw_fixes_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s) const;
   [[nodiscard]] std::string        hit_text_cai(const hit& h) const;
+  [[nodiscard]] std::optional<fix_note> fix_hit_cai(const world_map_view_cai& view, ImVec2 screen) const;   // build 63 fix3
+  void                             ui_fix_note_cai(world_map_view_cai& view);                                  // build 63 fix3
+  std::optional<fix_note>          m_fix_note;
 
   std::unique_ptr<mx::nav::procedures_service_cai> m_service;
   std::filesystem::path                            m_root;
@@ -191,7 +221,14 @@ private:
   void                       ui_plate_legs_cai(const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_info_cai(const shown& s, const mx::nav::procedure& p);
   void                       fit_sheet_cai(world_map_view_cai& view);
-  void                       drag_block_cai(int id, std::optional<ImVec2>& offset, ImVec2 at, ImVec2 nw);   // build 58
+  // build 63 fix2: a card's place, pinned to the screen (relative to the map area's corner)
+  struct card_pin
+  {
+    std::optional<ImVec2> at;      // where it is now (set once the plate is fitted)
+    std::optional<ImVec2> first;   // where it first appeared (a double-click goes back)
+  };
+  void                       drag_block_cai(int id, card_pin& pin);   // build 58, 63 fix2
+  [[nodiscard]] bool         cards_scale_cai() const;   // build 63
   std::optional<plate>          m_plate;
   mx::settings::settings_data*  m_settings{ nullptr };
   mx::nav::proc_path            m_plate_path;     // the route as flown with the plate's choices
@@ -213,11 +250,20 @@ private:
     double      dist_nm{ 0.0 };
   };
   std::vector<far_fix>          m_far;
-  std::optional<ImVec2>         m_off_side;               // build 58: blocks the user moved (offset from the sheet's corner)
-  std::optional<ImVec2>         m_off_top;
-  std::optional<ImVec2>         m_off_profile;
   int                           m_drag_block{ 0 };        // build 58: the block being dragged (0 = none)
   int                           m_drag_frame{ -1 };       // build 60: the frame the drag last moved it
+  // build 63: cards that scale with the map, and fit their content
+  float                         m_ref_ppd{ 0.0f };        // the zoom at which the cards have their normal size (the fit)
+  float                         m_card_scale{ 1.0f };     // this frame's
+  float                         m_top_content{ 0.0f };    // content heights, in reference pixels (last frame)
+  float                         m_side_content{ 0.0f };
+  float                         m_bottom_content{ 0.0f };
+  card_pin                      m_pin_side;               // build 63 fix2
+  card_pin                      m_pin_top;
+  card_pin                      m_pin_profile;
+  // build 63 fix3
+  std::array<std::optional<ImVec4>, 4> m_card_rect;       // by card id (last frame)
+  int                           m_fit_count{ 0 };
 };
 
 } // namespace mx::ui

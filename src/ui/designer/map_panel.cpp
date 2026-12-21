@@ -263,21 +263,38 @@ void map_panel_cai::ui_plane_tools_cai()
   }
 }
 
-void map_panel_cai::draw_airports_cai(ImDrawList* dl, bool hovered)
+void map_panel_cai::draw_airports_cai(ImDrawList* dl, bool hovered, airport_pass pass)
 {
   if (m_session == nullptr || m_session->database == nullptr)
     return;
   const auto& s = m_session->settings_cai();
   m_airports.set_source_cai(m_session->database->db_file_cai(), m_session->database->busy_cai());
-  if (!s.map_show_airports)   // build 55: also the layer's switch (kept: the old path without layers)
+  // build 63: each pass is a layer with its own switch (airports / heliports and oil rigs)
+  if (pass == airport_pass::main ? !s.map_show_airports : !s.map_show_heliports)
     return;
   airport_layer_options opt;
-  opt.show_strips    = s.map_show_strips;
-  opt.show_heliports = s.map_show_heliports;
-  opt.show_labels    = s.map_show_labels;
-  opt.category       = mission_category_cai();   // build 41: ramps that suit it are blue
+  opt.show_strips        = s.map_show_strips;
+  opt.show_heliports     = s.map_show_heliports;
+  opt.show_labels        = s.map_show_labels;
+  opt.detail_shift       = s.map_airports_detail;
+  opt.small_detail_shift = s.map_small_detail;
+  opt.category           = mission_category_cai();   // build 41: ramps that suit it are blue
   m_airports.set_marks_cai(m_selected_ramp, target_mark_cai());   // build 42
-  m_airports.draw_cai(m_view, dl, hovered, opt);
+  m_airports.draw_cai(m_view, dl, hovered, opt, pass);
+}
+
+// build 63: "show from" for a layer of places: a slider from "later" to "sooner"
+static void ui_detail_slider_cai(const char* id, int& shift, const char* what)
+{
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+  const char* names[] = { "much later", "later", "a bit later", "normal", "a bit sooner", "sooner", "much sooner" };
+  const int   idx     = std::clamp(shift - k_detail_shift_min, 0, 6);
+  if (ImGui::SliderInt(id, &shift, k_detail_shift_min, k_detail_shift_max, names[idx]))
+    shift = std::clamp(shift, k_detail_shift_min, k_detail_shift_max);
+  ImGui::SameLine();
+  ImGui::TextUnformatted("Show from");
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(what);
 }
 
 void map_panel_cai::go_to_airport_cai(const mx::db::airport_row& row)
@@ -384,12 +401,19 @@ void map_panel_cai::setup_layers_cai()
   auto& s        = m_session->settings_cai();
   m_layers.bind_cai(&s.map_layer_opacity, &s.map_layer_order);
 
-  m_layer_airports.draw    = [this](world_map_view_cai&, ImDrawList* dl, bool hovered) { draw_airports_cai(dl, hovered); };
+  m_layer_airports.draw    = [this](world_map_view_cai&, ImDrawList* dl, bool hovered) { draw_airports_cai(dl, hovered, airport_pass::main); };
   m_layer_airports.options = [this] {
     auto& st = m_session->settings_cai();
     ImGui::Checkbox("Grass, dirt and gravel strips", &st.map_show_strips);
-    ImGui::Checkbox("Heliports, seaplane bases, oil rigs", &st.map_show_heliports);
-    ImGui::TextColored(theme::k_text_dim, "Blue: has an ILS. Magenta: no ILS. Smaller ones appear as you zoom in.");
+    ui_detail_slider_cai("##ap_detail", st.map_airports_detail, "When smaller airports appear as you zoom in: sooner (more of them) or later (fewer).");
+    ImGui::TextColored(theme::k_text_dim, "Blue: has an ILS. Magenta: no ILS.");
+  };
+  // build 63: heliports, seaplane bases and oil rigs: a layer of their own
+  m_layer_small.draw    = [this](world_map_view_cai&, ImDrawList* dl, bool hovered) { draw_airports_cai(dl, hovered, airport_pass::small); };
+  m_layer_small.options = [this] {
+    auto& st = m_session->settings_cai();
+    ui_detail_slider_cai("##small_detail", st.map_small_detail,
+                         "When heliports, seaplane bases and oil rigs appear as you zoom in: sooner or later. Normal: close zoom only.");
   };
   m_layer_procs.draw    = [this](world_map_view_cai& view, ImDrawList* dl, bool hovered) { m_procs.draw_cai(view, dl, hovered); };
   m_layer_procs.click   = [this](world_map_view_cai& view, ImVec2 at) { return m_procs.click_cai(view, at); };
@@ -405,6 +429,7 @@ void map_panel_cai::setup_layers_cai()
   m_layer_plane.draw   = [](world_map_view_cai& view, ImDrawList* dl, bool) { view.draw_plane_marker_cai(dl); };
 
   m_layers.add_cai(&m_layer_airports, &s.map_show_airports);
+  m_layers.add_cai(&m_layer_small, &s.map_show_heliports);   // build 63
   m_layers.add_cai(&m_layer_procs, &s.map_show_procedures);
   m_layers.add_cai(&m_layer_mission, &s.map_show_markers);
   m_layers.add_cai(&m_layer_plane, &s.map_show_plane);
@@ -588,6 +613,7 @@ void map_panel_cai::ui_draw_cai()
   }
   m_airports.set_selected_cai(m_details ? m_details->row.id : 0);
   m_view.ui_draw_cai("designer_map");
+  m_airports.ui_hover_tooltip_cai();   // build 63: one tooltip after both airport layers
   ui_pick_banner_cai();
   ui_ramp_menu_cai();
   m_procs.ui_plate_cai(m_view);   // build 52: the plate, left side over the map

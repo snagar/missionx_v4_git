@@ -147,7 +147,14 @@ airport_layer_cai::fetch_result airport_layer_cai::run_fetch_cai(const std::file
     return out;
   const auto& f = rq.box;
   out.box       = f;
-  out.rows      = q.airports_in_box_cai(f.min_lat, f.max_lat, f.min_lon, f.max_lon, rq.min_rank);
+  // build 63 fix1: the airports (their rank and up) and, apart, the small places (rank 0): in one
+  // read the many small ones were cut off by the row limit (the biggest come first)
+  out.rows = q.airports_in_box_cai(f.min_lat, f.max_lat, f.min_lon, f.max_lon, std::max(1, rq.min_rank));
+  if (rq.small)
+  {
+    auto small = q.airports_in_box_cai(f.min_lat, f.max_lat, f.min_lon, f.max_lon, 0, mx::db::k_box_default_limit, 0);
+    out.rows.insert(out.rows.end(), std::make_move_iterator(small.begin()), std::make_move_iterator(small.end()));
+  }
   if (rq.runways)
     out.runways = q.runways_in_box_cai(f.min_lat, f.max_lat, f.min_lon, f.max_lon);
   if (rq.boundaries)
@@ -159,7 +166,7 @@ airport_layer_cai::fetch_result airport_layer_cai::run_fetch_cai(const std::file
   return out;
 }
 
-void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int min_rank, bool with_runways)
+void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int min_rank, bool with_runways, bool small)
 {
   if (m_pending.valid())
     return;   // one read at a time; the next frame asks again if the view still needs it
@@ -185,6 +192,7 @@ void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int m
     rq.box.max_lon = wrap_cai(f.max_lon);
   }
   rq.min_rank   = min_rank;
+  rq.small      = small;
   rq.runways    = with_runways;
   rq.boundaries = m_last_ppd >= k_boundary_ppd;
   rq.ramps      = m_last_ppd >= k_ramp_ppd;
@@ -192,6 +200,7 @@ void airport_layer_cai::fetch_cai(const world_map_view_cai::view_box& box, int m
   // what is asked for counts as read (no new request every frame); the data comes later
   m_fetched            = f;
   m_fetched_rank       = min_rank;
+  m_fetched_small      = small;
   m_fetched_runways    = rq.runways;
   m_fetched_boundaries = rq.boundaries;
   m_fetched_ramps      = rq.ramps;
@@ -461,7 +470,7 @@ void airport_layer_cai::draw_ramps_cai(world_map_view_cai& view, ImDrawList* dl,
       tip += "  size " + best->width_code;
     tip += mx::map::ramp_fits_cai(*best, opt.category) ? "" : "\nMay not suit the mission's plane type";
     tip += "\nClick: start here, park here, copy";
-    ui_tooltip_cai(tip.c_str());
+    m_tooltip = tip;   // build 63: shown after the passes
   }
 }
 
@@ -472,17 +481,28 @@ std::vector<mx::db::airport_row> airport_layer_cai::search_cai(const std::string
   return m_q.airports_search_cai(text);
 }
 
-void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool hovered, const airport_layer_options& opt)
+void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool hovered, const airport_layer_options& opt, airport_pass pass)
 {
-  m_drawn   = 0;
-  m_limited = false;
-  m_hovered.reset();
+  // build 63: the first pass of a frame resets; the read happens once a frame
+  const int  frame       = ImGui::GetFrameCount();
+  const bool first_pass  = frame != m_pass_frame;
+  const bool main_pass   = pass == airport_pass::main;
+  if (first_pass)
+  {
+    m_pass_frame = frame;
+    m_drawn      = 0;
+    m_limited    = false;
+    m_hovered.reset();
+    m_hovered_ramp.reset();
+    m_tooltip.clear();
+  }
   if (!ready_cai())
     return;
 
   // fix2: the selected mark's name is placed before every other label
-  m_pending_names.clear();
-  if (m_mark_selected && !m_mark_selected->name.empty())
+  if (main_pass)
+    m_pending_names.clear();
+  if (main_pass && m_mark_selected && !m_mark_selected->name.empty())
   {
     const ImVec2 p  = view.to_screen_cai(m_mark_selected->lat, m_mark_selected->lon);
     const ImVec2 ts = ImGui::CalcTextSize(m_mark_selected->name.c_str());
@@ -491,17 +511,23 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
 
   // step 1: read the box when the view left the last one, or other ranks are needed
   const float ppd      = view.state_cai().ppd;
-  const int   min_rank = min_rank_for_ppd_cai(ppd);
+  // build 63: each pass has its own "show from"; the read covers both
+  const int   main_rank  = std::max(1, min_rank_for_ppd_cai(ppd * detail_factor_cai(opt.detail_shift)));
+  const bool  small_seen = opt.show_heliports && ppd * detail_factor_cai(opt.small_detail_shift) >= k_airport_min_rank_ppd[0];
+  const int   min_rank   = main_rank;   // fix1: the small places are read apart (small_seen)
   const auto  box      = view.view_box_cai();
   const bool  inside   = (m_fetched.max_lon - m_fetched.min_lon >= 360.0 || (box.min_lon >= m_fetched.min_lon && box.max_lon <= m_fetched.max_lon)) &&
                       box.min_lat >= m_fetched.min_lat && box.max_lat <= m_fetched.max_lat;
   const bool  with_runways = ppd >= k_runway_ppd;
   m_last_ppd               = ppd;
-  if (min_rank != m_fetched_rank || !inside || with_runways != m_fetched_runways || (ppd >= k_boundary_ppd) != m_fetched_boundaries ||
-      (ppd >= k_ramp_ppd) != m_fetched_ramps)
-    fetch_cai(box, min_rank, with_runways);
-  take_fetch_cai();
-  m_hovered_ramp.reset();
+  if (first_pass)
+  {
+    if (min_rank != m_fetched_rank || small_seen != m_fetched_small || !inside || with_runways != m_fetched_runways
+        || (ppd >= k_boundary_ppd) != m_fetched_boundaries ||
+        (ppd >= k_ramp_ppd) != m_fetched_ramps)
+      fetch_cai(box, min_rank, with_runways, small_seen);
+    take_fetch_cai();
+  }
 
   // step 2: the symbols, small ranks first so the big ones are on top
   const ImVec2 o        = view.origin_cai();
@@ -519,11 +545,11 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
   };
   std::vector<placed> shown;
   shown.reserve(m_rows.size());
-  if (m_fetched_boundaries)
+  if (main_pass && m_fetched_boundaries)
     draw_boundaries_cai(view, dl, vtx_from);
-  if (with_runways)
+  if (main_pass && with_runways)
     draw_runways_cai(view, dl, vtx_from);
-  if (m_fetched_ramps)
+  if (main_pass && m_fetched_ramps)
     draw_ramps_cai(view, dl, vtx_from, hovered, opt);
   ImFont*     font      = ImGui::GetFont();
   const float icon_size = ImGui::GetFontSize() * 0.8f;
@@ -533,7 +559,8 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
     const auto& a = *it;
     if (a.rank == 1 && !opt.show_strips)
       continue;
-    if (a.rank == 0 && !opt.show_heliports)
+    // build 63: rank 0 in the small places' pass, the others in the airports' pass
+    if (main_pass ? (a.rank == 0 || a.rank < main_rank) : (a.rank != 0 || !small_seen))
       continue;
     const ImVec2 p = view.to_screen_cai(a.lat, a.lon);
     if (p.x < o.x - 10.0f || p.y < o.y - 10.0f || p.x > o.x + sz.x + 10.0f || p.y > o.y + sz.y + 10.0f)
@@ -642,7 +669,8 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
     for (auto it = shown.rbegin(); it != shown.rend() && placed < k_airport_max_labels; ++it)
     {
       const auto& a = *it->row;
-      if (a.icao.empty() || ppd < k_airport_label_ppd[static_cast<std::size_t>(std::clamp(a.rank, 0, 5))])
+      const float label_ppd = ppd * detail_factor_cai(main_pass ? opt.detail_shift : opt.small_detail_shift);   // build 63
+      if (a.icao.empty() || label_ppd < k_airport_label_ppd[static_cast<std::size_t>(std::clamp(a.rank, 0, 5))])
         continue;
       const ImVec2 ts = ImGui::CalcTextSize(a.icao.c_str());
       const ImVec2 at(it->at.x + it->radius + 3.0f, it->at.y - ts.y * 0.5f);
@@ -669,7 +697,7 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
   }
 
   // fix2: the ramp names, where they still fit
-  for (const auto& nm : m_pending_names)
+  for (const auto& nm : main_pass ? m_pending_names : std::vector<pending_name>{})
   {
     const ImVec2 ts = ImGui::CalcTextSize(nm.text.c_str());
     const ImVec4 lbl(nm.at.x - 1.0f, nm.at.y, nm.at.x + ts.x + 1.0f, nm.at.y + ts.y);
@@ -682,17 +710,18 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
 
   // step 4: the found airport pulses for a few seconds
   const double since = ImGui::GetTime() - m_marked_at;
-  if (m_marked && since < static_cast<double>(k_airport_focus_mark_s))
+  if (main_pass && m_marked && since < static_cast<double>(k_airport_focus_mark_s))
   {
     const ImVec2 p = view.to_screen_cai(m_marked->lat, m_marked->lon);
     const float  t = static_cast<float>(std::fmod(since, 1.0));
     dl->AddCircle(p, 8.0f + t * 18.0f, k_col_mark, 24, 3.0f * (1.0f - t) + 1.0f);
   }
 
-  draw_marks_cai(view, dl);
+  if (main_pass)
+    draw_marks_cai(view, dl);
 
   // build 40: the airport the panel shows
-  if (m_selected_id != 0)
+  if (main_pass && m_selected_id != 0)
     for (const auto& a : m_rows)
       if (a.id == m_selected_id)
       {
@@ -708,10 +737,17 @@ void airport_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool 
   }
   if (best != nullptr && !m_hovered_ramp)
   {
-    m_hovered = *best;
+    m_hovered = *best;   // a later pass (the layer on top) wins
     dl->AddCircle(best_at, 11.0f, k_col_hover, 16, 2.0f);
-    ui_tooltip_cai(tooltip_text_cai(*best).c_str());
+    m_tooltip = tooltip_text_cai(*best);
   }
+}
+
+// build 63: one tooltip after the passes (the airport or the ramp under the mouse)
+void airport_layer_cai::ui_hover_tooltip_cai() const
+{
+  if (!m_tooltip.empty())
+    ui_tooltip_cai(m_tooltip.c_str());
 }
 
 } // namespace mx::ui

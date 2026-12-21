@@ -1,0 +1,392 @@
+// =====================================================================================
+// tests/test_ui_plate.cpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Build 63 fix3: the plate's cards on the map, driven with the mouse (ImGui without a
+//   window, tests/ui_harness.hpp). The map, the procedure layer and an "airport card" are
+//   drawn as in the map panel. Checked:
+//     - a map pan moves the procedure (its box) but not the cards;
+//     - zooming out shrinks the cards from their pinned corner;
+//     - a click on a fix opens its note: the map and the cards stay, no fit;
+//     - a click on a line of the open plate's procedure switches its route: no fit;
+//     - a card dragged and released moves by the drag; a later pan does not move it;
+//       a double-click on it puts it back;
+//     - the airport card is on top: a plate card may go under it, and the mouse there
+//       belongs to the airport card.
+//   The navigation data is made up (tests/nav_test_data.hpp, airport "XQTS").
+// =====================================================================================
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/map/world_data.hpp"
+#include "core/nav/cifp_reader.hpp"
+#include "core/nav/nav_index.hpp"
+#include "core/nav/procedures.hpp"
+#include "nav_test_data.hpp"
+#include "ui/common/procedure_layer.hpp"
+#include "ui/common/world_map_view.hpp"
+#include "ui_harness.hpp"
+
+using namespace mx::nav;
+using mx::test::ui_harness_cai;
+
+namespace
+{
+
+constexpr float k_test_airport_w  = 340.0f;   // the airport card's width
+constexpr float k_test_start_ppd  = 300.0f;   // the map's zoom before the plate's fit
+constexpr float k_test_tol_px     = 1.0f;     // "did not move"
+constexpr float k_test_free_px    = 24.0f;    // a free point is this far from cards and fixes
+
+struct plate_scene
+{
+  mx::map::world_data_loader_cai           loader;   // never started: an empty map (no world file)
+  mx::ui::world_map_view_cai               view{ loader };
+  mx::ui::procedure_layer_cai              procs;
+  std::shared_ptr<const airport_procedures> ap;
+  bool                                     airport_card{ false };
+  bool                                     airport_hovered{ false };
+  std::unique_ptr<ui_harness_cai>          ui;
+
+  explicit plate_scene(bool with_airport_card = false) : airport_card(with_airport_card)
+  {
+    nav_index_cai index;
+    index.load_text_cai(mx::test_data::k_fix, mx::test_data::k_nav, mx::test_data::k_msa);
+    nav_source_info src;
+    src.available = true;
+    ap = std::make_shared<const airport_procedures>(assemble_procedures_cai(index, read_cifp_text_cai("XQTS", mx::test_data::k_cifp), src, 10.0, 20.0));
+    view.draw_layers = [this](ImDrawList* dl, bool hovered) { procs.draw_cai(view, dl, hovered); };
+    view.on_click    = [this](double, double) { procs.click_cai(view, ImGui::GetIO().MousePos); };
+    mx::ui::map_view_state st;
+    st.center_lat = 10.0;
+    st.center_lon = 20.0;
+    st.ppd        = k_test_start_ppd;
+    view.set_state_cai(st);
+    ui = std::make_unique<ui_harness_cai>([this] { body_cai(); });
+    ui->frames(2);
+  }
+
+  // the map panel, in short: the map, the plate, the airport card on top
+  void body_cai()
+  {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::Begin("Map", nullptr,
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings
+                   | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    view.set_insets_cai(0.0f, airport_card ? k_test_airport_w + 12.0f : 0.0f);
+    view.ui_draw_cai("test_map");
+    procs.ui_plate_cai(view);
+    airport_hovered = false;
+    if (airport_card)
+    {
+      const ImVec2 o  = view.origin_cai();
+      const ImVec2 sz = view.size_cai();
+      ImGui::SetCursorScreenPos(ImVec2(o.x + sz.x - k_test_airport_w - 6.0f, o.y + 6.0f));
+      if (ImGui::BeginChild("##airport", ImVec2(k_test_airport_w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))
+        ImGui::TextUnformatted("XQTS  Test airport");
+      ImGui::EndChild();
+      airport_hovered = ImGui::IsItemHovered();
+      view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    }
+    ImGui::End();
+  }
+
+  void open_cai(proc_kind kind, const char* ident)
+  {
+    const procedure* p = ap->cifp.find_cai(kind, ident);
+    REQUIRE(p != nullptr);
+    procs.show_cai(ap, *p);
+    procs.open_plate_cai(ap->icao, kind, ident, {}, {}, true);
+    ui->frames(4);   // the fit (two frames), then the cards are pinned
+  }
+
+  [[nodiscard]] std::vector<ImVec4> cards_cai() const
+  {
+    std::vector<ImVec4> out;
+    for (int id = 1; id <= 3; ++id)
+      if (const auto r = procs.card_rect_cai(id))
+        out.push_back(*r);
+    return out;
+  }
+  [[nodiscard]] static bool inside_cai(const ImVec4& r, ImVec2 p, float pad)
+  {
+    return p.x >= r.x - pad && p.x <= r.z + pad && p.y >= r.y - pad && p.y <= r.w + pad;
+  }
+  [[nodiscard]] bool on_card_cai(ImVec2 p, float pad) const
+  {
+    for (const auto& r : cards_cai())
+      if (inside_cai(r, p, pad))
+        return true;
+    if (airport_card)
+    {
+      const ImVec2 o  = view.origin_cai();
+      const ImVec2 sz = view.size_cai();
+      if (p.x >= o.x + sz.x - k_test_airport_w - 6.0f - pad)
+        return true;
+    }
+    return false;
+  }
+  // the procedure's fixes and navaids on screen (not the runway)
+  [[nodiscard]] std::vector<std::pair<std::string, ImVec2>> fixes_cai(proc_kind kind, const char* ident) const
+  {
+    std::vector<std::pair<std::string, ImVec2>> out;
+    const procedure* p = ap->cifp.find_cai(kind, ident);
+    if (p == nullptr)
+      return out;
+    for (const auto& t : p->transitions)
+      for (const auto& l : t.legs)
+        if (!l.fix.empty() && !(l.fix.section == 'P' && l.fix.subsection == 'G'))
+          if (const auto* f = ap->fix_cai(l.fix); f != nullptr && f->found)
+            out.emplace_back(f->ident, view.to_screen_cai(f->lat, f->lon));
+    for (const auto* n : ap->navaids_of_cai(*p))
+      out.emplace_back(n->ident, view.to_screen_cai(n->lat, n->lon));
+    return out;
+  }
+  [[nodiscard]] bool in_map_cai(ImVec2 p, float pad) const
+  {
+    const ImVec2 o  = view.origin_cai();
+    const ImVec2 sz = view.size_cai();
+    return p.x >= o.x + pad && p.y >= o.y + pad && p.x <= o.x + sz.x - pad && p.y <= o.y + sz.y - pad;
+  }
+  [[nodiscard]] bool near_fix_cai(ImVec2 p, proc_kind kind, const char* ident, float d) const
+  {
+    for (const auto& [name, q] : fixes_cai(kind, ident))
+      if (std::hypot(q.x - p.x, q.y - p.y) < d)
+        return true;
+    return false;
+  }
+  // an empty map point: no card, no fix, room around it
+  [[nodiscard]] ImVec2 free_point_cai(proc_kind kind, const char* ident) const
+  {
+    const ImVec2 o  = view.origin_cai();
+    const ImVec2 sz = view.size_cai();
+    for (float y = o.y + 60.0f; y < o.y + sz.y - 60.0f; y += 20.0f)
+      for (float x = o.x + 60.0f; x < o.x + sz.x - 60.0f; x += 20.0f)
+      {
+        const ImVec2 p(x, y);
+        if (!on_card_cai(p, k_test_free_px) && !near_fix_cai(p, kind, ident, k_test_free_px * 2.0f))
+          return p;
+      }
+    FAIL("no free point on the map");
+    return o;
+  }
+  [[nodiscard]] ImVec2 airport_screen_cai() const { return view.to_screen_cai(10.0, 20.0); }
+};
+
+bool same_rect_cai(const ImVec4& a, const ImVec4& b, float tol = k_test_tol_px)
+{
+  return std::abs(a.x - b.x) <= tol && std::abs(a.y - b.y) <= tol && std::abs(a.z - b.z) <= tol && std::abs(a.w - b.w) <= tol;
+}
+
+void check_same_cards_cai(const std::vector<ImVec4>& before, const std::vector<ImVec4>& after)
+{
+  REQUIRE(before.size() == after.size());
+  for (std::size_t i = 0; i < before.size(); ++i)
+  {
+    INFO("card " << i << " before " << before[i].x << "," << before[i].y << " after " << after[i].x << "," << after[i].y);
+    CHECK(same_rect_cai(before[i], after[i]));
+  }
+}
+
+// a point inside a card with no button or text under it (its bottom padding, in the middle)
+ImVec2 card_grip_cai(const ImVec4& r)
+{
+  return ImVec2((r.x + r.z) * 0.5f, r.w - 3.0f);
+}
+
+} // namespace
+
+TEST_CASE("plate: a map pan moves the procedure, not the cards (build 63 fix3)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  const int  fits   = sc.procs.fit_count_cai();
+  const auto before = sc.cards_cai();
+  REQUIRE(!before.empty());
+  const ImVec2 box0 = sc.airport_screen_cai();
+
+  const ImVec2 from = sc.free_point_cai(proc_kind::approach, "I09");
+  sc.ui->drag(from, ImVec2(from.x + 150.0f, from.y + 100.0f));
+  const ImVec2 box1 = sc.airport_screen_cai();
+  CHECK(box1.x - box0.x == doctest::Approx(150.0).epsilon(0.03));
+  CHECK(box1.y - box0.y == doctest::Approx(100.0).epsilon(0.03));
+  check_same_cards_cai(before, sc.cards_cai());
+  CHECK(sc.procs.fit_count_cai() == fits);
+  CHECK(!sc.procs.dragging_card_cai());
+
+  // and back the other way, a few frames later
+  sc.ui->frames(5);
+  const ImVec2 from2 = sc.free_point_cai(proc_kind::approach, "I09");
+  sc.ui->drag(from2, ImVec2(from2.x - 220.0f, from2.y - 40.0f));
+  check_same_cards_cai(before, sc.cards_cai());
+  CHECK(sc.procs.fit_count_cai() == fits);
+}
+
+TEST_CASE("plate: zooming out shrinks the cards from their pinned corner (build 63 fix3)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  const auto before = sc.cards_cai();
+  REQUIRE(!before.empty());
+  sc.ui->wheel(sc.free_point_cai(proc_kind::approach, "I09"), -1);
+  const auto after = sc.cards_cai();
+  REQUIRE(after.size() == before.size());
+  bool smaller = false;
+  for (std::size_t i = 0; i < before.size(); ++i)
+  {
+    CHECK(after[i].x == doctest::Approx(before[i].x).epsilon(0.002));
+    CHECK(after[i].y == doctest::Approx(before[i].y).epsilon(0.002));
+    CHECK(after[i].z - after[i].x <= before[i].z - before[i].x + k_test_tol_px);
+    smaller = smaller || (after[i].z - after[i].x) < (before[i].z - before[i].x) - k_test_tol_px;
+  }
+  CHECK(smaller);
+}
+
+TEST_CASE("plate: a click on a fix shows its note, nothing moves (build 63 fix3)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  const int    fits   = sc.procs.fit_count_cai();
+  const auto   before = sc.cards_cai();
+  const auto   state  = sc.view.state_cai();
+  // a fix on screen, not under a card, apart from the other fixes
+  std::string  ident;
+  ImVec2       at;
+  const auto   fixes = sc.fixes_cai(proc_kind::approach, "I09");
+  for (const auto& [name, q] : fixes)
+  {
+    if (!sc.in_map_cai(q, 30.0f) || sc.on_card_cai(q, 12.0f))
+      continue;
+    bool alone = true;
+    for (const auto& [n2, q2] : fixes)
+      if (n2 != name && std::hypot(q2.x - q.x, q2.y - q.y) < 2.0f * mx::ui::k_proc_fix_hit_px)
+        alone = false;
+    if (alone)
+    {
+      ident = name;
+      at    = q;
+      break;
+    }
+  }
+  REQUIRE(!ident.empty());
+  sc.ui->click(ImVec2(at.x + 2.0f, at.y + 1.0f));
+  REQUIRE(sc.procs.fix_note_cai().has_value());
+  CHECK(sc.procs.fix_note_cai()->f.ident == ident);
+  CHECK(sc.procs.fit_count_cai() == fits);
+  CHECK(sc.view.state_cai().center_lat == doctest::Approx(state.center_lat));
+  CHECK(sc.view.state_cai().center_lon == doctest::Approx(state.center_lon));
+  CHECK(sc.view.state_cai().ppd == doctest::Approx(state.ppd));
+  check_same_cards_cai(before, sc.cards_cai());
+
+  // a click on empty map closes it
+  sc.ui->click(sc.free_point_cai(proc_kind::approach, "I09"));
+  CHECK(!sc.procs.fix_note_cai().has_value());
+  CHECK(sc.procs.fit_count_cai() == fits);
+}
+
+TEST_CASE("plate: a click on a line of the open plate switches its route, nothing moves (build 63 fix3)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  CHECK(sc.procs.plate_route_cai() == "|");
+  const int  fits   = sc.procs.fit_count_cai();
+  const auto before = sc.cards_cai();
+  const auto state  = sc.view.state_cai();
+  // a point on the "TSV" approach transition, away from the fixes and the cards
+  std::optional<ImVec2> at;
+  REQUIRE(sc.procs.shown_cai().size() == 1);
+  for (const auto& path : sc.procs.shown_cai()[0].paths)
+    for (const auto& seg : path.segments)
+    {
+      if (at || seg.transition == nullptr || seg.transition->route_type != 'A' || seg.points.size() < 2)
+        continue;
+      for (std::size_t k = 1; k < seg.points.size() && !at; ++k)
+        for (float t = 0.2f; t <= 0.8f && !at; t += 0.1f)
+        {
+          const ImVec2 a = sc.view.to_screen_cai(seg.points[k - 1].lat, seg.points[k - 1].lon);
+          const ImVec2 b = sc.view.to_screen_cai(seg.points[k].lat, seg.points[k].lon);
+          const ImVec2 p(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+          if (sc.in_map_cai(p, 30.0f) && !sc.on_card_cai(p, 12.0f) && !sc.near_fix_cai(p, proc_kind::approach, "I09", 3.0f * mx::ui::k_proc_fix_hit_px))
+            at = p;
+        }
+    }
+  REQUIRE(at.has_value());
+  sc.ui->click(*at);
+  CHECK(sc.procs.plate_route_cai() == "|TSV");
+  CHECK(sc.procs.fit_count_cai() == fits);
+  CHECK(sc.view.state_cai().ppd == doctest::Approx(state.ppd));
+  CHECK(sc.view.state_cai().center_lat == doctest::Approx(state.center_lat));
+  check_same_cards_cai(before, sc.cards_cai());
+}
+
+TEST_CASE("plate: a dragged card stays where it was left; a double-click puts it back (build 63 fix3)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  const auto before = sc.cards_cai();
+  REQUIRE(!before.empty());
+  const ImVec4 r0 = before[0];
+  // toward the middle of the map (room to move)
+  const ImVec2 o   = sc.view.origin_cai();
+  const ImVec2 sz  = sc.view.size_cai();
+  const float  dx  = (r0.x + r0.z) * 0.5f < o.x + sz.x * 0.5f ? 60.0f : -60.0f;
+  const float  dy  = (r0.y + r0.w) * 0.5f < o.y + sz.y * 0.5f ? 40.0f : -40.0f;
+  const ImVec2 grip = card_grip_cai(r0);
+  sc.ui->press_and_move(grip, ImVec2(grip.x + dx, grip.y + dy));
+  CHECK(sc.procs.dragging_card_cai());
+  sc.ui->release();
+  CHECK(!sc.procs.dragging_card_cai());
+  const auto moved = sc.cards_cai();
+  REQUIRE(!moved.empty());
+  const ImVec4 r1 = moved[0];
+  CHECK(r1.x - r0.x == doctest::Approx(dx).epsilon(0.03));
+  CHECK(r1.y - r0.y == doctest::Approx(dy).epsilon(0.03));
+
+  // a map pan now: the card stays
+  const ImVec2 from = sc.free_point_cai(proc_kind::approach, "I09");
+  sc.ui->drag(from, ImVec2(from.x + 120.0f, from.y + 80.0f));
+  CHECK(same_rect_cai(sc.cards_cai()[0], r1));
+
+  // a double-click on it: back where it first appeared
+  sc.ui->double_click(card_grip_cai(r1));
+  CHECK(same_rect_cai(sc.cards_cai()[0], r0));
+}
+
+TEST_CASE("plate: the airport card is on top; a plate card may go under it (build 63 fix3)")
+{
+  plate_scene sc(true);
+  sc.open_cai(proc_kind::approach, "I09");
+  const ImVec2 o            = sc.view.origin_cai();
+  const ImVec2 sz           = sc.view.size_cai();
+  const float  airport_left = o.x + sz.x - k_test_airport_w - 6.0f;
+  const auto   before       = sc.cards_cai();
+  REQUIRE(!before.empty());
+  for (const auto& r : before)
+    CHECK(r.x < airport_left);   // first placed in the visible part
+
+  // drag the first card far right: it goes under the airport card, kept inside the map area
+  const ImVec4 r0   = before[0];
+  const ImVec2 grip = card_grip_cai(r0);
+  sc.ui->drag(grip, ImVec2(grip.x + 900.0f, grip.y));
+  const ImVec4 r1 = sc.cards_cai()[0];
+  CHECK(r1.z > airport_left + 20.0f);
+  CHECK(r1.z <= o.x + sz.x - mx::ui::k_plate_card_margin_px + k_test_tol_px);
+
+  // the mouse over both: it belongs to the airport card (no card drag starts there)
+  const ImVec2 both((std::max(r1.x, airport_left) + r1.z) * 0.5f, (r1.y + r1.w) * 0.5f);
+  sc.ui->move(both);
+  sc.ui->frames(1);
+  CHECK(sc.airport_hovered);
+  sc.ui->press_and_move(both, ImVec2(both.x - 50.0f, both.y));
+  CHECK(!sc.procs.dragging_card_cai());
+  sc.ui->release();
+  CHECK(same_rect_cai(sc.cards_cai()[0], r1));
+}

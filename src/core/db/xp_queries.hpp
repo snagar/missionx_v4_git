@@ -160,8 +160,9 @@ public:
                                                      std::mt19937& rng);
   std::optional<airport_row> airport_by_icao_cai(std::string_view icao, std::optional<double> near_lat = std::nullopt,
                                                  std::optional<double> near_lon = std::nullopt);
+  // build 63 fix1: max_rank (5 = all) reads one band, e.g. only rank 0 (heliports, oil rigs)
   std::vector<airport_row>   airports_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int min_rank,
-                                                 int limit = k_box_default_limit);
+                                                 int limit = k_box_default_limit, int max_rank = 5);
 
   // build 37: the airport the point is at: inside its boundary, else on one of its runways,
   // else near a heliport / seaplane base. The closest wins among equal matches.
