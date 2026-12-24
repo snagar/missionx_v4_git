@@ -129,37 +129,53 @@ void map_layer_list_cai::move_cai(const map_layer_cai* layer, int step)
     m_order->push_back(l->id_cai());
 }
 
+// build 74: one row per layer in a table (order, on, name, how solid, show from, more);
+// the header row stays while the rows scroll. A layer's other options are in its ⋯ popup.
 void map_layer_list_cai::ui_menu_cai()
 {
-  ImGui::TextColored(theme::k_text_dim, "Top layer first. Clicks go to the top layer first.");
-  const auto order = ordered_cai();
-  const float slider = ImGui::GetFontSize() * 6.0f;
+  const auto  order   = ordered_cai();
+  const float font    = ImGui::GetFontSize();
+  const float row_h   = ImGui::GetFrameHeightWithSpacing();
+  const float max_h   = std::max(row_h * 4.0f, ImGui::GetIO().DisplaySize.y * k_layer_menu_max_screen);
+  const float table_h = std::min(max_h, row_h * (static_cast<float>(order.size()) + 1.4f));
+  const ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH;
+  if (!ImGui::BeginTable("##layers", 6, flags, ImVec2(font * k_layer_menu_width_em, table_h)))
+    return;
+  ImGui::TableSetupScrollFreeze(0, 1);
+  ImGui::TableSetupColumn("Order", ImGuiTableColumnFlags_WidthFixed);
+  ImGui::TableSetupColumn("On", ImGuiTableColumnFlags_WidthFixed);
+  ImGui::TableSetupColumn("Part (top first)", ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableSetupColumn("Solid", ImGuiTableColumnFlags_WidthFixed, font * 4.2f);
+  ImGui::TableSetupColumn("Show from", ImGuiTableColumnFlags_WidthFixed, font * 7.0f);
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+  ImGui::TableHeadersRow();
   for (auto it = order.rbegin(); it != order.rend(); ++it)
   {
-    map_layer_cai* l = *it;
-    ImGui::PushID(l->id_cai());
-    ImGui::Separator();
+    map_layer_cai* layer = *it;
+    ImGui::PushID(layer->id_cai());
+    ImGui::TableNextRow();
     // up / down (up = drawn later, over the others)
+    ImGui::TableSetColumnIndex(0);
     const bool top    = it == order.rbegin();
     const bool bottom = it + 1 == order.rend();
     ImGui::BeginDisabled(top);
     if (ui_icon_button_cai("##up", ICON_FA_ARROW_UP, theme::k_button))
-      move_cai(l, +1);
+      move_cai(layer, +1);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Up: drawn over the layer above");
+      ui_tooltip_cai("Up: drawn over the part above");
     ImGui::SameLine(0.0f, 2.0f);
     ImGui::BeginDisabled(bottom);
     if (ui_icon_button_cai("##down", ICON_FA_ARROW_DOWN, theme::k_button))
-      move_cai(l, -1);
+      move_cai(layer, -1);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Down: drawn under the layer below");
-    ImGui::SameLine();
+      ui_tooltip_cai("Down: drawn under the part below");
     // on / off
-    const auto* e = find_cai(l);
-    if (e != nullptr && e->on != nullptr)
-      ImGui::Checkbox("##on", e->on);
+    ImGui::TableSetColumnIndex(1);
+    const auto* layer_entry = find_cai(layer);
+    if (layer_entry != nullptr && layer_entry->on != nullptr)
+      ImGui::Checkbox("##on", layer_entry->on);
     else
     {
       bool always = true;
@@ -167,33 +183,58 @@ void map_layer_list_cai::ui_menu_cai()
       ImGui::Checkbox("##on", &always);
       ImGui::EndDisabled();
     }
-    ImGui::SameLine();
+    // its name
+    ImGui::TableSetColumnIndex(2);
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("%s %s", l->icon_cai(), l->title_cai());
-    if (*l->help_cai() != '\0' && ImGui::IsItemHovered())
-      ui_tooltip_cai(l->help_cai());
-    // opacity
+    ImGui::Text("%s %s", layer->icon_cai(), layer->title_cai());
+    if (*layer->help_cai() != '\0' && ImGui::IsItemHovered())
+      ui_tooltip_cai(layer->help_cai());
+    ImGui::BeginDisabled(!is_on_cai(layer));
+    // how solid: 0 .. 100 % in 20 % steps
+    ImGui::TableSetColumnIndex(3);
     if (m_opacity != nullptr)
     {
-      ImGui::SameLine(ImGui::GetFontSize() * 13.0f);
-      ImGui::SetNextItemWidth(slider);
-      int pct = static_cast<int>(opacity_cai(l) * 100.0f + 0.5f);
-      if (ImGui::SliderInt("##opacity", &pct, static_cast<int>(k_layer_min_opacity * 100.0f), 100, "%d%%"))
-        (*m_opacity)[l->id_cai()] = static_cast<float>(pct) / 100.0f;
+      const int pct = static_cast<int>(opacity_cai(layer) * 100.0f + 0.5f);
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      if (ImGui::BeginCombo("##solid", fmt::format("{}%", pct).c_str(), ImGuiComboFlags_HeightLargest))
+      {
+        for (int step = 100; step >= 0; step -= k_layer_opacity_step_pct)
+          if (ImGui::Selectable(fmt::format("{}%", step).c_str(), step == pct))
+            (*m_opacity)[layer->id_cai()] = static_cast<float>(step) / 100.0f;
+        ImGui::EndCombo();
+      }
       if (ImGui::IsItemHovered())
-        ui_tooltip_cai("How solid the layer is");
+        ui_tooltip_cai("How solid the part is (0 %: hidden)");
     }
-    // its options
-    if (l->has_options_cai())
+    // show from
+    ImGui::TableSetColumnIndex(4);
+    if (layer->has_row_option_cai())
     {
-      ImGui::Indent(ImGui::GetFontSize() * 2.0f);
-      ImGui::BeginDisabled(!is_on_cai(l));
-      l->ui_options_cai();
-      ImGui::EndDisabled();
-      ImGui::Unindent(ImGui::GetFontSize() * 2.0f);
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      layer->ui_row_option_cai();
     }
+    // more options
+    ImGui::TableSetColumnIndex(5);
+    if (layer->has_options_cai())
+    {
+      if (ui_icon_button_cai("##more", ICON_FA_ELLIPSIS_H, theme::k_button))
+        ImGui::OpenPopup("##layer_more");
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("More options");
+      if (ImGui::BeginPopup("##layer_more"))
+      {
+        ImGui::TextUnformatted(layer->title_cai());
+        ImGui::Separator();
+        ImGui::PushTextWrapPos(font * 26.0f);
+        layer->ui_options_cai();
+        ImGui::PopTextWrapPos();
+        ImGui::EndPopup();
+      }
+    }
+    ImGui::EndDisabled();
     ImGui::PopID();
   }
+  ImGui::EndTable();
 }
 
 } // namespace mx::ui

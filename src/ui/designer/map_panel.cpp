@@ -18,6 +18,7 @@
 #include <fmt/format.h>
 
 #include <imgui.h>
+#include <imgui_internal.h>   // build 70 fix2: CursorMaxPos: floating cards do not grow the window
 
 #include <IconsFontAwesome5.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -227,7 +228,8 @@ void map_panel_cai::ui_plane_tools_cai()
         show_point_cai(m.start.lat, m.start.lon, "Start");
       for (const auto& l : m.flight_plan.legs)
       {
-        const std::string text = l.id + (l.target.icao ? "  " + *l.target.icao : (l.title ? "  " + *l.title : std::string{}));
+        // build 73 fix1: every leg has an icon too, like the Start
+        const std::string text = std::string(ICON_FA_ROUTE "  ") + l.id + (l.target.icao ? "  " + *l.target.icao : (l.title ? "  " + *l.title : std::string{}));
         if (ImGui::MenuItem(text.c_str()))
           fit_points_cai(mx::designer::ops::flight_plan_points_cai(m, l.id));
       }
@@ -243,14 +245,25 @@ void map_panel_cai::ui_plane_tools_cai()
     ui_tooltip_cai(s.map_show_labels ? "Hide the labels (every layer)" : "Show the labels (every layer)");
   ImGui::SameLine();
   // build 55: the layers (airports, procedures, mission, plane): on / off, opacity, order, options
-  if (ui_button_cai(ICON_FA_LAYER_GROUP " Layers " ICON_FA_CARET_DOWN))
+  // build 71: "Details" (the plate's button has the same name): what the map shows
+  if (ui_button_cai(ICON_FA_LAYER_GROUP " Details " ICON_FA_CARET_DOWN))
     ImGui::OpenPopup("##layers_menu");
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai("What the map shows: each layer on / off, how solid, its order and its options");
-  ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 24.0f, 0.0f), ImVec2(ImGui::GetFontSize() * 34.0f, FLT_MAX));
+    ui_tooltip_cai("What the map shows: each part on / off, how solid, its order and its options; and the procedure details");
+  ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * (k_layer_menu_width_em + 1.5f), 0.0f), ImVec2(ImGui::GetFontSize() * 44.0f, FLT_MAX));   // build 74: the table fits
   if (ImGui::BeginPopup("##layers_menu"))
   {
+    // build 72 fix1: the status bar (mouse position, scale, zoom) on / off
+    ImGui::Checkbox("Status bar (position, scale, zoom)", &s.map_show_status_bar);
+    ImGui::Separator();
     m_layers.ui_menu_cai();
+    // build 71: the same list as the plate's Details button, one line here
+    ImGui::Separator();
+    if (ImGui::BeginMenu(ICON_FA_LIST_UL "  Procedure details"))
+    {
+      m_procs.ui_tags_menu_cai();
+      ImGui::EndMenu();
+    }
     ImGui::EndPopup();
   }
   ui_ramp_warnings_cai();   // build 62
@@ -270,6 +283,7 @@ void map_panel_cai::draw_airports_cai(ImDrawList* dl, bool hovered, airport_pass
     return;
   const auto& s = m_session->settings_cai();
   m_airports.set_source_cai(m_session->database->db_file_cai(), m_session->database->busy_cai());
+  m_navaids.set_source_cai(m_session->database->db_file_cai(), m_session->database->busy_cai());   // build 72
   // build 63: each pass is a layer with its own switch (airports / heliports and oil rigs)
   if (pass == airport_pass::main ? !s.map_show_airports : !s.map_show_heliports)
     return;
@@ -285,15 +299,18 @@ void map_panel_cai::draw_airports_cai(ImDrawList* dl, bool hovered, airport_pass
 }
 
 // build 63: "show from" for a layer of places: a slider from "later" to "sooner"
+// build 74: a list (it sits in the layer's row of the Details table)
 static void ui_detail_slider_cai(const char* id, int& shift, const char* what)
 {
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
   const char* names[] = { "much later", "later", "a bit later", "normal", "a bit sooner", "sooner", "much sooner" };
   const int   idx     = std::clamp(shift - k_detail_shift_min, 0, 6);
-  if (ImGui::SliderInt(id, &shift, k_detail_shift_min, k_detail_shift_max, names[idx]))
-    shift = std::clamp(shift, k_detail_shift_min, k_detail_shift_max);
-  ImGui::SameLine();
-  ImGui::TextUnformatted("Show from");
+  if (ImGui::BeginCombo(id, names[idx]))
+  {
+    for (int choice = k_detail_shift_max; choice >= k_detail_shift_min; --choice)
+      if (ImGui::Selectable(names[choice - k_detail_shift_min], choice == shift))
+        shift = choice;
+    ImGui::EndCombo();
+  }
   if (ImGui::IsItemHovered())
     ui_tooltip_cai(what);
 }
@@ -403,19 +420,80 @@ void map_panel_cai::setup_layers_cai()
   m_layers.bind_cai(&s.map_layer_opacity, &s.map_layer_order);
 
   m_layer_airports.draw    = [this](world_map_view_cai&, ImDrawList* dl, bool hovered) { draw_airports_cai(dl, hovered, airport_pass::main); };
+  m_layer_airports.row_option = [this] {
+    ui_detail_slider_cai("##ap_detail", m_session->settings_cai().map_airports_detail, "When smaller airports appear as you zoom in: sooner (more of them) or later (fewer).");
+  };
   m_layer_airports.options = [this] {
     auto& st = m_session->settings_cai();
     ImGui::Checkbox("Grass, dirt and gravel strips", &st.map_show_strips);
-    ui_detail_slider_cai("##ap_detail", st.map_airports_detail, "When smaller airports appear as you zoom in: sooner (more of them) or later (fewer).");
     ImGui::TextColored(theme::k_text_dim, "Blue: has an ILS. Magenta: no ILS.");
   };
   // build 63: heliports, seaplane bases and oil rigs: a layer of their own
   m_layer_small.draw    = [this](world_map_view_cai&, ImDrawList* dl, bool hovered) { draw_airports_cai(dl, hovered, airport_pass::small); };
-  m_layer_small.options = [this] {
-    auto& st = m_session->settings_cai();
-    ui_detail_slider_cai("##small_detail", st.map_small_detail,
+  m_layer_small.row_option = [this] {
+    ui_detail_slider_cai("##small_detail", m_session->settings_cai().map_small_detail,
                          "When heliports, seaplane bases and oil rigs appear as you zoom in: sooner or later. Normal: close zoom only.");
   };
+  // build 72: radio navaids
+  m_layer_navaids.draw = [this](world_map_view_cai& view, ImDrawList* dl, bool) {
+    m_navaids.draw_cai(view, dl, m_session->settings_cai().map_navaids_detail, [this](const std::string& ident) { return m_procs.names_fix_cai(ident); });
+  };
+  m_layer_navaids.click = [this](world_map_view_cai& view, ImVec2 at) {
+    const auto fix = m_navaids.hit_cai(view, at);
+    if (!fix)
+      return false;
+    m_procs.show_fix_note_cai(*fix);
+    return true;
+  };
+  m_layer_navaids.row_option = [this] {
+    ui_detail_slider_cai("##nav_detail", m_session->settings_cai().map_navaids_detail,
+                         "When navaids (and the ILS lines) appear as you zoom in: sooner or later. VORs come first, then NDB and DME, then idents, then names and frequencies.");
+  };
+  m_layer_navaids.options = [] { ImGui::TextWrapped("Blue hexagon: VOR (square: with DME). Plum dots: NDB. Click one: its note. Names need the labels button on."); };
+  // build 73: weather stations (external data: off by default; needs the internet METAR on)
+  m_layer_weather.draw = [this](world_map_view_cai& view, ImDrawList* dl, bool hovered) {
+    if (!m_session->settings_cai().metar_internet)
+      return;
+    m_weather_area.poll_cai();
+    if (view.state_cai().ppd >= k_weather_ppd)
+    {
+      const auto box = view.view_box_cai();
+      m_weather_area.request_cai(mx::weather::area_box{ box.min_lat, box.max_lat, box.min_lon, box.max_lon });
+    }
+    m_weather.draw_cai(view, dl, hovered, m_weather_area.stations_cai());
+  };
+  m_layer_weather.options = [this] {
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::k_warn_text);
+    ImGui::TextWrapped("%s", k_weather_external_note);
+    ImGui::PopStyleColor();
+    if (!m_session->settings_cai().metar_internet)
+    {
+      ImGui::TextWrapped("The internet METAR is off (the globe button on an airport card).");
+      return;
+    }
+    if (m_weather_area.busy_cai())
+      ImGui::TextColored(theme::k_text_dim, "Reading ...");
+    else if (const auto at = m_weather_area.read_at_cai())
+      ImGui::TextColored(theme::k_text_dim, "%zu stations, read %lld min ago", m_weather_area.stations_cai().size(),
+                         static_cast<long long>(std::chrono::duration_cast<std::chrono::minutes>(std::chrono::steady_clock::now() - *at).count()));
+    else
+      ImGui::TextColored(theme::k_text_dim, "Zoom in to read the stations (up to %.0f\xC2\xB0 across).", mx::weather::k_metar_area_max_deg);
+    if (!m_weather_area.error_cai().empty())
+      ImGui::TextColored(theme::k_warn_text, "%s", m_weather_area.error_cai().c_str());
+    if (ui_button_cai(ICON_FA_SYNC " Read again"))
+    {
+      const auto box = m_view.view_box_cai();
+      m_weather_area.request_cai(mx::weather::area_box{ box.min_lat, box.max_lat, box.min_lon, box.max_lon }, true);
+    }
+    ImGui::TextColored(theme::k_text_dim, "Green VFR, blue MVFR, red IFR, magenta LIFR. The line points where the wind comes from.");
+  };
+  // build 73: ILS / LOC course lines (the navaids' read; their "show from")
+  m_layer_ils.draw = [this](world_map_view_cai& view, ImDrawList* dl, bool) {
+    // build 74: with a plate open and "Only the plate's ILS line" on, only its localizer
+    const auto only = m_procs.tag_on_cai(procedure_layer_cai::plate_tag::ils_plate) ? m_procs.plate_localizer_cai() : std::nullopt;
+    m_navaids.draw_ils_cai(view, dl, m_session->settings_cai().map_navaids_detail, only);
+  };
+  m_layer_ils.options = [] { ImGui::TextColored(theme::k_text_dim, "From the antenna outbound, 15 nm, with a 3\xC2\xB0 feather. \"Show from\": the Navaids slider."); };
   m_layer_procs.draw    = [this](world_map_view_cai& view, ImDrawList* dl, bool hovered) { m_procs.draw_cai(view, dl, hovered); };
   m_layer_procs.click   = [this](world_map_view_cai& view, ImVec2 at) { return m_procs.click_cai(view, at); };
   m_layer_procs.options = [this] {
@@ -429,8 +507,11 @@ void map_panel_cai::setup_layers_cai()
   m_layer_mission.draw = [](world_map_view_cai& view, ImDrawList* dl, bool) { view.draw_mission_markers_cai(dl); };
   m_layer_plane.draw   = [](world_map_view_cai& view, ImDrawList* dl, bool) { view.draw_plane_marker_cai(dl); };
 
+  m_layers.add_cai(&m_layer_weather, &s.map_show_weather);   // build 73: right above the base map (the agreed stack)
   m_layers.add_cai(&m_layer_airports, &s.map_show_airports);
   m_layers.add_cai(&m_layer_small, &s.map_show_heliports);   // build 63
+  m_layers.add_cai(&m_layer_ils, &s.map_show_ils);           // build 73
+  m_layers.add_cai(&m_layer_navaids, &s.map_show_navaids);   // build 72: under the procedures
   m_layers.add_cai(&m_layer_procs, &s.map_show_procedures);
   m_layers.add_cai(&m_layer_mission, &s.map_show_markers);
   m_layers.add_cai(&m_layer_plane, &s.map_show_plane);
@@ -618,15 +699,27 @@ void map_panel_cai::ui_draw_cai()
   //   1. the map and its layers (Layers menu: base map, later weather, later IFR routes,
   //      airports, procedures, markers, plane): one draw list, under every card
   //   2. the procedure plate's cards and the fix note (procedure_layer_cai::ui_plate_cai)
-  //   3. the airport card (ui_airport_panel_cai): always on top, opaque
+  //   3. the status bar (build 71: mouse position, scale, zoom); the airport card ends above it
+  //   4. the airport card (ui_airport_panel_cai): always on top, opaque
   //   (menus, popups and tooltips are above all of them)
   // A new floating piece gets its place in this list.
+  // build 70 fix2: the map window never scrolls. Cards placed past its bottom made its content
+  // taller, and the wheel (passed on by the cards) scrolled it: the map then drew only in part.
+  if (ImGui::GetScrollY() != 0.0f)
+    ImGui::SetScrollY(0.0f);
+  if (ImGui::GetScrollX() != 0.0f)
+    ImGui::SetScrollX(0.0f);
   m_view.ui_draw_cai("designer_map");                  // 1
+  const ImVec2 content_end = ImGui::GetCurrentWindow()->DC.CursorMaxPos;   // the map's own size
   m_airports.ui_hover_tooltip_cai();   // build 63: one tooltip after both airport layers
   ui_pick_banner_cai();
   ui_ramp_menu_cai();
   m_procs.ui_plate_cai(m_view);                        // 2
-  ui_airport_panel_cai();                              // 3: last
+  if (m_session != nullptr)
+    m_view.show_status_bar = m_session->settings_cai().map_show_status_bar;   // build 72 fix1
+  m_view.ui_status_bar_cai();                          // 3
+  ui_airport_panel_cai();                              // 4: last
+  ImGui::GetCurrentWindow()->DC.CursorMaxPos = content_end;   // build 70 fix2: floating cards do not make it scroll
 }
 
 // ---- build 40: clicks, "Pick on map", the airport panel ------------------------------
@@ -1198,7 +1291,7 @@ void map_panel_cai::ui_airport_panel_cai()
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
   // build 67 fix1: floating (drawn whole on its own layer, over the plate cards); the header
   // row (copy, ICAO - name, close) stays at the top, the rest scrolls under it
-  if (ui_begin_floating_child_cai("##airport_panel", ImVec2(o.x + sz.x - w - 6.0f, o.y + 6.0f), ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders,
+  if (ui_begin_floating_child_cai("##airport_panel", ImVec2(o.x + sz.x - w - 6.0f, o.y + 6.0f), ImVec2(w, m_view.visible_height_cai() - 12.0f), ImGuiChildFlags_Borders,   // build 71: above the status bar
                                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))   // build 58 fix2: a drag here never moves the Map window
   {
     const auto& a = d.row;
@@ -1247,6 +1340,11 @@ void map_panel_cai::ui_airport_panel_cai()
       ui_tooltip_cai("Copy the airport's position");
     // build 42: METAR, with its source
     {
+      // build 73 fix1: the METARs in a box of their own
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.6f));
+      ImGui::BeginChild("##metar_box", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
+                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar);
+      ImGui::PopStyleColor();
       if (ui_icon_button_cai("##metar", ICON_FA_SYNC, theme::k_button))
       {
         m_metar_force = true;   // build 69: the internet one too, not from the 10 minute cache
@@ -1269,12 +1367,19 @@ void map_panel_cai::ui_airport_panel_cai()
           ui_tooltip_cai(*net ? "Internet METAR (aviationweather.gov): on. Click: off" : "Internet METAR (aviationweather.gov): off. Click: on");
         ImGui::SameLine();
       }
+      ImGui::TextUnformatted("METAR");
+      // build 72 fix1: every METAR line wraps to the card (a long one ran off it)
+      auto lmbda_dim_wrapped = [](const std::string& text) {
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_dim);
+        ImGui::TextWrapped("%s", text.c_str());
+        ImGui::PopStyleColor();
+      };
       if (m_metar.empty())
-        ImGui::TextColored(theme::k_text_dim, "No METAR from X-Plane (live weather has none here, or it is off)");
+        lmbda_dim_wrapped("X-Plane: none (live weather has none here, or it is off)");
       else
       {
         const int age_min = static_cast<int>((ImGui::GetTime() - m_metar_at) / 60.0);
-        ImGui::TextColored(theme::k_text_dim, "METAR, %s, read %d min ago:", m_metar_source.c_str(), age_min);
+        lmbda_dim_wrapped(fmt::format("{}, read {} min ago:", m_metar_source, age_min));
         ui_wrapped_text_cai(m_metar);
       }
       // build 69: from the internet
@@ -1282,21 +1387,26 @@ void map_panel_cai::ui_airport_panel_cai()
         if (const auto net_metar = m_metar_net.get_cai(a.icao))
         {
           if (net_metar->busy)
-            ImGui::TextColored(theme::k_text_dim, "Reading the METAR from %s ...", mx::weather::k_metar_source_net);
+            lmbda_dim_wrapped(fmt::format("Reading the METAR from {} ...", mx::weather::k_metar_source_net));
           else
           {
             const int age_min = static_cast<int>(std::chrono::duration_cast<std::chrono::minutes>(std::chrono::steady_clock::now() - net_metar->at).count());
             if (!net_metar->error.empty())
-              ImGui::TextColored(theme::k_warn_text, "%s: %s", mx::weather::k_metar_source_net, net_metar->error.c_str());
+              {
+              ImGui::PushStyleColor(ImGuiCol_Text, theme::k_warn_text);
+              ImGui::TextWrapped("%s: %s", mx::weather::k_metar_source_net, net_metar->error.c_str());
+              ImGui::PopStyleColor();
+            }
             if (net_metar->text.empty() && net_metar->error.empty())
-              ImGui::TextColored(theme::k_text_dim, "No METAR for %s on %s", a.icao.c_str(), mx::weather::k_metar_source_net);
+              lmbda_dim_wrapped(fmt::format("{}: no METAR for {}", mx::weather::k_metar_source_net, a.icao));
             else if (!net_metar->text.empty())
             {
-              ImGui::TextColored(theme::k_text_dim, "METAR, %s, read %d min ago:", mx::weather::k_metar_source_net, age_min);
+              lmbda_dim_wrapped(fmt::format("{}, read {} min ago:", mx::weather::k_metar_source_net, age_min));
               ui_wrapped_text_cai(net_metar->text);
             }
           }
         }
+      ImGui::EndChild();   // build 73 fix1: ##metar_box
     }
     if (m_sim != nullptr && m_sim->is_ready_cai())
     {

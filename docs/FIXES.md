@@ -942,3 +942,43 @@ tested here (tests only with approval).
 - Log: "POST <url> (time limit, body N bytes, up to N tries)", each try, each answer; trace "network": the body's first 200 characters (not when quiet).
 - Test app log: `<the test app's folder>/logs/missionx_v4_test_app.log` (`executable_dir_cai`: Windows GetModuleFileNameW, macOS _NSGetExecutablePath, Linux /proc/self/exe).
 - Test: "request defaults and when a retry is worth it".
+- **build 70 fix1:** the Legs list with "Navaid references" on: the fifth column ("From") squeezed the stretching "Leg" column to one letter per line on a narrow card. "From TSV R-270 D5.0" is now a dim line under the leg's text; the list keeps 4 columns.
+- **build 70 fix2:**
+  - The column card's title row (name, details, ⚙, fit, close) stays at the top; the rest scrolls under it (`##plate_side_body`), as the top card already did.
+  - "Zoomed out, the map drew only in part until the card was closed": a card placed past the map's bottom made the Map window's content taller, and the wheel (passed on by the cards since build 64) scrolled the whole window. The map window now never scrolls (scroll reset) and floating cards no longer grow its content (`DC.CursorMaxPos` put back after the cards).
+
+## Build 71: "Details" menus, the map's status bar
+- The map toolbar's "Layers" is now **"Details"** (its parts are not all layers); it ends with **"Procedure details"**, a submenu with the same list as the plate's button. The plate's button is "Procedure details" with a list icon. Later weather / ILS lines go in the map's Details too.
+- **Status bar** along the map's bottom (`world_map_view_cai::ui_status_bar_cai`): left the position under the mouse (over the map or a card on it; the old box at the bottom left is gone), middle a scale bar of a round length (0.1 .. 5000 nm, at most `k_map_scale_bar_px`) and the view's width in nm, right the host's text, the zoom (web-map style, `zoom_level_cai`) and the world data's detail ("map 1:10m", moved from the toolbar).
+- The map panel's stack: 1. the map, 2. the plate cards and the fix note, 3. the status bar, 4. the airport card. The airport card, the plate window and a fit end above the bar (`visible_height_cai`).
+- Renamed when touched (naming rule): the tag functions' `t` / `x`.
+- UI test: "the status bar's zoom level and the room it keeps".
+
+## Build 72: navaids on the map
+- New map part **"Navaids"** (Details menu: on / off, opacity, order, "Show from"; settings `map_show_navaids`, `map_navaids_detail`), under the procedures. X-Plane's VOR (VOR-DME, VORTAC), NDB and stand-alone DME / TACAN from the database (`xp_queries_cai::navaids_in_box_cai`, R-tree, longest range first, a VOR's paired DME left out; no ILS / LOC / GLS).
+- By zoom (`k_navaid_*_ppd`, moved by "Show from"): VORs, then NDB and DME too, then idents, then "ident name frequency". Symbols: VOR blue hexagon (square around it with DME), DME square, NDB plum ring of dots. Labels never overlap other labels; a navaid a shown procedure names is not labelled again (`procedure_layer_cai::names_fix_cai`).
+- Read on a worker thread with its own read-only connection, the box 50 % larger (`navaid_layer_cai`), like the airports; trace "database": rows and ms.
+- A click on a navaid opens the fix note (`show_fix_note_cai`; it needs no procedure).
+- Tests: core "navaids in a box for the map"; UI "navaids by zoom, no double labels, a click shows the note".
+- **build 72 fix1:**
+  - Status bar on / off: the first line of the map's Details menu (setting `map_show_status_bar`, default on; off: no bar and no room kept).
+  - Mouse position: while panning it follows the mouse even past the map's edge; over the bar, a card or outside the map the last position stays (dimmed); never hovered: "centre <lat, lon>".
+  - Airport card METAR: the buttons and "METAR" on one row, then every line wraps to the card ("X-Plane: none (...)", "aviationweather.gov, read N min ago:", the METAR, errors).
+
+## Build 73: ILS / LOC lines and weather stations on the map
+- **ILS / LOC lines** (map Details, on by default; `map_show_ils`): each localizer's course line, 15 nm outbound from its antenna with a 3° feather, and closer in "IPDX 110.50 103°T" (`xp_queries_cai::ils_in_box_cai`, read with the navaids; "Show from": the Navaids slider).
+- **Weather (METAR)** (map Details, **off** by default: external data; `map_show_weather`): the stations of the view from aviationweather.gov's JSON API (`metar_area_service_cai`: one read at a time on a worker thread, the box 25 % larger, read again after 10 minutes or when the view leaves it; not over 20° across). A dot in the flight category's colour (VFR green, MVFR blue, IFR red, LIFR magenta), a wind line toward where it comes from, closer in "KPDX 130/8G18". Hover: the raw METAR and the note "External data (aviationweather.gov): X-Plane's own weather may differ." The part's options repeat the note, show the stations / age / error and a "Read again" button. Needs the internet METAR on (the airport card's globe).
+- Stack: weather right above the base map, then airports, ILS lines, navaids, procedures, mission, plane.
+- Injecting this weather into X-Plane (so the sim matches it) is a possible later step.
+- Tests: core "ILS / LOC in a box", "the stations' METARs of an area" (the JSON reader); UI "ILS / LOC course lines by zoom", "weather stations by zoom".
+- **build 73 fix1:** the airport card's METARs in a box of their own (`##metar_box`, sized to its lines); every leg has an icon (route) in the outline and in the "zoom to" menu, like the Start.
+
+## Build 74: a compact Details table; only the plate's ILS line
+- The map's Details menu is a table, one row per part: order (up / down), on, the part (top first; its help on hover), **Solid** (a list: 100, 80, 60, 40, 20, 0 %; 0 % allowed now), **Show from** (a list, where the part has one: airports, heliports, navaids), and ⋯ for the part's other options in a small popup. The header row stays while the rows scroll (at most 60 % of the screen). The menu is wide enough for the table. `map_layer_cai::ui_row_option_cai()` / `map_layer_fn_cai::row_option`.
+- Procedure details: new **"Only the plate's ILS line"** (tag `ils_plate`, in the defaults): with a plate open, the map's ILS / LOC lines show only its localizer (a plate without one, such as RNAV: none); no plate: all (`procedure_layer_cai::plate_localizer_cai`, `draw_ils_cai(..., only_ident)`).
+- UI test: "with a plate open, only its ILS line".
+- **build 74 fix1:** the weather part, easier to read.
+  - **Wind barbs** (from `k_weather_barb_ppd`; dots alone before): the staff (2.5 text heights) points where the wind comes from; feathers by speed rounded to 5 kt: triangle 50, full 10, half 5 (`feathers_cai`); a dot past the tip for gusts. Dark 2 px strokes over a white outline. Calm (up to 2 kt): a ring around the dot; variable: "VRB".
+  - Station dots 7 px with a white ring.
+  - The label closer in: "KPDX 130/8G18  BKN025  10+SM" (`station_metar::ceiling`: the lowest BKN / OVC / VV; `visibility`).
+  - Tests: the JSON reader (ceiling, visibility, VRB); UI "wind barbs: feathers by speed; calm, variable, strong".

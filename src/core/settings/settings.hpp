@@ -61,8 +61,9 @@ inline constexpr int k_default_designer_problems_size = 0;
 // "briefing" (frequencies, final course, missed approach in words, on the plate's card);
 // build 68: "roles" (IAF / IF / FAF / MAP at the fixes, fly-over circles), "descent" (the
 // approach's rate of descent table)
-inline constexpr const char* k_default_plate_tags = "limits,courses,briefing,roles,descent";
-inline constexpr const char* k_full_plate_tags    = "limits,refs,courses,msa,briefing,roles,descent";
+// build 74: "ils_plate" (with a plate open, the map's ILS / LOC lines show only its localizer)
+inline constexpr const char* k_default_plate_tags = "limits,courses,briefing,roles,descent,ils_plate";
+inline constexpr const char* k_full_plate_tags    = "limits,refs,courses,msa,briefing,roles,descent,ils_plate";
 
 // build 69: read the METAR from the internet (aviationweather.gov) too, beside X-Plane's own.
 inline constexpr bool k_default_metar_internet = true;
@@ -85,6 +86,7 @@ inline constexpr bool k_default_map_show_labels       = true;    // and their la
 inline constexpr bool k_default_map_show_airports     = true;    // build 38: the airport layer
 inline constexpr bool k_default_map_show_strips       = true;    // grass / dirt strips (rank 1)
 inline constexpr bool k_default_map_show_heliports    = true;    // heliports, seaplane bases, oil rigs (rank 0)
+inline constexpr bool k_default_map_show_navaids      = true;    // build 72: VOR, NDB, DME
 
 inline constexpr bool k_default_map_cues_designer = true;
 inline constexpr bool k_default_map_cues_flight   = false;
@@ -136,6 +138,11 @@ struct settings_data
   bool                                   map_show_airports{ k_default_map_show_airports };             // world map: airports
   bool                                   map_show_strips{ k_default_map_show_strips };                 // world map: grass / dirt strips
   bool                                   map_show_heliports{ k_default_map_show_heliports };           // world map: heliports, sea bases
+  bool                                   map_show_navaids{ k_default_map_show_navaids };               // build 72: world map: radio navaids
+  bool                                   map_show_status_bar{ true };
+  bool                                   map_show_ils{ true };   // build 73: ILS / LOC course lines
+  bool                                   map_show_weather{ false };   // build 73: METAR stations (external data, opt in)                                  // build 72 fix1: the map's status bar
+  int                                    map_navaids_detail{ 0 };                                      // build 72: their "show from"
   std::string                            forced_plane_type;   // build 42: "" = from the plane in X-Plane; else "props", "jets", ...
   std::string                            nav_data_source{ "custom" };
   std::string                            plate_mode{ "map" };      // build 53: "map" (a sheet on the map) or "window"

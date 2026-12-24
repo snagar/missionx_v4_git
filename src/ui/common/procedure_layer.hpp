@@ -29,6 +29,7 @@
 #include <array>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <memory>
 #include <optional>
 #include <string>
@@ -158,8 +159,13 @@ public:
     std::string           procedure;   // "XQTS I09"
     std::string           limits;      // "3000A 250kt" (its first limits in the procedure)
     std::string           defined;     // "TSV R-270 D5.0" (the navaid it is defined from), "" = none
+    bool                  from_map{ false };   // build 72: a navaid of the map's layer (no procedure needed)
   };
   [[nodiscard]] const std::optional<fix_note>& fix_note_cai() const { return m_fix_note; }
+  // build 72: the note for a fix from elsewhere (a navaid on the map's navaid layer)
+  void show_fix_note_cai(const mx::nav::resolved_fix& fix);
+  // build 72: true when a shown procedure names this fix / navaid (drawn last frame)
+  [[nodiscard]] bool names_fix_cai(const std::string& ident) const { return m_named_idents.count(ident) > 0; }
   // build 63 fix3: for tests and the trace: the cards' screen rectangles (last frame; id 1 the
   // column, 2 the top card, 3 the bottom card; empty = not drawn), how many fits ran, the
   // plate's route choice
@@ -179,9 +185,15 @@ public:
     briefing,  // build 66: frequencies, final course, missed approach in words (the plate's card)
     roles,     // build 68: IAF / IF / FAF / MAP over the fix names, fly-over circles
     descent,   // build 68: the approach's rate of descent table (the plate's card)
+    ils_plate, // build 74: with a plate open, the map's ILS / LOC lines show only its localizer
   };
-  [[nodiscard]] bool tag_on_cai(plate_tag t) const;
-  void               set_tag_cai(plate_tag t, bool on);
+  [[nodiscard]] bool tag_on_cai(plate_tag tag) const;
+  // build 65: the details checklist and presets (the plate's Details button; build 71 also the
+  // map's Details menu)
+  void ui_tags_menu_cai();
+  // build 74: the open plate's localizer ident; "" = a plate without one; none = no plate open
+  [[nodiscard]] std::optional<std::string> plate_localizer_cai() const;
+  void               set_tag_cai(plate_tag tag, bool on);
   // what the last frame drew (for tests): limits boxes, refs, course labels
   struct drawn_count
   {
@@ -213,7 +225,6 @@ private:
   void                             ui_fix_note_cai(world_map_view_cai& view);                                  // build 63 fix3
   void draw_courses_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s, const std::vector<const mx::nav::proc_transition*>& route,
                         bool faded_others) const;   // build 65
-  void ui_tags_menu_cai();                          // build 65: in the ⚙ menu
   void draw_msa_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s) const;   // build 66
   void ui_plate_briefing_cai(const shown& s, const mx::nav::procedure& p);            // build 66
   void ui_plate_descent_cai(const mx::nav::procedure& p);                              // build 68
@@ -223,6 +234,7 @@ private:
   std::optional<std::string>       m_tags_local;     // without settings (empty = k_default_plate_tags)
   mutable drawn_count              m_drawn;          // counted while drawing (draw is const)
   std::optional<fix_note>          m_fix_note;
+  std::set<std::string>            m_named_idents;   // build 72: fixes / navaids the shown procedures name
 
   std::unique_ptr<mx::nav::procedures_service_cai> m_service;
   std::filesystem::path                            m_root;

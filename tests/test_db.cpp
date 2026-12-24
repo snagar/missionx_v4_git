@@ -977,3 +977,36 @@ TEST_CASE("sql functions: median, stdev, variance")
   REQUIRE(grouped.step_cai() == step_result::row);
   CHECK(grouped.column_double_cai(1) == doctest::Approx(4.5));
 }
+
+TEST_CASE("queries: navaids in a box for the map (build 72)")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+  REQUIRE(q.ready_cai());
+  const auto rows = q.navaids_in_box_cai(31.9, 32.3, 34.7, 35.0);
+  REQUIRE(rows.size() == 2);   // the NDB and the VOR-DME; the ILS and the GLS are not navaids for the map
+  CHECK(rows[0].ident == "BGN");   // the longest range first
+  CHECK(rows[0].code == 3);
+  CHECK(rows[0].freq_value_cai() == doctest::Approx(113.30));
+  CHECK(rows[1].ident == "TV");
+  CHECK(rows[1].code == 2);
+  CHECK(rows[1].freq_value_cai() == doctest::Approx(362.0));   // kHz
+  CHECK(q.navaids_in_box_cai(10.0, 11.0, 10.0, 11.0).empty());
+  CHECK(q.navaids_in_box_cai(31.9, 32.3, 34.7, 35.0, 1).size() == 1);   // the limit
+}
+
+TEST_CASE("queries: ILS / LOC in a box for their course lines (build 73)")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+  REQUIRE(q.ready_cai());
+  const auto rows = q.ils_in_box_cai(31.9, 32.3, 34.7, 35.0);
+  REQUIRE(rows.size() == 1);   // the ILS (the GLS is code 15, the GS is skipped)
+  CHECK(rows[0].ident == "ITST");
+  CHECK(rows[0].icao == "LTST");
+  CHECK(rows[0].name == "08");
+  CHECK(rows[0].bearing_deg == doctest::Approx(5.5));   // 365.5: X-Plane's extra data above 360
+  CHECK(rows[0].freq_value_cai() == doctest::Approx(109.90));
+}

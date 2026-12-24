@@ -30,6 +30,7 @@ inline const ImVec4 k_popup_window_bg = {0.580f, 0.596f, 0.675f, 1.0f};  // buil
 inline const ImVec4 k_input_bg       = {0.960f, 0.960f, 0.980f, 1.0f};   // inputs, list background
 inline const ImVec4 k_list_row_line   = {0.880f, 0.886f, 0.918f, 1.0f};
 inline const ImVec4 k_text          = {0.000f, 0.000f, 0.000f, 1.0f};
+inline const ImVec4 k_status_bar_bg  = {0.925f, 0.935f, 0.965f, 0.94f};   // build 71: the map's status bar
 inline const ImVec4 k_text_dim       = {0.200f, 0.210f, 0.260f, 1.0f};   // secondary / disabled text (dark enough to read)
 inline const ImVec4 k_text_on_warn   = {0.100f, 0.080f, 0.000f, 1.0f};   // text on the yellow warning colour (white is hard to read)
 inline const ImVec4 k_text_on_color   = {1.000f, 1.000f, 1.000f, 1.0f};

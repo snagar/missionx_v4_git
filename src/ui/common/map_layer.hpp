@@ -31,9 +31,13 @@
 namespace mx::ui
 {
 
+inline constexpr int   k_layer_opacity_step_pct = 20;     // build 74: "Solid" list: 100, 80, ... 0 %
+inline constexpr float k_layer_menu_width_em    = 30.0f;  // build 74: the Details table's width
+inline constexpr float k_layer_menu_max_screen  = 0.6f;   // build 74: its height, at most this part of the screen
+
 class world_map_view_cai;
 
-inline constexpr float k_layer_min_opacity = 0.10f;
+inline constexpr float k_layer_min_opacity = 0.0f;   // build 74: 0 % allowed (the part is drawn invisibly; switch it off to save the work)
 
 class map_layer_cai
 {
@@ -50,6 +54,9 @@ public:
   // its own options in the Layers menu (nothing = no options)
   virtual void ui_options_cai() {}
   [[nodiscard]] virtual bool has_options_cai() const { return false; }
+  // build 74: a short control on the layer's own row (a "Show from" list); nothing = none
+  virtual void ui_row_option_cai() {}
+  [[nodiscard]] virtual bool has_row_option_cai() const { return false; }
 };
 
 class map_layer_fn_cai : public map_layer_cai
@@ -79,6 +86,13 @@ public:
       options();
   }
   [[nodiscard]] bool has_options_cai() const override { return static_cast<bool>(options); }
+  std::function<void()> row_option;   // build 74
+  void ui_row_option_cai() override
+  {
+    if (row_option)
+      row_option();
+  }
+  [[nodiscard]] bool has_row_option_cai() const override { return static_cast<bool>(row_option); }
 
 private:
   std::string m_id, m_title, m_icon, m_help;

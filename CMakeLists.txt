@@ -261,6 +261,8 @@ add_library(mx_core STATIC
     src/core/util/zip_reader.cpp
     src/core/util/http.cpp
     src/core/util/http.hpp
+    src/core/weather/metar_area.cpp
+    src/core/weather/metar_area.hpp
     src/core/weather/metar_service.cpp
     src/core/weather/metar_service.hpp
     src/core/util/zip_reader.hpp
@@ -442,8 +444,12 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP OR MX_BUILD_TESTS)
         src/ui/common/world_map_view.hpp
         src/ui/common/map_layer.cpp
         src/ui/common/map_layer.hpp
+        src/ui/common/navaid_layer.cpp
+        src/ui/common/navaid_layer.hpp
         src/ui/common/procedure_layer.cpp
-        src/ui/common/procedure_layer.hpp)
+        src/ui/common/procedure_layer.hpp
+        src/ui/common/weather_layer.cpp
+        src/ui/common/weather_layer.hpp)
     target_link_libraries(mx_ui_map PUBLIC mx_core mx_imgui mx_fonts)
     # build 54: ImGee TimedTooltip (header only, BSD 3-Clause), part of ImgWindow's contrib
     target_include_directories(mx_ui_map SYSTEM PRIVATE "${IMGWINDOW_DIR}/contrib/ImGee/extensions/TimedTooltip")

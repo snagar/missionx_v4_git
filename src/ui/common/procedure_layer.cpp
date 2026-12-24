@@ -180,9 +180,9 @@ std::string nav_ref_text_cai(const nav::proc_leg& l)
   return t;
 }
 
-const char* tag_name_cai(procedure_layer_cai::plate_tag t)
+const char* tag_name_cai(procedure_layer_cai::plate_tag tag)
 {
-  switch (t)
+  switch (tag)
   {
     case procedure_layer_cai::plate_tag::limits: return "limits";
     case procedure_layer_cai::plate_tag::refs: return "refs";
@@ -191,13 +191,14 @@ const char* tag_name_cai(procedure_layer_cai::plate_tag t)
     case procedure_layer_cai::plate_tag::briefing: return "briefing";
     case procedure_layer_cai::plate_tag::roles: return "roles";
     case procedure_layer_cai::plate_tag::descent: return "descent";
+    case procedure_layer_cai::plate_tag::ils_plate: return "ils_plate";
   }
   return "";
 }
 constexpr procedure_layer_cai::plate_tag k_all_tags[] = { procedure_layer_cai::plate_tag::limits, procedure_layer_cai::plate_tag::refs,
                                                           procedure_layer_cai::plate_tag::courses, procedure_layer_cai::plate_tag::msa,
                                                           procedure_layer_cai::plate_tag::briefing, procedure_layer_cai::plate_tag::roles,
-                                                          procedure_layer_cai::plate_tag::descent };
+                                                          procedure_layer_cai::plate_tag::descent, procedure_layer_cai::plate_tag::ils_plate };
 
 } // namespace
 
@@ -633,9 +634,30 @@ void procedure_layer_cai::draw_fixes_cai(world_map_view_cai& view, ImDrawList* d
   }
 }
 
+void procedure_layer_cai::show_fix_note_cai(const nav::resolved_fix& fix)
+{
+  fix_note note;
+  note.f        = fix;
+  note.from_map = true;
+  m_fix_note    = std::move(note);
+  LOG_INFO("plate: note for navaid {} {}", fix.ident, fix.name);
+}
+
 void procedure_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool hovered)
 {
   m_drawn = drawn_count{};   // build 65
+  // build 72: the idents the shown procedures name (the navaid layer does not label them again)
+  m_named_idents.clear();
+  for (const auto& shown_proc : m_shown)
+    if (const nav::procedure* proc = shown_proc.ap->cifp.find_cai(shown_proc.kind, shown_proc.ident))
+    {
+      for (const auto& transition : proc->transitions)
+        for (const auto& leg : transition.legs)
+          if (!leg.fix.empty())
+            m_named_idents.insert(leg.fix.ident);
+      for (const auto* navaid : shown_proc.ap->navaids_of_cai(*proc))
+        m_named_idents.insert(navaid->ident);
+    }
   if (m_shown.empty())
     return;
   m_hover.reset();
@@ -973,6 +995,20 @@ void procedure_layer_cai::ui_plate_descent_cai(const nav::procedure& p)
   ImGui::PopStyleColor();
 }
 
+std::optional<std::string> procedure_layer_cai::plate_localizer_cai() const
+{
+  const shown* shown_proc = plate_shown_cai();
+  if (shown_proc == nullptr)
+    return std::nullopt;
+  const nav::procedure* proc = shown_proc->ap->cifp.find_cai(shown_proc->kind, shown_proc->ident);
+  if (proc == nullptr)
+    return std::nullopt;
+  for (const auto* navaid : shown_proc->ap->navaids_of_cai(*proc))
+    if (navaid->kind == nav::fix_kind::localizer)
+      return navaid->ident;
+  return std::string{};   // a plate without a localizer (RNAV ...): no ILS line
+}
+
 // build 65: the tags (settings "plate_tags")
 std::string& procedure_layer_cai::tags_text_cai()
 {
@@ -991,10 +1027,10 @@ const std::string& procedure_layer_cai::tags_text_cai() const
   return m_tags_local ? *m_tags_local : k_default;
 }
 
-bool procedure_layer_cai::tag_on_cai(plate_tag t) const
+bool procedure_layer_cai::tag_on_cai(plate_tag tag) const
 {
   const std::string& text = tags_text_cai();
-  const std::string  name = tag_name_cai(t);
+  const std::string  name = tag_name_cai(tag);
   std::size_t        at   = 0;
   while (at <= text.size())
   {
@@ -1006,12 +1042,12 @@ bool procedure_layer_cai::tag_on_cai(plate_tag t) const
   return false;
 }
 
-void procedure_layer_cai::set_tag_cai(plate_tag t, bool on)
+void procedure_layer_cai::set_tag_cai(plate_tag tag, bool on)
 {
   std::string out;
-  for (const auto x : k_all_tags)
-    if (x == t ? on : tag_on_cai(x))
-      out += (out.empty() ? "" : ",") + std::string(tag_name_cai(x));
+  for (const auto candidate : k_all_tags)
+    if (candidate == tag ? on : tag_on_cai(candidate))
+      out += (out.empty() ? "" : ",") + std::string(tag_name_cai(candidate));
   tags_text_cai() = out;
 }
 
@@ -1032,6 +1068,7 @@ void procedure_layer_cai::ui_tags_menu_cai()
     { plate_tag::briefing, "Briefing", "On the plate's card: the airport's frequencies, the final course, the transition altitude and the missed approach in words." },
     { plate_tag::roles, "Fix roles", "IAF / IF / FAF / MAP over the fix names, and a circle around fly-over fixes." },
     { plate_tag::descent, "Descent table", "On an approach's card: the vertical speed on the glide path and the FAF to MAP time, by ground speed." },
+    { plate_tag::ils_plate, "Only the plate's ILS line", "With a plate open, the map's ILS / LOC lines show only this approach's localizer; the others are hidden." },
   };
   for (const auto& r : rows)
   {
@@ -1156,7 +1193,7 @@ void procedure_layer_cai::ui_fix_note_cai(world_map_view_cai& view)
 {
   if (!m_fix_note)
     return;
-  if (m_shown.empty())
+  if (m_shown.empty() && !m_fix_note->from_map)   // build 72: a map navaid's note needs no procedure
   {
     m_fix_note.reset();
     return;
@@ -1197,7 +1234,7 @@ void procedure_layer_cai::ui_fix_note_cai(world_map_view_cai& view)
   if (at.x + w > right)
     at.x = c.x - 12.0f - w;
   at.x = std::clamp(at.x, o.x + k_plate_card_margin_px, std::max(o.x + k_plate_card_margin_px, right - w));
-  at.y = std::clamp(at.y, o.y + k_plate_card_margin_px, std::max(o.y + k_plate_card_margin_px, o.y + sz.y - h - k_plate_card_margin_px));
+  at.y = std::clamp(at.y, o.y + k_plate_card_margin_px, std::max(o.y + k_plate_card_margin_px, o.y + view.visible_height_cai() - h - k_plate_card_margin_px));
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::k_panel_bg);
   bool close = false;
   if (ui_begin_floating_child_cai("##fix_note", at, ImVec2(w, h), ImGuiChildFlags_Borders,
@@ -1454,10 +1491,9 @@ void procedure_layer_cai::fit_sheet_cai(world_map_view_cai& view)
   m_pin_side    = card_pin{};   // fix2: placed again after the fit
   m_pin_top     = card_pin{};
   m_pin_profile = card_pin{};
-  const ImVec2 sz     = view.size_cai();
   const double fs     = static_cast<double>(ImGui::GetFontSize());
   const double vis_w  = static_cast<double>(view.visible_width_cai());
-  const double vis_h  = static_cast<double>(sz.y);
+  const double vis_h  = static_cast<double>(view.visible_height_cai());   // build 71: above the status bar
   const double c_lat  = (m_sheet_min.lat + m_sheet_max.lat) * 0.5;
   const double c_lon  = (m_sheet_min.lon + m_sheet_max.lon) * 0.5;
   const double kx     = std::max(0.1, std::cos(c_lat * 3.14159265358979323846 / 180.0));
@@ -1545,7 +1581,7 @@ void procedure_layer_cai::ui_plate_window_cai(world_map_view_cai& view, const sh
   const ImVec2 sz = view.size_cai();
   const float  w  = std::min(ImGui::GetFontSize() * k_plate_width_em, sz.x * 0.6f);
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(pp.bg.x, pp.bg.y, pp.bg.z, opacity_cai()));
-  if (ui_begin_floating_child_cai("##plate", ImVec2(o.x + 6.0f, o.y + 6.0f), ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2: a drag here never moves the Map window
+  if (ui_begin_floating_child_cai("##plate", ImVec2(o.x + 6.0f, o.y + 6.0f), ImVec2(w, view.visible_height_cai() - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2: a drag here never moves the Map window
   {
     ui_plate_title_cai(view, s, p);
     if (m_plate)
@@ -1670,7 +1706,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   const float vl     = o.x + view.inset_left_cai() + k_plate_card_margin_px;
   const float vr     = o.x + sz.x - view.inset_right_cai() - k_plate_card_margin_px;   // the visible part
   const float vt     = o.y + k_plate_card_margin_px;
-  const float vb     = o.y + sz.y - k_plate_card_margin_px;
+  const float vb     = o.y + view.visible_height_cai() - k_plate_card_margin_px;   // build 71: above the status bar
   // build 63 fix6: a card is pinned to the map where it first appeared (beside the box): its
   // top-left corner is a lat / lon, so it pans and zooms with the map and the procedure, like a
   // printed plate lying on it (its size follows the zoom out, see "scale"). A drag moves it.
@@ -1736,18 +1772,26 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       lmbda_outline(at, ImVec2(w, h));
     else
     {
-      if (ui_begin_floating_child_cai("##plate_side", at, ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
+      if (ui_begin_floating_child_cai("##plate_side", at, ImVec2(w, h), ImGuiChildFlags_Borders,
+                                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar))   // fix2
       {
-        ui_plate_title_cai(view, s, p);
+        ui_plate_title_cai(view, s, p);   // build 70 fix2: the title row stays; the rest scrolls under it
         if (m_plate && open)
         {
-          lmbda_details();
-          if (m_bottom != bottom_card::none)   // build 62
+          const float title_h = ImGui::GetCursorPosY();
+          if (ImGui::BeginChild("##plate_side_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))
           {
-            ImGui::TextColored(pp.dim, "%s", bottom_title_cai(p));
-            ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
+            lmbda_details();
+            if (m_bottom != bottom_card::none)   // build 62
+            {
+              ImGui::TextColored(pp.dim, "%s", bottom_title_cai(p));
+              ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
+            }
+            m_side_content = (title_h + ImGui::GetCursorPosY() + st.WindowPadding.y) / scale;   // build 63: fit to content
+            drag_block_cai(view, 1, m_pin_side);
+            card_wheel_cai(&view);   // build 64
           }
-          m_side_content = (ImGui::GetCursorPosY() + st.WindowPadding.y) / scale;   // build 63: fit to content
+          ImGui::EndChild();
         }
         drag_block_cai(view, 1, m_pin_side);
         card_wheel_cai(&view);   // build 64
@@ -1871,10 +1915,10 @@ void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const sho
   const float right  = ImGui::GetContentRegionMax().x;
   ImGui::SameLine(std::max(ImGui::GetCursorPosX(), right - tools));
   // build 68: the details shown (tags), one click away
-  if (ui_icon_button_cai("##plate_tags", ICON_FA_LAYER_GROUP, theme::k_button))
+  if (ui_icon_button_cai("##plate_tags", ICON_FA_LIST_UL, theme::k_button))   // build 71: "Details" (list icon)
     ImGui::OpenPopup("##plate_tags_menu");
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Details: choose what the plate shows (limits, courses, fix roles, MSA, briefing, ...)");
+    ui_tooltip_cai("Procedure details: what the plate shows (limits, courses, fix roles, MSA, briefing, ...). Also in the map's Details menu.");
   if (ImGui::BeginPopup("##plate_tags_menu"))
   {
     ui_tags_menu_cai();
@@ -2265,13 +2309,13 @@ void procedure_layer_cai::ui_plate_legs_cai(const shown& s, const nav::procedure
   ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(pp.ink.x, pp.ink.y, pp.ink.z, 0.05f));
   ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, ImVec4(pp.ink.x, pp.ink.y, pp.ink.z, 0.10f));
-  const bool refs = tag_on_cai(plate_tag::refs);   // build 65: the "From" column
-  if (ImGui::BeginTable("##plate_legs", refs ? 5 : 4, flags))
+  // build 65: where the fix is defined from. build 70 fix1: under the leg's text, not its own
+  // column (on a narrow card a fifth column squeezed "Leg" to one letter per line)
+  const bool refs = tag_on_cai(plate_tag::refs);
+  if (ImGui::BeginTable("##plate_legs", 4, flags))
   {
     ImGui::TableSetupColumn("Fix", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.0f);
     ImGui::TableSetupColumn("Leg", ImGuiTableColumnFlags_WidthStretch);
-    if (refs)
-      ImGui::TableSetupColumn("From", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.5f);
     ImGui::TableSetupColumn("Alt (ft)", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
     ImGui::TableSetupColumn("Kt", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.6f);
     ImGui::TableHeadersRow();
@@ -2292,15 +2336,11 @@ void procedure_layer_cai::ui_plate_legs_cai(const shown& s, const nav::procedure
         ImGui::TextUnformatted(l.fix.ident.c_str());
         ImGui::TableSetColumnIndex(1);
         ImGui::TextWrapped("%s", nav::leg_text_cai(l).c_str());
-        int col = 2;
-        if (refs)
-        {
-          ImGui::TableSetColumnIndex(col++);
-          ImGui::TextUnformatted(nav_ref_text_cai(l).c_str());
-        }
-        ImGui::TableSetColumnIndex(col++);
+        if (const std::string from = refs ? nav_ref_text_cai(l) : std::string{}; !from.empty())
+          ImGui::TextDisabled("From %s", from.c_str());
+        ImGui::TableSetColumnIndex(2);
         ImGui::TextUnformatted(nav::altitude_text_cai(l).c_str());
-        ImGui::TableSetColumnIndex(col);
+        ImGui::TableSetColumnIndex(3);
         ImGui::TextUnformatted(nav::speed_text_cai(l).c_str());
         if (missed)
           ImGui::PopStyleColor();

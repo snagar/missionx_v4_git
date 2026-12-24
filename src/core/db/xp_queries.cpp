@@ -500,6 +500,93 @@ std::vector<ramp_row> xp_queries_cai::ramps_cai(std::int64_t airport_id, std::op
   return out;
 }
 
+std::vector<navaid_row> xp_queries_cai::ils_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit)
+{
+  std::vector<navaid_row> out;
+  if (!ready_cai())
+    return out;
+  if (min_lon > max_lon)   // the box crosses the date line: two reads
+  {
+    out       = ils_in_box_cai(min_lat, max_lat, min_lon, 180.0, limit);
+    auto east = ils_in_box_cai(min_lat, max_lat, -180.0, max_lon, limit);
+    out.insert(out.end(), std::make_move_iterator(east.begin()), std::make_move_iterator(east.end()));
+    return out;
+  }
+  statement st = m_db->prepare_cai(
+    "select n.nav_id, n.code, n.ident, n.name, n.type, n.region, n.lat, n.lon, n.freq, n.range_nm, n.bearing_deg, n.icao"
+    "  from xp_navaids_rtree r join xp_navaids n on n.nav_id = r.id"
+    " where r.min_lat <= ?2 and r.max_lat >= ?1 and r.min_lon <= ?4 and r.max_lon >= ?3 and n.code in (4, 5)"
+    " limit ?5");
+  st.bind_double_cai(1, min_lat);
+  st.bind_double_cai(2, max_lat);
+  st.bind_double_cai(3, min_lon);
+  st.bind_double_cai(4, max_lon);
+  st.bind_int_cai(5, limit);
+  while (st.step_cai() == step_result::row)
+  {
+    navaid_row row;
+    row.id          = st.column_int_cai(0);
+    row.code        = static_cast<int>(st.column_int_cai(1));
+    row.ident       = st.column_text_cai(2);
+    row.name        = st.column_text_cai(3);
+    row.type        = st.column_text_cai(4);
+    row.region      = st.column_text_cai(5);
+    row.lat         = st.column_double_cai(6);
+    row.lon         = st.column_double_cai(7);
+    row.freq        = static_cast<int>(st.column_int_cai(8));
+    row.range_nm    = static_cast<int>(st.column_int_cai(9));
+    row.bearing_deg = st.column_double_cai(10);
+    row.icao        = st.column_text_cai(11);
+    out.push_back(std::move(row));
+  }
+  return out;
+}
+
+std::vector<navaid_row> xp_queries_cai::navaids_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit)
+{
+  std::vector<navaid_row> out;
+  if (!ready_cai())
+    return out;
+  if (min_lon > max_lon)   // the box crosses the date line: two reads
+  {
+    out       = navaids_in_box_cai(min_lat, max_lat, min_lon, 180.0, limit);
+    auto east = navaids_in_box_cai(min_lat, max_lat, -180.0, max_lon, limit);
+    out.insert(out.end(), std::make_move_iterator(east.begin()), std::make_move_iterator(east.end()));
+    if (static_cast<int>(out.size()) > limit)
+      out.resize(static_cast<std::size_t>(limit));
+    return out;
+  }
+  statement st = m_db->prepare_cai(
+    "select n.nav_id, n.code, n.ident, n.name, n.type, n.region, n.lat, n.lon, n.freq, n.range_nm"
+    "  from xp_navaids_rtree r join xp_navaids n on n.nav_id = r.id"
+    " where r.min_lat <= ?2 and r.max_lat >= ?1 and r.min_lon <= ?4 and r.max_lon >= ?3"
+    "   and (n.code in (2, 3, 13)"
+    "        or (n.code = 12 and not exists (select 1 from xp_navaids v where v.code = 3 and v.ident = n.ident"
+    "                                           and abs(v.lat - n.lat) < 0.05 and abs(v.lon - n.lon) < 0.05)))"
+    " order by n.range_nm desc limit ?5");
+  st.bind_double_cai(1, min_lat);
+  st.bind_double_cai(2, max_lat);
+  st.bind_double_cai(3, min_lon);
+  st.bind_double_cai(4, max_lon);
+  st.bind_int_cai(5, limit);
+  while (st.step_cai() == step_result::row)
+  {
+    navaid_row row;
+    row.id       = st.column_int_cai(0);
+    row.code     = static_cast<int>(st.column_int_cai(1));
+    row.ident    = st.column_text_cai(2);
+    row.name     = st.column_text_cai(3);
+    row.type     = st.column_text_cai(4);
+    row.region   = st.column_text_cai(5);
+    row.lat      = st.column_double_cai(6);
+    row.lon      = st.column_double_cai(7);
+    row.freq     = static_cast<int>(st.column_int_cai(8));
+    row.range_nm = static_cast<int>(st.column_int_cai(9));
+    out.push_back(std::move(row));
+  }
+  return out;
+}
+
 std::vector<ils_row> xp_queries_cai::ils_cai(std::string_view icao)
 {
   std::vector<ils_row> out;

@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include "core/weather/metar_area.hpp"
 #include "core/weather/metar_service.hpp"
 
 using namespace mx::weather;
@@ -56,4 +57,40 @@ TEST_CASE("http: request defaults and when a retry is worth it (build 70)")
   CHECK(http_retry_worth_cai(answer, 7));     // CURLE_COULDNT_CONNECT
   CHECK(http_retry_worth_cai(answer, 28));    // CURLE_OPERATION_TIMEDOUT
   CHECK(!http_retry_worth_cai(answer, 60));   // a certificate problem: no
+}
+
+TEST_CASE("weather: the stations' METARs of an area (build 73)")
+{
+  using namespace mx::weather;
+  area_box box{ 45.0, 46.0, -123.0, -122.0 };
+  CHECK(metar_area_url_cai(box) == "https://aviationweather.gov/api/data/metar?format=json&bbox=45.000,-123.000,46.000,-122.000");
+
+  const std::string json = R"([
+    {"icaoId":"KPDX","lat":45.5958,"lon":-122.6093,"rawOb":"METAR KPDX 241453Z 13008G18KT 10SM FEW010 BKN025 06/03 A3012","fltCat":"MVFR","wdir":130,"wspd":8,"wgst":18,"visib":"10+","clouds":[{"cover":"FEW","base":1000},{"cover":"BKN","base":2500}]},
+    {"icaoId":"KTTD","lat":45.5494,"lon":-122.4013,"rawOb":"METAR KTTD 241453Z VRB03KT 10SM CLR 05/02 A3013","fltCat":"VFR","wdir":"VRB","wspd":3},
+    {"icaoId":"","lat":1,"lon":2},
+    {"icaoId":"BAD1"}
+  ])";
+  std::string error;
+  const auto  stations = parse_metar_area_cai(json, error);
+  CHECK(error.empty());
+  REQUIRE(stations.size() == 2);
+  CHECK(stations[0].icao == "KPDX");
+  CHECK(stations[0].flight_category == "MVFR");
+  REQUIRE(stations[0].wind_dir_deg.has_value());
+  CHECK(*stations[0].wind_dir_deg == 130);
+  CHECK(stations[0].wind_kt == 8);
+  REQUIRE(stations[0].gust_kt.has_value());
+  CHECK(*stations[0].gust_kt == 18);
+  CHECK(stations[0].ceiling == "BKN025");   // the lowest BKN / OVC, not the FEW under it
+  CHECK(stations[0].visibility == "10+");
+  CHECK(!stations[1].wind_dir_deg.has_value());   // variable
+  CHECK(stations[1].wind_variable);
+  CHECK(stations[1].ceiling.empty());
+  CHECK(!stations[1].gust_kt.has_value());
+
+  CHECK(parse_metar_area_cai("", error).empty());   // no station
+  CHECK(error.empty());
+  CHECK(parse_metar_area_cai("<html>error</html>", error).empty());
+  CHECK(!error.empty());
 }

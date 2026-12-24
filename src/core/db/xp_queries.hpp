@@ -128,6 +128,25 @@ struct ils_row
   double      course_deg{ 0.0 };
 };
 
+// build 72: a radio navaid for the map (VOR, NDB, DME; no ILS / LOC / GLS)
+struct navaid_row
+{
+  std::int64_t id{ 0 };
+  int          code{ 0 };     // 2 NDB, 3 VOR (VOR-DME, VORTAC), 12 DME of a VOR, 13 DME / TACAN alone
+  std::string  ident;
+  std::string  name;
+  std::string  type;          // "VOR-DME", "NDB", "VORTAC", "TACAN", "DME" (the data's last word)
+  std::string  region;
+  double       lat{ 0.0 }, lon{ 0.0 };
+  int          freq{ 0 };     // VOR / DME: 10 kHz units (11330 = 113.30 MHz); NDB: kHz
+  int          range_nm{ 0 };
+  double       bearing_deg{ 0.0 };   // build 73: ILS / LOC: the front course (true)
+  std::string  icao;                 // build 73: ILS / LOC: the airport (name = the runway)
+  // MHz for VOR / DME, kHz for an NDB (as the fix note shows them)
+  [[nodiscard]] double freq_value_cai() const { return code == 2 ? static_cast<double>(freq) : freq / 100.0; }
+};
+inline constexpr int k_navaid_box_limit = 1500;   // build 72: navaids read for one map view
+
 struct airport_filter
 {
   std::optional<plane_category> category;    // none: every airport
@@ -161,6 +180,11 @@ public:
   std::optional<airport_row> airport_by_icao_cai(std::string_view icao, std::optional<double> near_lat = std::nullopt,
                                                  std::optional<double> near_lon = std::nullopt);
   // build 63 fix1: max_rank (5 = all) reads one band, e.g. only rank 0 (heliports, oil rigs)
+  // build 72: VOR, NDB and stand-alone DME / TACAN in a box (the R-tree), longest range first.
+  // A DME paired with a VOR (code 12, same ident close by) is left out: the VOR shows it.
+  std::vector<navaid_row>    navaids_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit = k_navaid_box_limit);
+  // build 73: ILS and LOC (codes 4, 5) in a box, for their course lines
+  std::vector<navaid_row>    ils_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int limit = k_navaid_box_limit);
   std::vector<airport_row>   airports_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int min_rank,
                                                  int limit = k_box_default_limit, int max_rank = 5);
 

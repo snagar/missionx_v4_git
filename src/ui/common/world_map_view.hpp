@@ -38,6 +38,8 @@
 namespace mx::ui
 {
 
+inline constexpr double k_map_zoom_tile_px  = 256.0;   // build 71: web-map zoom: the world in 256 px at zoom 0
+inline constexpr double k_map_scale_bar_px  = 110.0;   // build 71: the status bar's scale bar is at most this long
 inline constexpr float k_map_min_ppd        = 1.0f;       // whole world in 360 px
 inline constexpr float k_map_max_ppd        = 200000.0f;  // build 42: about 0.5 m a pixel (picking one gate among many)
 inline constexpr float k_map_default_ppd    = 2.5f;
@@ -167,6 +169,16 @@ public:
   [[nodiscard]] float inset_left_cai() const { return m_inset_left; }
   [[nodiscard]] float inset_right_cai() const { return m_inset_right; }
   [[nodiscard]] float visible_width_cai() const { return std::max(1.0f, m_size.x - m_inset_left - m_inset_right); }
+  // build 71: the status bar along the map's bottom (the mouse position, a scale bar, the zoom,
+  // the world data's detail and the host's text). The host draws it after the plate cards and
+  // before its airport card (the map panel's stack); its height is kept clear: a fit, and the
+  // airport card, end above it.
+  void ui_status_bar_cai(const std::string& host_text = {});
+  bool show_status_bar{ true };   // build 72 fix1: the host's setting (off: no bar, no room kept)
+  [[nodiscard]] float status_bar_height_cai() const;
+  [[nodiscard]] float visible_height_cai() const { return std::max(1.0f, m_size.y - status_bar_height_cai()); }
+  // build 71: web-map style zoom level (0 = the whole world in 256 px)
+  [[nodiscard]] double zoom_level_cai() const;
   [[nodiscard]] const map_view_state& state_cai() const { return m_state; }
   void                                set_state_cai(const map_view_state& state);
 
@@ -199,6 +211,7 @@ private:
   int                             m_points_drawn{ 0 };
   bool                            m_limited{ false };
   std::optional<std::pair<double, double>> m_mouse;
+  std::optional<std::pair<double, double>> m_last_mouse;   // build 72 fix1: the last position over the map (or while panning)
   std::vector<map_overlay_item>            m_overlay;
   std::optional<plane_marker>              m_plane;
   void                                     draw_plane_cai(ImDrawList* dl);

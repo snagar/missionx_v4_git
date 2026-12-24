@@ -212,8 +212,8 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
     ui_extra_tools();
     ImGui::SameLine();
   }
-  static constexpr const char* k_level_names[] = { "1:110m", "1:50m", "1:10m" };
-  ImGui::TextColored(theme::k_text_dim, "%s%s", k_level_names[m_level], m_limited ? "  (detail limited)" : "");
+  // build 71: the world data's detail moved to the status bar (ui_status_bar_cai)
+  ImGui::NewLine();
 
   // the map area
   ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -264,6 +264,8 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   m_mouse.reset();
   if (hovered)
     m_mouse = to_lat_lon_cai(io.MousePos);
+  if (hovered || active)   // build 72 fix1: while panning too, even past the map's edge
+    m_last_mouse = to_lat_lon_cai(io.MousePos);
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->PushClipRect(m_origin, ImVec2(m_origin.x + size.x, m_origin.y + size.y), true);
@@ -307,17 +309,88 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
     on_click(lat, lon);
   }
 
-  // the position under the mouse
-  if (m_mouse)
-  {
-    const std::string text = coord_text_cai(m_mouse->first, m_mouse->second);
-    const ImVec2      ts   = ImGui::CalcTextSize(text.c_str());
-    const ImVec2      at(m_origin.x + 6.0f, m_origin.y + size.y - ts.y - 6.0f);
-    dl->AddRectFilled(ImVec2(at.x - 3.0f, at.y - 2.0f), ImVec2(at.x + ts.x + 3.0f, at.y + ts.y + 2.0f), k_col_text_bg, 3.0f);
-    dl->AddText(at, k_col_text, text.c_str());
-  }
+  // build 71: the position under the mouse is in the status bar (ui_status_bar_cai)
   dl->PopClipRect();
   ImGui::PopID();
+}
+
+float world_map_view_cai::status_bar_height_cai() const
+{
+  return show_status_bar ? ImGui::GetFrameHeight() : 0.0f;
+}
+
+double world_map_view_cai::zoom_level_cai() const
+{
+  return std::log2(std::max(1e-6, static_cast<double>(m_state.ppd) * 360.0 / k_map_zoom_tile_px));
+}
+
+void world_map_view_cai::ui_status_bar_cai(const std::string& host_text)
+{
+  if (!show_status_bar)
+    return;
+  const float  bar_h = status_bar_height_cai();
+  const ImVec2 at(m_origin.x, m_origin.y + m_size.y - bar_h);
+  const ImVec2 size(m_size.x, bar_h);
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::k_status_bar_bg);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetStyle().FramePadding.x, 0.0f));
+  if (ui_begin_floating_child_cai("##map_status", at, size, ImGuiChildFlags_AlwaysUseWindowPadding,
+                                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+  {
+    ImGui::AlignTextToFramePadding();
+    // left: the position under the mouse (over the map or a card on it)
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const bool   in_map = mouse.x >= m_origin.x && mouse.y >= m_origin.y && mouse.x < m_origin.x + m_size.x && mouse.y < at.y;
+    // build 72 fix1: over the map (or panning): the point under the mouse; elsewhere the last
+    // one, dimmed; never hovered yet: the map's centre
+    if (in_map || (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && m_last_mouse))
+    {
+      const auto [lat, lon] = in_map ? to_lat_lon_cai(mouse) : *m_last_mouse;
+      ImGui::TextUnformatted(coord_text_cai(lat, lon).c_str());
+    }
+    else if (m_last_mouse)
+      ImGui::TextDisabled("%s", coord_text_cai(m_last_mouse->first, m_last_mouse->second).c_str());
+    else
+      ImGui::TextDisabled("centre %s", coord_text_cai(m_state.center_lat, m_state.center_lon).c_str());
+    // middle: a scale bar of a round length near k_map_scale_bar_px, and the view's width
+    const double px_per_nm = static_cast<double>(m_state.ppd) / 60.0;
+    double       bar_nm    = 1.0;
+    for (const double step : { 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0 })
+      if (step * px_per_nm <= k_map_scale_bar_px)
+        bar_nm = step;
+    const float       bar_px    = static_cast<float>(bar_nm * px_per_nm);
+    const double      view_nm   = static_cast<double>(m_size.x) / kx_cai() * 60.0 * std::cos(m_state.center_lat * 3.14159265358979323846 / 180.0);
+    const std::string bar_text  = bar_nm < 1.0 ? fmt::format("{:.1f} nm", bar_nm) : fmt::format("{:.0f} nm", bar_nm);
+    const std::string view_text = fmt::format("view {:.0f} nm wide", view_nm);
+    const float       mid_w     = bar_px + ImGui::CalcTextSize(bar_text.c_str()).x + ImGui::CalcTextSize(view_text.c_str()).x + 24.0f;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12.0f, (size.x - mid_w) * 0.5f));
+    {
+      ImDrawList*  dl   = ImGui::GetWindowDrawList();
+      const ImVec2 left = ImGui::GetCursorScreenPos();
+      const float  y    = left.y + bar_h * 0.5f + 2.0f;
+      const ImU32  ink  = ImGui::GetColorU32(ImGuiCol_Text);
+      dl->AddLine(ImVec2(left.x, y), ImVec2(left.x + bar_px, y), ink, 1.5f);
+      dl->AddLine(ImVec2(left.x, y - 4.0f), ImVec2(left.x, y + 1.0f), ink, 1.5f);
+      dl->AddLine(ImVec2(left.x + bar_px, y - 4.0f), ImVec2(left.x + bar_px, y + 1.0f), ink, 1.5f);
+      ImGui::Dummy(ImVec2(bar_px + 6.0f, 1.0f));
+    }
+    ImGui::SameLine();
+    ImGui::TextUnformatted(bar_text.c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", view_text.c_str());
+    // right: the host's text, the zoom, the world data's detail
+    static constexpr const char* k_level_names[] = { "1:110m", "1:50m", "1:10m" };
+    const std::string right = fmt::format("{}{}zoom {:.1f}  \xC2\xB7  map {}{}", host_text, host_text.empty() ? "" : "  \xC2\xB7  ", zoom_level_cai(),
+                                          k_level_names[m_level], m_limited ? " (detail limited)" : "");
+    const float       right_w = ImGui::CalcTextSize(right.c_str()).x;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12.0f, size.x - right_w - ImGui::GetStyle().FramePadding.x));
+    ImGui::TextDisabled("%s", right.c_str());
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Zoom: web-map style (each step doubles it). Map: the world data's detail (Natural Earth scale)");
+  }
+  ImGui::EndChild();
+  add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor();
 }
 
 void world_map_view_cai::draw_lines_cai(ImDrawList* dl, const mx::map::world_data& data)

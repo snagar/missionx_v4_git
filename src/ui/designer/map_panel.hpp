@@ -21,6 +21,7 @@
 
 #include <IconsFontAwesome5.h>
 
+#include "core/weather/metar_area.hpp"
 #include "core/weather/metar_service.hpp"
 #include "core/designer/edit_ops.hpp"
 #include "core/map/airport_start.hpp"
@@ -32,6 +33,8 @@
 #include "ui/common/airport_layer.hpp"
 #include "ui/common/clipboard.hpp"
 #include "ui/common/map_layer.hpp"
+#include "ui/common/navaid_layer.hpp"
+#include "ui/common/weather_layer.hpp"
 #include "ui/common/panel.hpp"
 #include "ui/common/procedure_layer.hpp"
 #include "ui/common/world_map_view.hpp"
@@ -151,6 +154,12 @@ private:
   bool               m_layers_ready{ false };
   map_layer_fn_cai   m_layer_airports{ "airports", "Airports", ICON_FA_PLANE_DEPARTURE, "Airports; runways, ramps and boundaries as you zoom in" };
   map_layer_fn_cai   m_layer_small{ "small_places", "Heliports & oil rigs", ICON_FA_HELICOPTER, "Heliports, seaplane bases and oil rigs (build 63)" };
+  map_layer_fn_cai   m_layer_navaids{ "navaids", "Navaids", ICON_FA_BROADCAST_TOWER, "VOR, NDB and DME: symbols, then idents, then names and frequencies as you zoom in (build 72)" };
+  navaid_layer_cai   m_navaids;   // build 72
+  map_layer_fn_cai   m_layer_weather{ "weather", "Weather (METAR)", ICON_FA_CLOUD_SUN, "Weather stations from aviationweather.gov: flight category and wind (external data; X-Plane's own weather may differ) (build 73)" };
+  weather_layer_cai                   m_weather;        // build 73
+  mx::weather::metar_area_service_cai m_weather_area;   // build 73
+  map_layer_fn_cai   m_layer_ils{ "ils", "ILS / LOC lines", ICON_FA_LONG_ARROW_ALT_RIGHT, "Localizer course lines with their ident, frequency and course as you zoom in (build 73)" };
   map_layer_fn_cai   m_layer_procs{ "procedures", "Procedures (charts)", ICON_FA_ROUTE, "Approaches, SIDs and STARs you show, and the plate on the map" };
   map_layer_fn_cai   m_layer_mission{ "mission", "Mission markers", ICON_FA_MAP_MARKER_ALT, "The start, targets, tasks and their areas" };
   map_layer_fn_cai   m_layer_plane{ "plane", "Plane", ICON_FA_PLANE, "Your plane (to scale when zoomed in close)" };

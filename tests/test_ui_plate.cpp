@@ -33,7 +33,9 @@
 #include "core/nav/nav_index.hpp"
 #include "core/nav/procedures.hpp"
 #include "nav_test_data.hpp"
+#include "ui/common/navaid_layer.hpp"
 #include "ui/common/procedure_layer.hpp"
+#include "ui/common/weather_layer.hpp"
 #include "ui/common/widgets.hpp"
 #include "ui/common/world_map_view.hpp"
 #include "ui_harness.hpp"
@@ -90,6 +92,7 @@ struct plate_scene
     view.set_insets_cai(0.0f, airport_card ? k_test_airport_w + 12.0f : 0.0f);
     view.ui_draw_cai("test_map");
     procs.ui_plate_cai(view);
+    view.ui_status_bar_cai("test");   // build 71: as the map panel: after the cards, before the airport card
     airport_hovered = false;
     if (airport_card)
     {
@@ -570,4 +573,237 @@ TEST_CASE("plate: fix roles on the map (build 68)")
   sc.procs.set_tag_cai(tag::roles, false);
   sc.ui->frames(2);
   CHECK(sc.procs.drawn_cai().roles == 0);
+}
+
+TEST_CASE("map: the status bar's zoom level and the room it keeps (build 71)")
+{
+  plate_scene sc;
+  mx::ui::map_view_state st;
+  st.ppd = static_cast<float>(mx::ui::k_map_zoom_tile_px / 360.0 * 64.0);   // the world in 256 px x 64: zoom 6
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(sc.view.zoom_level_cai() == doctest::Approx(6.0).epsilon(0.01));
+  st.ppd *= 8.0f;
+  sc.view.set_state_cai(st);
+  CHECK(sc.view.zoom_level_cai() == doctest::Approx(9.0).epsilon(0.01));
+  CHECK(sc.view.status_bar_height_cai() > 0.0f);
+  CHECK(sc.view.visible_height_cai() == doctest::Approx(sc.view.size_cai().y - sc.view.status_bar_height_cai()));
+}
+
+TEST_CASE("map: navaids by zoom, no double labels, a click shows the note (build 72)")
+{
+  plate_scene              sc;
+  mx::ui::navaid_layer_cai navaids;
+  mx::db::navaid_row       vor;
+  vor.code  = 3;
+  vor.ident = "ZZV";
+  vor.name  = "TEST VOR";
+  vor.type  = "VOR-DME";
+  vor.lat   = 10.05;
+  vor.lon   = 20.10;
+  vor.freq  = 11330;
+  mx::db::navaid_row ndb = vor;
+  ndb.code  = 2;
+  ndb.ident = "ZZN";
+  ndb.name  = "TEST NDB";
+  ndb.type  = "NDB";
+  ndb.lon   = 19.90;
+  ndb.freq  = 362;
+  mx::db::navaid_row tsv = vor;   // a navaid that the shown approach names
+  tsv.ident = "TSV";
+  tsv.lat   = 10.2;
+  tsv.lon   = 20.2;
+  navaids.set_rows_for_test_cai({ vor, ndb, tsv });
+  sc.view.draw_layers = [&](ImDrawList* dl, bool hovered) {
+    navaids.draw_cai(sc.view, dl, 0, [&](const std::string& ident) { return sc.procs.names_fix_cai(ident); });
+    sc.procs.draw_cai(sc.view, dl, hovered);
+  };
+  sc.view.on_click = [&](double, double) {
+    if (const auto fix = navaids.hit_cai(sc.view, ImGui::GetIO().MousePos))
+      sc.procs.show_fix_note_cai(*fix);
+    else
+      sc.procs.click_cai(sc.view, ImGui::GetIO().MousePos);
+  };
+  mx::ui::map_view_state st;
+  st.center_lat = 10.05;
+  st.center_lon = 20.0;
+  auto lmbda_zoom = [&](float ppd) {
+    st.ppd = ppd;
+    sc.view.set_state_cai(st);
+    sc.ui->frames(3);
+  };
+  lmbda_zoom(20.0f);
+  CHECK(navaids.drawn_cai() == 0);   // too far out
+  lmbda_zoom(60.0f);
+  CHECK(navaids.drawn_cai() == 2);   // the two VORs only
+  CHECK(navaids.labelled_cai() == 0);
+  lmbda_zoom(300.0f);
+  CHECK(navaids.drawn_cai() == 3);
+  CHECK(navaids.labelled_cai() == 3);   // no procedure shown yet
+
+  // the approach names TSV: no second label for it
+  const procedure* i09 = sc.ap->cifp.find_cai(proc_kind::approach, "I09");
+  REQUIRE(i09 != nullptr);
+  sc.procs.show_cai(sc.ap, *i09);
+  sc.ui->frames(3);
+  CHECK(navaids.labelled_cai() == 2);
+
+  // a click on the VOR: its note (no plate needed)
+  sc.procs.hide_all_cai();
+  sc.ui->frames(2);
+  sc.ui->click(sc.view.to_screen_cai(vor.lat, vor.lon));
+  REQUIRE(sc.procs.fix_note_cai().has_value());
+  CHECK(sc.procs.fix_note_cai()->f.ident == "ZZV");
+  CHECK(sc.procs.fix_note_cai()->from_map);
+}
+
+TEST_CASE("map: ILS / LOC course lines by zoom (build 73)")
+{
+  plate_scene              sc;
+  mx::ui::navaid_layer_cai navaids;
+  mx::db::navaid_row       ils;
+  ils.code        = 4;
+  ils.ident       = "IXQT";
+  ils.name        = "09";
+  ils.icao        = "XQTS";
+  ils.lat         = 10.0;
+  ils.lon         = 20.06;
+  ils.freq        = 10990;
+  ils.bearing_deg = 90.0;
+  navaids.set_ils_rows_for_test_cai({ ils });
+  int detail_shift    = 0;
+  sc.view.draw_layers = [&](ImDrawList* dl, bool) { navaids.draw_ils_cai(sc.view, dl, detail_shift); };
+  mx::ui::map_view_state st;
+  st.center_lat = 10.0;
+  st.center_lon = 20.0;
+  st.ppd        = 50.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(navaids.ils_drawn_cai() == 0);   // zoomed out
+  st.ppd = 400.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(navaids.ils_drawn_cai() == 1);
+  detail_shift = -3;   // "show from" much later: hidden at this zoom
+  sc.ui->frames(2);
+  CHECK(navaids.ils_drawn_cai() == 0);
+}
+
+TEST_CASE("map: weather stations by zoom and their colours (build 73)")
+{
+  plate_scene               sc;
+  mx::ui::weather_layer_cai weather;
+  mx::weather::station_metar station;
+  station.icao            = "XQTS";
+  station.lat             = 10.0;
+  station.lon             = 20.0;
+  station.flight_category = "IFR";
+  station.wind_dir_deg    = 270;
+  station.wind_kt         = 12;
+  const std::vector<mx::weather::station_metar> stations{ station };
+  sc.view.draw_layers = [&](ImDrawList* dl, bool hovered) { weather.draw_cai(sc.view, dl, hovered, stations); };
+  mx::ui::map_view_state st;
+  st.center_lat = 10.0;
+  st.center_lon = 20.0;
+  st.ppd        = 30.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(weather.drawn_cai() == 0);   // zoomed out
+  st.ppd = 300.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(weather.drawn_cai() == 1);
+  CHECK(mx::ui::weather_layer_cai::category_color_cai("VFR") != mx::ui::weather_layer_cai::category_color_cai("IFR"));
+}
+
+TEST_CASE("map: with a plate open, only its ILS line (build 74)")
+{
+  plate_scene              sc;
+  mx::ui::navaid_layer_cai navaids;
+  mx::db::navaid_row       own;
+  own.code        = 4;
+  own.ident       = "IXQT";   // the I09 approach's localizer
+  own.lat         = 10.0;
+  own.lon         = 20.06;
+  own.freq        = 10990;
+  own.bearing_deg = 90.0;
+  mx::db::navaid_row other = own;
+  other.ident       = "IOTH";
+  other.lat         = 10.02;
+  other.bearing_deg = 270.0;
+  navaids.set_ils_rows_for_test_cai({ own, other });
+  sc.view.draw_layers = [&](ImDrawList* dl, bool hovered) {
+    using tag       = mx::ui::procedure_layer_cai::plate_tag;
+    const auto only = sc.procs.tag_on_cai(tag::ils_plate) ? sc.procs.plate_localizer_cai() : std::nullopt;
+    navaids.draw_ils_cai(sc.view, dl, 0, only);
+    sc.procs.draw_cai(sc.view, dl, hovered);
+  };
+  mx::ui::map_view_state st;
+  st.center_lat = 10.0;
+  st.center_lon = 20.0;
+  st.ppd        = 400.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(navaids.ils_drawn_cai() == 2);   // no plate: all
+  sc.open_cai(proc_kind::approach, "I09");
+  REQUIRE(sc.procs.plate_localizer_cai().has_value());
+  CHECK(*sc.procs.plate_localizer_cai() == "IXQT");
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(navaids.ils_drawn_cai() == 1);   // only the plate's
+  sc.procs.set_tag_cai(mx::ui::procedure_layer_cai::plate_tag::ils_plate, false);
+  sc.ui->frames(2);
+  CHECK(navaids.ils_drawn_cai() == 2);
+}
+
+TEST_CASE("map: wind barbs: feathers by speed; calm, variable, strong (build 74 fix1)")
+{
+  using mx::ui::weather_layer_cai;
+  auto f = weather_layer_cai::feathers_cai(15);
+  CHECK(f.pennants == 0);
+  CHECK(f.full == 1);
+  CHECK(f.half == 1);
+  f = weather_layer_cai::feathers_cai(55);
+  CHECK(f.pennants == 1);
+  CHECK(f.full == 0);
+  CHECK(f.half == 1);
+  f = weather_layer_cai::feathers_cai(73);   // to 75: 50 + 2 x 10 + 5
+  CHECK(f.pennants == 1);
+  CHECK(f.full == 2);
+  CHECK(f.half == 1);
+  f = weather_layer_cai::feathers_cai(2);
+  CHECK(f.pennants + f.full + f.half == 0);
+
+  plate_scene       sc;
+  weather_layer_cai weather;
+  mx::weather::station_metar calm;
+  calm.icao    = "CALM";
+  calm.lat     = 10.0;
+  calm.lon     = 19.9;
+  calm.wind_kt = 0;
+  mx::weather::station_metar variable = calm;
+  variable.icao          = "VRBL";
+  variable.lon           = 20.0;
+  variable.wind_kt       = 5;
+  variable.wind_variable = true;
+  mx::weather::station_metar strong = calm;
+  strong.icao         = "WIND";
+  strong.lon          = 20.1;
+  strong.wind_dir_deg = 270;
+  strong.wind_kt      = 55;
+  strong.gust_kt      = 70;
+  const std::vector<mx::weather::station_metar> stations{ calm, variable, strong };
+  sc.view.draw_layers = [&](ImDrawList* dl, bool hovered) { weather.draw_cai(sc.view, dl, hovered, stations); };
+  mx::ui::map_view_state st;
+  st.center_lat = 10.0;
+  st.center_lon = 20.0;
+  st.ppd        = 80.0f;   // dots, no barbs yet
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(weather.drawn_cai() == 3);
+  CHECK(weather.barbs_cai() == 0);
+  st.ppd = 600.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(weather.barbs_cai() == 1);   // only the one with a direction and some wind
 }

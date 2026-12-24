@@ -800,7 +800,7 @@ void outline_panel_cai::ui_legs_cai()
   for (const auto& l : m.flight_plan.legs)
   {
     // step 1: does this leg (or one of its children) match the search?
-    const std::string leg_text  = l.id + (l.title ? "  " + *l.title : std::string{}) + ramp_warning_mark_cai(item_kind::leg, l.id);   // build 62
+    const std::string leg_text  = std::string(ICON_FA_ROUTE " ") + l.id + (l.title ? "  " + *l.title : std::string{}) + ramp_warning_mark_cai(item_kind::leg, l.id);   // build 62
     bool              child_hit = false;
     for (const auto& t : l.tasks)
       child_hit = child_hit || ops::matches_filter_cai(t.id, m_filter);
