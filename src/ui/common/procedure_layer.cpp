@@ -797,7 +797,8 @@ void procedure_layer_cai::ui_fix_note_cai(world_map_view_cai& view)
   ImGui::SetCursorScreenPos(at);
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::k_panel_bg);
   bool close = false;
-  if (ImGui::BeginChild("##fix_note", ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+  if (ImGui::BeginChild("##fix_note", ImVec2(w, h), ImGuiChildFlags_Borders,
+                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
   {
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(color::mx_proc_ink, "%s", n.f.ident.c_str());
@@ -813,6 +814,7 @@ void procedure_layer_cai::ui_fix_note_cai(world_map_view_cai& view)
       copy_cai(fmt::format("{:.8f}, {:.8f}", n.f.lat, n.f.lon));
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("Copy its position");
+    card_wheel_cai(&view);   // build 64: the wheel zooms the map here too
   }
   ImGui::EndChild();
   view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -1176,6 +1178,8 @@ void procedure_layer_cai::drag_block_cai(const world_map_view_cai& view, int id,
   if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered())
   {
     ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    if (m_drag_block == 0)   // build 64: how the card answers the mouse (shown after a short wait)
+      ui_tooltip_cai("Drag: move this card. Double-click: put it back.\nWheel: zoom the map. Ctrl+wheel: scroll this card.");
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
     {
       pin.at       = pin.first;
@@ -1202,6 +1206,28 @@ void procedure_layer_cai::drag_block_cai(const world_map_view_cai& view, int id,
   }
 }
 
+// build 64: on the map the cards are part of the plate lying on it, so the wheel zooms the map
+// there too; Ctrl+wheel scrolls the card's list (the innermost one that can scroll: a list
+// inside a card calls this before its card does). The cards have NoScrollWithMouse.
+void procedure_layer_cai::card_wheel_cai(world_map_view_cai* view)
+{
+  const ImGuiIO& io = ImGui::GetIO();
+  if (io.MouseWheel == 0.0f || m_wheel_frame == ImGui::GetFrameCount() || !ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows))
+    return;
+  if (io.KeyCtrl)
+  {
+    if (ImGui::GetScrollMaxY() <= 0.0f)
+      return;   // nothing to scroll here: the card around it may
+    ImGui::SetScrollY(std::clamp(ImGui::GetScrollY() - io.MouseWheel * ImGui::GetTextLineHeightWithSpacing() * k_plate_wheel_lines, 0.0f,
+                                 ImGui::GetScrollMaxY()));
+  }
+  else if (view != nullptr)
+    view->zoom_at_cai(io.MousePos, io.MouseWheel > 0.0f ? k_map_wheel_zoom : 1.0f / k_map_wheel_zoom);
+  else
+    return;   // a list inside a card: the card zooms the map
+  m_wheel_frame = ImGui::GetFrameCount();
+}
+
 // build 53: the plate as a sheet on the map. build 60: fixed-size cards on the box's edges
 // (the column beside a tall box; the top card above and the bottom card below a wide one).
 // build 63: by default the cards scale with the map, like a printed plate lying on it: at the
@@ -1211,6 +1237,14 @@ void procedure_layer_cai::drag_block_cai(const world_map_view_cai& view, int id,
 // leaves no empty band. Settings > plate "Cards: scale with the map" off = build 60's fixed size.
 void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const shown& s, const nav::procedure& p)
 {
+  struct in_sheet_guard   // build 64: m_in_sheet while the cards are drawn
+  {
+    bool& f;
+    explicit in_sheet_guard(bool& flag) : f(flag) { f = true; }
+    ~in_sheet_guard() { f = false; }
+    in_sheet_guard(const in_sheet_guard&)            = delete;
+    in_sheet_guard& operator=(const in_sheet_guard&) = delete;
+  } guard(m_in_sheet);
   const paper  pp   = paper_cai();
   const ImVec2 o    = view.origin_cai();
   const ImVec2 sz   = view.size_cai();
@@ -1297,7 +1331,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     else
     {
       ImGui::SetCursorScreenPos(at);
-      if (ImGui::BeginChild("##plate_side", ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2
+      if (ImGui::BeginChild("##plate_side", ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
       {
         ui_plate_title_cai(view, s, p);
         if (m_plate && open)
@@ -1311,6 +1345,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
           m_side_content = (ImGui::GetCursorPosY() + st.WindowPadding.y) / scale;   // build 63: fit to content
         }
         drag_block_cai(view, 1, m_pin_side);
+        card_wheel_cai(&view);   // build 64
       }
       ImGui::EndChild();
       view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
@@ -1335,23 +1370,25 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   else
   {
     ImGui::SetCursorScreenPos(top_at);
-    if (ImGui::BeginChild("##plate_top", ImVec2(w, top_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2
+    if (ImGui::BeginChild("##plate_top", ImVec2(w, top_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
     {
       ui_plate_title_cai(view, s, p);
       const float title_end = ImGui::GetCursorPosY();
       if (m_plate && top_open)
       {
         // build 60: the details scroll in their own area under the title row
-        if (ImGui::BeginChild("##plate_top_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove))
+        if (ImGui::BeginChild("##plate_top_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))
         {
           lmbda_details();
           // build 63: fit to content (the title row + the details), in reference pixels
           m_top_content = (title_end + ImGui::GetCursorPosY() + st.WindowPadding.y * 2.0f + 2.0f) / scale;
           drag_block_cai(view, 2, m_pin_top);
+          card_wheel_cai(&view);   // build 64
         }
         ImGui::EndChild();
       }
       drag_block_cai(view, 2, m_pin_top);
+      card_wheel_cai(&view);   // build 64
     }
     ImGui::EndChild();
     view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
@@ -1371,7 +1408,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     else
     {
       ImGui::SetCursorScreenPos(at);
-      if (ImGui::BeginChild("##plate_profile", ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove))   // fix2
+      if (ImGui::BeginChild("##plate_profile", ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
       {
         if (ui_icon_button_cai("##fold_profile", prof_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))
           m_fold_profile = !m_fold_profile;
@@ -1383,6 +1420,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
         if (prof_open)
           ui_plate_bottom_cai(s, p, body_h * scale);
         drag_block_cai(view, 3, m_pin_profile);
+        card_wheel_cai(&view);   // build 64
       }
       ImGui::EndChild();
       view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
@@ -1927,7 +1965,9 @@ void procedure_layer_cai::ui_plate_bottom_cai(const shown& s, const nav::procedu
     return;
   }
   const paper pp = paper_cai();
-  if (ImGui::BeginChild("##plate_limits", ImVec2(0.0f, height), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove))
+  // build 64: on the map, Ctrl+wheel scrolls this list and the wheel zooms the map (its card does it)
+  if (ImGui::BeginChild("##plate_limits", ImVec2(0.0f, height), ImGuiChildFlags_None,
+                        ImGuiWindowFlags_NoMove | (m_in_sheet ? ImGuiWindowFlags_NoScrollWithMouse : ImGuiWindowFlags_None)))
   {
     bool any = false;
     for (const auto* t : nav::procedure_route_cai(p, m_plate->runway, m_plate->enroute))
@@ -1956,6 +1996,8 @@ void procedure_layer_cai::ui_plate_bottom_cai(const shown& s, const nav::procedu
       ImGui::TextColored(pp.dim, "No altitude or speed limits in the data: expect ATC's.");
     // build 63: its content height, in reference pixels (the card fits it next frame)
     m_bottom_content = (ImGui::GetCursorPosY() + 2.0f) / std::max(m_card_scale, 0.01f);
+    if (m_in_sheet)
+      card_wheel_cai(nullptr);   // build 64: Ctrl+wheel scrolls this list
   }
   ImGui::EndChild();
 }

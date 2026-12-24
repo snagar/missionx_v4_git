@@ -84,6 +84,7 @@ inline constexpr float  k_plate_scale_max         = 1.0f;    // build 63 fix1: z
 inline constexpr float  k_plate_min_text_px       = 6.0f;    // build 63: smaller text: only the cards' outlines
 inline constexpr float  k_proc_fix_hit_px         = 9.0f;    // build 63 fix3: a click this close to a fix shows its note
 inline constexpr float  k_plate_card_margin_px    = 6.0f;    // build 63 fix3: cards stay this far inside the map area
+inline constexpr float  k_plate_wheel_lines       = 3.0f;    // build 64: Ctrl+wheel over a card scrolls this many lines a step
 
 class procedure_layer_cai
 {
@@ -234,6 +235,10 @@ private:
     std::optional<geo> first;   // where it first appeared (a double-click goes back)
   };
   void                       drag_block_cai(const world_map_view_cai& view, int id, card_pin& pin);   // build 58, 63 fix2, fix6
+  // build 64: the mouse wheel over a card on the map: zooms the map; Ctrl+wheel scrolls the
+  // card (its innermost list that can scroll). Call at the end of each card's child window
+  // (and of a list inside it, with view = nullptr: it only scrolls), before EndChild. Once a frame.
+  void                       card_wheel_cai(world_map_view_cai* view);
   [[nodiscard]] bool         cards_scale_cai() const;   // build 63
   std::optional<plate>          m_plate;
   mx::settings::settings_data*  m_settings{ nullptr };
@@ -258,6 +263,8 @@ private:
   std::vector<far_fix>          m_far;
   int                           m_drag_block{ 0 };        // build 58: the block being dragged (0 = none)
   int                           m_drag_frame{ -1 };       // build 60: the frame the drag last moved it
+  int                           m_wheel_frame{ -1 };      // build 64: the frame a card took the wheel
+  bool                          m_in_sheet{ false };      // build 64: drawing the cards on the map (not the plate window)
   // build 63: cards that scale with the map, and fit their content
   float                         m_ref_ppd{ 0.0f };        // the zoom at which the cards have their normal size (the fit)
   float                         m_card_scale{ 1.0f };     // this frame's

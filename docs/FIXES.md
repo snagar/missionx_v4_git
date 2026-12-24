@@ -872,3 +872,8 @@ tested here (tests only with approval).
   - Plate cards are pinned to the **map**, not the screen (Snagar.Dev): each card's top-left corner is a lat / lon, set where it first appears beside the box. Pans and zooms move it with the map and the procedure, like a printed plate lying on it; zoomed out it shrinks, zoomed in past the fitted zoom it keeps its size. A drag moves its map position; a double-click puts it back where it first appeared. The cards are no longer kept inside the map area (panned away, they go off screen with their procedure). Replaces fix2's screen pins and fix5's zoom transform (`card_pin::geo`; `drag_block_cai(view, ...)`).
   - UI tests updated: a pan moves the cards with the box; a dragged card moves with a later pan; the airport card test drags a card under it.
   - Version: build 63 fix 6.
+
+## Build 64: the mouse wheel over plate cards
+- On the map, the plate cards (and the fix note) are part of the plate lying on it, so the **wheel zooms the map** over them too, around the mouse point. **Ctrl+wheel** scrolls the card's list (the innermost one that can scroll). The cards have `NoScrollWithMouse`; `procedure_layer_cai::card_wheel_cai()` (once a frame, `m_wheel_frame`; `m_in_sheet` while the cards are drawn). The plate window ("As a window") and the airport panel keep normal wheel scrolling. `world_map_view_cai::zoom_at_cai()` is public now.
+- A card's empty part shows a short help tooltip: drag, double-click, wheel, Ctrl+wheel.
+- UI test: "the wheel over a card zooms the map; Ctrl+wheel does not" (`ui_harness_cai::wheel(..., ctrl)`).

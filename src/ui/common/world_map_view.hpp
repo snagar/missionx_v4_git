@@ -182,10 +182,13 @@ public:
 
   static int level_for_ppd_cai(float ppd, const mx::map::world_data& data);
 
+  // zoom by "factor" keeping the map point under "screen" still (the wheel does this).
+  // build 64: public, so things drawn on the map (the plate cards) can pass the wheel on.
+  void zoom_at_cai(ImVec2 screen, float factor);
+
 private:
   void   draw_lines_cai(ImDrawList* dl, const mx::map::world_data& data);
   void   draw_overlay_cai(ImDrawList* dl);
-  void   zoom_at_cai(ImVec2 screen, float factor);
   double kx_cai() const;   // pixels per degree of longitude
 
   mx::map::world_data_loader_cai& m_loader;

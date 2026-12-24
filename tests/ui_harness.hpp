@@ -50,8 +50,8 @@ public:
   // press at "from" and move to "to", without releasing (then release())
   void press_and_move(ImVec2 from, ImVec2 to);
   void release();
-  // the wheel over "at" (steps: + zooms in, - out), one frame each
-  void wheel(ImVec2 at, int steps);
+  // the wheel over "at" (steps: + zooms in, - out), one frame each; ctrl = Ctrl held (build 64)
+  void wheel(ImVec2 at, int steps, bool ctrl = false);
 
   [[nodiscard]] ImVec2 mouse() const { return m_mouse; }
 

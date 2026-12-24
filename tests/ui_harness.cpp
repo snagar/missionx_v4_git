@@ -117,12 +117,22 @@ void ui_harness_cai::drag(ImVec2 from, ImVec2 to)
   release();
 }
 
-void ui_harness_cai::wheel(ImVec2 at, int steps)
+void ui_harness_cai::wheel(ImVec2 at, int steps, bool ctrl)
 {
   move(at);
+  if (ctrl)
+  {
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    one_frame_cai();
+  }
   for (int i = 0; i < (steps < 0 ? -steps : steps); ++i)
   {
     ImGui::GetIO().AddMouseWheelEvent(0.0f, steps < 0 ? -1.0f : 1.0f);
+    one_frame_cai();
+  }
+  if (ctrl)
+  {
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
     one_frame_cai();
   }
   frames(2);

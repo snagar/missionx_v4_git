@@ -12,6 +12,7 @@
 //     - a click on a line of the open plate's procedure switches its route: no fit;
 //     - a card dragged and released moves by the drag; a later pan moves it with the map;
 //       a double-click on it puts it back (where it first appeared on the map);
+//     - build 64: the wheel over a card zooms the map; Ctrl+wheel there does not zoom;
 //     - the airport card is on top: a plate card may go under it, and the mouse there
 //       belongs to the airport card.
 //   The navigation data is made up (tests/nav_test_data.hpp, airport "XQTS").
@@ -177,6 +178,13 @@ struct plate_scene
       }
     FAIL("no free point on the map");
     return o;
+  }
+  // a point inside the first card (where it is now)
+  [[nodiscard]] ImVec2 mouse_over_card_cai() const
+  {
+    const auto c = cards_cai();
+    REQUIRE(!c.empty());
+    return ImVec2((c[0].x + c[0].z) * 0.5f, c[0].w - 3.0f);
   }
   [[nodiscard]] ImVec2 airport_screen_cai() const { return view.to_screen_cai(10.0, 20.0); }
 };
@@ -412,4 +420,20 @@ TEST_CASE("plate: the airport card is on top; a plate card may go under it (buil
   CHECK(!sc.procs.dragging_card_cai());
   sc.ui->release();
   CHECK(same_rect_cai(sc.cards_cai()[0], r1));
+}
+
+TEST_CASE("plate: the wheel over a card zooms the map; Ctrl+wheel does not (build 64)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  const auto cards = sc.cards_cai();
+  REQUIRE(!cards.empty());
+  const ImVec2 over = card_grip_cai(cards[0]);
+  const float  ppd0 = sc.view.state_cai().ppd;
+  sc.ui->wheel(over, -1);
+  CHECK(sc.view.state_cai().ppd == doctest::Approx(ppd0 / mx::ui::k_map_wheel_zoom).epsilon(0.001));
+  // the map point under the mouse stays put (the zoom is around it)
+  const float ppd1 = sc.view.state_cai().ppd;
+  sc.ui->wheel(sc.mouse_over_card_cai(), -1, true);
+  CHECK(sc.view.state_cai().ppd == doctest::Approx(ppd1).epsilon(0.0001));
 }
