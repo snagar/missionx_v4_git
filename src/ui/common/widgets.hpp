@@ -98,6 +98,15 @@ void ui_wrapped_text_cai(const std::string& text, const ImVec4* color = nullptr)
 
 
 
+// build 67 fix1: a child window that floats over others (map cards, the airport card) at
+// `at`. ImGui draws a child's background, border and scrollbar on its PARENT (under every
+// other child) when it does not overlap the child begun just before it (an optimisation, see
+// ImGui issue #4493), so a later card's text showed over an earlier card while its background
+// stayed under it. A first, empty child with the same place and size (no inputs, nothing
+// drawn) makes them overlap, so the card draws all of itself on its own layer, in submission
+// order. Use it with ImGui::EndChild() as BeginChild.
+bool ui_begin_floating_child_cai(const char* id, ImVec2 at, ImVec2 size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags);
+
 // One line of text no wider than `max_width`, shortened in the middle when needed.
 void ui_text_ellipsis_cai(const std::string& text, float max_width, const ImVec4* color = nullptr);
 

@@ -1131,10 +1131,9 @@ void procedure_layer_cai::ui_fix_note_cai(world_map_view_cai& view)
     at.x = c.x - 12.0f - w;
   at.x = std::clamp(at.x, o.x + k_plate_card_margin_px, std::max(o.x + k_plate_card_margin_px, right - w));
   at.y = std::clamp(at.y, o.y + k_plate_card_margin_px, std::max(o.y + k_plate_card_margin_px, o.y + sz.y - h - k_plate_card_margin_px));
-  ImGui::SetCursorScreenPos(at);
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::k_panel_bg);
   bool close = false;
-  if (ImGui::BeginChild("##fix_note", ImVec2(w, h), ImGuiChildFlags_Borders,
+  if (ui_begin_floating_child_cai("##fix_note", at, ImVec2(w, h), ImGuiChildFlags_Borders,
                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
   {
     ImGui::AlignTextToFramePadding();
@@ -1478,9 +1477,8 @@ void procedure_layer_cai::ui_plate_window_cai(world_map_view_cai& view, const sh
   const ImVec2 o  = view.origin_cai();
   const ImVec2 sz = view.size_cai();
   const float  w  = std::min(ImGui::GetFontSize() * k_plate_width_em, sz.x * 0.6f);
-  ImGui::SetCursorScreenPos(ImVec2(o.x + 6.0f, o.y + 6.0f));
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(pp.bg.x, pp.bg.y, pp.bg.z, opacity_cai()));
-  if (ImGui::BeginChild("##plate", ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2: a drag here never moves the Map window
+  if (ui_begin_floating_child_cai("##plate", ImVec2(o.x + 6.0f, o.y + 6.0f), ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // fix2: a drag here never moves the Map window
   {
     ui_plate_title_cai(view, s, p);
     if (m_plate)
@@ -1669,8 +1667,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       lmbda_outline(at, ImVec2(w, h));
     else
     {
-      ImGui::SetCursorScreenPos(at);
-      if (ImGui::BeginChild("##plate_side", ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
+      if (ui_begin_floating_child_cai("##plate_side", at, ImVec2(w, h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
       {
         ui_plate_title_cai(view, s, p);
         if (m_plate && open)
@@ -1708,8 +1705,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     lmbda_outline(top_at, ImVec2(w, top_h));
   else
   {
-    ImGui::SetCursorScreenPos(top_at);
-    if (ImGui::BeginChild("##plate_top", ImVec2(w, top_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
+    if (ui_begin_floating_child_cai("##plate_top", top_at, ImVec2(w, top_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
     {
       ui_plate_title_cai(view, s, p);
       const float title_end = ImGui::GetCursorPosY();
@@ -1746,8 +1742,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       lmbda_outline(at, ImVec2(w, ph));
     else
     {
-      ImGui::SetCursorScreenPos(at);
-      if (ImGui::BeginChild("##plate_profile", ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
+      if (ui_begin_floating_child_cai("##plate_profile", at, ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
       {
         if (ui_icon_button_cai("##fold_profile", prof_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))
           m_fold_profile = !m_fold_profile;

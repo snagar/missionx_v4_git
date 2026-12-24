@@ -859,4 +859,17 @@ void ui_toolbar_separator_cai()
   ImGui::SameLine();
 }
 
+bool ui_begin_floating_child_cai(const char* id, ImVec2 at, ImVec2 size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags)
+{
+  // the guard: overlaps the card exactly, takes no mouse, draws nothing
+  ImGui::SetCursorScreenPos(at);
+  ImGui::PushID(id);
+  ImGui::BeginChild("##float_guard", size, ImGuiChildFlags_None,
+                    ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings);
+  ImGui::EndChild();
+  ImGui::PopID();
+  ImGui::SetCursorScreenPos(at);
+  return ImGui::BeginChild(id, size, child_flags, window_flags);
+}
+
 } // namespace mx::ui

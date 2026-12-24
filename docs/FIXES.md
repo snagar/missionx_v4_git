@@ -900,3 +900,7 @@ tested here (tests only with approval).
 - The fix note keeps left of the airport card (on the fix's left side when there is no room on its right).
 - One item, no tree node: the plate's Navaids and MSA lines; in the airport panel's Procedures, a kind with one procedure shows its row with the kind in front ("SID  [plate] [x] TESTA1 ...").
 - UI test: the plate cards are drawn before (under) the airport card.
+- **build 67 fix1:**
+  - The real cause of the plate card's text showing over the airport card: ImGui draws a child window's background, border and scrollbar on its parent (under every other child) when it does not overlap the child begun just before it (an optimisation, ImGui issue #4493). So the airport card's background went under the plate cards while its text stayed on top. New `ui_begin_floating_child_cai()` (widgets): an empty, input-less "guard" child at the same place first, so the card draws all of itself on its own layer, in submission order. Used by the airport card, the plate cards (column, top, bottom, the plate window) and the fix note.
+  - The airport card's header row (copy, ICAO - name, ✕ close) stays at the top; the rest scrolls under it (`##airport_body`). The ✕ has a tooltip (Esc closes it too).
+  - UI test: the airport card's background is drawn in its own draw list.

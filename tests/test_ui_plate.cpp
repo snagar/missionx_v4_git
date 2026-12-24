@@ -33,6 +33,7 @@
 #include "core/nav/procedures.hpp"
 #include "nav_test_data.hpp"
 #include "ui/common/procedure_layer.hpp"
+#include "ui/common/widgets.hpp"
 #include "ui/common/world_map_view.hpp"
 #include "ui_harness.hpp"
 
@@ -55,6 +56,7 @@ struct plate_scene
   std::shared_ptr<const airport_procedures> ap;
   bool                                     airport_card{ false };
   bool                                     airport_hovered{ false };
+  bool                                     airport_bg_own{ false };   // build 67 fix1
   std::unique_ptr<ui_harness_cai>          ui;
 
   explicit plate_scene(bool with_airport_card = false) : airport_card(with_airport_card)
@@ -92,9 +94,14 @@ struct plate_scene
     {
       const ImVec2 o  = view.origin_cai();
       const ImVec2 sz = view.size_cai();
-      ImGui::SetCursorScreenPos(ImVec2(o.x + sz.x - k_test_airport_w - 6.0f, o.y + 6.0f));
-      if (ImGui::BeginChild("##airport", ImVec2(k_test_airport_w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))
+      // build 67 fix1: as the map panel: a floating child (its background on its own layer)
+      if (mx::ui::ui_begin_floating_child_cai("##airport", ImVec2(o.x + sz.x - k_test_airport_w - 6.0f, o.y + 6.0f),
+                                              ImVec2(k_test_airport_w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))
+      {
+        // its background was drawn in its own draw list (not on the map, under the plate cards)
+        airport_bg_own = ImGui::GetWindowDrawList()->CmdBuffer.back().ElemCount > 0;
         ImGui::TextUnformatted("XQTS  Test airport");
+      }
       ImGui::EndChild();
       airport_hovered = ImGui::IsItemHovered();
       view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -442,6 +449,9 @@ TEST_CASE("plate: the airport card is on top; a plate card may go under it (buil
   REQUIRE(airport_at >= 0);
   REQUIRE(last_plate >= 0);
   CHECK(last_plate < airport_at);
+  // build 67 fix1: and its background is on its own layer (ImGui would draw it on the map,
+  // under the plate cards, when it does not overlap the child begun before it)
+  CHECK(sc.airport_bg_own);
 }
 
 TEST_CASE("plate: the wheel over a card zooms the map; Ctrl+wheel does not (build 64)")

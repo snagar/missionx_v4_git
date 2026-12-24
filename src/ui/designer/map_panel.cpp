@@ -1188,10 +1188,12 @@ void map_panel_cai::ui_airport_panel_cai()
   const ImVec2 o  = m_view.origin_cai();
   const ImVec2 sz = m_view.size_cai();
   const float  w  = std::min(ImGui::GetFontSize() * 20.0f, sz.x * 0.55f);
-  ImGui::SetCursorScreenPos(ImVec2(o.x + sz.x - w - 6.0f, o.y + 6.0f));
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.97f, 0.97f, 0.99f, 1.0f));   // build 67: opaque: nothing under it shows through
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
-  if (ImGui::BeginChild("##airport_panel", ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // build 58 fix2: a drag here never moves the Map window
+  // build 67 fix1: floating (drawn whole on its own layer, over the plate cards); the header
+  // row (copy, ICAO - name, close) stays at the top, the rest scrolls under it
+  if (ui_begin_floating_child_cai("##airport_panel", ImVec2(o.x + sz.x - w - 6.0f, o.y + 6.0f), ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders,
+                                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))   // build 58 fix2: a drag here never moves the Map window
   {
     const auto& a = d.row;
     // header: ICAO - name, close
@@ -1206,6 +1208,8 @@ void map_panel_cai::ui_airport_panel_cai()
     ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
     if (ui_icon_button_cai("##close_ap", ICON_FA_TIMES, theme::k_button))
       m_details.reset();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Close the airport card (Esc)");
     if (!m_details)
     {
       ImGui::EndChild();
@@ -1213,6 +1217,11 @@ void map_panel_cai::ui_airport_panel_cai()
       ImGui::PopStyleColor();
       return;
     }
+    ImGui::Separator();
+    // build 67 fix1: the rest scrolls under the header
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::BeginChild("##airport_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove);
+    ImGui::PopStyleColor();
     const char* type = a.is_oilrig ? "oil rig" : (a.ap_type == 17 ? "heliport" : (a.ap_type == 16 ? "seaplane base" : "airport"));
     // build 48: "USA United States" -> "United States" (the region code is left out)
     std::string country = a.country;
@@ -1527,6 +1536,7 @@ void map_panel_cai::ui_airport_panel_cai()
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("Back to the top");
     }
+    ImGui::EndChild();   // build 67 fix1: ##airport_body
   }
   ImGui::EndChild();
   m_view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
