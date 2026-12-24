@@ -877,3 +877,26 @@ tested here (tests only with approval).
 - On the map, the plate cards (and the fix note) are part of the plate lying on it, so the **wheel zooms the map** over them too, around the mouse point. **Ctrl+wheel** scrolls the card's list (the innermost one that can scroll). The cards have `NoScrollWithMouse`; `procedure_layer_cai::card_wheel_cai()` (once a frame, `m_wheel_frame`; `m_in_sheet` while the cards are drawn). The plate window ("As a window") and the airport panel keep normal wheel scrolling. `world_map_view_cai::zoom_at_cai()` is public now.
 - A card's empty part shows a short help tooltip: drag, double-click, wheel, Ctrl+wheel.
 - UI test: "the wheel over a card zooms the map; Ctrl+wheel does not" (`ui_harness_cai::wheel(..., ctrl)`).
+
+## Build 65: procedure detail tags; navaid info for fixes
+- **Tags** for the details drawn on the map (setting `plate_tags`, default `k_default_plate_tags` = "limits,courses"), in the plate's ⚙ menu under "Details on the map", with presets Minimal / Standard / Full:
+  - **limits:** a framed box under each fix name with its altitude / speed limits (from `k_proc_limits_ppd`); before, they were added to the name.
+  - **refs:** where a fix is defined from ("IXQT R-270 D8.0"), a line under it (from `k_proc_refs_ppd` = 900), and a "From" column in the Legs list.
+  - **courses:** course and distance on each leg line ("088° 5.2"): the data's course (magnetic, "T" when true) or the drawn line's; the data's distance or the line's. Arcs: distance only; open legs: course only; holds: none. On the plate's procedure only its route. Shown where the line is long enough for the text (`k_proc_course_room_px`).
+- All map labels claim their place (no overlaps), so zoomed out they hide by themselves. The fix note (click on a fix) always shows everything.
+- `procedure_layer_cai::tag_on_cai()`, `set_tag_cai()`, `drawn_cai()` (counts for tests); `nav_ref_text_cai()` shared by the labels, the Legs and the fix note.
+- UI test: "the detail tags show and hide what is drawn; zoomed out they hide".
+
+## Build 66: MSA circle on the map, briefing (frequencies, final course, missed approach)
+- Two more detail tags in the plate's ⚙ menu: **msa** and **briefing** (`k_default_plate_tags` = "limits,courses,briefing"; Full = `k_full_plate_tags`).
+- **MSA circle** (off by default): the airport's first MSA with a known centre, drawn on the map at its true size (the ring, the sector lines, each sector's altitude, "MSA TSV 25 nm" under it), in brown (`color::mx_proc_msa`). Hidden while its radius is under `k_proc_msa_min_px` on screen. The MSA centres are found when the airport's procedures are read (`airport_procedures::msa_centers`: the airport, a runway, else a navaid or a waypoint).
+- **Briefing** on the plate's card, under the facts: the airport's frequencies for this kind of procedure (approach: ATIS, Approach, Tower; SID: ATIS, Clearance, Ground, Tower, Departure; STAR: ATIS, Approach; the first of each), the final course (an approach without a localizer), and the missed approach in words (red), e.g. "Turn right, climb on course 090 to 1500+ ft, then direct to TSV (4000+ ft), then hold at TSV: inbound 270, right turns, 1.0 min." The map panel gives the frequencies when it reads the airport (`procedure_layer_cai::set_frequencies_cai`). Built from the data, not the published wording; still no minimums.
+- `nav::missed_approach_text_cai()` (core). Tests: core "the missed approach in words, MSA centres"; UI "the MSA circle and the briefing".
+- Build 66 test run: 2 failures, both the tests' expectation (the made-up CA leg turns right, so the text starts "Turn right, climb ..."); fixed in the tests (build 67).
+
+## Build 67: the map's stack (airport card on top), single items without a tree node
+- The map panel draws in one written order, bottom first: 1. the map and its layers (later weather and IFR routes as layers), 2. the plate's cards and the fix note, 3. the airport card, last (menus, popups, tooltips above all). Each one covers and takes the mouse over the ones before it.
+- The airport card is opaque (its background was 96 %).
+- The fix note keeps left of the airport card (on the fix's left side when there is no room on its right).
+- One item, no tree node: the plate's Navaids and MSA lines; in the airport panel's Procedures, a kind with one procedure shows its row with the kind in front ("SID  [plate] [x] TESTA1 ...").
+- UI test: the plate cards are drawn before (under) the airport card.

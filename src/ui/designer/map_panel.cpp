@@ -612,12 +612,20 @@ void map_panel_cai::ui_draw_cai()
       m_details.reset();
   }
   m_airports.set_selected_cai(m_details ? m_details->row.id : 0);
-  m_view.ui_draw_cai("designer_map");
+  // build 67: the map's stack, bottom first. Each later one is drawn over the earlier ones and
+  // takes the mouse where they overlap (ImGui: child windows in the order they are begun):
+  //   1. the map and its layers (Layers menu: base map, later weather, later IFR routes,
+  //      airports, procedures, markers, plane): one draw list, under every card
+  //   2. the procedure plate's cards and the fix note (procedure_layer_cai::ui_plate_cai)
+  //   3. the airport card (ui_airport_panel_cai): always on top, opaque
+  //   (menus, popups and tooltips are above all of them)
+  // A new floating piece gets its place in this list.
+  m_view.ui_draw_cai("designer_map");                  // 1
   m_airports.ui_hover_tooltip_cai();   // build 63: one tooltip after both airport layers
   ui_pick_banner_cai();
   ui_ramp_menu_cai();
-  m_procs.ui_plate_cai(m_view);   // build 52: the plate, left side over the map
-  ui_airport_panel_cai();
+  m_procs.ui_plate_cai(m_view);                        // 2
+  ui_airport_panel_cai();                              // 3: last
 }
 
 // ---- build 40: clicks, "Pick on map", the airport panel ------------------------------
@@ -772,6 +780,13 @@ void map_panel_cai::open_airport_cai(const mx::db::airport_row& row, bool zoom)
   m_starts.clear();
   if (!m_details)
     return;
+  {
+    // build 66: the plate's briefing shows the airport's frequencies
+    std::vector<procedure_layer_cai::freq_info> freqs;
+    for (const auto& f : m_details->freqs)
+      freqs.push_back({ f.code, freq_kind_text_cai(f.code), f.freq_khz / 1000.0, f.name });
+    m_procs.set_frequencies_cai(row.icao, std::move(freqs));
+  }
   read_metar_cai();                   // build 42
   m_starts_type = plane_type_cai();   // build 42
   m_starts      = mx::map::start_choices_cai(m_details->ramps, m_details->runways, m_starts_type.category);
@@ -1174,7 +1189,7 @@ void map_panel_cai::ui_airport_panel_cai()
   const ImVec2 sz = m_view.size_cai();
   const float  w  = std::min(ImGui::GetFontSize() * 20.0f, sz.x * 0.55f);
   ImGui::SetCursorScreenPos(ImVec2(o.x + sz.x - w - 6.0f, o.y + 6.0f));
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.97f, 0.97f, 0.99f, 0.96f));
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.97f, 0.97f, 0.99f, 1.0f));   // build 67: opaque: nothing under it shows through
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
   if (ImGui::BeginChild("##airport_panel", ImVec2(w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))   // build 58 fix2: a drag here never moves the Map window
   {

@@ -554,6 +554,39 @@ std::string leg_text_cai(const proc_leg& l)
   return turn + (word ? static_cast<char>(std::tolower(static_cast<unsigned char>(s[0]))) : s[0]) + s.substr(1);
 }
 
+std::string missed_approach_text_cai(const procedure& p)
+{
+  const proc_transition* fin = p.final_cai();
+  if (fin == nullptr)
+    return {};
+  std::string out;
+  bool        after = false;
+  for (const auto& l : fin->legs)
+  {
+    if (!after)
+    {
+      after = l.is_map();
+      continue;
+    }
+    std::string part = leg_text_cai(l);
+    // a leg to a fix with an altitude: add it (the climbing legs say it already)
+    const std::string& pt  = l.path_term;
+    const std::string  alt = altitude_text_cai(l);
+    if (!alt.empty() && pt != "CA" && pt != "VA" && pt != "FA" && pt != "HA")
+      part += " (" + alt + " ft)";
+    if (!out.empty())
+    {
+      out += ", then ";
+      if (part.size() > 1 && std::islower(static_cast<unsigned char>(part[1])))
+        part[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(part[0])));
+    }
+    out += part;
+  }
+  if (!out.empty())
+    out += ".";
+  return out;
+}
+
 std::optional<double> arinc_lat_lon_cai(std::string_view t)
 {
   // N47362709 (DD MM SS ss) or W117405406 (DDD MM SS ss)

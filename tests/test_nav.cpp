@@ -452,3 +452,37 @@ TEST_CASE("nav: the profile (build 53)")
   const auto* star = a.find_cai(proc_kind::star, "BRAVO2");
   CHECK(profile_altitude_cai(star->transitions[0].legs[1]).value_or(0) == doctest::Approx(8000));
 }
+
+TEST_CASE("nav: the missed approach in words, MSA centres (build 66)")
+{
+  const auto ap = placed_cai(k_cifp);
+  const procedure* i09 = ap.cifp.find_cai(proc_kind::approach, "I09");
+  REQUIRE(i09 != nullptr);
+  const std::string t = missed_approach_text_cai(*i09);
+  INFO(t);
+  CHECK(t.rfind("Turn right, climb on course 090", 0) == 0);   // the CA leg turns right
+  CHECK(t.find(", then direct to TSV") != std::string::npos);
+  CHECK(t.find("4000") != std::string::npos);
+  CHECK(t.find(", then hold at TSV: inbound 270, right turns") != std::string::npos);
+  CHECK(t.back() == '.');
+  // not an approach: none
+  const procedure* sid = ap.cifp.find_cai(proc_kind::sid, "TESTA1");
+  REQUIRE(sid != nullptr);
+  CHECK(missed_approach_text_cai(*sid).empty());
+
+  // the MSA centres: the airport itself, and the VOR TSV
+  REQUIRE(ap.msa.size() == 2);
+  REQUIRE(ap.msa_centers.size() == 2);
+  for (std::size_t i = 0; i < ap.msa.size(); ++i)
+  {
+    INFO(ap.msa[i].center);
+    CHECK(ap.msa_centers[i].found);
+    if (ap.msa[i].center == "XQTS")
+    {
+      CHECK(ap.msa_centers[i].lat == doctest::Approx(10.0));
+      CHECK(ap.msa_centers[i].lon == doctest::Approx(20.0));
+    }
+    else
+      CHECK(ap.msa_centers[i].ident == "TSV");
+  }
+}

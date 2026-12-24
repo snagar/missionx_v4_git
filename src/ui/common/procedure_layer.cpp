@@ -15,6 +15,7 @@
 #include <IconsFontAwesome5.h>
 #include <fmt/format.h>
 
+#include "core/engine/geo.hpp"
 #include "core/log/log.hpp"
 #include "core/settings/settings.hpp"
 #include "core/sim/sim_interface.hpp"
@@ -151,15 +152,49 @@ void arrow_head_cai(ImDrawList* dl, ImVec2 from, ImVec2 tip, ImU32 col)
   dl->AddTriangleFilled(tip, b1, b2, col);
 }
 
-void label_cai(world_map_view_cai& view, ImDrawList* dl, ImVec2 at, const std::string& text, ImU32 ink)
+// a label with a light halo; false when it would overlap another label (not drawn).
+// build 65: boxed = a thin frame around it (the altitude / speed boxes of a chart)
+bool label_cai(world_map_view_cai& view, ImDrawList* dl, ImVec2 at, const std::string& text, ImU32 ink, bool boxed = false)
 {
   const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
   const ImVec4 box(at.x - 2.0f, at.y, at.x + ts.x + 2.0f, at.y + ts.y);
   if (!view.claim_label_cai(box))
-    return;
-  dl->AddRectFilled(ImVec2(box.x, box.y), ImVec2(box.z, box.w), k_col_halo, 2.0f);
+    return false;
+  dl->AddRectFilled(ImVec2(box.x, box.y), ImVec2(box.z, box.w), k_col_halo, boxed ? 0.0f : 2.0f);
+  if (boxed)
+    dl->AddRect(ImVec2(box.x, box.y), ImVec2(box.z, box.w), ink, 0.0f, 0, 1.0f);
   dl->AddText(at, ink, text.c_str());
+  return true;
 }
+
+// build 65: where a leg's fix is defined from: "TSV R-270 D5.0" ("" = the data has no navaid)
+std::string nav_ref_text_cai(const nav::proc_leg& l)
+{
+  if (l.navaid.empty())
+    return {};
+  std::string t = l.navaid.ident;
+  if (l.theta_deg)
+    t += fmt::format(" R-{:03.0f}", *l.theta_deg);
+  if (l.rho_nm)
+    t += fmt::format(" D{:.1f}", *l.rho_nm);
+  return t;
+}
+
+const char* tag_name_cai(procedure_layer_cai::plate_tag t)
+{
+  switch (t)
+  {
+    case procedure_layer_cai::plate_tag::limits: return "limits";
+    case procedure_layer_cai::plate_tag::refs: return "refs";
+    case procedure_layer_cai::plate_tag::courses: return "courses";
+    case procedure_layer_cai::plate_tag::msa: return "msa";
+    case procedure_layer_cai::plate_tag::briefing: return "briefing";
+  }
+  return "";
+}
+constexpr procedure_layer_cai::plate_tag k_all_tags[] = { procedure_layer_cai::plate_tag::limits, procedure_layer_cai::plate_tag::refs,
+                                                          procedure_layer_cai::plate_tag::courses, procedure_layer_cai::plate_tag::msa,
+                                                          procedure_layer_cai::plate_tag::briefing };
 
 } // namespace
 
@@ -383,8 +418,18 @@ void procedure_layer_cai::ui_airport_section_cai(const std::string& icao, double
       continue;
     // the colour of the kind, as on the map
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(color_cai(kind, false)));
-    const bool open = ImGui::TreeNodeEx(fmt::format("{}s ({})##{}", kind_text_cai(kind), n, static_cast<int>(kind)).c_str(),
-                                        kind == nav::proc_kind::approach ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+    // build 67: one procedure of a kind: its row with the kind in front, no tree node
+    const bool single = n == 1;
+    bool       open   = true;
+    if (single)
+    {
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(kind_text_cai(kind).c_str());
+      ImGui::SameLine();
+    }
+    else
+      open = ImGui::TreeNodeEx(fmt::format("{}s ({})##{}", kind_text_cai(kind), n, static_cast<int>(kind)).c_str(),
+                               kind == nav::proc_kind::approach ? ImGuiTreeNodeFlags_DefaultOpen : 0);
     ImGui::PopStyleColor();
     if (!open)
       continue;
@@ -424,7 +469,8 @@ void procedure_layer_cai::ui_airport_section_cai(const std::string& icao, double
         ui_tooltip_cai(t.c_str());
       }
     }
-    ImGui::TreePop();
+    if (!single)
+      ImGui::TreePop();
   }
 }
 
@@ -488,6 +534,7 @@ void procedure_layer_cai::draw_fixes_cai(world_map_view_cai& view, ImDrawList* d
   {
     const nav::resolved_fix* f{ nullptr };
     std::string              limits;
+    std::string              ref;   // build 65
   };
   std::map<std::string, fix_draw> fixes;
   const nav::procedure*           p = s.ap->cifp.find_cai(s.kind, s.ident);
@@ -509,6 +556,8 @@ void procedure_layer_cai::draw_fixes_cai(world_map_view_cai& view, ImDrawList* d
         auto sp = nav::speed_text_cai(l);
         d.limits = a + (sp.empty() ? "" : (a.empty() ? "" : " ") + sp + "kt");
       }
+      if (d.ref.empty() && (l.theta_deg || l.rho_nm))
+        d.ref = nav_ref_text_cai(l);
     }
   for (const auto* n : s.ap->navaids_of_cai(*p))
   {
@@ -555,14 +604,23 @@ void procedure_layer_cai::draw_fixes_cai(world_map_view_cai& view, ImDrawList* d
                      || d.f->kind == nav::fix_kind::localizer;
     if (is_nav && d.f->freq_mhz > 0.0)
       text += d.f->kind == nav::fix_kind::ndb ? fmt::format(" {:.0f}", d.f->freq_mhz) : fmt::format(" {:.2f}", d.f->freq_mhz);
-    if (ppd >= k_proc_limits_ppd && !d.limits.empty())
-      text += "  " + d.limits;
     label_cai(view, dl, ImVec2(c.x + 9.0f, c.y - 6.0f), text, k_col_ink);
+    // build 65: by tag, each on its own line under the name (only where it fits)
+    float y = c.y - 6.0f + ImGui::GetTextLineHeight() + 2.0f;
+    if (tag_on_cai(plate_tag::limits) && ppd >= k_proc_limits_ppd && !d.limits.empty()
+        && label_cai(view, dl, ImVec2(c.x + 9.0f, y), d.limits, k_col_ink, true))
+    {
+      ++m_drawn.limits;
+      y += ImGui::GetTextLineHeight() + 2.0f;
+    }
+    if (tag_on_cai(plate_tag::refs) && ppd >= k_proc_refs_ppd && !d.ref.empty() && label_cai(view, dl, ImVec2(c.x + 9.0f, y), d.ref, k_col_ink))
+      ++m_drawn.refs;
   }
 }
 
 void procedure_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, bool hovered)
 {
+  m_drawn = drawn_count{};   // build 65
   if (m_shown.empty())
     return;
   m_hover.reset();
@@ -647,9 +705,290 @@ void procedure_layer_cai::draw_cai(world_map_view_cai& view, ImDrawList* dl, boo
           dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), line, ImDrawFlags_None, k_proc_line_px);
       }
     draw_fixes_cai(view, dl, s);
+    draw_courses_cai(view, dl, s, plate_route, &s == plate_s);   // build 65: after the fix names (they come first)
+    if (plate_s == nullptr || &s == plate_s)
+      draw_msa_cai(view, dl, s);   // build 66
   }
   if (m_hover)
     ui_tooltip_cai(hit_text_cai(*m_hover).c_str());
+}
+
+// build 65: course and distance on each leg line ("courses" tag): the data's course (magnetic;
+// "T" when true) or the drawn line's, the data's distance or the drawn line's. An arc shows its
+// distance only, an open leg (it ends where the plane decides) its course only, a hold nothing.
+// On the plate's procedure only its route. Drawn where the line is long enough for the text.
+void procedure_layer_cai::draw_courses_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s,
+                                           const std::vector<const nav::proc_transition*>& route, bool faded_others) const
+{
+  if (!tag_on_cai(plate_tag::courses) || !view.show_labels || view.state_cai().ppd < k_proc_label_ppd)
+    return;
+  std::vector<ImVec2> pts;
+  for (const auto& path : s.paths)
+    for (const auto& seg : path.segments)
+    {
+      if (seg.hold || seg.points.size() < 2 || seg.transition == nullptr || seg.leg_index >= seg.transition->legs.size())
+        continue;
+      if (faded_others && std::find(route.begin(), route.end(), seg.transition) == route.end())
+        continue;
+      const auto& l   = seg.transition->legs[seg.leg_index];
+      const bool  arc = l.path_term == "RF" || l.path_term == "AF";
+      pts.clear();
+      float total = 0.0f;
+      for (const auto& g : seg.points)
+      {
+        pts.push_back(view.to_screen_cai(g.lat, g.lon));
+        if (pts.size() > 1)
+          total += std::hypot(pts.back().x - pts[pts.size() - 2].x, pts.back().y - pts[pts.size() - 2].y);
+      }
+      std::string text;
+      if (!arc)
+      {
+        if (l.course_deg)
+          text = fmt::format("{:03.0f}\xC2\xB0{}", *l.course_deg, l.course_true ? "T" : "");
+        else if (!seg.open)
+        {
+          const double crs = std::fmod(engine::bearing_deg_cai(seg.points.front(), seg.points.back()) - s.mag_var + 720.0, 360.0);
+          text             = fmt::format("{:03.0f}\xC2\xB0", crs);
+        }
+      }
+      if (!seg.open)
+      {
+        double nm = 0.0;
+        if (l.distance_nm && !l.hold_minutes)
+          nm = *l.distance_nm;
+        else
+          for (std::size_t k = 1; k < seg.points.size(); ++k)
+            nm += engine::distance_m_cai(seg.points[k - 1], seg.points[k]) / engine::k_m_per_nm;
+        if (nm >= 0.05)
+          text += (text.empty() ? "" : " ") + fmt::format("{:.1f}", nm);
+      }
+      if (text.empty())
+        continue;
+      const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
+      if (total < ts.x + k_proc_course_room_px)
+        continue;   // too short on screen: zoom in
+      // the middle of the line (by length)
+      float  half = total * 0.5f;
+      ImVec2 mid  = pts.front();
+      for (std::size_t k = 1; k < pts.size(); ++k)
+      {
+        const float d = std::hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+        if (d >= half && d > 0.0f)
+        {
+          mid = ImVec2(pts[k - 1].x + (pts[k].x - pts[k - 1].x) * half / d, pts[k - 1].y + (pts[k].y - pts[k - 1].y) * half / d);
+          break;
+        }
+        half -= d;
+      }
+      if (label_cai(view, dl, ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y * 0.5f), text, color_cai(s.kind, seg.missed)))
+        ++m_drawn.courses;
+    }
+}
+
+// build 66: the MSA circle ("msa" tag): the airport's first MSA whose centre is known, drawn
+// on the map at its true size, with its sector lines and altitudes. Hidden while smaller than
+// k_proc_msa_min_px. Sector bearings are TO the centre (magnetic unless the record says true).
+void procedure_layer_cai::draw_msa_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s) const
+{
+  if (!tag_on_cai(plate_tag::msa) || s.ap == nullptr)
+    return;
+  for (std::size_t i = 0; i < s.ap->msa.size() && i < s.ap->msa_centers.size(); ++i)
+  {
+    const auto& m = s.ap->msa[i];
+    const auto& c = s.ap->msa_centers[i];
+    if (!c.found || m.sectors.empty())
+      continue;
+    const double radius_nm = m.sectors.front().radius_nm > 0 ? m.sectors.front().radius_nm : 25.0;
+    const float  r_px      = static_cast<float>(radius_nm / 60.0) * view.state_cai().ppd;
+    if (r_px < k_proc_msa_min_px)
+      return;
+    const engine::geo_point centre{ c.lat, c.lon };
+    const double            r_m = radius_nm * engine::k_m_per_nm;
+    const ImU32             ink = color::u32_cai(color::mx_proc_msa, 0.8f);
+    // the ring
+    std::vector<ImVec2> ring;
+    for (int b = 0; b < 360; b += 5)
+    {
+      const auto g = engine::destination_cai(centre, static_cast<double>(b), r_m);
+      ring.push_back(view.to_screen_cai(g.lat, g.lon));
+    }
+    dl->AddPolyline(ring.data(), static_cast<int>(ring.size()), ink, ImDrawFlags_Closed, 1.5f);
+    const ImVec2 cs  = view.to_screen_cai(c.lat, c.lon);
+    const double var = m.magnetic ? s.mag_var : 0.0;
+    for (std::size_t k = 0; k < m.sectors.size(); ++k)
+    {
+      // the boundary goes out on the reciprocal of the bearing to the centre
+      const double b_from = m.sectors[k].from_deg + 180.0 + var;
+      const double b_to   = (m.sectors.size() > 1 ? m.sectors[(k + 1) % m.sectors.size()].from_deg : m.sectors[k].from_deg + 360.0) + 180.0 + var;
+      if (m.sectors.size() > 1)
+      {
+        const auto g = engine::destination_cai(centre, b_from, r_m);
+        dl->AddLine(cs, view.to_screen_cai(g.lat, g.lon), ink, 1.0f);
+      }
+      const double mid_b = m.sectors.size() == 1 ? 180.0 : b_from + std::fmod(std::fmod(b_to - b_from, 360.0) + 360.0, 360.0) * 0.5;
+      const auto   g     = engine::destination_cai(centre, mid_b, r_m * 0.6);
+      const ImVec2 at    = view.to_screen_cai(g.lat, g.lon);
+      const std::string alt = std::to_string(m.sectors[k].alt_ft);
+      const ImVec2      ts  = ImGui::CalcTextSize(alt.c_str());
+      label_cai(view, dl, ImVec2(at.x - ts.x * 0.5f, at.y - ts.y * 0.5f), alt, ink);
+    }
+    const auto        gb  = engine::destination_cai(centre, 180.0, r_m);
+    const ImVec2      cap = view.to_screen_cai(gb.lat, gb.lon);
+    const std::string t   = fmt::format("MSA {} {:.0f} nm", m.center, radius_nm);
+    label_cai(view, dl, ImVec2(cap.x - ImGui::CalcTextSize(t.c_str()).x * 0.5f, cap.y + 3.0f), t, ink);
+    ++m_drawn.msa;
+    return;   // the first one
+  }
+}
+
+// build 66: the briefing lines: the airport's frequencies that matter for this kind of
+// procedure (the first of each kind; all of them in the line's tooltip), the final course
+// (an approach without a localizer course), the missed approach in words
+std::vector<std::string> procedure_layer_cai::briefing_lines_cai(const std::string& icao, const nav::procedure& p) const
+{
+  std::vector<std::string> out;
+  // ATIS, then: SID clearance / ground / tower / departure; STAR approach; approach approach / tower
+  std::vector<int> codes;
+  switch (p.kind)
+  {
+    case nav::proc_kind::sid: codes = { 1050, 1052, 1053, 1054, 1056 }; break;
+    case nav::proc_kind::star: codes = { 1050, 1055 }; break;
+    case nav::proc_kind::approach: codes = { 1050, 1055, 1054 }; break;
+  }
+  if (const auto it = m_freqs.find(icao); it != m_freqs.end())
+  {
+    std::string line;
+    for (const int code : codes)
+      for (const auto& f : it->second)
+        if (f.code == code)
+        {
+          line += (line.empty() ? "" : "  \xC2\xB7  ") + fmt::format("{} {:.3f}", f.kind, f.mhz);
+          break;
+        }
+    if (!line.empty())
+      out.push_back(line);
+  }
+  if (p.kind == nav::proc_kind::approach)
+  {
+    if (const auto* fin = p.final_cai())
+    {
+      bool has_loc = false;
+      for (const auto& l : fin->legs)
+        has_loc = has_loc || (!l.navaid.empty() && l.navaid.section == 'P' && l.navaid.subsection == 'I');
+      if (!has_loc)
+        for (const auto& l : fin->legs)
+          if (l.is_map() && l.course_deg)
+          {
+            out.push_back(fmt::format("Final course {:03.0f}\xC2\xB0{}", *l.course_deg, l.course_true ? " true" : ""));
+            break;
+          }
+    }
+    if (const auto t = nav::missed_approach_text_cai(p); !t.empty())
+      out.push_back("Missed approach: " + t);
+  }
+  return out;
+}
+
+void procedure_layer_cai::ui_plate_briefing_cai(const shown& s, const nav::procedure& p)
+{
+  if (!tag_on_cai(plate_tag::briefing))
+    return;
+  const paper pp    = paper_cai();
+  const auto  lines = briefing_lines_cai(s.icao, p);
+  for (const auto& l : lines)
+  {
+    if (l.rfind("Missed approach: ", 0) == 0)
+      ImGui::PushStyleColor(ImGuiCol_Text, color::mx_proc_missed);
+    else
+      ImGui::PushStyleColor(ImGuiCol_Text, pp.ink);
+    ImGui::TextWrapped("%s", l.c_str());
+    ImGui::PopStyleColor();
+  }
+  if (m_freqs.find(s.icao) == m_freqs.end())
+    ImGui::TextColored(pp.dim, "Frequencies: open the airport's panel to read them");
+}
+
+// build 65: the tags (settings "plate_tags")
+std::string& procedure_layer_cai::tags_text_cai()
+{
+  if (m_settings != nullptr)
+    return m_settings->plate_tags;
+  if (!m_tags_local)
+    m_tags_local = settings::k_default_plate_tags;
+  return *m_tags_local;
+}
+
+const std::string& procedure_layer_cai::tags_text_cai() const
+{
+  static const std::string k_default(settings::k_default_plate_tags);
+  if (m_settings != nullptr)
+    return m_settings->plate_tags;
+  return m_tags_local ? *m_tags_local : k_default;
+}
+
+bool procedure_layer_cai::tag_on_cai(plate_tag t) const
+{
+  const std::string& text = tags_text_cai();
+  const std::string  name = tag_name_cai(t);
+  std::size_t        at   = 0;
+  while (at <= text.size())
+  {
+    const std::size_t end = std::min(text.find(',', at), text.size());
+    if (text.compare(at, end - at, name) == 0)
+      return true;
+    at = end + 1;
+  }
+  return false;
+}
+
+void procedure_layer_cai::set_tag_cai(plate_tag t, bool on)
+{
+  std::string out;
+  for (const auto x : k_all_tags)
+    if (x == t ? on : tag_on_cai(x))
+      out += (out.empty() ? "" : ",") + std::string(tag_name_cai(x));
+  tags_text_cai() = out;
+}
+
+void procedure_layer_cai::ui_tags_menu_cai()
+{
+  ImGui::TextUnformatted("Details on the map");
+  struct row
+  {
+    plate_tag   tag;
+    const char* label;
+    const char* tip;
+  };
+  const row rows[] = {
+    { plate_tag::limits, "Altitude / speed limits", "A box under each fix with its limits (\"3000+\", \"250kt\"), when zoomed in." },
+    { plate_tag::refs, "Navaid references", "Where a fix is defined from (\"TSV R-270 D5.0\"), zoomed in further; also the \"From\" column of the Legs." },
+    { plate_tag::courses, "Courses and distances", "On each leg line (\"088\xC2\xB0 5.2\"), where the line is long enough." },
+    { plate_tag::msa, "MSA circle", "The minimum sector altitude circle on the map, around its centre, with its sectors and altitudes." },
+    { plate_tag::briefing, "Briefing", "On the plate's card: the airport's frequencies, the final course and the missed approach in words." },
+  };
+  for (const auto& r : rows)
+  {
+    bool on = tag_on_cai(r.tag);
+    if (ImGui::Checkbox(r.label, &on))
+      set_tag_cai(r.tag, on);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(r.tip);
+  }
+  // presets
+  if (ImGui::SmallButton("Minimal"))
+    tags_text_cai().clear();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Only the route and the fix names");
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Standard"))
+    tags_text_cai() = settings::k_default_plate_tags;
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Limits, courses and distances, briefing");
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Full"))
+    tags_text_cai() = settings::k_full_plate_tags;
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Everything");
 }
 
 bool procedure_layer_cai::click_cai(world_map_view_cai& view, ImVec2 screen)
@@ -727,15 +1066,8 @@ std::optional<procedure_layer_cai::fix_note> procedure_layer_cai::fix_hit_cai(co
       const auto sp = nav::speed_text_cai(*leg);
       best->limits  = (a.empty() ? std::string{} : a + " ft") + (sp.empty() ? std::string{} : (a.empty() ? "" : "  ") + sp + " kt");
     }
-    if (best->defined.empty() && !leg->navaid.empty())
-    {
-      std::string t = leg->navaid.ident;
-      if (leg->theta_deg)
-        t += fmt::format(" R-{:03.0f}", *leg->theta_deg);
-      if (leg->rho_nm)
-        t += fmt::format(" D{:.1f}", *leg->rho_nm);
-      best->defined = t;
-    }
+    if (best->defined.empty())
+      best->defined = nav_ref_text_cai(*leg);   // build 65
   };
   for (const auto& s : m_shown)
   {
@@ -792,7 +1124,12 @@ void procedure_layer_cai::ui_fix_note_cai(world_map_view_cai& view)
   const float h = ImGui::GetFrameHeightWithSpacing() * 2.0f + ImGui::GetTextLineHeightWithSpacing() * static_cast<float>(lines.size())
                   + ImGui::GetStyle().WindowPadding.y * 2.0f;
   ImVec2 at(c.x + 12.0f, c.y + 12.0f);
-  at.x = std::clamp(at.x, o.x + k_plate_card_margin_px, std::max(o.x + k_plate_card_margin_px, o.x + sz.x - w - k_plate_card_margin_px));
+  // build 67: kept left of the airport card (it is above the note): on the fix's left side
+  // when there is no room on its right
+  const float right = o.x + sz.x - view.inset_right_cai() - k_plate_card_margin_px;
+  if (at.x + w > right)
+    at.x = c.x - 12.0f - w;
+  at.x = std::clamp(at.x, o.x + k_plate_card_margin_px, std::max(o.x + k_plate_card_margin_px, right - w));
   at.y = std::clamp(at.y, o.y + k_plate_card_margin_px, std::max(o.y + k_plate_card_margin_px, o.y + sz.y - h - k_plate_card_margin_px));
   ImGui::SetCursorScreenPos(at);
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::k_panel_bg);
@@ -1150,6 +1487,7 @@ void procedure_layer_cai::ui_plate_window_cai(world_map_view_cai& view, const sh
     {
       ui_plate_choices_cai(s, p);
       ui_plate_facts_cai(s, p);
+      ui_plate_briefing_cai(s, p);   // build 66
       ui_plate_plan_cai(s, p);
       if (m_bottom != bottom_card::none)   // build 62: profile, or the climb / descent limits
       {
@@ -1304,6 +1642,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   auto lmbda_details = [&]() {
     ui_plate_choices_cai(s, p);
     ui_plate_facts_cai(s, p);
+    ui_plate_briefing_cai(s, p);   // build 66
     ImGui::SetNextItemOpen(false, ImGuiCond_Once);
     if (ImGui::TreeNode("Legs"))
     {
@@ -1471,7 +1810,7 @@ void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const sho
     if (ui_icon_button_cai("##plate_cfg", ICON_FA_COG, theme::k_button))
       ImGui::OpenPopup("##plate_cfg_menu");
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Paper, opacity, and plate on the map or as a window");
+      ui_tooltip_cai("Paper, opacity, plate on the map or as a window, and the details on the map");
     if (ImGui::BeginPopup("##plate_cfg_menu"))
     {
       struct swatch
@@ -1514,6 +1853,8 @@ void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const sho
       ImGui::Checkbox("Cards scale with the map", &m_settings->plate_cards_scale);
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("On: like a printed plate, the cards get smaller as you zoom out (zoom in to read them). Off: the cards keep their size.");
+      ImGui::Separator();
+      ui_tags_menu_cai();   // build 65
       ImGui::EndPopup();
     }
     ImGui::SameLine();
@@ -1850,10 +2191,13 @@ void procedure_layer_cai::ui_plate_legs_cai(const shown& s, const nav::procedure
   ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(pp.ink.x, pp.ink.y, pp.ink.z, 0.05f));
   ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, ImVec4(pp.ink.x, pp.ink.y, pp.ink.z, 0.10f));
-  if (ImGui::BeginTable("##plate_legs", 4, flags))
+  const bool refs = tag_on_cai(plate_tag::refs);   // build 65: the "From" column
+  if (ImGui::BeginTable("##plate_legs", refs ? 5 : 4, flags))
   {
     ImGui::TableSetupColumn("Fix", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.0f);
     ImGui::TableSetupColumn("Leg", ImGuiTableColumnFlags_WidthStretch);
+    if (refs)
+      ImGui::TableSetupColumn("From", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.5f);
     ImGui::TableSetupColumn("Alt (ft)", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
     ImGui::TableSetupColumn("Kt", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.6f);
     ImGui::TableHeadersRow();
@@ -1874,9 +2218,15 @@ void procedure_layer_cai::ui_plate_legs_cai(const shown& s, const nav::procedure
         ImGui::TextUnformatted(l.fix.ident.c_str());
         ImGui::TableSetColumnIndex(1);
         ImGui::TextWrapped("%s", nav::leg_text_cai(l).c_str());
-        ImGui::TableSetColumnIndex(2);
+        int col = 2;
+        if (refs)
+        {
+          ImGui::TableSetColumnIndex(col++);
+          ImGui::TextUnformatted(nav_ref_text_cai(l).c_str());
+        }
+        ImGui::TableSetColumnIndex(col++);
         ImGui::TextUnformatted(nav::altitude_text_cai(l).c_str());
-        ImGui::TableSetColumnIndex(3);
+        ImGui::TableSetColumnIndex(col);
         ImGui::TextUnformatted(nav::speed_text_cai(l).c_str());
         if (missed)
           ImGui::PopStyleColor();
@@ -1915,7 +2265,9 @@ void procedure_layer_cai::ui_plate_info_cai(const shown& s, const nav::procedure
   for (const auto* n : navs)
     if (!(n->kind == nav::fix_kind::dme && n->freq_mhz <= 0.0))
       shown_navs.push_back(n);
-  if (!shown_navs.empty())
+  if (shown_navs.size() == 1)   // build 67: one: a plain line, no tree node
+    ImGui::TextWrapped("Navaid: %s", lmbda_nav_text(shown_navs.front()).c_str());
+  else if (!shown_navs.empty())
   {
     const std::string head = fmt::format("Navaids: {}{}###navs", lmbda_nav_text(shown_navs.front()),
                                          shown_navs.size() > 1 ? fmt::format("  (+{})", shown_navs.size() - 1) : std::string{});
@@ -1927,7 +2279,9 @@ void procedure_layer_cai::ui_plate_info_cai(const shown& s, const nav::procedure
       ImGui::TreePop();
     }
   }
-  if (!s.ap->msa.empty())
+  if (s.ap->msa.size() == 1)   // build 67: one: a plain line
+    ImGui::TextWrapped("MSA %s", lmbda_msa_text(s.ap->msa.front()).c_str());
+  else if (!s.ap->msa.empty())
   {
     const std::string head = fmt::format("MSA {}{}###msa", lmbda_msa_text(s.ap->msa.front()),
                                          s.ap->msa.size() > 1 ? fmt::format("  (+{})", s.ap->msa.size() - 1) : std::string{});

@@ -13,6 +13,8 @@
 //     - a card dragged and released moves by the drag; a later pan moves it with the map;
 //       a double-click on it puts it back (where it first appeared on the map);
 //     - build 64: the wheel over a card zooms the map; Ctrl+wheel there does not zoom;
+//     - build 65: the detail tags (limits, refs, courses) show / hide; zoomed out they hide;
+//     - build 66: the MSA circle (tag, size), the briefing lines;
 //     - the airport card is on top: a plate card may go under it, and the mouse there
 //       belongs to the airport card.
 //   The navigation data is made up (tests/nav_test_data.hpp, airport "XQTS").
@@ -392,7 +394,7 @@ TEST_CASE("plate: a dragged card stays where it was left on the map; a double-cl
   CHECK(same_rect_cai(sc.cards_cai()[0], ImVec4(r0.x + d.x, r0.y + d.y, r0.z + d.x, r0.w + d.y), 1.5f));
 }
 
-TEST_CASE("plate: the airport card is on top; a plate card may go under it (build 63 fix3)")
+TEST_CASE("plate: the airport card is on top; a plate card may go under it (build 63 fix3, 67)")
 {
   plate_scene sc(true);
   sc.open_cai(proc_kind::approach, "I09");
@@ -420,6 +422,26 @@ TEST_CASE("plate: the airport card is on top; a plate card may go under it (buil
   CHECK(!sc.procs.dragging_card_cai());
   sc.ui->release();
   CHECK(same_rect_cai(sc.cards_cai()[0], r1));
+
+  // build 67: drawn in the map's stack order: every plate card before (under) the airport card
+  const ImDrawData* dd = ImGui::GetDrawData();
+  REQUIRE(dd != nullptr);
+  int airport_at = -1;
+  int last_plate = -1;
+  for (int i = 0; i < dd->CmdListsCount; ++i)
+  {
+    const char* owner = dd->CmdLists[i]->_OwnerName;
+    if (owner == nullptr)
+      continue;
+    const std::string name(owner);
+    if (name.find("##airport") != std::string::npos)
+      airport_at = i;
+    if (name.find("##plate") != std::string::npos || name.find("##fix_note") != std::string::npos)
+      last_plate = i;
+  }
+  REQUIRE(airport_at >= 0);
+  REQUIRE(last_plate >= 0);
+  CHECK(last_plate < airport_at);
 }
 
 TEST_CASE("plate: the wheel over a card zooms the map; Ctrl+wheel does not (build 64)")
@@ -436,4 +458,86 @@ TEST_CASE("plate: the wheel over a card zooms the map; Ctrl+wheel does not (buil
   const float ppd1 = sc.view.state_cai().ppd;
   sc.ui->wheel(sc.mouse_over_card_cai(), -1, true);
   CHECK(sc.view.state_cai().ppd == doctest::Approx(ppd1).epsilon(0.0001));
+}
+
+TEST_CASE("plate: the detail tags show and hide what is drawn; zoomed out they hide (build 65)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  using tag = mx::ui::procedure_layer_cai::plate_tag;
+  CHECK(sc.procs.tag_on_cai(tag::limits));    // the default: limits, courses
+  CHECK(!sc.procs.tag_on_cai(tag::refs));
+  CHECK(sc.procs.tag_on_cai(tag::courses));
+  sc.procs.set_tag_cai(tag::refs, true);
+  CHECK(sc.procs.tag_on_cai(tag::refs));
+
+  // zoomed in on the approach: all three are drawn
+  mx::ui::map_view_state st;
+  st.center_lat = 10.05;
+  st.center_lon = 20.0;
+  st.ppd        = 2000.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(3);
+  const auto on = sc.procs.drawn_cai();
+  CHECK(on.limits > 0);
+  CHECK(on.refs > 0);   // CHARL and DELTA are defined from IXQT
+  CHECK(on.courses > 0);
+
+  // all off: none
+  sc.procs.set_tag_cai(tag::limits, false);
+  sc.procs.set_tag_cai(tag::refs, false);
+  sc.procs.set_tag_cai(tag::courses, false);
+  sc.ui->frames(2);
+  CHECK(sc.procs.drawn_cai().limits == 0);
+  CHECK(sc.procs.drawn_cai().refs == 0);
+  CHECK(sc.procs.drawn_cai().courses == 0);
+
+  // on again, but zoomed far out: they hide by themselves
+  sc.procs.set_tag_cai(tag::limits, true);
+  sc.procs.set_tag_cai(tag::refs, true);
+  sc.procs.set_tag_cai(tag::courses, true);
+  st.ppd = 100.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(sc.procs.drawn_cai().limits == 0);
+  CHECK(sc.procs.drawn_cai().refs == 0);
+  CHECK(sc.procs.drawn_cai().courses == 0);
+}
+
+TEST_CASE("plate: the MSA circle and the briefing (build 66)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  using tag = mx::ui::procedure_layer_cai::plate_tag;
+  sc.procs.set_tag_cai(tag::msa, true);
+  mx::ui::map_view_state st;
+  st.center_lat = 10.0;
+  st.center_lon = 20.0;
+  st.ppd        = 300.0f;   // the 25 nm circle: 125 px
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(sc.procs.drawn_cai().msa == 1);
+  st.ppd = 50.0f;   // too small on screen
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(sc.procs.drawn_cai().msa == 0);
+  st.ppd = 300.0f;
+  sc.view.set_state_cai(st);
+  sc.procs.set_tag_cai(tag::msa, false);
+  sc.ui->frames(2);
+  CHECK(sc.procs.drawn_cai().msa == 0);
+
+  // the briefing: the frequencies an approach needs (not departure), the missed approach
+  sc.procs.set_frequencies_cai("XQTS", { { 1050, "ATIS", 127.5, "" }, { 1056, "Departure", 124.0, "" }, { 1055, "Approach", 119.2, "" },
+                                         { 1054, "Tower", 118.3, "" } });
+  const procedure* i09 = sc.ap->cifp.find_cai(proc_kind::approach, "I09");
+  REQUIRE(i09 != nullptr);
+  const auto lines = sc.procs.briefing_lines_cai("XQTS", *i09);
+  REQUIRE(lines.size() == 2);   // frequencies, missed approach (an ILS: its course is in the facts)
+  CHECK(lines[0].find("ATIS 127.500") == 0);
+  CHECK(lines[0].find("Approach 119.200") != std::string::npos);
+  CHECK(lines[0].find("Tower 118.300") != std::string::npos);
+  CHECK(lines[0].find("Departure") == std::string::npos);
+  CHECK(lines[1].rfind("Missed approach: Turn right, climb on course 090", 0) == 0);
+  sc.ui->frames(2);   // the card draws it (no crash)
 }

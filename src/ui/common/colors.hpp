@@ -206,6 +206,7 @@ inline constexpr ImVec4 mx_proc_sid           { 0.490f, 0.180f, 0.950f, 1.0f }; 
 inline constexpr ImVec4 mx_proc_star          { 0.000f, 0.600f, 0.700f, 1.0f };   // arrival (STAR): teal (0, 153, 179)
 inline constexpr ImVec4 mx_proc_approach      { 0.000f, 0.680f, 0.250f, 1.0f };   // approach: green (0, 173, 64)
 inline constexpr ImVec4 mx_proc_missed        { 0.900f, 0.100f, 0.120f, 1.0f };   // missed approach: red (230, 26, 31)
+inline constexpr ImVec4 mx_proc_msa           { 0.550f, 0.330f, 0.060f, 1.0f };   // build 66: the MSA circle: brown (140, 84, 15)
 inline constexpr ImVec4 mx_proc_ink           { 0.060f, 0.060f, 0.100f, 1.0f };   // procedure label text (15, 15, 25), on a white halo
 // clang-format on
 

@@ -94,6 +94,26 @@ airport_procedures assemble_procedures_cai(const nav_index_cai& index, cifp_airp
         lmbda_place(l.center);
       }
   out.msa = index.msa_of_cai(out.icao);
+  // build 66: where each MSA circle is (the airport, a runway, else a navaid or a waypoint)
+  for (const auto& m : out.msa)
+  {
+    fix_ref ref;
+    ref.ident  = m.center;
+    ref.region = m.region;
+    if (m.center == out.icao)
+    {
+      ref.section    = 'P';
+      ref.subsection = 'A';
+    }
+    else if (m.center.size() > 2 && m.center.compare(0, 2, "RW") == 0)
+    {
+      ref.section    = 'P';
+      ref.subsection = 'G';
+    }
+    else
+      ref.section = 'D';   // a navaid first, else a waypoint with that name
+    out.msa_centers.push_back(index.resolve_cai(ref, out.icao, lat, lon, &out.cifp));
+  }
   return out;
 }
 

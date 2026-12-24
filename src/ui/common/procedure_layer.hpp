@@ -28,6 +28,7 @@
 
 #include <array>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -59,6 +60,9 @@ inline constexpr float k_proc_line_px        = 2.0f;     // the line in the midd
 inline constexpr float k_proc_hover_px       = 7.0f;     // a click / hover this close picks a line
 inline constexpr float k_proc_label_ppd      = 250.0f;   // fix names from this zoom
 inline constexpr float k_proc_limits_ppd     = 600.0f;   // + altitude / speed limits from this zoom
+inline constexpr float k_proc_refs_ppd       = 900.0f;   // build 65: + where a fix is defined from ("refs" tag)
+inline constexpr float k_proc_course_room_px = 30.0f;    // build 65: a leg's course label needs its text + this much line
+inline constexpr float k_proc_msa_min_px     = 40.0f;    // build 66: the MSA circle is drawn from this radius on screen
 inline constexpr float k_proc_dash_px        = 8.0f;
 inline constexpr float k_proc_faded_alpha    = 0.30f;    // build 58: the other transitions while a plate is open
 // build 52: the plate (drawn over the map, see-through)
@@ -164,12 +168,56 @@ public:
   [[nodiscard]] std::string           plate_route_cai() const { return m_plate ? m_plate->runway + "|" + m_plate->enroute : std::string{}; }
   [[nodiscard]] bool                  dragging_card_cai() const { return m_drag_block != 0; }
 
+  // build 65: the details drawn on the map, by tag (settings "plate_tags"; without settings a
+  // local copy). Shown only where their text fits (zoomed out they hide by themselves).
+  enum class plate_tag
+  {
+    limits,    // altitude / speed boxes at the fixes
+    refs,      // where a fix is defined from: "TSV R-270 D5.0" (labels, the Legs "From" column)
+    courses,   // course and distance on each leg line
+    msa,       // build 66: the MSA circle on the map (sectors, altitudes)
+    briefing,  // build 66: frequencies, final course, missed approach in words (the plate's card)
+  };
+  [[nodiscard]] bool tag_on_cai(plate_tag t) const;
+  void               set_tag_cai(plate_tag t, bool on);
+  // what the last frame drew (for tests): limits boxes, refs, course labels
+  struct drawn_count
+  {
+    int limits{ 0 };
+    int refs{ 0 };
+    int courses{ 0 };
+    int msa{ 0 };   // build 66: circles
+  };
+  // build 66: the airport's frequencies for the briefing (the map panel gives them when it
+  // reads the airport; kept by ICAO)
+  struct freq_info
+  {
+    int         code{ 0 };   // apt.dat 1050 ATIS .. 1056 departure
+    std::string kind;        // "ATIS", "Tower", ...
+    double      mhz{ 0.0 };
+    std::string name;
+  };
+  void set_frequencies_cai(const std::string& icao, std::vector<freq_info> freqs) { m_freqs[icao] = std::move(freqs); }
+  // build 66: the briefing's lines for a procedure (for the card and tests)
+  [[nodiscard]] std::vector<std::string> briefing_lines_cai(const std::string& icao, const mx::nav::procedure& p) const;
+  [[nodiscard]] drawn_count drawn_cai() const { return m_drawn; }
+
 private:
   [[nodiscard]] std::optional<hit> hit_test_cai(const world_map_view_cai& view, ImVec2 screen) const;
   void                             draw_fixes_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s) const;
   [[nodiscard]] std::string        hit_text_cai(const hit& h) const;
   [[nodiscard]] std::optional<fix_note> fix_hit_cai(const world_map_view_cai& view, ImVec2 screen) const;   // build 63 fix3
   void                             ui_fix_note_cai(world_map_view_cai& view);                                  // build 63 fix3
+  void draw_courses_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s, const std::vector<const mx::nav::proc_transition*>& route,
+                        bool faded_others) const;   // build 65
+  void ui_tags_menu_cai();                          // build 65: in the ⚙ menu
+  void draw_msa_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s) const;   // build 66
+  void ui_plate_briefing_cai(const shown& s, const mx::nav::procedure& p);            // build 66
+  std::map<std::string, std::vector<freq_info>> m_freqs;                              // build 66: by ICAO
+  [[nodiscard]] std::string&       tags_text_cai();
+  [[nodiscard]] const std::string& tags_text_cai() const;
+  std::optional<std::string>       m_tags_local;     // without settings (empty = k_default_plate_tags)
+  mutable drawn_count              m_drawn;          // counted while drawing (draw is const)
   std::optional<fix_note>          m_fix_note;
 
   std::unique_ptr<mx::nav::procedures_service_cai> m_service;

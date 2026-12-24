@@ -171,6 +171,11 @@ std::string speed_text_cai(const proc_leg& leg);
 // build 52: one leg in plain words for the plate: "Course 090 to DELTA", "Climb on heading
 // 090 to 1500+ ft", "Hold at TSV: inbound 270, right turns, 1.0 min". Courses magnetic.
 std::string leg_text_cai(const proc_leg& leg);
+// build 66: an approach's missed approach in words, from its legs after the MAP ("Climb on
+// course 090 to 1500+ ft, then direct to TSV (4000+ ft), then hold at TSV: inbound 270, right
+// turns, 1.0 min."). "" = not an approach, or no missed approach legs. Built from the data, not
+// the published wording.
+std::string missed_approach_text_cai(const procedure& p);
 
 
 // "N47362709" -> 47.6075...; std::nullopt when it is not that form.

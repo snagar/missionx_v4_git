@@ -48,6 +48,7 @@ struct airport_procedures
   cifp_airport                        cifp;
   std::map<std::string, resolved_fix> fixes;               // by fix_key_cai()
   std::vector<msa_record>             msa;
+  std::vector<resolved_fix>           msa_centers;         // build 66: msa[i]'s centre (found = false: unknown)
   std::vector<std::string>            missing;             // fixes not found ("ident region")
 
   [[nodiscard]] const resolved_fix* fix_cai(const fix_ref& ref) const;
