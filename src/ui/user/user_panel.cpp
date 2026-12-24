@@ -9,6 +9,8 @@
 #include "core/mission/io/paths.hpp"
 #include "ui/user/user_panel.hpp"
 
+#include <algorithm>
+
 #include "core/db/xp_db_service.hpp"
 
 #include <fstream>
@@ -119,7 +121,17 @@ void user_panel_cai::ui_draw_cai()
   if (ui_button_cai(ICON_FA_COG " Settings", big_cai(110), m_settings_page != nullptr))
     m_show_settings = true;
   ImGui::SameLine();
+  notes_cai().ui_toggle_button_cai(id_cai());   // build 79
+  ImGui::SameLine();
   ui_version_line_cai();
+  // build 79: PC and sim time at the right of the top row
+  {
+    const float clock_w = ui_clock_text_cai(true);
+    const float right_x = ImGui::GetWindowContentRegionMax().x - clock_w;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + ImGui::GetStyle().ItemSpacing.x, right_x));
+    ImGui::AlignTextToFramePadding();
+    ui_clock_text_cai();
+  }
   ImGui::Separator();
   if (m_database != nullptr)
   {

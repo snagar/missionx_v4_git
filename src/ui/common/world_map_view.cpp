@@ -242,12 +242,14 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   const bool hovered = ImGui::IsItemHovered() && !lmbda_blocked(io.MousePos);
   const bool active  = ImGui::IsItemActive() && !lmbda_blocked(io.MouseClickedPos[0]);
   // build 40: a click = pressed and released without moving, shorter than a long press
+  // build 79: "without moving" = inside the dead zone (larger in VR: the laser shakes)
+  const float dead_zone = map_press_dead_zone_px_cai();
   if (ImGui::IsItemActivated())
     m_press_at = ImGui::GetTime();
   const bool clicked = ImGui::IsItemDeactivated() && hovered && !lmbda_blocked(io.MouseClickedPos[0]) &&
-                       io.MouseDragMaxDistanceSqr[0] <= k_map_long_press_move_px * k_map_long_press_move_px &&
+                       io.MouseDragMaxDistanceSqr[0] <= dead_zone * dead_zone &&
                        ImGui::GetTime() - m_press_at < static_cast<double>(k_map_long_press_s) * 0.8;
-  if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, k_map_long_press_move_px))
+  if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, dead_zone))
   {
     if (on_user_moved && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f))
       on_user_moved();   // build 39: a pan by hand stops following the plane
@@ -379,13 +381,18 @@ void world_map_view_cai::ui_status_bar_cai(const std::string& host_text)
     ImGui::TextDisabled("%s", view_text.c_str());
     // right: the host's text, the zoom, the world data's detail
     static constexpr const char* k_level_names[] = { "1:110m", "1:50m", "1:10m" };
-    const std::string right = fmt::format("{}{}zoom {:.1f}  \xC2\xB7  map {}{}", host_text, host_text.empty() ? "" : "  \xC2\xB7  ", zoom_level_cai(),
+    // build 79: the clocks first (PC time, sim time)
+    std::string clocks = os_time_text_cai();
+    if (!sim_time_text_cai().empty())
+      clocks += "  \xC2\xB7  " + sim_time_text_cai();
+    const std::string right = fmt::format("{}  \xC2\xB7  {}{}zoom {:.1f}  \xC2\xB7  map {}{}", clocks, host_text, host_text.empty() ? "" : "  \xC2\xB7  ", zoom_level_cai(),
                                           k_level_names[m_level], m_limited ? " (detail limited)" : "");
     const float       right_w = ImGui::CalcTextSize(right.c_str()).x;
     ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12.0f, size.x - right_w - ImGui::GetStyle().FramePadding.x));
     ImGui::TextDisabled("%s", right.c_str());
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Zoom: web-map style (each step doubles it). Map: the world data's detail (Natural Earth scale)");
+      ui_tooltip_cai("PC: the computer's local time. Sim: X-Plane's local time at the plane (L) and UTC (Z).\n"
+                     "Zoom: web-map style (each step doubles it). Map: the world data's detail (Natural Earth scale)");
   }
   ImGui::EndChild();
   add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -569,6 +576,13 @@ void world_map_view_cai::draw_plane_cai(ImDrawList* dl)
   dl->AddPolyline(shape, k_n, k_col_plane_edge, ImDrawFlags_Closed, 1.5f);
 }
 
+float map_press_dead_zone_px_cai()
+{
+  if (!ui_in_vr_cai())
+    return k_map_long_press_move_px;
+  return k_map_vr_dead_zone_px * std::max(1.0f, ImGui::GetFontSize() / theme::k_body_font_size);
+}
+
 // build 37: hold the left button on the map, without moving, to copy the position under it.
 // Works with the VR laser too (X-Plane sends it as mouse down / up). A ring fills while held.
 void world_map_view_cai::long_press_cai(ImDrawList* dl, bool hovered, bool active)
@@ -584,7 +598,7 @@ void world_map_view_cai::long_press_cai(ImDrawList* dl, bool hovered, bool activ
     const ImVec2 d    = ImVec2(io.MousePos.x - io.MouseClickedPos[0].x, io.MousePos.y - io.MouseClickedPos[0].y);
     const float  move = std::sqrt(d.x * d.x + d.y * d.y);
     const float  held = io.MouseDownDuration[0];
-    if (move > k_map_long_press_move_px)
+    if (move > map_press_dead_zone_px_cai())
       m_press_done = true;   // a pan: no copy for this press
     else if (held >= k_map_long_press_s)
     {

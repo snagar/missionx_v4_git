@@ -55,6 +55,9 @@ inline constexpr double k_map_local_scale_max_lat = 60.0;
 inline constexpr int    k_map_coord_decimals   = 8;      // build 37: as in WorldEditor, signed
 inline constexpr float  k_map_long_press_s     = 1.5f;   // build 37: hold this long (without moving) to copy the position
 inline constexpr float  k_map_long_press_move_px = 6.0f; // more movement is a pan (VR pointers shake a little)
+inline constexpr float  k_map_vr_dead_zone_px    = 16.0f; // build 79: in VR, the press's dead zone (x the text scale): no pan inside it
+// build 79: how far a press may move before it is a pan (the long press is cancelled): larger in VR
+float map_press_dead_zone_px_cai();
 inline constexpr float  k_map_copied_note_s    = 5.0f;   // "Copied" shown this long
 
 // Things a host draws on the map (build 32): lines, rings, stars, the plane, dots. Sizes in

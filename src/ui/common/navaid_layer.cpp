@@ -86,6 +86,8 @@ navaid_layer_cai::~navaid_layer_cai()
 {
   if (m_pending.valid())
     m_pending.wait();
+  if (m_ils_pending.valid())
+    m_ils_pending.wait();
 }
 
 void navaid_layer_cai::set_source_cai(const std::filesystem::path& db_file, bool busy)
@@ -97,6 +99,7 @@ void navaid_layer_cai::set_source_cai(const std::filesystem::path& db_file, bool
     m_db_file = db_file;
     m_busy    = busy;
     m_fetched.reset();   // read again from the new source
+    m_ils_fetched.reset();
   }
 }
 
@@ -119,9 +122,27 @@ void navaid_layer_cai::draw_ils_cai(world_map_view_cai& view, ImDrawList* dl, in
 {
   m_ils_drawn     = 0;
   const float ppd = view.state_cai().ppd * detail_factor_cai(detail_shift);
-  if (ppd < k_ils_line_ppd)
+  // build 76: from zoom level k_ils_line_zoom (the status bar's zoom), its own read
+  const float line_ppd  = static_cast<float>(std::exp2(k_ils_line_zoom) * k_map_zoom_tile_px / 360.0);
+  const float label_ppd = static_cast<float>(std::exp2(k_ils_label_zoom) * k_map_zoom_tile_px / 360.0);
+  if (ppd < line_ppd)
     return;
-  ensure_read_cai(view);
+  if (!m_test_rows)
+  {
+    if (m_ils_pending.valid() && m_ils_pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+      m_ils = m_ils_pending.get();
+    const auto box    = view.view_box_cai();
+    const bool inside = m_ils_fetched && box.min_lat >= m_ils_fetched->min_lat && box.max_lat <= m_ils_fetched->max_lat
+                        && box.min_lon >= m_ils_fetched->min_lon && box.max_lon <= m_ils_fetched->max_lon;
+    if (!inside && !m_ils_pending.valid() && !m_busy && !m_db_file.empty())
+    {
+      // the view plus the line's length (a localizer just outside still draws into it)
+      const double pad = k_ils_line_nm / 60.0 + 0.1;
+      world_map_view_cai::view_box ask{ box.min_lat - pad, box.max_lat + pad, wrap_lon_cai(box.min_lon - pad * 2.0), wrap_lon_cai(box.max_lon + pad * 2.0) };
+      m_ils_fetched = world_map_view_cai::view_box{ box.min_lat - pad, box.max_lat + pad, box.min_lon - pad * 2.0, box.max_lon + pad * 2.0 };
+      m_ils_pending = std::async(std::launch::async, &navaid_layer_cai::run_ils_fetch_cai, m_db_file, ask);
+    }
+  }
   const ImVec2 origin = view.origin_cai();
   const ImVec2 size   = view.size_cai();
   const ImU32  ink    = IM_COL32(40, 115, 60, 230);
@@ -147,7 +168,7 @@ void navaid_layer_cai::draw_ils_cai(world_map_view_cai& view, ImDrawList* dl, in
     dl->AddLine(at, right, ink, 1.0f);
     dl->AddLine(at, mid, ink, 1.8f);
     ++m_ils_drawn;
-    if (!view.show_labels || ppd < k_ils_label_ppd)
+    if (!view.show_labels || ppd < label_ppd)
       continue;
     const std::string text = fmt::format("{} {:.2f} {:03.0f}\xC2\xB0T", ils.ident, ils.freq / 100.0, ils.bearing_deg);
     const ImVec2      ts   = ImGui::CalcTextSize(text.c_str());
@@ -160,6 +181,18 @@ void navaid_layer_cai::draw_ils_cai(world_map_view_cai& view, ImDrawList* dl, in
   }
 }
 
+std::vector<mx::db::navaid_row> navaid_layer_cai::run_ils_fetch_cai(const std::filesystem::path& db_file, world_map_view_cai::view_box box)
+{
+  mx::db::xp_queries_cai queries;
+  if (!queries.open_reader_cai(db_file))
+    return {};
+  const auto started = std::chrono::steady_clock::now();
+  auto       rows    = queries.ils_in_box_cai(box.min_lat, box.max_lat, box.min_lon, box.max_lon);
+  LOG_TRACE(database, "ILS / LOC: {} read in {} ms", rows.size(),
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
+  return rows;
+}
+
 navaid_layer_cai::fetch_result navaid_layer_cai::run_fetch_cai(const std::filesystem::path& db_file, world_map_view_cai::view_box box)
 {
   fetch_result           out;
@@ -169,8 +202,7 @@ navaid_layer_cai::fetch_result navaid_layer_cai::run_fetch_cai(const std::filesy
     return out;
   const auto started = std::chrono::steady_clock::now();
   out.rows           = queries.navaids_in_box_cai(box.min_lat, box.max_lat, box.min_lon, box.max_lon);
-  out.ils            = queries.ils_in_box_cai(box.min_lat, box.max_lat, box.min_lon, box.max_lon);   // build 73
-  LOG_TRACE(database, "navaids: {} and {} ILS / LOC read in {} ms", out.rows.size(), out.ils.size(),
+  LOG_TRACE(database, "navaids: {} read in {} ms", out.rows.size(),
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
   return out;
 }
@@ -181,7 +213,6 @@ void navaid_layer_cai::take_fetch_cai()
     return;
   auto result = m_pending.get();
   m_rows      = std::move(result.rows);
-  m_ils       = std::move(result.ils);
   m_drawn_rows.clear();
 }
 

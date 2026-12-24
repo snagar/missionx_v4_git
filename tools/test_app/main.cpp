@@ -20,6 +20,7 @@
 // =====================================================================================
 
 #include <cstdlib>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #if defined(_WIN32)
@@ -212,6 +213,8 @@ int main(int argc, char** argv)
     const auto ca = lmbda_asset(mx::util::k_http_ca_asset, std::string(MX_SOURCE_DIR) + "/assets/" + mx::util::k_http_ca_asset);
     std::printf("test app: internet certificates %s\n", mx::util::set_http_ca_file_cai(ca) ? mx::util::to_utf8_cai(ca).c_str() : "from the system");
   }
+  // build 79: the Notes card (the plugin folder's assets, else the repository's)
+  mx::ui::notes_cai().set_file_cai(lmbda_asset(mx::ui::k_notes_file, std::string(MX_SOURCE_DIR) + "/assets/" + mx::ui::k_notes_file));
 
   // step 2: the settings (window positions and units, like in X-Plane)
   mx::settings::settings_data settings;
@@ -219,6 +222,7 @@ int main(int argc, char** argv)
   if (!settings.load_cai("missionx_test_app.json", error))
     std::fprintf(stderr, "test app: %s\n", error.c_str());
   mx::settings::apply_log_cai(settings);   // the log level and trace categories
+  mx::ui::notes_cai().set_settings_cai(&settings);   // build 79: the Notes card views
 
   // step 3: window and OpenGL 3.3 context
   if (!glfwInit())
@@ -508,6 +512,7 @@ int main(int argc, char** argv)
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     mx::ui::set_tooltip_style_cai(settings.tooltip_style);   // build 54
+    mx::ui::set_tooltip_time_cai(settings.tooltip_time);     // build 77
 
     // the outline is the main window: always open
     settings.window_cai(outline.id_cai()).open = true;
@@ -567,6 +572,10 @@ int main(int argc, char** argv)
   std::fprintf(stderr, "test app: main window saved: %dx%d at %d,%d%s\n", main_geo.width, main_geo.height, main_geo.left, main_geo.top,
                main_geo.maximized ? ", maximized" : "");
   // step 6: unsaved Designer changes to the recovery folder, save the settings, clean up
+  // build 75: internet requests in flight end at once; the stop is timed (the log)
+  mx::util::set_http_stopping_cai(true);
+  mx::ui::notes_cai().save_if_dirty_cai();   // build 79
+  const auto stop_started = std::chrono::steady_clock::now();
   designer.before_mission_use = nullptr;   // build 42 fix5: random_pack goes before designer and user
   user.before_mission_use     = nullptr;
   designer.save_recovery_cai();
@@ -577,7 +586,8 @@ int main(int argc, char** argv)
   ImGui::DestroyContext();
   glfwDestroyWindow(window);
   glfwTerminate();
-  LOG_INFO("test app: end");
+  LOG_INFO("test app: end: the stop took {} ms (the panels close after this)",
+           std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - stop_started).count());
   mx::log::shutdown_cai();   // build 69 fix3
   return 0;
 }

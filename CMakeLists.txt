@@ -256,6 +256,7 @@ add_library(mx_core STATIC
     src/core/mission/io/checks.hpp
     src/core/util/utf8_path.hpp
     src/core/util/number_parse.cpp
+    src/core/util/position_text.cpp
     src/core/util/assets.cpp
     src/core/util/assets.hpp
     src/core/util/zip_reader.cpp
@@ -267,6 +268,7 @@ add_library(mx_core STATIC
     src/core/weather/metar_service.hpp
     src/core/util/zip_reader.hpp
     src/core/util/number_parse.hpp
+    src/core/util/position_text.hpp
     src/core/db/sqlite_db.cpp
     src/core/db/sqlite_db.hpp
     src/core/db/sql_functions.cpp
@@ -385,7 +387,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -449,10 +451,14 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP OR MX_BUILD_TESTS)
         src/ui/common/procedure_layer.cpp
         src/ui/common/procedure_layer.hpp
         src/ui/common/weather_layer.cpp
-        src/ui/common/weather_layer.hpp)
+        src/ui/common/weather_layer.hpp
+        src/ui/common/notes_panel.cpp
+        src/ui/common/notes_panel.hpp)
     target_link_libraries(mx_ui_map PUBLIC mx_core mx_imgui mx_fonts)
     # build 54: ImGee TimedTooltip (header only, BSD 3-Clause), part of ImgWindow's contrib
     target_include_directories(mx_ui_map SYSTEM PRIVATE "${IMGWINDOW_DIR}/contrib/ImGee/extensions/TimedTooltip")
+    # build 79: ImGee Markdown (header only, BSD 3-Clause): the Notes card's preview
+    target_include_directories(mx_ui_map SYSTEM PRIVATE "${IMGWINDOW_DIR}/contrib/ImGee/extensions/Markdown")
     mx_set_warnings(mx_ui_map)
     if(WIN32)
         target_link_libraries(mx_ui_map PRIVATE shell32)   # links.cpp: ShellExecute (Donate opens the browser)
@@ -524,7 +530,7 @@ endif()
 
 # --- build 63 fix3: UI tests (doctest): ImGui without a window, mouse input frame by frame
 if(MX_BUILD_TESTS)
-    add_executable(missionx_ui_tests tests/test_ui_main.cpp tests/ui_harness.cpp tests/test_ui_plate.cpp)
+    add_executable(missionx_ui_tests tests/test_ui_main.cpp tests/ui_harness.cpp tests/test_ui_plate.cpp tests/test_ui_notes.cpp)
     target_include_directories(missionx_ui_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_include_directories(missionx_ui_tests PRIVATE tests)
     target_link_libraries(missionx_ui_tests PRIVATE mx_ui_map)

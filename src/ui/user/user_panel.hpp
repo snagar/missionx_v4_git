@@ -46,6 +46,7 @@ public:
                  std::filesystem::path default_missions_folder);
 
   const char* id_cai() const override { return "user"; }
+  bool hosts_notes_cai() const override { return true; }   // build 79
   std::string title_cai() const override { return "Mission-X"; }
   ImVec2      default_size_cai() const override { return ImVec2(620.0f, 560.0f); }
   ImVec2      min_size_cai() const override { return ImVec2(420.0f, 320.0f); }

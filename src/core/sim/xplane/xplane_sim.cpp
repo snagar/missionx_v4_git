@@ -65,6 +65,8 @@ struct xplane_sim_cai::impl
   XPLMDataRef  roll{ nullptr };
   XPLMDataRef  g_normal{ nullptr };
   XPLMDataRef  sim_time{ nullptr };
+  XPLMDataRef  local_time{ nullptr };   // build 79
+  XPLMDataRef  zulu_time{ nullptr };
   XPLMDataRef  is_helicopter{ nullptr };   // build 42: plane type guess
   XPLMDataRef  is_seaplane{ nullptr };
   XPLMDataRef  is_airliner{ nullptr };
@@ -88,6 +90,8 @@ xplane_sim_cai::xplane_sim_cai() : m_impl(std::make_unique<impl>())
   m_impl->roll         = XPLMFindDataRef("sim/flightmodel/position/phi");
   m_impl->g_normal     = XPLMFindDataRef("sim/flightmodel/forces/g_nrml");
   m_impl->sim_time     = XPLMFindDataRef("sim/time/total_running_time_sec");
+  m_impl->local_time   = XPLMFindDataRef("sim/time/local_time_sec");
+  m_impl->zulu_time    = XPLMFindDataRef("sim/time/zulu_time_sec");
   // build 42: the plane type guess. The metadata datarefs are X-Plane 12 only (nullptr in 11).
   m_impl->is_helicopter = XPLMFindDataRef("sim/aircraft2/metadata/is_helicopter");
   m_impl->is_seaplane   = XPLMFindDataRef("sim/aircraft2/metadata/is_seaplane");
@@ -159,6 +163,13 @@ double xplane_sim_cai::sim_time_sec_cai() const
   return get_float_cai(m_impl->sim_time);
 }
 
+std::optional<sim_interface_cai::time_of_day> xplane_sim_cai::time_of_day_cai() const
+{
+  if (!m_ready || m_impl->local_time == nullptr || m_impl->zulu_time == nullptr)
+    return std::nullopt;
+  return time_of_day{ get_float_cai(m_impl->local_time), get_float_cai(m_impl->zulu_time) };
+}
+
 bool xplane_sim_cai::place_plane_cai(double lat, double lon, std::optional<double> elev_m, double heading_deg, double speed_mps)
 {
   if (!m_ready)
@@ -208,8 +219,8 @@ std::string xplane_sim_cai::plane_type_guess_cai() const
 {
   constexpr double k_heavy_kg    = 200000.0;
   constexpr double k_airliner_kg = 50000.0;
-  if (!m_ready)
-    return {};
+  // build 76: no wait for "ready" (the scenery): the plane's datarefs are valid once it is
+  // loaded, and X-Plane sends "plane loaded" before the scenery is loaded
   if (get_int_cai(m_impl->is_helicopter) != 0)
     return "helos";
   if (m_impl->engine_type == nullptr)

@@ -398,6 +398,43 @@ double target_meters_cai(double lat1, double lon1, double lat2, double lon2)
 
 } // namespace
 
+std::string add_area_task_cai(mm::mission& m, const std::string& leg_id, const target_area& area, bool on_ground, const std::string& prefix)
+{
+  mm::leg* leg = find_leg_cai(m, leg_id);
+  if (leg == nullptr)
+    return {};
+  std::set<std::string> used;
+  for (const auto& task : leg->tasks)
+    used.insert(task.id);
+  auto lmbda_round = [](double value) { return std::round(value * 1e8) / 1e8; };
+  mm::task          task;
+  mm::task_location location;
+  task.id = unique_id_cai(prefix, used);
+  if (area.polygon.size() >= 3)
+  {
+    mm::area_polygon poly;
+    for (const auto& [lat, lon] : area.polygon)
+      poly.points.push_back(mm::point{ lmbda_round(lat), lmbda_round(lon), std::nullopt, {} });
+    location.where.shape = std::move(poly);
+  }
+  else
+  {
+    mm::area_circle circle;
+    mm::center_ref center;
+    center.at            = mm::point{ lmbda_round(area.center_lat), lmbda_round(area.center_lon), std::nullopt, {} };
+    circle.center        = center;
+    circle.radius_m      = std::ceil(area.radius_m);
+    location.where.shape = std::move(circle);
+  }
+  if (on_ground)
+    location.on_ground = true;
+  task.kind = std::move(location);
+  leg->tasks.push_back(std::move(task));
+  if (!leg->target.has_task())
+    leg->target.task = leg->tasks.back().id;
+  return leg->tasks.back().id;
+}
+
 std::string set_leg_target_area_cai(mm::mission& m, const std::string& leg_id, const target_area& area, const std::string& icao, const std::string& name)
 {
   mm::leg* l = find_leg_cai(m, leg_id);

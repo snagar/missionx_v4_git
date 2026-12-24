@@ -12,11 +12,16 @@
 #include "ui/common/xp_window.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <memory>
 
 #include <ImgFontAtlas.h>
 #include <IconsFontAwesome5.h>
+#include <XPLMDisplay.h>
+#include <XPLMProcessing.h>
 
+#include "core/log/log.hpp"
 #include "ui/common/clipboard.hpp"
 #include "ui/common/fonts.hpp"
 #include "ui/common/theme.hpp"
@@ -112,12 +117,55 @@ ImGuiWindowFlags_ xp_window_cai::beforeBegin()
 }
 
 // Draws the header and the panel.
+// build 78: "focus follows the mouse": when the mouse rests on this window (moves less than
+// k_focus_rest_px) for k_focus_rest_sec with no button held, it comes to the front. Inside the
+// sim only (popped out and VR windows belong to the OS / headset).
+void xp_window_cai::follow_mouse_focus_cai()
+{
+  if (!m_settings.focus_follows_mouse || !IsInsideSim() || IsWindowInFront())
+  {
+    m_mouse_rest_since = -1.0;
+    return;
+  }
+  int mouse_x = 0;
+  int mouse_y = 0;
+  XPLMGetMouseLocationGlobal(&mouse_x, &mouse_y);
+  int left = 0, top = 0, right = 0, bottom = 0;
+  GetCurrentWindowGeometry(left, top, right, bottom);
+  const bool inside = mouse_x >= left && mouse_x <= right && mouse_y <= top && mouse_y >= bottom;
+  const auto& io    = ImGui::GetIO();
+  const bool held   = io.MouseDown[0] || io.MouseDown[1] || io.MouseDown[2];
+  if (!inside || held)
+  {
+    m_mouse_rest_since = -1.0;
+    return;
+  }
+  const double now = static_cast<double>(XPLMGetElapsedTime());
+  if (m_mouse_rest_since < 0.0 || std::abs(mouse_x - m_mouse_rest_x) > k_focus_rest_px || std::abs(mouse_y - m_mouse_rest_y) > k_focus_rest_px)
+  {
+    m_mouse_rest_since = now;
+    m_mouse_rest_x     = mouse_x;
+    m_mouse_rest_y     = mouse_y;
+    return;
+  }
+  if (now - m_mouse_rest_since >= k_focus_rest_sec)
+  {
+    BringWindowToFront();
+    m_mouse_rest_since = -1.0;
+    LOG_TRACE(ui, "ui: focus follows the mouse: \"{}\" to the front", m_title);
+  }
+}
+
 void xp_window_cai::buildInterface()
 {
   // step 0: follow the text size setting; the size is pushed for this frame (popped at the end)
   follow_text_size_cai();
   theme::push_text_size_cai(m_text_size);
   set_tooltip_style_cai(m_settings.tooltip_style);   // build 54
+  set_tooltip_time_cai(m_settings.tooltip_time);     // build 77
+  set_ui_clock_cai([]() -> double { return static_cast<double>(XPLMGetElapsedTime()); });   // build 78: X-Plane's clock
+  follow_mouse_focus_cai();                                                                  // build 78
+  set_ui_in_vr_cai(IsInVR());                                                                // build 79: the map's VR dead zone
 
   // step 1: keep the title in step with the panel
   const std::string title = m_panel.title_cai();
@@ -152,7 +200,10 @@ void xp_window_cai::buildInterface()
   // step 3: the content; the panel keeps the minimize button's corner free (FIXES D62)
   set_top_right_reserve_cai(can_minimize && !m_minimized ? ImGui::GetFontSize() + 8.0f + ImGui::GetStyle().ItemSpacing.x : 0.0f);
   if (!m_minimized || !can_minimize)
+  {
     m_panel.ui_draw_cai();
+    ui_panel_notes_cai(m_panel);   // build 79
+  }
   set_top_right_reserve_cai(0.0f);
 
   // build 44: no active-window frame here (fix1 of 45): X-Plane draws its own window

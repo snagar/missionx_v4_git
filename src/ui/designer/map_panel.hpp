@@ -52,6 +52,9 @@ inline constexpr double k_start_airport_radius_m        = 3000.0;
 inline constexpr double k_default_waypoint_radius_nm    = 2.0;      // build 47 fix1: a waypoint leg's area
 inline constexpr double k_mark_airport_radius_m         = 5000.0;   // build 45: a mission mark this close to an airport opens it   // build 43 fix1: a start without ICAO this close = at this airport   // build 41: no boundary and no runway: this circle   // the zoom a leg's Map icon uses (about 2 km across 760 px)
 
+inline constexpr double k_reach_task_radius_nm = 1.0;    // build 77: "Reach this point" over an airport
+inline constexpr double k_park_task_radius_m    = 30.0;   // build 77: "Park at" a ramp
+
 class map_panel_cai : public panel_cai
 {
 public:
@@ -77,6 +80,8 @@ public:
   }
 
   const char* id_cai() const override { return designer_session_cai::k_map_id; }
+  bool hosts_notes_cai() const override { return true; }   // build 79
+  void notes_card_rect_cai(ImVec2 min, ImVec2 max) override { m_view.add_blocked_rect_cai(min, max); }   // build 79
   std::string title_cai() const override { return "Map"; }
   ImVec2      default_size_cai() const override { return ImVec2(760.0f, 480.0f); }
   ImVec2      min_size_cai() const override { return ImVec2(320.0f, 240.0f); }
@@ -126,6 +131,13 @@ private:
   void set_target_land_cai();
   void add_leg_here_cai();       // build 47: a leg that lands here
   void add_waypoint_here_cai();  // build 48: a waypoint task in the selected leg
+  enum class task_here
+  {
+    land,
+    reach,
+    park
+  };   // build 77
+  void add_task_here_cai(task_here kind);   // build 77: land / reach / park task at this airport
   void set_target_park_cai(const mx::db::airport_row& row, std::optional<mx::db::ramp_row> ramp);
   void ui_ramp_menu_cai();
   void select_ramp_cai(const std::string& name, double lat, double lon);   // build 42

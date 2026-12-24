@@ -59,7 +59,10 @@ inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& g
   theme::push_text_size_cai(text_size);   // before Begin: the title bar follows too
   const bool        shown = ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoSavedSettings);
   if (shown)
+  {
     panel.ui_draw_cai();
+    ui_panel_notes_cai(panel);   // build 79
+  }
   // build 44: the active (focused) window gets an orange frame
   ui_active_window_frame_cai(shown && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows));
 

@@ -47,6 +47,9 @@ void shutdown_xp_fonts_cai();
 
 // xp_window_cai
 // Role: an ImgWindow that shows one panel (see the file comment).
+inline constexpr double k_focus_rest_sec = 1.0;   // build 78: the mouse rests this long before the window comes to the front
+inline constexpr int    k_focus_rest_px  = 4;     // moving less than this still counts as resting
+
 class xp_window_cai : public ImgWindow
 {
 public:
@@ -83,11 +86,15 @@ private:
 
   // Follows the "larger text" setting: text size, size limits, and the window size.
   void follow_text_size_cai();
+  void follow_mouse_focus_cai();   // build 78: "focus follows the mouse"
 
   panel_cai&                   m_panel;
   mx::settings::settings_data& m_settings;
   std::string                  m_title;
   bool                         m_minimized{ false };
+  double                       m_mouse_rest_since{ -1.0 };   // build 78: < 0 = the mouse is not resting here
+  int                          m_mouse_rest_x{ 0 };
+  int                          m_mouse_rest_y{ 0 };
   int                          m_restore_height{ 0 };   // the height before minimizing
   int                          m_text_size{ 1 };        // the text size this window uses now (settings text_size)
 };

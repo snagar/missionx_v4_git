@@ -545,6 +545,28 @@ TEST_CASE("edit_ops: waypoint task, convert to start, start from the plane, zoom
     CHECK(ops::add_waypoint_task_cai(m, "no_such_leg", 0, 0, 10).empty());
   }
 
+  SUBCASE("add area task (build 77): land on the ground, reach at any height; the target stays")
+  {
+    const auto target_before = m.flight_plan.legs[m.flight_plan.legs.size() - 2].target.task;
+    ops::target_area area;
+    area.center_lat = 35.2;
+    area.center_lon = -80.9;
+    area.radius_m   = 1500.0;
+    const auto land = ops::add_area_task_cai(m, leg_a, area, true, "land_kclt");
+    CHECK(land == "land_kclt_1");   // ids always get a number, like "waypoint_1"
+    const auto reach = ops::add_area_task_cai(m, leg_a, area, false, "reach_kclt");
+    const auto& leg = m.flight_plan.legs[m.flight_plan.legs.size() - 2];
+    CHECK(leg.target.task == target_before);
+    const auto* land_loc  = std::get_if<mm::task_location>(&leg.tasks[leg.tasks.size() - 2].kind);
+    const auto* reach_loc = std::get_if<mm::task_location>(&leg.tasks.back().kind);
+    REQUIRE(land_loc != nullptr);
+    REQUIRE(reach_loc != nullptr);
+    CHECK(land_loc->on_ground.value_or(false));
+    CHECK_FALSE(reach_loc->on_ground.has_value());
+    CHECK(reach != land);
+    CHECK(ops::add_area_task_cai(m, "no_such_leg", area, true, "x").empty());
+  }
+
   SUBCASE("convert to start: position, ICAO and name; the leg goes; the heading stays")
   {
     m.start.heading_deg   = 123.45;

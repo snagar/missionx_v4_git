@@ -86,6 +86,15 @@ public:
   // The sim's clock in seconds; it stops while the sim is paused (the engine's timers use it).
   virtual double sim_time_sec_cai() const = 0;
 
+  // build 79: the sim's time of day in seconds since midnight: local at the plane, and UTC.
+  // Nothing when this sim has no clock (the fake sim) or is not ready.
+  struct time_of_day
+  {
+    double local_sec{ 0.0 };
+    double zulu_sec{ 0.0 };
+  };
+  virtual std::optional<time_of_day> time_of_day_cai() const { return std::nullopt; }
+
   // Moves the user's plane (the mission's start). "elev_m" empty = on the ground there.
   // False when this sim cannot do it.
   // "speed_mps": for a start in the air.

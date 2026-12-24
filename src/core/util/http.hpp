@@ -75,6 +75,11 @@ http_result http_get_cai(const std::string& url, long timeout_s = k_http_timeout
 // build 70: true for answers worth another try: no answer / network errors, and 5xx
 bool http_retry_worth_cai(const http_result& result, int curl_code);
 
+// build 75: the plugin is stopping: requests in flight end at once (curl checks this several
+// times a second), no new try starts. Set on disable / stop, cleared on enable.
+void set_http_stopping_cai(bool stopping);
+[[nodiscard]] bool http_stopping_cai();
+
 // build 69 fix4: "https://host:port/path?query" -> "host:port" (for quiet log lines)
 std::string http_host_cai(const std::string& url);
 

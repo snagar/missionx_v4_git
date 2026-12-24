@@ -245,6 +245,8 @@ void map_panel_cai::ui_plane_tools_cai()
     ui_tooltip_cai(s.map_show_labels ? "Hide the labels (every layer)" : "Show the labels (every layer)");
   ImGui::SameLine();
   // build 55: the layers (airports, procedures, mission, plane): on / off, opacity, order, options
+  notes_cai().ui_toggle_button_cai(id_cai(), true);   // build 79
+  ImGui::SameLine();
   // build 71: "Details" (the plate's button has the same name): what the map shows
   if (ui_button_cai(ICON_FA_LAYER_GROUP " Details " ICON_FA_CARET_DOWN))
     ImGui::OpenPopup("##layers_menu");
@@ -1242,6 +1244,58 @@ void map_panel_cai::add_waypoint_here_cai()
   m_session->set_status_cai(fmt::format("{}: waypoint {} within {:.0f} nm of {} (not mandatory)", leg, task, k_default_waypoint_radius_nm, row.icao), false);
 }
 
+// build 77: a task at this airport in the selected leg (land in its area, reach a point over it,
+// park at the selected ramp); selected in the Inspector afterwards
+void map_panel_cai::add_task_here_cai(task_here kind)
+{
+  if (m_session == nullptr || !m_session->has_mission_cai() || !m_details)
+    return;
+  auto&             doc = m_session->doc_cai();
+  const auto&       row = m_details->row;
+  const std::string leg = doc.selected_cai().leg;
+  if (leg.empty())
+    return;
+  std::string lowercase_icao = row.icao;   // ids are lower case (N1)
+  for (char& letter : lowercase_icao)
+    letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+  mx::designer::ops::target_area area;
+  std::string                    prefix;
+  bool                           on_ground = true;
+  std::string                    what;
+  switch (kind)
+  {
+    case task_here::land:
+      area   = land_target_cai(row, m_airports.boundary_cai(row.id), m_details->runways, m_details->ramps).area;
+      prefix = "land_" + lowercase_icao;
+      what   = "land at " + row.icao;
+      break;
+    case task_here::reach:
+      area.center_lat = row.lat;
+      area.center_lon = row.lon;
+      area.radius_m   = k_reach_task_radius_nm * 1852.0;
+      on_ground       = false;
+      prefix          = "reach_" + lowercase_icao;
+      what            = fmt::format("reach a point over {} (any height)", row.icao);
+      break;
+    case task_here::park:
+      if (!m_selected_ramp)
+        return;
+      area.center_lat = m_selected_ramp->lat;
+      area.center_lon = m_selected_ramp->lon;
+      area.radius_m   = k_park_task_radius_m;
+      prefix          = "park_" + lowercase_icao;
+      what            = "park at " + m_selected_ramp->name;
+      break;
+  }
+  std::string task;
+  doc.apply_cai("add task: " + what, [&](mx::mission::mission& x) { task = mx::designer::ops::add_area_task_cai(x, leg, area, on_ground, prefix); });
+  if (task.empty())
+    return;
+  doc.select_cai({ mx::designer::item_kind::task, leg, task, 0 });
+  m_session->set_status_cai(fmt::format("{}: task {}: {}", leg, task, what), false);
+  LOG_INFO("designer: {}: task {}: {}", leg, task, what);
+}
+
 void map_panel_cai::set_target_park_cai(const mx::db::airport_row& row, std::optional<mx::db::ramp_row> ramp)
 {
   mx::designer::ops::target_area area;
@@ -1459,16 +1513,27 @@ void map_panel_cai::ui_airport_panel_cai()
       row_end = ImGui::GetItemRectMax().x;
       if (ImGui::IsItemHovered())
         ui_tooltip_cai(("\"" + leg + " ends here\": make this airport its target (land, or park at a ramp).").c_str());
-      const std::string wpt_label = fmt::format(ICON_FA_MAP_PIN " Add waypoint to {}", leg);
-      lmbda_same_line_if_fits(wpt_label.c_str(), row_end);
-      if (ui_button_cai(wpt_label.c_str()))
-        add_waypoint_here_cai();
+      // build 77: "Add task to <leg>": the Designer adds a task (the pilot will see a waypoint)
+      const std::string task_label = fmt::format(ICON_FA_MAP_PIN " Add task to {} " ICON_FA_CARET_DOWN, leg);
+      lmbda_same_line_if_fits(task_label.c_str(), row_end);
+      if (ui_button_cai(task_label.c_str()))
+        ImGui::OpenPopup("##add_task_menu");
       row_end = ImGui::GetItemRectMax().x;
       if (ImGui::IsItemHovered())
-        ui_tooltip_cai(fmt::format("\"Fly past here on the way\": a task in {}, within {:.0f} nm at any height, not mandatory. "
-                                   "The leg's target does not change.",
-                                   leg, k_default_waypoint_radius_nm)
-                         .c_str());
+        ui_tooltip_cai(fmt::format("A task in {} at this airport. The leg's target does not change.", leg).c_str());
+      if (ImGui::BeginPopup("##add_task_menu"))
+      {
+        if (ImGui::MenuItem(fmt::format("Fly past (a waypoint within {:.0f} nm, any height, not mandatory)", k_default_waypoint_radius_nm).c_str()))
+          add_waypoint_here_cai();
+        if (ImGui::MenuItem(fmt::format("Land at {}", m_details->row.icao).c_str()))
+          add_task_here_cai(task_here::land);
+        if (ImGui::MenuItem(fmt::format("Reach this point (over {}, any height, within {:.1f} nm)", m_details->row.icao, k_reach_task_radius_nm).c_str()))
+          add_task_here_cai(task_here::reach);
+        if (m_selected_ramp)
+          if (ImGui::MenuItem(fmt::format("Park at {} (on the ground, within {:.0f} m)", m_selected_ramp->name, k_park_task_radius_m).c_str()))
+            add_task_here_cai(task_here::park);
+        ImGui::EndPopup();
+      }
       has_buttons = true;
     }
     // build 41: the two airport targets, each says what it means for the pilot
@@ -1681,13 +1746,26 @@ void map_panel_cai::ui_airport_panel_cai()
       const ImVec2 wp   = ImGui::GetWindowPos();
       const ImVec2 ws   = ImGui::GetWindowSize();
       const float  side = ImGui::GetFrameHeight() * 1.3f;
-      ImGui::SetCursorScreenPos(ImVec2(wp.x + ws.x - side - ImGui::GetStyle().ScrollbarSize - 8.0f, wp.y + ws.y - side - 8.0f));
-      ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, side * 0.5f);
-      if (ImGui::Button(ICON_FA_ARROW_UP "##to_top", ImVec2(side, side)))
-        ImGui::SetScrollY(0.0f);
+      // build 76: in a small window of its own over the list: in X-Plane the row under it took the
+      // click (the first item under the mouse wins); a child window on top always gets it
+      const ImVec2 at(wp.x + ws.x - side - ImGui::GetStyle().ScrollbarSize - 8.0f, wp.y + ws.y - side - 8.0f);
+      bool         to_top = false;
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+      if (ui_begin_floating_child_cai("##to_top_box", at, ImVec2(side, side), ImGuiChildFlags_None,
+                                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+      {
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, side * 0.5f);
+        to_top = ImGui::Button(ICON_FA_ARROW_UP "##to_top", ImVec2(side, side));
+        ImGui::PopStyleVar();
+        if (ImGui::IsItemHovered())
+          ui_tooltip_cai("Back to the top");
+      }
+      ImGui::EndChild();
+      ImGui::PopStyleColor();
       ImGui::PopStyleVar();
-      if (ImGui::IsItemHovered())
-        ui_tooltip_cai("Back to the top");
+      if (to_top)
+        ImGui::SetScrollY(0.0f);   // the list's own scroll (this window again)
     }
     ImGui::EndChild();   // build 67 fix1: ##airport_body
   }

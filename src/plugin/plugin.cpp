@@ -23,6 +23,7 @@
 //   Names of menus and commands start with "missionx_v4/", so they never clash with v3.
 // =====================================================================================
 
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -49,6 +50,8 @@
 #include "core/sound/xplane_sound.hpp"
 #include "core/sim/xplane/xplane_sim.hpp"
 #include "core/util/utf8_path.hpp"
+#include "ui/common/notes_panel.hpp"
+#include "ui/common/widgets.hpp"
 #include "ui/common/xp_window.hpp"
 #include "ui/ui_check/ui_check_panel.hpp"
 #include "core/designer/mission_list.hpp"
@@ -96,6 +99,32 @@ void xplane_log_sink_cai(const char* line)
 
 // plugin_app_cai
 // Role: owns everything the plugin runs (see the file comment).
+// build 75: times a stop sequence: each step's time (trace "ui"; a step over
+// k_stop_slow_step_ms also as a warning), the total at the end (info). Kept for future work on
+// a slow stop.
+constexpr long long k_stop_slow_step_ms = 500;
+struct stop_timer
+{
+  explicit stop_timer(const char* what) : name(what), started(std::chrono::steady_clock::now()), last(started) {}
+  void step_cai(const char* step)
+  {
+    const auto      now = std::chrono::steady_clock::now();
+    const long long ms  = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
+    last                = now;
+    if (ms >= k_stop_slow_step_ms)
+      LOG_WARN("{}: {} took {} ms (slow)", name, step, ms);
+    else
+      LOG_TRACE(ui, "{}: {} took {} ms", name, step, ms);
+  }
+  void done_cai() const
+  {
+    LOG_INFO("{}: took {} ms in all", name, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
+  }
+  const char*                           name;
+  std::chrono::steady_clock::time_point started;
+  std::chrono::steady_clock::time_point last;
+};
+
 class plugin_app_cai
 {
 public:
@@ -135,6 +164,9 @@ public:
       const auto ca = mx::util::asset_path_cai(m_plugin_dir, mx::util::k_http_ca_asset);
       LOG_INFO("internet: certificates {}", mx::util::set_http_ca_file_cai(ca) ? mx::util::to_utf8_cai(ca) : std::string("from the system"));
     }
+    // build 79: the Notes card's file and its views
+    mx::ui::notes_cai().set_file_cai(mx::util::asset_path_cai(m_plugin_dir, mx::ui::k_notes_file));
+    mx::ui::notes_cai().set_settings_cai(&m_settings);
     for (const auto& r : report.results)
       LOG_WARN("schema: {}", r.text);
     return true;
@@ -143,6 +175,7 @@ public:
   // XPluginEnable: sim, fonts, windows, menu, command, flight loop.
   bool enable_cai()
   {
+    mx::util::set_http_stopping_cai(false);   // build 75: after a disable, requests work again
     // step 1: the sim
     m_sim = std::make_unique<mx::sim::xplane_sim_cai>();
     m_dataref_registry = std::make_unique<mx::sim::dataref_registry_cai>(m_dataref_backend);
@@ -299,6 +332,8 @@ public:
     XPLMRegisterCommandHandler(m_cmd_designer, command_cai, 1, this);
     m_cmd_map_cues = XPLMCreateCommand("missionx_v4/toggle_map_cues", "Mission-X v4: show or hide the mission on X-Plane's map (Designer / Pro)");
     XPLMRegisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
+    m_cmd_notes = XPLMCreateCommand("missionx_v4/toggle_notes", "Mission-X v4: show or hide the Notes card (in the window it was last in)");   // build 79
+    XPLMRegisterCommandHandler(m_cmd_notes, command_cai, 1, this);
 
     // the 2D map cues (step 15): the layer is added whenever X-Plane's map opens
     m_map_cues = std::make_unique<mx::map::map_cue_source_cai>(m_settings);
@@ -322,6 +357,10 @@ public:
   // XPluginDisable: the reverse of enable_cai(), and saves the settings.
   void disable_cai()
   {
+    // build 75: internet requests in flight end at once (no wait for their time limit), and the
+    // time each slow step takes is logged (trace "ui": every step; info: the total)
+    mx::util::set_http_stopping_cai(true);
+    stop_timer timer("disable");
     XPLMUnregisterFlightLoopCallback(flight_loop_cai, this);
     if (m_cmd_ui_check != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
@@ -331,6 +370,10 @@ public:
       XPLMUnregisterCommandHandler(m_cmd_missions, command_cai, 1, this);
     if (m_cmd_map_cues != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
+    if (m_cmd_notes != nullptr)
+      XPLMUnregisterCommandHandler(m_cmd_notes, command_cai, 1, this);
+    mx::ui::notes_cai().save_if_dirty_cai();   // build 79
+    timer.step_cai("notes");
     m_map_layer.reset();   // before the source it draws
     m_map_cues.reset();
     if (m_menu != nullptr)
@@ -355,6 +398,7 @@ public:
     if (m_designer)
       m_designer->database = nullptr;
     m_db_service.reset();   // stops a running build (the real database is never half written) and joins
+    timer.step_cai("database service");
     if (m_outline_panel)
       m_outline_panel->set_settings_page_cai(nullptr);
     m_settings_panel.reset();
@@ -371,16 +415,21 @@ public:
     if (m_user_panel)
       m_user_panel->before_mission_use = nullptr;
     m_random_pack.reset();   // joins an unpacking still running
+    timer.step_cai("random pack");
     m_map_window.reset();
     m_map_panel.reset();
+    timer.step_cai("map (requests, reads)");
     m_world_loader.reset();   // joins its thread (a few MB: short)
+    timer.step_cai("world loader");
     m_object_browser_panel.reset();
     if (m_inspector_panel)
       m_inspector_panel->set_preview_cai(nullptr);
     m_inspector_preview.reset();
     m_browser_preview.reset();
     m_preview_service.reset();   // stops the worker thread
+    timer.step_cai("preview service");
     m_object_browser.reset();   // waits for a running scan to stop
+    timer.step_cai("object browser");
     m_inspector_window.reset();
     m_inspector_panel.reset();
     m_outline_window.reset();
@@ -388,6 +437,7 @@ public:
     m_designer.reset();
     m_flight.reset();
     m_objects.reset();   // after the flight: its scene destroys instances first
+    timer.step_cai("objects");
     m_sound.reset();
     m_ui_check_window.reset();
     m_ui_check_panel.reset();
@@ -396,6 +446,8 @@ public:
     m_sim.reset();
 
     save_settings_cai();
+    timer.step_cai("settings saved");
+    timer.done_cai();
     mx::log::flush_mirror_cai();
     LOG_INFO("disable: done");
   }
@@ -403,6 +455,7 @@ public:
   // XPluginStop: closes the log.
   void stop_cai()
   {
+    mx::util::set_http_stopping_cai(true);   // build 75
     LOG_INFO("stop: done");
     mx::log::shutdown_cai();
   }
@@ -458,7 +511,10 @@ public:
   void scenery_loaded_cai()
   {
     if (m_sim)
+    {
       m_sim->set_ready_cai();
+      LOG_INFO("scenery loaded: plane type: {}", m_sim->plane_type_guess_cai().empty() ? std::string("not known") : m_sim->plane_type_guess_cai());   // build 76
+    }
     if (m_flight && m_flight->scene_ptr_cai() != nullptr)
       m_flight->scene_ptr_cai()->refresh_visible_cai();
   }
@@ -522,6 +578,30 @@ private:
   }
 
   // X-Plane command handler: runs on "begin" only.
+  // build 79: the Notes command: closes the card, or opens it in the window it was last in
+  // (the Mission-X window the first time) and shows that window
+  void toggle_notes_cai()
+  {
+    auto& notes = mx::ui::notes_cai();
+    if (!notes.owner_cai().empty())
+    {
+      notes.close_cai();
+      return;
+    }
+    const std::string host = notes.last_owner_cai().empty() ? std::string("user") : notes.last_owner_cai();
+    mx::ui::xp_window_cai* window = m_user_window.get();
+    if (host == "designer_outline")
+      window = m_outline_window.get();
+    else if (host == "designer_inspector")
+      window = m_inspector_window.get();
+    else if (host == mx::ui::designer_session_cai::k_map_id)
+      window = m_map_window.get();
+    if (window == nullptr)
+      return;
+    notes.toggle_in_cai(host);
+    window->show_cai();
+  }
+
   static int command_cai(XPLMCommandRef cmd, XPLMCommandPhase phase, void* ref)
   {
     try
@@ -533,6 +613,8 @@ private:
         app->toggle_designer_cai();
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_map_cues)
         app->toggle_map_cues_cai();
+      else if (phase == xplm_CommandBegin && cmd == app->m_cmd_notes)
+        app->toggle_notes_cai();
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_missions && app->m_user_window)
       {
         if (app->m_user_window->GetVisible())
@@ -623,11 +705,15 @@ private:
   }
 
   // X-Plane flight loop: writes log lines other threads left for Log.txt.
-  static float flight_loop_cai(float, float, int, void*)
+  static float flight_loop_cai(float, float, int, void* refcon)
   {
     try
     {
       mx::log::flush_mirror_cai();
+      // build 79: the sim's clock for the status bars (once a second)
+      auto* app = static_cast<plugin_app_cai*>(refcon);
+      if (app != nullptr && app->m_sim)
+        mx::ui::set_sim_time_text_cai(mx::ui::sim_time_text_from_cai(app->m_sim->time_of_day_cai()));
     }
     catch (...)
     {
@@ -647,6 +733,7 @@ private:
   XPLMCommandRef                              m_cmd_designer{ nullptr };
   XPLMCommandRef                              m_cmd_missions{ nullptr };
   XPLMCommandRef                              m_cmd_map_cues{ nullptr };
+  XPLMCommandRef                              m_cmd_notes{ nullptr };   // build 79
   std::unique_ptr<mx::map::map_cue_source_cai> m_map_cues;
   std::unique_ptr<mx::plugin::xp_map_layer_cai> m_map_layer;
   std::unique_ptr<mx::ui::user_panel_cai>     m_user_panel;

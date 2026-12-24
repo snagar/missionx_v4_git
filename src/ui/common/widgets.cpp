@@ -10,6 +10,8 @@
 #include "ui/common/colors.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <ctime>
 #include <cfloat>
 #include <cmath>
 #include <vector>
@@ -162,20 +164,46 @@ const char* text_or_empty_cai(const char* text)
 namespace
 {
 std::string g_tooltip_style = k_default_tooltip_style;
+int         g_tooltip_seconds = k_tooltip_seconds[1];   // build 77: how long a tooltip stays
+
+// build 78: tooltips are timed by the clock, not by frames. The extension's own time counted
+// frames and cut 1-2 line tooltips to a quarter of the time (its "size skew"), so "8 s" was
+// about 2 s. The extension now never hides on its own (max_display_cycles = -1); we hide it.
+double steady_seconds_cai()
+{
+  using clock_type = std::chrono::steady_clock;
+  static const auto start = clock_type::now();
+  return std::chrono::duration<double>(clock_type::now() - start).count();
+}
+ui_clock_fn g_ui_clock = &steady_seconds_cai;
+
+struct tooltip_timer
+{
+  ImGuiContext* context{ nullptr };
+  ImGuiID       id{ 0 };
+  int           last_frame{ -10 };
+  double        shown_at{ -1.0 };   // < 0: not shown yet
+  ImVec2        mouse{ 0.0f, 0.0f };
+  bool          expired{ false };   // hidden until the mouse leaves the item
+};
+tooltip_timer g_tooltip_timer;
 
 ImGui::TimedTooltip::TooltipConfig& tooltip_config_cai()
 {
   static ImGui::TimedTooltip::TooltipConfig cfg;
   static std::string                        built_for;
   static float                              built_size = 0.0f;
+  static int                                built_frames = -2;
   const float                               size       = theme::help_font_size_cai();
-  if (built_for == g_tooltip_style && built_size == size)
+  const int frames = -1;   // build 78: never hides on its own; timed by the clock (show_timed_tooltip_cai)
+  if (built_for == g_tooltip_style && built_size == size && built_frames == frames)
     return cfg;
   built_for          = g_tooltip_style;
   built_size         = size;
+  built_frames       = frames;
   cfg                = ImGui::TimedTooltip::TooltipConfig{};
   cfg.hover_delay_cycles = k_tooltip_delay_frames;
-  cfg.max_display_cycles = k_tooltip_show_frames;
+  cfg.max_display_cycles = frames;
   cfg.default_wrap_width = k_tooltip_wrap_px;
   cfg.font_scale         = size / 14.0f;   // the help text size (14 = the extension's base)
   if (g_tooltip_style == "blue")
@@ -208,16 +236,134 @@ ImGuiID tooltip_id_cai(const char* text)
 }
 } // namespace
 
+void set_tooltip_time_cai(const std::string& time_key)
+{
+  for (std::size_t index = 0; index < std::size(k_tooltip_time_keys); ++index)
+    if (time_key == k_tooltip_time_keys[index])
+    {
+      g_tooltip_seconds = k_tooltip_seconds[index];
+      return;
+    }
+  g_tooltip_seconds = k_tooltip_seconds[1];   // "normal"
+}
+
 void set_tooltip_style_cai(const std::string& style)
 {
   g_tooltip_style = style.empty() ? std::string(k_default_tooltip_style) : style;
 }
 
+namespace
+{
+bool        g_ui_in_vr = false;
+std::string g_sim_time_text;
+} // namespace
+
+void set_ui_in_vr_cai(bool in_vr)
+{
+  g_ui_in_vr = in_vr;
+}
+
+bool ui_in_vr_cai()
+{
+  return g_ui_in_vr;
+}
+
+void set_sim_time_text_cai(std::string text)
+{
+  g_sim_time_text = std::move(text);
+}
+
+const std::string& sim_time_text_cai()
+{
+  return g_sim_time_text;
+}
+
+std::string os_time_text_cai()
+{
+  const std::time_t now = std::time(nullptr);
+  std::tm           local{};
+#ifdef _WIN32
+  localtime_s(&local, &now);
+#else
+  localtime_r(&now, &local);
+#endif
+  return fmt::format("PC {:02}:{:02}", local.tm_hour, local.tm_min);
+}
+
+std::string sim_time_text_from_cai(const std::optional<mx::sim::sim_interface_cai::time_of_day>& time)
+{
+  if (!time)
+    return {};
+  auto lmbda_hh_mm = [](double seconds) {
+    const int minutes = static_cast<int>(std::floor(seconds / 60.0)) % (24 * 60);
+    return fmt::format("{:02}:{:02}", minutes / 60, minutes % 60);
+  };
+  return fmt::format("Sim {}L {}Z", lmbda_hh_mm(time->local_sec), lmbda_hh_mm(time->zulu_sec));
+}
+
+float ui_clock_text_cai(bool measure_only)
+{
+  std::string text = os_time_text_cai();
+  if (!g_sim_time_text.empty())
+    text += "  |  " + g_sim_time_text;
+  const float width = ImGui::CalcTextSize(text.c_str()).x;
+  if (!measure_only)
+  {
+    ImGui::TextColored(theme::k_text_dim, "%s", text.c_str());
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("PC: the computer's local time.\nSim: X-Plane's local time at the plane (L) and UTC (Z).");
+  }
+  return width;
+}
+
+double ui_clock_now_cai()
+{
+  return g_ui_clock();
+}
+
+void set_ui_clock_cai(ui_clock_fn clock)
+{
+  g_ui_clock = clock != nullptr ? clock : &steady_seconds_cai;
+}
+
+namespace
+{
+// build 78: shows the tooltip and hides it after g_tooltip_seconds of the clock. Moving the mouse
+// on the item starts the time again (as before); once hidden it stays hidden until the mouse
+// leaves the item.
+void show_timed_tooltip_cai(const char* text, const ImGui::TimedTooltip::TooltipConfig& config)
+{
+  ImGuiContext* context = ImGui::GetCurrentContext();
+  const ImGuiID id      = tooltip_id_cai(text);
+  const int     frame   = ImGui::GetFrameCount();
+  const ImVec2  mouse   = ImGui::GetMousePos();
+  auto&         timer   = g_tooltip_timer;
+  if (timer.context != context || timer.id != id || timer.last_frame < frame - 1)
+    timer = tooltip_timer{ context, id, frame, -1.0, mouse, false };
+  timer.last_frame = frame;
+  if (timer.expired)
+    return;
+  const bool shown = ImGui::TimedTooltip::TextProxy(id, true, &config, "%s", text);
+  if (!shown)
+    return;
+  const double now = g_ui_clock();
+  if (timer.shown_at < 0.0 || std::abs(mouse.x - timer.mouse.x) > 1.0f || std::abs(mouse.y - timer.mouse.y) > 1.0f)
+  {
+    timer.shown_at = now;
+    timer.mouse    = mouse;
+  }
+  if (now - timer.shown_at > static_cast<double>(g_tooltip_seconds))
+  {
+    timer.expired = true;
+    ImGui::TimedTooltip::ClearActiveTooltip();
+  }
+}
+} // namespace
+
 void ui_tooltip_cai(const char* text)
 {
   // callers ask IsItemHovered() first: the item is hovered when this runs
-  const char* t = text_or_empty_cai(text);
-  ImGui::TimedTooltip::TextProxy(tooltip_id_cai(t), true, &tooltip_config_cai(), "%s", t);
+  show_timed_tooltip_cai(text_or_empty_cai(text), tooltip_config_cai());
 }
 
 void ui_tooltip_now_cai(const char* text)
@@ -225,8 +371,7 @@ void ui_tooltip_now_cai(const char* text)
   // build 54: at once (no delay), for a map hover that already waited
   auto cfg               = tooltip_config_cai();
   cfg.hover_delay_cycles = 6;
-  const char* t          = text_or_empty_cai(text);
-  ImGui::TimedTooltip::TextProxy(tooltip_id_cai(t), true, &cfg, "%s", t);
+  show_timed_tooltip_cai(text_or_empty_cai(text), cfg);
 }
 
 // Disabled "(?)" marker; hovering it shows `desc`.

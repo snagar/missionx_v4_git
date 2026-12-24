@@ -121,6 +121,11 @@ struct target_area
 };
 std::string set_leg_target_area_cai(mx::mission::mission& m, const std::string& leg_id, const target_area& area, const std::string& icao = {},
                                     const std::string& name = {});
+// build 77: adds a location task to a leg: inside the area, on the ground ("land here") or at any
+// height ("reach this point"). Its id starts with "prefix". The leg's target does not change
+// (unless the leg had no task). "" = no such leg.
+std::string add_area_task_cai(mx::mission::mission& m, const std::string& leg_id, const target_area& area, bool on_ground,
+                              const std::string& prefix);
 
 // build 42: where an item is, for "show it on the map": the start, a task, a marker, an
 // instance, a trigger. Follows "target", a task, a leg target or a trigger to a fixed point;

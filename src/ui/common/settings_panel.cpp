@@ -190,6 +190,20 @@ void settings_panel_cai::ui_general_cai()
     }
     ui_help_marker_cai("Tooltips show when the mouse rests on an item, stay where they appear, and hide after a while "
                        "(or when you scroll or drag).");
+    // build 77: how long they stay
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Stay for");
+    for (std::size_t index = 0; index < std::size(k_tooltip_time_keys); ++index)
+    {
+      ImGui::SameLine();
+      if (ImGui::RadioButton(k_tooltip_time_labels[index], m_settings.tooltip_time == k_tooltip_time_keys[index]))
+        m_settings.tooltip_time = k_tooltip_time_keys[index];
+    }
+    // build 78
+    ImGui::Checkbox("Focus follows the mouse", &m_settings.focus_follows_mouse);
+    ImGui::SameLine();
+    ui_help_marker_cai("In X-Plane: a Mission-X window comes to the front when the mouse rests on it for a second "
+                       "(not while a mouse button is held). Off: click a window to bring it to the front.");
   }
 
   ui_separator_help_cai("Missions folder", nullptr, true);

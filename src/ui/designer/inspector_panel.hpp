@@ -60,6 +60,7 @@ private:
 public:
 
   const char* id_cai() const override { return "designer_inspector"; }
+  bool hosts_notes_cai() const override { return true; }   // build 79
   std::string title_cai() const override { return "Inspector"; }
   ImVec2      default_size_cai() const override { return ImVec2(560.0f, 640.0f); }
   ImVec2      min_size_cai() const override { return ImVec2(420.0f, 300.0f); }
@@ -69,6 +70,7 @@ public:
 private:
   // The bottom bar: plane and camera positions.
   void ui_positions_bar_cai();
+  void ui_close_button_cai(bool same_line);   // build 79 fix3
 
   // The 3D object preview section (collapsible, about a third of the window).
   void ui_preview_cai(float height);

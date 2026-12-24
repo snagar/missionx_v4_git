@@ -236,6 +236,7 @@ void inspector_panel_cai::ui_draw_cai()
   if (!m_session.has_mission_cai())
   {
     // build 26: nothing to edit before a mission is open
+    ui_close_button_cai(false);   // build 79 fix3
     ui_wrapped_text_cai("No mission open. Use New mission or Open... in the Designer window to start.", &theme::k_text_dim);
     return;
   }
@@ -407,6 +408,26 @@ void inspector_panel_cai::ui_header_cai(const char* kind_name, const std::string
 
 // The fixed bar above the form (build 35): the item's kind and id, Save at the right, and
 // the window's minimize corner kept free. The form's scrollbar starts below it.
+// build 79 fix3: closes the Inspector window (the Designer's Windows menu or the outline's
+// buttons open it again); on the current line, at its right
+void inspector_panel_cai::ui_close_button_cai(bool same_line)
+{
+  auto* windows = m_session.windows_cai();
+  if (windows == nullptr)
+    return;
+  const float width = ui_icon_button_width_cai(ICON_FA_TIMES);
+  // fix4: after an item the cursor is already on the next line, so the caller says "same line"
+  if (same_line)
+    ImGui::SameLine();
+  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - width - ui_top_right_reserve_cai()));
+  if (ui_icon_button_cai("##close_inspector", ICON_FA_TIMES))
+  {
+    windows->set_open_cai(designer_session_cai::k_inspector_id, false);
+  }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Close the Inspector (open it again from the Designer's Windows menu)");
+}
+
 void inspector_panel_cai::ui_top_bar_cai()
 {
   auto& doc = m_session.doc_cai();
@@ -419,14 +440,19 @@ void inspector_panel_cai::ui_top_bar_cai()
     ImGui::TextColored(theme::k_text_dim, "%s", m_header_id.c_str());
   }
   ImGui::PopFont();
+  ImGui::SameLine();
+  notes_cai().ui_toggle_button_cai(id_cai(), true);   // build 79
   // Save (FIXES D60): the same as the outline's Save (Ctrl+S); lit while there are unsaved
   // changes; a new mission opens "Save as".
-  const bool dirty = doc.is_dirty_cai() || doc.file_cai().empty();
-  ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f) - ui_top_right_reserve_cai());   // FIXES D62
+  const bool  dirty   = doc.is_dirty_cai() || doc.file_cai().empty();
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+  const float close_w = m_session.windows_cai() != nullptr ? ui_icon_button_width_cai(ICON_FA_TIMES) + spacing : 0.0f;   // build 79 fix3
+  ImGui::SameLine(ImGui::GetContentRegionMax().x - (ImGui::GetFontSize() + 8.0f) - close_w - ui_top_right_reserve_cai());   // FIXES D62
   if (ui_icon_button_cai("##save", ICON_FA_SAVE, theme::k_button, dirty, dirty))
     m_session.save_cai();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(!dirty ? "Saved (no changes)" : (doc.file_cai().empty() ? "Save (a new mission: choose its folder)" : "Save (Ctrl+S)"));
+  ui_close_button_cai(true);   // fix4: on the Save row, next to the window's minimize button
   ImGui::Separator();
 }
 

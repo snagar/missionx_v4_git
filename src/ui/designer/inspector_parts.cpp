@@ -27,6 +27,8 @@
 #include <misc/cpp/imgui_stdlib.h>
 
 #include "core/mission/defaults.hpp"
+#include "core/util/position_text.hpp"
+#include "ui/common/clipboard.hpp"
 #include "ui/common/fields.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
@@ -362,6 +364,29 @@ bool ui_lat_lon_cai(const char* id, double& lat, double& lon, std::optional<doub
       *elev_ft = std::round((camera ? ctx.sim.camera_cai().elev_m : ctx.sim.plane_cai().elev_m) * k_ft_per_m);
     changed = true;
   };
+  // build 78: "Paste position": "32.01, 34.88", N/S/E/W, degrees minutes seconds, a map link
+  if (ui_small_button_cai("##paste_pos", ICON_FA_PASTE,
+                          "Paste position from the clipboard: \"32.0114, 34.8867\", \"N32 00 41 E034 53 12\", "
+                          "32\xC2\xB0" "00'41\"N 34\xC2\xB0" "53'12\"E, or a map link with @lat,lon"))
+  {
+    const std::string pasted   = paste_cai();
+    const auto        position = mx::util::parse_position_cai(pasted);
+    if (position)
+    {
+      lat     = round6_cai(position->lat);
+      lon     = round6_cai(position->lon);
+      changed = true;
+      LOG_DEBUG("designer: paste position: {:.6f}, {:.6f}", lat, lon);
+    }
+    else
+    {
+      const std::string shown = pasted.size() > 40 ? pasted.substr(0, 40) + "..." : pasted;
+      if (ctx.session != nullptr)
+        ctx.session->set_status_cai(fmt::format("Paste position: no position in \"{}\"", shown), true);
+      LOG_INFO("designer: paste position: no position in \"{}\"", shown);
+    }
+  }
+  ImGui::SameLine();
   if (ui_small_button_cai("##cap_plane", ICON_FA_PLANE, "Capture: where the plane is now"))
     lmbda_capture(false);
   ImGui::SameLine();

@@ -982,3 +982,53 @@ tested here (tests only with approval).
   - Station dots 7 px with a white ring.
   - The label closer in: "KPDX 130/8G18  BKN025  10+SM" (`station_metar::ceiling`: the lowest BKN / OVC / VV; `visibility`).
   - Tests: the JSON reader (ceiling, visibility, VRB); UI "wind barbs: feathers by speed; calm, variable, strong".
+
+## Build 75: a quick stop; the stop timed; the roadmap
+- `mx::util::set_http_stopping_cai()`: set on XPluginDisable / Stop (and the test app's exit), cleared on enable. Requests in flight end at once (curl's progress callback, `CURLOPT_XFERINFOFUNCTION`), no new try or request starts ("Mission-X is stopping"). Before, the METAR, weather and navaid owners waited for a running request's time limit (10 s, more with retries): X-Plane looked frozen on quit / disable.
+- The stop is timed: XPluginDisable logs each slow step (trace "ui"; over `k_stop_slow_step_ms` = 500 ms a warning) and "disable: took N ms in all" (info); the test app logs its stop time.
+- The first request's log line says whether curl's start is thread-safe (it is started once, on that worker thread: curl 8.10.1 / 8.21.0).
+- **docs/ROADMAP.md**: what is still to do (End User screens, the About screen with every library, weather notes, small items, later items).
+- Test: "while stopping, no request starts and no retry".
+
+## Build 76: ILS lines read on their own; plane type at load; database check time; "back to top" in X-Plane
+- ILS / LOC lines: their own read (`run_ils_fetch_cai`: the view plus the line's length, no sort), from zoom level **8.8** (`k_ils_line_zoom`, the status bar's zoom; labels from 9.8). Before, they waited for the navaids' read (a large box sorted by range). Trace "database": "ILS / LOC: N read in X ms", "navaids: N read in X ms".
+- Plane type: worked out without waiting for the scenery ("plane loaded" comes first; the type said "not known"); logged again at "scenery loaded".
+- Database: "up to date ... the check took N ms (N apt.dat files)". A build already logs each stage (apt.dat read / write, earth_nav.dat, indexes, the swap, the whole build) and each file (trace "database").
+- Airport card "back to top": in a small window of its own over the list (in X-Plane the row under it took the click).
+
+## Build 77: tooltip time in four steps; "Add task to <leg>" on the airport card
+- General settings, "Tooltips stay for": Short / Normal / Longer / Long = 5 / 8 / 12 / 20 s (`k_tooltip_seconds`, setting `tooltip_time`, default "normal"). Seconds are turned into frames at the current frame rate.
+- Airport card: "Add waypoint to <leg>" is now "Add task to <leg> ▾" (the Designer works with tasks; the pilot will see a waypoint later):
+  - Fly past: the waypoint task as before (within 2 nm, any height, not mandatory).
+  - Land at <ICAO>: a location task on the ground over the airport's landing area (the same area as "Land here" for a target).
+  - Reach this point: a location task over the airport, any height, within 1 nm (`k_reach_task_radius_nm`).
+  - Park at <ramp>: when a ramp is selected on the map, a location task on the ground within 30 m (`k_park_task_radius_m`).
+  The leg's target does not change (unless the leg had no task). The new task is selected in the Inspector. Core: `add_area_task_cai`.
+- Test: "add area task: land on the ground, reach at any height; the target stays".
+- "Focus follows the mouse" moved to build 78 (it needs the X-Plane SDK build and a test in X-Plane).
+
+## Build 78: tooltips timed by the clock; "Paste position"; focus follows the mouse
+- Tooltips: timed in seconds by a clock (X-Plane: `XPLMGetElapsedTime`; the test app: steady_clock), `set_ui_clock_cai`. Before, the extension counted frames and cut one- and two-line tooltips to about a quarter of the time (its "size skew"), so "Normal (8 s)" was about 2 s. Moving the mouse on the item starts the time again; once hidden, a tooltip stays hidden until the mouse leaves the item.
+- "Paste position" (📋) beside every lat, lon field in the Inspector: "32.0114, 34.8867", N/S/E/W before or after, degrees minutes seconds (with or without ° ' "), longitude first when the letters say so, a map link with "@lat,lon". Text with no position: a status message. Core: `mx::util::parse_position_cai` (`core/util/position_text`).
+- General settings, "Focus follows the mouse" (off by default, setting `focus_follows_mouse`): in X-Plane, a Mission-X window comes to the front when the mouse rests on it for 1.0 s (`k_focus_rest_sec`; moving under 4 px still counts) with no button held. Not for popped-out or VR windows. Trace "ui" logs each switch.
+- Test: "paste position: decimal, letters, degrees minutes seconds, map links".
+
+## Build 79: the Notes card; the map's VR dead zone; PC and sim time
+- Notes card (`ui/common/notes_panel`): one Markdown file, `assets/notes.md`, shown as a card inside the Designer, the Inspector, the Map and the Mission-X window (the 📝 button in each). Shown in one window at a time: opening it in another window hides it in the first.
+  - Views: Editor, Preview (ImGee Markdown, BSD 3-Clause), Both (side by side from 36 em wide, else stacked). Kept per window in the settings (`notes_views`); the first view is Preview in VR, else Both.
+  - Saved 3 s after the last change (`k_notes_autosave_sec`), when the editor loses focus, on close and when Mission-X stops; written to a .tmp file first. An orange dot = not saved yet. The log has sizes and times, never the text.
+  - Move it by its title; resize it with the corner grip. It stays inside its window and never makes the window scroll; on the Map, the map ignores the mouse under it.
+  - X-Plane command `missionx_v4/toggle_notes`: closes it, or opens it in the window it was last in (the Mission-X window the first time) and shows that window.
+- Map in VR: a press must leave a 16 px circle (x the text size; `k_map_vr_dead_zone_px`) before it pans; a long press inside it still copies the position where it was pressed. On a monitor: 6 px, as before.
+- PC time and sim time ("PC 14:05 · Sim 09:30L 07:30Z"): on the map's status bar, the Designer's status row and the Mission-X window's top row. The sim time is read once a second (`sim/time/local_time_sec`, `zulu_time_sec`); the test app shows the PC time only.
+- Tests (UI): "notes: views per host, one host at a time, saved on close", "map: the press dead zone is larger in VR".
+- fix1: opening the Notes card in X-Plane stopped X-Plane (ImGui's "SetCursorPos extends the window" check at the host's End()). The card now puts the host's cursor back without that check; the UI test draws content before the card.
+- fix2: the Notes card:
+  - Its row: small icon buttons with tooltips (Editor / Preview / Both, scroll sync, close); the 📝 icon's tooltip says how it saves. An orange dot = not saved yet; a green check for 2 s after each save.
+  - The preview had no bold font: headings and **bold** drew nothing (only the heading's line), and words split oddly. It now uses Noto Sans regular / bold / bold italic (`set_markdown_fonts_cai`); headings are bold.
+  - "Both": the editor and the preview scroll together (by the part of the text scrolled, 0..1), on by default; the 🔗 button turns it off (setting `notes_sync_scroll`).
+  - Test (UI): "notes: the preview draws headings and bold text".
+- fix3:
+  - Notes "Both": the editor and the preview scroll together only while both have a scrollbar; when one side fits, each scrolls on its own, and sync starts again from where each is (no jump). The 🔗 button is dimmed until then (its tooltip says so).
+  - Inspector: a close button (✕, top right, next to Save; also when no mission is open). The Designer's Windows menu opens it again.
+- fix4: the Inspector's close button sits on the Save row, next to the window's minimize button (it went to the next line).

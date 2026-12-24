@@ -10,10 +10,12 @@
 //   GLFW window) can use them.
 // =====================================================================================
 
+#include <optional>
 #include <string>
 
 #include <imgui.h>
 
+#include "core/sim/sim_interface.hpp"
 #include "ui/common/theme.hpp"
 
 namespace mx::ui
@@ -24,14 +26,35 @@ void ui_version_line_cai();
 
 // A tooltip with the help font size, wrapped. Call after the item, when it is hovered.
 // build 54: timed and stationary (ImGee TimedTooltip): it shows after the mouse rests
-// k_tooltip_delay_frames, stays put, hides after k_tooltip_show_frames.
+// k_tooltip_delay_frames, stays put, hides after the chosen time (build 77: set_tooltip_time_cai).
 inline constexpr int         k_tooltip_delay_frames  = 25;    // about 0.4 s
-inline constexpr int         k_tooltip_show_frames   = 600;   // about 10 s (longer for long text)
 inline constexpr float       k_tooltip_wrap_px       = 360.0f;
 inline constexpr const char* k_default_tooltip_style = "yellow_black";
 void ui_tooltip_cai(const char* text);
 void ui_tooltip_now_cai(const char* text);   // the same with almost no delay
 // "yellow_black" (yellow text on black, default), "blue" (white on blue), "note" (black on pale yellow)
+// build 77: how long a tooltip stays: "short", "normal", "longer", "long" (settings tooltip_time)
+inline constexpr const char* k_tooltip_time_keys[]   = { "short", "normal", "longer", "long" };
+inline constexpr const char* k_tooltip_time_labels[] = { "Short (5 s)", "Normal (8 s)", "Longer (12 s)", "Long (20 s)" };
+inline constexpr int         k_tooltip_seconds[]     = { 5, 8, 12, 20 };
+void set_tooltip_time_cai(const std::string& time_key);
+// build 78: the clock tooltips are timed with, in seconds (X-Plane: XPLMGetElapsedTime; the
+// default is std::chrono::steady_clock). nullptr = the default.
+using ui_clock_fn = double (*)();
+// build 79: is the window being drawn now in VR? (X-Plane windows set it each frame)
+void set_ui_in_vr_cai(bool in_vr);
+bool ui_in_vr_cai();
+// build 79: the computer's local time ("14:05") and the sim's ("Sim 09:30 local, 07:30Z") for the
+// status bars; the sim part comes from the host (set_sim_time_text_cai), "" when not known
+void set_sim_time_text_cai(std::string text);
+const std::string& sim_time_text_cai();
+std::string os_time_text_cai();
+// "Sim 09:30L 07:30Z" from the sim's time of day ("" when nothing)
+std::string sim_time_text_from_cai(const std::optional<mx::sim::sim_interface_cai::time_of_day>& time);
+// draws "PC 14:05 | Sim 09:30L 07:30Z" (dim); returns its width when measure_only
+float ui_clock_text_cai(bool measure_only = false);
+void set_ui_clock_cai(ui_clock_fn clock);
+double ui_clock_now_cai();   // build 79: that clock now
 void set_tooltip_style_cai(const std::string& style);
 
 // Disabled "(?)" marker; hovering it shows `desc`, wrapped inside the window.

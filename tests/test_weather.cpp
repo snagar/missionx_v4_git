@@ -94,3 +94,19 @@ TEST_CASE("weather: the stations' METARs of an area (build 73)")
   CHECK(parse_metar_area_cai("<html>error</html>", error).empty());
   CHECK(!error.empty());
 }
+
+TEST_CASE("http: while stopping, no request starts and no retry (build 75)")
+{
+  using namespace mx::util;
+  set_http_stopping_cai(true);
+  CHECK(http_stopping_cai());
+  const auto answer = http_get_cai("https://example.invalid/");
+  CHECK(!answer.ok);
+  CHECK(answer.error == "Mission-X is stopping");
+  http_result server_error;
+  server_error.status = 503;
+  CHECK(!http_retry_worth_cai(server_error, 0));   // no new try while stopping
+  set_http_stopping_cai(false);
+  CHECK(!http_stopping_cai());
+  CHECK(http_retry_worth_cai(server_error, 0));
+}

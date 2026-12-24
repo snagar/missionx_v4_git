@@ -38,8 +38,8 @@ inline constexpr float  k_navaid_full_ppd  = 500.0f;   // + the name and the fre
 inline constexpr float  k_navaid_hit_px    = 9.0f;     // a click this close picks it
 inline constexpr float  k_navaid_symbol_px = 6.0f;     // the symbols' radius
 inline constexpr double k_navaid_fetch_pad = 0.5;      // the read box: this much larger on each side
-inline constexpr float  k_ils_line_ppd     = 120.0f;   // build 73: ILS / LOC course lines from this zoom
-inline constexpr float  k_ils_label_ppd    = 300.0f;   // build 73: + "ident frequency course"
+inline constexpr double k_ils_line_zoom    = 8.8;      // build 76: ILS / LOC course lines from this zoom level (status bar's zoom)
+inline constexpr double k_ils_label_zoom   = 9.8;      // build 76: + "ident frequency course"
 inline constexpr double k_ils_line_nm      = 15.0;     // build 73: the course line's length (from the antenna, outbound)
 inline constexpr double k_ils_feather_deg  = 3.0;      // build 73: the feather's half width
 
@@ -74,11 +74,14 @@ private:
   {
     world_map_view_cai::view_box     box;
     std::vector<mx::db::navaid_row>  rows;
-    std::vector<mx::db::navaid_row>  ils;   // build 73
   };
   static fetch_result run_fetch_cai(const std::filesystem::path& db_file, world_map_view_cai::view_box box);
   void                take_fetch_cai();
   void                ensure_read_cai(const world_map_view_cai& view);   // build 73
+  // build 76: the ILS / LOC lines read on their own (small box, from their zoom only)
+  static std::vector<mx::db::navaid_row> run_ils_fetch_cai(const std::filesystem::path& db_file, world_map_view_cai::view_box box);
+  std::future<std::vector<mx::db::navaid_row>> m_ils_pending;
+  std::optional<world_map_view_cai::view_box>   m_ils_fetched;
 
   std::filesystem::path             m_db_file;
   bool                              m_busy{ false };

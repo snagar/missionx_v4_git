@@ -23,6 +23,9 @@
 
 #include <imgui.h>
 
+#include "ui/common/fonts.hpp"
+#include "ui/common/notes_panel.hpp"
+
 namespace mx::ui
 {
 
@@ -51,6 +54,21 @@ public:
 
   // Draws the content.
   virtual void ui_draw_cai() = 0;
+
+  // build 79: can this window show the Notes card (host name = id_cai())?
+  virtual bool hosts_notes_cai() const { return false; }
+  // build 79: where the Notes card was drawn this frame (the map keeps the mouse off it)
+  virtual void notes_card_rect_cai(ImVec2 /*min*/, ImVec2 /*max*/) {}
 };
+
+// build 79: after the panel's content: its Notes card, when the card is open in it
+inline void ui_panel_notes_cai(panel_cai& panel)
+{
+  if (!panel.hosts_notes_cai())
+    return;
+  notes_cai().set_markdown_fonts_cai(fonts::regular, fonts::bold, fonts::bold_italic);   // build 79 fix2
+  if (const auto rect = notes_cai().ui_card_cai(panel.id_cai()))
+    panel.notes_card_rect_cai(rect->first, rect->second);
+}
 
 } // namespace mx::ui

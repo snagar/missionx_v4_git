@@ -49,6 +49,7 @@ public:
   void set_settings_page_cai(settings_panel_cai* settings_page) { m_settings_page = settings_page; }
 
   const char* id_cai() const override { return "designer_outline"; }
+  bool hosts_notes_cai() const override { return true; }   // build 79
   std::string title_cai() const override;
   ImVec2      default_size_cai() const override { return ImVec2(395.0f, 680.0f); }
   ImVec2      min_size_cai() const override { return ImVec2(315.0f, 340.0f); }

@@ -172,10 +172,12 @@ void xp_db_service_cai::run_cai(bool force)
     for (const char* suffix : { "", "-wal", "-shm" })
     {
       const auto old = m_db_file.parent_path() / (std::string(k_old_db_file_name) + suffix);
-      if (m_db_file.filename() != old.filename() && fs::exists(old, ec) && fs::remove(old, ec))
+      // never the file in use (or its -wal / -shm): a database may still be named missionx.db
+      if (m_db_file.filename() != fs::path(k_old_db_file_name) && fs::exists(old, ec) && fs::remove(old, ec))
         LOG_INFO("database: removed the old {} (now {})", mx::util::to_utf8_cai(old), k_db_file_name);
     }
     set_stage_cai(build_stage::checking);
+    const auto check_start = now_ms_cai();   // build 76: how long the check takes
     const auto sources     = apt_sources_cai(m_xplane_root, m_xp_major);
     const auto nav_file    = nav_dat_file_cai(m_xplane_root);
     const auto fingerprint = sources_fingerprint_cai(sources, nav_file, m_xp_major);
@@ -196,7 +198,8 @@ void xp_db_service_cai::run_cai(bool force)
         load_meta_counts_cai(db);
         m_files_total = static_cast<int>(sources.size());
         m_files_done  = m_files_total.load();
-        LOG_INFO("database: up to date ({} airports, {} ILS/LOC, built {})", m_live.airports.load(), m_live.ils.load(), status_cai().built_utc);
+        LOG_INFO("database: up to date ({} airports, {} ILS/LOC, built {}); the check took {} ms ({} apt.dat files)", m_live.airports.load(),
+                 m_live.ils.load(), status_cai().built_utc, now_ms_cai() - check_start, sources.size());
         set_stage_cai(build_stage::ready);
         m_busy = false;
         return;

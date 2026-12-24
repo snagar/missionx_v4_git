@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <mutex>
@@ -28,7 +29,14 @@ namespace mx::util
 namespace
 {
 
-std::once_flag g_curl_init;
+std::once_flag    g_curl_init;
+std::atomic<bool> g_stopping{ false };   // build 75
+
+// build 75: curl asks this while a request runs: non-zero ends it ("aborted by callback")
+int progress_cb_cai(void* /*user*/, curl_off_t /*dl_total*/, curl_off_t /*dl_now*/, curl_off_t /*ul_total*/, curl_off_t /*ul_now*/)
+{
+  return g_stopping.load() ? 1 : 0;
+}
 std::mutex     g_ca_mutex;
 std::string    g_ca_file;   // build 69 fix1: UTF-8; empty = the system's certificates
 
@@ -104,6 +112,8 @@ CURLcode perform_once_cai(const http_request& request, const std::string& ca_fil
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb_cai);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out.body);
   curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error_text.data());
+  curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress_cb_cai);   // build 75: ends at once when stopping
+  curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
 #if defined(_WIN32)
   // Schannel: revocation "best effort" (an unreachable revocation list does not fail the request)
   curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, static_cast<long>(CURLSSLOPT_REVOKE_BEST_EFFORT | (ca_file.empty() ? CURLSSLOPT_NATIVE_CA : 0)));
@@ -145,8 +155,22 @@ std::string http_host_cai(const std::string& url)
   return url.substr(start, end == std::string::npos ? std::string::npos : end - start);
 }
 
+void set_http_stopping_cai(bool stopping)
+{
+  g_stopping.store(stopping);
+  if (stopping)
+    LOG_INFO("http: stopping: requests in flight end now");
+}
+
+bool http_stopping_cai()
+{
+  return g_stopping.load();
+}
+
 bool http_retry_worth_cai(const http_result& result, int curl_code)
 {
+  if (g_stopping.load())
+    return false;   // build 75: no new try while stopping
   if (curl_code == CURLE_OK)
     return result.status >= 500;
   return curl_code == CURLE_COULDNT_CONNECT || curl_code == CURLE_OPERATION_TIMEDOUT || curl_code == CURLE_COULDNT_RESOLVE_HOST
@@ -173,9 +197,17 @@ http_result http_request_cai(const http_request& request)
   std::call_once(g_curl_init, [] {
     curl_global_init(CURL_GLOBAL_DEFAULT);
     const curl_version_info_data* version = curl_version_info(CURLVERSION_NOW);
-    LOG_INFO_AS("http_get_cai", "http: curl {}, TLS {}", version != nullptr ? version->version : "?",
-                version != nullptr && version->ssl_version != nullptr ? version->ssl_version : "none");
+    // build 75: started once, on the first request's worker thread: fine when curl says it is thread-safe
+    LOG_INFO_AS("http_get_cai", "http: curl {}, TLS {}, thread-safe start: {}", version != nullptr ? version->version : "?",
+                version != nullptr && version->ssl_version != nullptr ? version->ssl_version : "none",
+                version != nullptr && (version->features & CURL_VERSION_THREADSAFE) != 0 ? "yes" : "NO");
   });
+  if (g_stopping.load())   // build 75
+  {
+    http_result stopped;
+    stopped.error = "Mission-X is stopping";
+    return stopped;
+  }
   LOG_INFO("http: {} {} (time limit {} s{}{})", method, target, timeout_s, request.post_body ? fmt::format(", body {} bytes", request.post_body->size()) : std::string{},
            request.tries > 1 ? fmt::format(", up to {} tries", request.tries) : std::string{});
   if (!request.verify_tls)

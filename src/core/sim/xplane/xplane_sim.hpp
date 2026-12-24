@@ -73,6 +73,7 @@ public:
 
   // sim/time/total_running_time_sec (stops while paused).
   double sim_time_sec_cai() const override;
+  std::optional<time_of_day> time_of_day_cai() const override;   // build 79: sim/time/local_time_sec, zulu_time_sec
 
   // XPLMPlaceUserAtLocation; on the ground: the terrain height + 0.5 m, speed 0.
   bool place_plane_cai(double lat, double lon, std::optional<double> elev_m, double heading_deg, double speed_mps) override;

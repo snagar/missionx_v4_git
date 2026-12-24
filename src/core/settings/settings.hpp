@@ -152,6 +152,10 @@ struct settings_data
   std::string                            plate_tags{ k_default_plate_tags };
   bool                                   metar_internet{ k_default_metar_internet };   // build 69   // build 65: the plate details shown (see k_default_plate_tags)
   std::string                            tooltip_style{ "yellow_black" };
+  bool                                   focus_follows_mouse{ false };
+  std::string                            notes_views;
+  bool                                   notes_sync_scroll{ true };   // build 79 fix2: the editor and preview scroll together   // build 79: the Notes card view per host: "designer=both;map=preview"
+  std::string                            tooltip_time{ "normal" };   // build 77: short / normal / longer / long (5 / 8 / 12 / 20 s)
   // build 55: the map's layers (on / off of the others: map_show_airports, map_show_markers, map_show_plane)
   bool                                   map_show_procedures{ true };
   bool                                   map_procedures_single{ true };

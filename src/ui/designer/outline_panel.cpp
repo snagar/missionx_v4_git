@@ -430,6 +430,8 @@ void outline_panel_cai::ui_toolbar_cai()
       ui_tooltip_cai(map_open ? "Close the map" : "Open the map");
   }
   ImGui::SameLine();
+  notes_cai().ui_toggle_button_cai(id_cai(), true);   // build 79
+  ImGui::SameLine();
   // build 32: looks like a menu (bars + a small arrow), so it is clear it opens a list
   if (ui_icon_button_cai("##windows", ICON_FA_BARS ICON_FA_CARET_DOWN, theme::k_button, false, m_session.windows_cai() != nullptr))
     ImGui::OpenPopup("##designer_windows");
@@ -1225,7 +1227,8 @@ void outline_panel_cai::ui_status_cai()
   // build 37: while a popup is open (Save as, Discard, ...) it has the buttons: none here (FIXES D79)
   const bool        popup  = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
   const bool        btns   = doc.is_dirty_cai() && !popup;
-  const float       strip  = ImGui::GetContentRegionAvail().x - (btns ? (btn_w + ImGui::GetStyle().ItemSpacing.x) * 2.0f : 0.0f);
+  const float       clock  = ui_clock_text_cai(true) + ImGui::GetStyle().ItemSpacing.x;   // build 79: PC and sim time at the end
+  const float       strip  = ImGui::GetContentRegionAvail().x - clock - (btns ? (btn_w + ImGui::GetStyle().ItemSpacing.x) * 2.0f : 0.0f);
 
   // step 1: the strip
   if (!status.empty())
@@ -1249,6 +1252,11 @@ void outline_panel_cai::ui_status_cai()
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       ui_tooltip_cai(doc.file_cai().empty() ? "A new mission has no saved file to go back to" : "Go back to the saved file");
   }
+
+  // step 3 (build 79): the clocks
+  ImGui::SameLine();
+  ImGui::AlignTextToFramePadding();
+  ui_clock_text_cai();
 }
 
 } // namespace mx::ui
