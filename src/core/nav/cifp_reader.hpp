@@ -176,6 +176,13 @@ std::string leg_text_cai(const proc_leg& leg);
 // turns, 1.0 min."). "" = not an approach, or no missed approach legs. Built from the data, not
 // the published wording.
 std::string missed_approach_text_cai(const procedure& p);
+// build 68: a fix's role in an approach, from the waypoint description (ARINC 5.17, 4th
+// character): "IAF", "IF", "FAF", "MAP" or "" (none)
+std::string fix_role_text_cai(const proc_leg& leg);
+// build 68: a fly-over fix (2nd character "Y" or "B")
+bool is_fly_over_cai(const proc_leg& leg);
+// build 68: the transition altitude a SID / STAR gives (the first leg with one), else none
+std::optional<int> transition_altitude_cai(const procedure& p);
 
 
 // "N47362709" -> 47.6075...; std::nullopt when it is not that form.

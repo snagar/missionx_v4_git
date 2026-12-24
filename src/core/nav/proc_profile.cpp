@@ -78,4 +78,37 @@ proc_profile build_profile_cai(const airport_procedures& ap, const procedure& p,
   return out;
 }
 
+std::vector<descent_row> descent_table_cai(double glide_deg, double faf_to_map_nm)
+{
+  std::vector<descent_row> out;
+  if (glide_deg <= 0.0)
+    return out;
+  constexpr double k_ft_per_nm = 6076.12;
+  const double     tan_a       = std::tan(glide_deg * 3.14159265358979323846 / 180.0);
+  for (const int gs : k_descent_speeds_kt)
+  {
+    descent_row r;
+    r.gs_kt   = gs;
+    r.fpm     = static_cast<int>(std::lround(gs * k_ft_per_nm / 60.0 * tan_a / 10.0)) * 10;
+    r.seconds = faf_to_map_nm > 0.0 ? static_cast<int>(std::lround(faf_to_map_nm / gs * 3600.0)) : 0;
+    out.push_back(r);
+  }
+  return out;
+}
+
+std::optional<double> faf_to_map_nm_cai(const proc_profile& prof)
+{
+  std::optional<double> faf, map;
+  for (const auto& p : prof.points)
+  {
+    if (p.faf && !faf)
+      faf = p.dist_nm;
+    if (p.map && !map)
+      map = p.dist_nm;
+  }
+  if (!faf || !map || *map <= *faf)
+    return std::nullopt;
+  return *map - *faf;
+}
+
 } // namespace mx::nav

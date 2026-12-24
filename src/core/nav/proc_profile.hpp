@@ -47,6 +47,19 @@ struct proc_profile
 };
 
 std::optional<double> profile_altitude_cai(const proc_leg& leg);
+
+// build 68: the approach's rate of descent table (as on a plate's bottom): for each ground
+// speed the vertical speed on the glide path and the time from the FAF to the MAP.
+inline constexpr int k_descent_speeds_kt[] = { 90, 100, 120, 140, 160 };
+struct descent_row
+{
+  int gs_kt{ 0 };
+  int fpm{ 0 };       // feet per minute, rounded to 10
+  int seconds{ 0 };   // FAF to MAP (0 = no FAF / MAP distance)
+};
+std::vector<descent_row> descent_table_cai(double glide_deg, double faf_to_map_nm);
+// the FAF to MAP distance on the profile (none without both)
+std::optional<double> faf_to_map_nm_cai(const proc_profile& prof);
 proc_profile          build_profile_cai(const airport_procedures& ap, const procedure& p, const proc_path& path);
 
 } // namespace mx::nav

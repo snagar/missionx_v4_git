@@ -177,6 +177,8 @@ public:
     courses,   // course and distance on each leg line
     msa,       // build 66: the MSA circle on the map (sectors, altitudes)
     briefing,  // build 66: frequencies, final course, missed approach in words (the plate's card)
+    roles,     // build 68: IAF / IF / FAF / MAP over the fix names, fly-over circles
+    descent,   // build 68: the approach's rate of descent table (the plate's card)
   };
   [[nodiscard]] bool tag_on_cai(plate_tag t) const;
   void               set_tag_cai(plate_tag t, bool on);
@@ -187,6 +189,7 @@ public:
     int refs{ 0 };
     int courses{ 0 };
     int msa{ 0 };   // build 66: circles
+    int roles{ 0 };   // build 68
   };
   // build 66: the airport's frequencies for the briefing (the map panel gives them when it
   // reads the airport; kept by ICAO)
@@ -213,6 +216,7 @@ private:
   void ui_tags_menu_cai();                          // build 65: in the ⚙ menu
   void draw_msa_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s) const;   // build 66
   void ui_plate_briefing_cai(const shown& s, const mx::nav::procedure& p);            // build 66
+  void ui_plate_descent_cai(const mx::nav::procedure& p);                              // build 68
   std::map<std::string, std::vector<freq_info>> m_freqs;                              // build 66: by ICAO
   [[nodiscard]] std::string&       tags_text_cai();
   [[nodiscard]] const std::string& tags_text_cai() const;

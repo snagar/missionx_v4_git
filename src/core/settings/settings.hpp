@@ -58,9 +58,11 @@ inline constexpr int k_default_designer_problems_size = 0;
 // build 65: the procedure details drawn on the map (tags, comma separated): "limits" (altitude /
 // speed boxes at the fixes), "refs" (where a fix is defined from: navaid, radial, distance),
 // "courses" (course and distance on each leg); build 66: "msa" (the MSA circle on the map),
-// "briefing" (frequencies, final course, missed approach in words, on the plate's card)
-inline constexpr const char* k_default_plate_tags = "limits,courses,briefing";
-inline constexpr const char* k_full_plate_tags    = "limits,refs,courses,msa,briefing";
+// "briefing" (frequencies, final course, missed approach in words, on the plate's card);
+// build 68: "roles" (IAF / IF / FAF / MAP at the fixes, fly-over circles), "descent" (the
+// approach's rate of descent table)
+inline constexpr const char* k_default_plate_tags = "limits,courses,briefing,roles,descent";
+inline constexpr const char* k_full_plate_tags    = "limits,refs,courses,msa,briefing,roles,descent";
 
 // Open the windows that were open last time when X-Plane starts? Default: no (hide).
 inline constexpr bool k_default_show_windows_on_start = false;

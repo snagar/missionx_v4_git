@@ -904,3 +904,12 @@ tested here (tests only with approval).
   - The real cause of the plate card's text showing over the airport card: ImGui draws a child window's background, border and scrollbar on its parent (under every other child) when it does not overlap the child begun just before it (an optimisation, ImGui issue #4493). So the airport card's background went under the plate cards while its text stayed on top. New `ui_begin_floating_child_cai()` (widgets): an empty, input-less "guard" child at the same place first, so the card draws all of itself on its own layer, in submission order. Used by the airport card, the plate cards (column, top, bottom, the plate window) and the fix note.
   - The airport card's header row (copy, ICAO - name, ✕ close) stays at the top; the rest scrolls under it (`##airport_body`). The ✕ has a tooltip (Esc closes it too).
   - UI test: the airport card's background is drawn in its own draw list.
+- build 67 fix1 test run: 8 / 9; the failing check was the test's (it read the draw list's last command, which ImGui had already started empty); it now counts the card's whole draw list (build 68).
+
+## Build 68: more plate details (N6 / N7), a details button on the plate
+- **Details button** (layers icon) on the plate's title row: the tag checkboxes and the presets (Minimal / Standard / Full), one click away. The ⚙ menu keeps paper, opacity, map / window, card scaling.
+- New tags (both on in the defaults: `k_default_plate_tags` = "limits,courses,briefing,roles,descent"):
+  - **roles:** IAF / IF / FAF / MAP above the fix names (MAP in the missed approach colour) and a circle around fly-over fixes (`nav::fix_role_text_cai`, `nav::is_fly_over_cai`, from the waypoint description).
+  - **descent:** on an approach's card with a glide path, the rate of descent table: ground speed 90 / 100 / 120 / 140 / 160 kt, the vertical speed (fpm, rounded to 10) and the FAF to MAP time (`nav::descent_table_cai`, `nav::faf_to_map_nm_cai`).
+- Briefing: a SID / STAR shows its transition altitude (`nav::transition_altitude_cai`).
+- Tests: core "fix roles, fly-over, transition altitude, descent table"; UI "fix roles on the map".

@@ -486,3 +486,37 @@ TEST_CASE("nav: the missed approach in words, MSA centres (build 66)")
       CHECK(ap.msa_centers[i].ident == "TSV");
   }
 }
+
+TEST_CASE("nav: fix roles, fly-over, transition altitude, descent table (build 68)")
+{
+  const auto ap = placed_cai(k_cifp);
+  const procedure* i09 = ap.cifp.find_cai(proc_kind::approach, "I09");
+  REQUIRE(i09 != nullptr);
+  const auto* fin = i09->final_cai();
+  REQUIRE(fin != nullptr);
+  CHECK(fix_role_text_cai(fin->legs[0]) == "IF");    // CHARL "E  I"
+  CHECK(fix_role_text_cai(fin->legs[1]) == "FAF");   // DELTA "E  F"
+  CHECK(fix_role_text_cai(fin->legs[2]) == "MAP");   // RW09 "G  M"
+  CHECK(fix_role_text_cai(fin->legs[3]).empty());
+  proc_leg fo;
+  fo.description = "EY  ";
+  CHECK(is_fly_over_cai(fo));
+  CHECK(!is_fly_over_cai(fin->legs[0]));
+
+  // a 3.00 degree glide path: 90 kt about 480 fpm, 120 kt about 640 fpm (the "5 x ground speed" rule)
+  const auto rows = descent_table_cai(3.0, 5.0);
+  REQUIRE(rows.size() == std::size(k_descent_speeds_kt));
+  CHECK(rows[0].gs_kt == 90);
+  CHECK(rows[0].fpm == 480);
+  CHECK(rows[2].gs_kt == 120);
+  CHECK(rows[2].fpm == 640);
+  CHECK(rows[2].seconds == 150);   // 5 nm at 120 kt: 2:30
+  CHECK(descent_table_cai(0.0, 5.0).empty());
+
+  proc_profile prof;
+  prof.points.push_back({ "DELTA", 2.0, std::nullopt, "", true, false, false });
+  prof.points.push_back({ "RW09", 7.0, std::nullopt, "", false, true, true });
+  REQUIRE(faf_to_map_nm_cai(prof).has_value());
+  CHECK(*faf_to_map_nm_cai(prof) == doctest::Approx(5.0));
+  CHECK(!faf_to_map_nm_cai(proc_profile{}).has_value());
+}

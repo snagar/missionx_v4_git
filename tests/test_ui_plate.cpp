@@ -15,6 +15,7 @@
 //     - build 64: the wheel over a card zooms the map; Ctrl+wheel there does not zoom;
 //     - build 65: the detail tags (limits, refs, courses) show / hide; zoomed out they hide;
 //     - build 66: the MSA circle (tag, size), the briefing lines;
+//     - build 68: fix roles show / hide;
 //     - the airport card is on top: a plate card may go under it, and the mouse there
 //       belongs to the airport card.
 //   The navigation data is made up (tests/nav_test_data.hpp, airport "XQTS").
@@ -99,7 +100,7 @@ struct plate_scene
                                               ImVec2(k_test_airport_w, sz.y - 12.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove))
       {
         // its background was drawn in its own draw list (not on the map, under the plate cards)
-        airport_bg_own = ImGui::GetWindowDrawList()->CmdBuffer.back().ElemCount > 0;
+        airport_bg_own = ImGui::GetWindowDrawList()->IdxBuffer.Size > 0;   // its border, before any content
         ImGui::TextUnformatted("XQTS  Test airport");
       }
       ImGui::EndChild();
@@ -550,4 +551,23 @@ TEST_CASE("plate: the MSA circle and the briefing (build 66)")
   CHECK(lines[0].find("Departure") == std::string::npos);
   CHECK(lines[1].rfind("Missed approach: Turn right, climb on course 090", 0) == 0);
   sc.ui->frames(2);   // the card draws it (no crash)
+}
+
+TEST_CASE("plate: fix roles on the map (build 68)")
+{
+  plate_scene sc;
+  sc.open_cai(proc_kind::approach, "I09");
+  using tag = mx::ui::procedure_layer_cai::plate_tag;
+  CHECK(sc.procs.tag_on_cai(tag::roles));     // on by default
+  CHECK(sc.procs.tag_on_cai(tag::descent));
+  mx::ui::map_view_state st;
+  st.center_lat = 10.05;
+  st.center_lon = 20.0;
+  st.ppd        = 2000.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(3);
+  CHECK(sc.procs.drawn_cai().roles > 0);   // IF CHARL, FAF DELTA
+  sc.procs.set_tag_cai(tag::roles, false);
+  sc.ui->frames(2);
+  CHECK(sc.procs.drawn_cai().roles == 0);
 }

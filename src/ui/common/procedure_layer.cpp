@@ -189,12 +189,15 @@ const char* tag_name_cai(procedure_layer_cai::plate_tag t)
     case procedure_layer_cai::plate_tag::courses: return "courses";
     case procedure_layer_cai::plate_tag::msa: return "msa";
     case procedure_layer_cai::plate_tag::briefing: return "briefing";
+    case procedure_layer_cai::plate_tag::roles: return "roles";
+    case procedure_layer_cai::plate_tag::descent: return "descent";
   }
   return "";
 }
 constexpr procedure_layer_cai::plate_tag k_all_tags[] = { procedure_layer_cai::plate_tag::limits, procedure_layer_cai::plate_tag::refs,
                                                           procedure_layer_cai::plate_tag::courses, procedure_layer_cai::plate_tag::msa,
-                                                          procedure_layer_cai::plate_tag::briefing };
+                                                          procedure_layer_cai::plate_tag::briefing, procedure_layer_cai::plate_tag::roles,
+                                                          procedure_layer_cai::plate_tag::descent };
 
 } // namespace
 
@@ -535,6 +538,8 @@ void procedure_layer_cai::draw_fixes_cai(world_map_view_cai& view, ImDrawList* d
     const nav::resolved_fix* f{ nullptr };
     std::string              limits;
     std::string              ref;   // build 65
+    std::string              role;  // build 68: "IAF", "FAF", ...
+    bool                     fly_over{ false };
   };
   std::map<std::string, fix_draw> fixes;
   const nav::procedure*           p = s.ap->cifp.find_cai(s.kind, s.ident);
@@ -558,6 +563,9 @@ void procedure_layer_cai::draw_fixes_cai(world_map_view_cai& view, ImDrawList* d
       }
       if (d.ref.empty() && (l.theta_deg || l.rho_nm))
         d.ref = nav_ref_text_cai(l);
+      if (d.role.empty())
+        d.role = nav::fix_role_text_cai(l);
+      d.fly_over = d.fly_over || nav::is_fly_over_cai(l);
     }
   for (const auto* n : s.ap->navaids_of_cai(*p))
   {
@@ -597,8 +605,15 @@ void procedure_layer_cai::draw_fixes_cai(world_map_view_cai& view, ImDrawList* d
         dl->AddTriangle(ImVec2(c.x, c.y - r - 1.0f), ImVec2(c.x + r, c.y + r - 1.0f), ImVec2(c.x - r, c.y + r - 1.0f), k_col_ink, 1.5f);
         break;
     }
+    const bool roles = tag_on_cai(plate_tag::roles);
+    if (roles && d.fly_over)   // build 68: a fly-over fix: a circle around it
+      dl->AddCircle(c, 10.0f, k_col_ink, 20, 1.2f);
     if (ppd < k_proc_label_ppd || !view.show_labels)
       continue;
+    // build 68: its role above the name
+    if (roles && !d.role.empty()
+        && label_cai(view, dl, ImVec2(c.x + 9.0f, c.y - 6.0f - ImGui::GetTextLineHeight() - 2.0f), d.role, color_cai(s.kind, d.role == "MAP")))
+      ++m_drawn.roles;
     std::string text = d.f->ident;
     const bool  is_nav = d.f->kind == nav::fix_kind::vor || d.f->kind == nav::fix_kind::dme || d.f->kind == nav::fix_kind::ndb
                      || d.f->kind == nav::fix_kind::localizer;
@@ -886,6 +901,8 @@ std::vector<std::string> procedure_layer_cai::briefing_lines_cai(const std::stri
     if (const auto t = nav::missed_approach_text_cai(p); !t.empty())
       out.push_back("Missed approach: " + t);
   }
+  else if (const auto ta = nav::transition_altitude_cai(p))   // build 68
+    out.push_back(fmt::format("Transition altitude {} ft", *ta));
   return out;
 }
 
@@ -906,6 +923,54 @@ void procedure_layer_cai::ui_plate_briefing_cai(const shown& s, const nav::proce
   }
   if (m_freqs.find(s.icao) == m_freqs.end())
     ImGui::TextColored(pp.dim, "Frequencies: open the airport's panel to read them");
+}
+
+// build 68: the rate of descent table ("descent" tag): ground speed, vertical speed on the
+// glide path, FAF to MAP time. Approaches with a glide path only.
+void procedure_layer_cai::ui_plate_descent_cai(const nav::procedure& p)
+{
+  if (!tag_on_cai(plate_tag::descent) || p.kind != nav::proc_kind::approach || !m_plate_profile.glide_deg)
+    return;
+  const auto dist = nav::faf_to_map_nm_cai(m_plate_profile);
+  const auto rows = nav::descent_table_cai(*m_plate_profile.glide_deg, dist.value_or(0.0));
+  if (rows.empty())
+    return;
+  const paper pp = paper_cai();
+  const int   n  = static_cast<int>(rows.size());
+  ImGui::PushStyleColor(ImGuiCol_TableBorderLight, ImVec4(pp.ink.x, pp.ink.y, pp.ink.z, 0.25f));
+  if (ImGui::BeginTable("##plate_descent", n + 1, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
+  {
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::TextColored(pp.dim, "Gnd speed kt");
+    for (int i = 0; i < n; ++i)
+    {
+      ImGui::TableSetColumnIndex(i + 1);
+      ImGui::Text("%d", rows[static_cast<std::size_t>(i)].gs_kt);
+    }
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::TextColored(pp.dim, "GP %.2f\xC2\xB0 fpm", *m_plate_profile.glide_deg);
+    for (int i = 0; i < n; ++i)
+    {
+      ImGui::TableSetColumnIndex(i + 1);
+      ImGui::Text("%d", rows[static_cast<std::size_t>(i)].fpm);
+    }
+    if (dist)
+    {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::TextColored(pp.dim, "FAF-MAP %.1f nm", *dist);
+      for (int i = 0; i < n; ++i)
+      {
+        ImGui::TableSetColumnIndex(i + 1);
+        const int sec = rows[static_cast<std::size_t>(i)].seconds;
+        ImGui::Text("%d:%02d", sec / 60, sec % 60);
+      }
+    }
+    ImGui::EndTable();
+  }
+  ImGui::PopStyleColor();
 }
 
 // build 65: the tags (settings "plate_tags")
@@ -952,7 +1017,7 @@ void procedure_layer_cai::set_tag_cai(plate_tag t, bool on)
 
 void procedure_layer_cai::ui_tags_menu_cai()
 {
-  ImGui::TextUnformatted("Details on the map");
+  ImGui::TextUnformatted("Details shown");
   struct row
   {
     plate_tag   tag;
@@ -964,7 +1029,9 @@ void procedure_layer_cai::ui_tags_menu_cai()
     { plate_tag::refs, "Navaid references", "Where a fix is defined from (\"TSV R-270 D5.0\"), zoomed in further; also the \"From\" column of the Legs." },
     { plate_tag::courses, "Courses and distances", "On each leg line (\"088\xC2\xB0 5.2\"), where the line is long enough." },
     { plate_tag::msa, "MSA circle", "The minimum sector altitude circle on the map, around its centre, with its sectors and altitudes." },
-    { plate_tag::briefing, "Briefing", "On the plate's card: the airport's frequencies, the final course and the missed approach in words." },
+    { plate_tag::briefing, "Briefing", "On the plate's card: the airport's frequencies, the final course, the transition altitude and the missed approach in words." },
+    { plate_tag::roles, "Fix roles", "IAF / IF / FAF / MAP over the fix names, and a circle around fly-over fixes." },
+    { plate_tag::descent, "Descent table", "On an approach's card: the vertical speed on the glide path and the FAF to MAP time, by ground speed." },
   };
   for (const auto& r : rows)
   {
@@ -983,7 +1050,7 @@ void procedure_layer_cai::ui_tags_menu_cai()
   if (ImGui::SmallButton("Standard"))
     tags_text_cai() = settings::k_default_plate_tags;
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Limits, courses and distances, briefing");
+    ui_tooltip_cai("Limits, courses and distances, fix roles, briefing, descent table");
   ImGui::SameLine();
   if (ImGui::SmallButton("Full"))
     tags_text_cai() = settings::k_full_plate_tags;
@@ -1486,6 +1553,7 @@ void procedure_layer_cai::ui_plate_window_cai(world_map_view_cai& view, const sh
       ui_plate_choices_cai(s, p);
       ui_plate_facts_cai(s, p);
       ui_plate_briefing_cai(s, p);   // build 66
+      ui_plate_descent_cai(p);       // build 68
       ui_plate_plan_cai(s, p);
       if (m_bottom != bottom_card::none)   // build 62: profile, or the climb / descent limits
       {
@@ -1641,6 +1709,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     ui_plate_choices_cai(s, p);
     ui_plate_facts_cai(s, p);
     ui_plate_briefing_cai(s, p);   // build 66
+    ui_plate_descent_cai(p);       // build 68
     ImGui::SetNextItemOpen(false, ImGuiCond_Once);
     if (ImGui::TreeNode("Legs"))
     {
@@ -1797,15 +1866,27 @@ void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const sho
   const float fh     = ImGui::GetFrameHeight();
   const float sp     = ImGui::GetStyle().ItemSpacing.x;
   const bool  on_map = map_mode_cai();
-  const float tools  = (fh + sp) * (on_map ? 3.0f : 2.0f);
+  // build 68: details, settings (with settings), fit (on the map), close
+  const float tools  = (fh + sp) * (2.0f + (m_settings != nullptr ? 1.0f : 0.0f) + (on_map ? 1.0f : 0.0f));
   const float right  = ImGui::GetContentRegionMax().x;
   ImGui::SameLine(std::max(ImGui::GetCursorPosX(), right - tools));
+  // build 68: the details shown (tags), one click away
+  if (ui_icon_button_cai("##plate_tags", ICON_FA_LAYER_GROUP, theme::k_button))
+    ImGui::OpenPopup("##plate_tags_menu");
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Details: choose what the plate shows (limits, courses, fix roles, MSA, briefing, ...)");
+  if (ImGui::BeginPopup("##plate_tags_menu"))
+  {
+    ui_tags_menu_cai();
+    ImGui::EndPopup();
+  }
+  ImGui::SameLine();
   if (m_settings != nullptr)
   {
     if (ui_icon_button_cai("##plate_cfg", ICON_FA_COG, theme::k_button))
       ImGui::OpenPopup("##plate_cfg_menu");
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Paper, opacity, plate on the map or as a window, and the details on the map");
+      ui_tooltip_cai("Paper, opacity, and plate on the map or as a window");
     if (ImGui::BeginPopup("##plate_cfg_menu"))
     {
       struct swatch
@@ -1848,8 +1929,6 @@ void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const sho
       ImGui::Checkbox("Cards scale with the map", &m_settings->plate_cards_scale);
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("On: like a printed plate, the cards get smaller as you zoom out (zoom in to read them). Off: the cards keep their size.");
-      ImGui::Separator();
-      ui_tags_menu_cai();   // build 65
       ImGui::EndPopup();
     }
     ImGui::SameLine();

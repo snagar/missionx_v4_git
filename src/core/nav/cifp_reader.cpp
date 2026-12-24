@@ -587,6 +587,37 @@ std::string missed_approach_text_cai(const procedure& p)
   return out;
 }
 
+std::string fix_role_text_cai(const proc_leg& leg)
+{
+  if (leg.description.size() < 4)
+    return {};
+  switch (leg.description[3])
+  {
+    case 'A':
+    case 'C':
+    case 'D': return "IAF";
+    case 'B':
+    case 'I': return "IF";
+    case 'F': return "FAF";
+    case 'M': return "MAP";
+    default: return {};
+  }
+}
+
+bool is_fly_over_cai(const proc_leg& leg)
+{
+  return leg.description.size() >= 2 && (leg.description[1] == 'Y' || leg.description[1] == 'B');
+}
+
+std::optional<int> transition_altitude_cai(const procedure& p)
+{
+  for (const auto& t : p.transitions)
+    for (const auto& l : t.legs)
+      if (l.transition_alt_ft && *l.transition_alt_ft > 0)
+        return l.transition_alt_ft;
+  return std::nullopt;
+}
+
 std::optional<double> arinc_lat_lon_cai(std::string_view t)
 {
   // N47362709 (DD MM SS ss) or W117405406 (DDD MM SS ss)
