@@ -21,6 +21,7 @@
 
 #include <IconsFontAwesome5.h>
 
+#include "core/weather/metar_service.hpp"
 #include "core/designer/edit_ops.hpp"
 #include "core/map/airport_start.hpp"
 #include "ui/designer/airport_targets.hpp"
@@ -168,7 +169,9 @@ private:
   std::optional<mx::map::plane_type_choice> m_type_seen;   // build 54: the plane type last frame
   std::string                        m_metar;            // build 42: the airport panel's METAR
   std::string                        m_metar_source;
-  double                             m_metar_at{ 0.0 };      // the "Random ramp" pick, waiting for Start / Park
+  double                             m_metar_at{ 0.0 };
+  mx::weather::metar_service_cai     m_metar_net;        // build 69: the METAR from the internet
+  bool                               m_metar_force{ false };   // build 69: the next read skips the cache      // the "Random ramp" pick, waiting for Start / Park
   std::optional<airport_layer_cai::mark> m_selected_ramp; // marked on the map
   std::mt19937                       m_rng{ std::random_device{}() };
 };

@@ -20,7 +20,13 @@
 // =====================================================================================
 
 #include <cstdlib>
+#include <cstdint>
 #include <filesystem>
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #include <memory>
 #include <map>
 #include <cstdio>
@@ -59,7 +65,9 @@
 #include "core/db/xp_db_service.hpp"
 #include "core/db/xp_sources.hpp"
 #include "core/sim/fake/fake_objects.hpp"
+#include "core/log/log.hpp"
 #include "core/util/assets.hpp"
+#include "core/util/http.hpp"
 #include "fake_sim_panel.hpp"
 #include "test_app_paths.hpp"
 
@@ -130,6 +138,39 @@ constexpr int         k_main_window_default_w = 1280;
 constexpr int         k_main_window_default_h = 720;
 constexpr int         k_main_window_min_w     = 640;
 constexpr int         k_main_window_min_h     = 400;
+constexpr double      k_test_app_autosave_s   = 60.0;   // build 69: the settings are saved this often too
+constexpr const char* k_test_app_log_name     = "missionx_v4_test_app";   // build 69 fix3: <plugin folder>/<this>.log
+
+constexpr const char* k_test_app_log_folder   = "logs";   // build 70: next to the executable
+
+// build 70: the folder of the running executable (argv[0] when the system cannot say)
+std::filesystem::path executable_dir_cai(const char* argv0)
+{
+  std::error_code ec;
+#if defined(_WIN32)
+  std::wstring buffer(32768, L'\0');
+  const DWORD  length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+  if (length > 0 && length < buffer.size())
+    return std::filesystem::path(buffer.substr(0, length)).parent_path();
+#elif defined(__APPLE__)
+  std::uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  std::string buffer(size, '\0');
+  if (_NSGetExecutablePath(buffer.data(), &size) == 0)
+    return std::filesystem::weakly_canonical(std::filesystem::path(buffer.c_str()), ec).parent_path();
+#else
+  const auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
+  if (!ec)
+    return self.parent_path();
+#endif
+  return std::filesystem::absolute(argv0 != nullptr ? argv0 : ".", ec).parent_path();
+}
+
+// build 69 fix3: the log's mirror: warnings and errors in the terminal too
+void terminal_log_sink_cai(const char* line)
+{
+  std::fprintf(stderr, "%s\n", line);
+}
 constexpr int         k_main_window_fill_slack_px = 80;   // fix1: this close to the work area = maximized (title bar, panels)
 
 int main(int argc, char** argv)
@@ -154,6 +195,23 @@ int main(int argc, char** argv)
   mx::mission::io::load_report        schema_report;
   checker.load_cai(lmbda_asset("schema/mission.schema.json", std::string(MX_SOURCE_DIR) + "/schema/mission.schema.json"), schema_report);
   report_panel_cai report(file, checker.source_cai(), mx::mission::io::load_mission_cai(mx::util::from_utf8_cai(file), checker));
+
+  // build 69 fix3: the log file, like the plugin's (rotated, the last ones kept); warnings and
+  // errors in the terminal too. The settings' level and trace categories apply (step 2).
+  mx::log::set_mirror_sink_cai(terminal_log_sink_cai, true);
+  mx::log::set_mirror_level_cai(mx::log::level::warning);
+  mx::log::set_mirror_to_xplane_cai(true);
+  mx::log::set_level_cai(mx::log::default_level_cai());
+  // build 70: in <the executable's folder>/logs/
+  if (mx::log::init_cai(k_test_app_log_name, executable_dir_cai(argc > 0 ? argv[0] : nullptr) / k_test_app_log_folder))
+    std::printf("test app: log %s\n", mx::util::to_utf8_cai(mx::log::log_file_path_cai()).c_str());
+  LOG_INFO("test app: start: {}", mx::info::version_text_cai());
+
+  // build 69 fix1: HTTPS certificates: the bundle in assets/certs (plugin folder, else the repository's)
+  {
+    const auto ca = lmbda_asset(mx::util::k_http_ca_asset, std::string(MX_SOURCE_DIR) + "/assets/" + mx::util::k_http_ca_asset);
+    std::printf("test app: internet certificates %s\n", mx::util::set_http_ca_file_cai(ca) ? mx::util::to_utf8_cai(ca).c_str() : "from the system");
+  }
 
   // step 2: the settings (window positions and units, like in X-Plane)
   mx::settings::settings_data settings;
@@ -417,6 +475,7 @@ int main(int argc, char** argv)
   };
 
   // step 5: frame loop
+  double last_autosave = 0.0;   // build 69 (ImGui time)
   while (!glfwWindowShouldClose(window))
   {
     glfwPollEvents();
@@ -482,6 +541,18 @@ int main(int argc, char** argv)
     if (flight.runner_cai() != nullptr)
       mx::ui::ui_host_panel_cai(flight_panel, settings.window_cai(flight_panel.id_cai()), settings.text_size);
 
+    mx::log::flush_mirror_cai();   // build 69 fix3: other threads' warnings to the terminal
+
+    // build 69: the settings (windows, map, plate ...) saved now and then too, so a crash
+    // or a killed app loses at most k_test_app_autosave_s of changes
+    if (ImGui::GetTime() - last_autosave >= k_test_app_autosave_s)
+    {
+      last_autosave = ImGui::GetTime();
+      std::string autosave_error;
+      if (!settings.save_cai(autosave_error))
+        std::fprintf(stderr, "test app: autosave: %s\n", autosave_error.c_str());
+    }
+
     ImGui::Render();
     int width  = 0;
     int height = 0;
@@ -506,5 +577,7 @@ int main(int argc, char** argv)
   ImGui::DestroyContext();
   glfwDestroyWindow(window);
   glfwTerminate();
+  LOG_INFO("test app: end");
+  mx::log::shutdown_cai();   // build 69 fix3
   return 0;
 }

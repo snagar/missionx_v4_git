@@ -26,7 +26,7 @@ Simple English. This file is the rule book for all Mission-X code.
 | json-schema-validator 2.4.x (pboettch) | Checks JSON files against their schema (draft 7) |
 | Lua 5.4 + sol2 | Mission scripts |
 | SQLite | OSM and airport databases |
-| libcurl + OpenSSL + zlib | HTTP (Overpass, weather, Pro activation) |
+| libcurl + zlib (TLS: OpenSSL on Linux, Schannel on Windows, the system on macOS) | HTTP (`mx::util::http_get_cai`: weather, later Overpass, Pro activation) |
 | minizip | Reading zipped mission packages |
 | stb_image | Loading images |
 | miniaudio | Sound: decoding (MP3, WAV, FLAC) and, optionally, playback |
@@ -153,6 +153,7 @@ Rules:
 - Functions that draw UI start with `ui_`. Example: `ui_gap_cai()`. Do not also add `_ui` at the end.
 - UI classes start with `ui_` too. Example: `ui_briefer`.
 - Lambdas start with `lmbda_`. Example: `auto lmbda_by_rank = [](...) {...};`
+- **No single-character names** for parameters, local variables, lambda parameters, structured bindings or loop counters. Every name says what it holds, for easier reading. Examples: `entry` not `e`, `leg` not `l`, `procedure` not `p`, `screen_pos` not `c`, `row_index` not `i`, `[icao, entry]` not `[k, v]`. Short is fine when it is a real word or a known term (`lat`, `lon`, `ppd`, `icao`, `url`). Class / struct members such as `ImVec2::x` are not ours and keep their names. (Snagar.Dev, build 69 fix2; older code is renamed file by file when it is touched.)
 - Put the unit at the end of a number's name, in snake_case:
 
 | Unit | Suffix | Example |
@@ -233,7 +234,9 @@ int retry_count{ 3 }; // (4.0.2)
 - Third-party code in `libs/` is excluded from warnings: it is added as SYSTEM includes, and MSVC uses `/external:W0`.
 - No `-fpermissive`.
 - The plugin log is `<plugin folder>/missionx_v4.log`; the two previous logs are kept as `.log.1` and `.log.2`. Warnings and errors are also mirrored to X-Plane's `Log.txt`.
+- The test app's log is `<the test app's folder>/logs/missionx_v4_test_app.log` (same rotation); its warnings and errors also go to the terminal. (build 69 fix4, build 70)
 - Every log line starts with its area, so logs are easy to search. Example: `mission load: ...`, `overpass: ...`, `activation: ...`.
+- More rules: "Logging levels and trace" below.
 - Text is UTF-8 everywhere. MSVC builds with `/utf-8`. Do not define `_MBCS`. File paths use `std::filesystem::path` (wide APIs on Windows).
 
 ---
@@ -547,4 +550,34 @@ Every result has a **severity** (`error` or `warning`), a JSON path and a text. 
   without the enum name: `LOG_TRACE(objects, "read {} in {} ms", file, ms);`
 - Add trace lines one per step (what was asked, what was found, how long it took), in the
   category of the area. New areas get a new category in `mx::log::trace_cat`.
+  Categories since then: `database`, `weather` (METAR; HTTP itself is `network`).
+
+### What each line shows (build 69 fix4, Snagar.Dev)
+- **The function it comes from.** The macros add it by themselves: `[read_metar_cai] metar: ...`;
+  the log's preamble adds the file and line (`metar_service.cpp:62`), which tells functions of the
+  same name apart (`get_cai`). Never write the function name by hand. Inside a lambda `__func__`
+  is "operator()", so lambdas use the `*_AS` macros with the lambda's name:
+  `LOG_INFO_AS("lmbda_on_click", "designer: clicked {}", id);`, `LOG_TRACE_AS("lmbda_x", ui, ...)`.
+- **Its area** first (see section 7): `http: ...`, `metar: ...`, `plate: ...`, `test app: ...`.
+- **The facts to act on:** what was asked (the ICAO, the file, the URL), what came back (status,
+  size, count, the value), how long it took (ms) when it can be slow, and for a failure the
+  error in words with its code.
+
+### What each level is for
+| Level | For | Example |
+|---|---|---|
+| error | something failed and the user loses something | the mission file cannot be saved |
+| warning | something failed, the app carries on | the internet METAR could not be read |
+| info | each user action that changes something, each outside request, start and end; once, not per frame | `http: GET ... answered 200 after 312 ms (95 bytes)` |
+| debug | values that help find a bug | the fit's zoom, a query's row count |
+| trace | step by step, per category | each card placement, a cached METAR used |
+
+### Never in the log
+- **Secrets:** Pro activation codes, keys, passwords, tokens. HTTP requests that carry one use
+  `http_get_cai(..., http_log::quiet)`: only the host, the status, the size and the time.
+- **Licensed data:** the contents of the user's navigation data (Navigraph or other paid data):
+  log counts, file names and errors, never records.
+- **Every frame:** drawing code logs only when something changes (an open, a click, a fit,
+  a setting), never inside the per-frame drawing; a per-frame value goes to a trace line that
+  fires on change.
 

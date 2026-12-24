@@ -64,6 +64,9 @@ inline constexpr int k_default_designer_problems_size = 0;
 inline constexpr const char* k_default_plate_tags = "limits,courses,briefing,roles,descent";
 inline constexpr const char* k_full_plate_tags    = "limits,refs,courses,msa,briefing,roles,descent";
 
+// build 69: read the METAR from the internet (aviationweather.gov) too, beside X-Plane's own.
+inline constexpr bool k_default_metar_internet = true;
+
 // Open the windows that were open last time when X-Plane starts? Default: no (hide).
 inline constexpr bool k_default_show_windows_on_start = false;
 
@@ -139,7 +142,8 @@ struct settings_data
   std::string                            plate_paper{ "white" };   // build 53: "white", "yellow" (pale), "black"
   float                                  plate_opacity{ 0.5f };
   bool                                   plate_cards_scale{ true };   // build 63: the plate's cards scale with the map (like a printed plate)
-  std::string                            plate_tags{ k_default_plate_tags };   // build 65: the plate details shown (see k_default_plate_tags)
+  std::string                            plate_tags{ k_default_plate_tags };
+  bool                                   metar_internet{ k_default_metar_internet };   // build 69   // build 65: the plate details shown (see k_default_plate_tags)
   std::string                            tooltip_style{ "yellow_black" };
   // build 55: the map's layers (on / off of the others: map_show_airports, map_show_markers, map_show_plane)
   bool                                   map_show_procedures{ true };

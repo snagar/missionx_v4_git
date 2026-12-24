@@ -292,7 +292,7 @@ tested here (tests only with approval).
 
 ### Later (needs the database)
 
-- [ ] **L1. "Find the airport"** next to the leg's ICAO (and the start's): fills the ICAO
+- [x] **L1. "Find the airport"** (done earlier: the search button beside the Start's and the leg's ICAO, `ui_icao_finder_cai`; confirmed in build 69) next to the leg's ICAO (and the start's): fills the ICAO
   from the position.
 
 ## User screens / Mission window
@@ -913,3 +913,32 @@ tested here (tests only with approval).
   - **descent:** on an approach's card with a glide path, the rate of descent table: ground speed 90 / 100 / 120 / 140 / 160 kt, the vertical speed (fpm, rounded to 10) and the FAF to MAP time (`nav::descent_table_cai`, `nav::faf_to_map_nm_cai`).
 - Briefing: a SID / STAR shows its transition altitude (`nav::transition_altitude_cai`).
 - Tests: core "fix roles, fly-over, transition altitude, descent table"; UI "fix roles on the map".
+
+## Build 69: METAR from the internet; test app autosave
+- **One shared HTTP function** `mx::util::http_get_cai()` (core/util/http): curl (already in `libs/curl`, linked into mx_core; no new library), a blocking GET with a time limit (`k_http_timeout_s` = 10, connect 5), its own User-Agent, answers up to 1 MB. HTTPS uses the system's certificates (Windows / macOS store; on Linux the usual CA files). Call it from a worker thread only.
+- **Internet METAR** (core/weather/metar_service): aviationweather.gov's data API (`format=raw`, no key). Each request on its own thread (`std::async`); answers kept 10 minutes per ICAO (`k_metar_keep_s`); the last good METAR stays when a new read fails. `metar_url_cai()`, `metar_from_reply_cai()`.
+- Airport card: under X-Plane's METAR, the internet one ("Reading ...", the METAR with its age, "No METAR for KXXX", or the error in words). A globe button turns it on / off (setting `metar_internet`, default on); the refresh button reads both again (the internet one past the cache).
+- **Test app:** the settings are saved every `k_test_app_autosave_s` (60 s) too, not only on exit.
+- L1 "Find the airport" was already there (build 47 era): marked done.
+- Test: "weather: METAR URL and answer" (no network used).
+- **build 69 fix1:** "aviationweather.gov: SSL connect error".
+  - The Windows curl uses Schannel (the Windows TLS), not OpenSSL (the CMake comment said so; fixed). Error 35 with Schannel is most often a revocation list that cannot be reached: now `CURLSSLOPT_REVOKE_BEST_EFFORT` (the certificate is still checked).
+  - Optional CA bundle: `assets/certs/cacert.pem` (the Mozilla bundle from https://curl.se/ca/cacert.pem, MPL 2.0; not shipped in the zip, see assets/certs/README.txt). When there, it is used on every system (`set_http_ca_file_cai`, set by the plugin and the test app at start; the log / terminal says which certificates are used). CMake copies it next to the plugin and into the deployed X-Plane folders.
+  - Errors now carry curl's detailed message (`CURLOPT_ERRORBUFFER`), and an SSL error suggests the bundle.
+- **build 69 fix2:** new code rule (CODING_STANDARD §5): no single-character names for parameters, locals, lambda parameters, structured bindings or loop counters; names say what they hold. Build 69's code renamed (metar_service: `entry`, `found`, `answer`, `letter`; http: `body`, `bytes`, `ca_file`, `system_ca`; the airport card's `net_metar`); the cache struct is `cache_entry`. Older code is renamed file by file when it is touched. CODING_STANDARD's library table: curl's TLS per system.
+- **build 69 fix3:** logs.
+  - **Test app log file:** `<plugin folder>/missionx_v4_test_app.log` (in the test app: `<build>/tools/missionx_v4/`), the same log as the plugin's (rotated, the last ones kept, flushed line by line). The settings' level and trace categories apply. Warnings and errors also go to the terminal (`terminal_log_sink_cai`, other threads' lines at the next frame); the terminal says where the file is.
+  - **HTTP:** once: curl's version and its TLS; the certificates in use (bundle or system); each request: "GET <url> (time limit)", then "answered <status> after <ms> (<bytes>)", or a warning with the curl error number and its detailed words. Trace "network": the certificates per request and the answer's first 200 characters.
+  - **METAR:** "reading <ICAO> from aviationweather.gov (refresh)", the METAR read, "none", or a warning with the error; trace "network": "kept (read N s ago)".
+- **build 69 fix4:** log rules (CODING_STANDARD: "What each line shows", "What each level is for", "Never in the log"; the test app's log in §7).
+  - Every line already shows the function it comes from (the macros add `[function]`, the preamble adds file:line); now a rule. New `LOG_TRACE_AS(name, category, ...)` for lambdas.
+  - New trace category **weather** (Settings > General lists it): METAR steps; HTTP stays `network`.
+  - `http_get_cai(..., http_log::quiet)`: for secret requests (Pro activation later) the log shows only the host, status, size and time, never the URL's path / query or the answer (`http_host_cai`, test).
+- **build 69 fix5:** with the bundle, Windows answered "untrusted root" (curl 60): Schannel given a CA file trusts only that file, and the site's root is in the Windows store but not in the bundle. Now the certificates are tried in order until one works (each attempt logged, with "trying ..."): Windows / macOS the system's store first, then the bundle; Linux the bundle, then the system's CA file. Each success / failure line names the certificates used.
+
+## Build 70: HTTP requests with all their settings (POST, headers, login, retries); test app logs folder
+- `mx::util::http_request` (as v3's `curl_request_data`): url, `post_body` (set = POST, none = GET: POST is only that condition), headers, basic login (`login_pass`, never logged), timeouts, follow redirects, `tries`, `log_mode` (quiet), `verify_tls` (on; off only on purpose, each such request logs a warning). `http_request_cai(request)`; `http_get_cai(url)` stays as the short GET.
+- Retries: only after a network error or a 5xx answer (`http_retry_worth_cai`), with `k_http_retry_pause_s` (2 s) between tries, none before the first (v3 waited before every try). Fix 5's certificate order inside each try.
+- Log: "POST <url> (time limit, body N bytes, up to N tries)", each try, each answer; trace "network": the body's first 200 characters (not when quiet).
+- Test app log: `<the test app's folder>/logs/missionx_v4_test_app.log` (`executable_dir_cai`: Windows GetModuleFileNameW, macOS _NSGetExecutablePath, Linux /proc/self/exe).
+- Test: "request defaults and when a retry is worth it".

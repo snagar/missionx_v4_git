@@ -9,6 +9,7 @@
 #include "ui/designer/map_panel.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cfloat>
 #include <cmath>
@@ -846,6 +847,11 @@ void map_panel_cai::read_metar_cai()
 {
   m_metar.clear();
   m_metar_source.clear();
+  m_metar_at = ImGui::GetTime();
+  // build 69: the internet one too (its own thread; kept 10 minutes; the refresh button forces it)
+  if (m_details && m_session != nullptr && m_session->settings_cai().metar_internet)
+    m_metar_net.request_cai(m_details->row.icao, m_metar_force);
+  m_metar_force = false;
   if (!m_details || m_sim == nullptr || !m_sim->is_ready_cai())
     return;
   m_metar = m_sim->metar_cai(m_details->row.icao);
@@ -1242,18 +1248,55 @@ void map_panel_cai::ui_airport_panel_cai()
     // build 42: METAR, with its source
     {
       if (ui_icon_button_cai("##metar", ICON_FA_SYNC, theme::k_button))
+      {
+        m_metar_force = true;   // build 69: the internet one too, not from the 10 minute cache
         read_metar_cai();
+      }
       if (ImGui::IsItemHovered())
         ui_tooltip_cai("Read the METAR again");
       ImGui::SameLine();
+      // build 69: the internet on / off
+      bool* net = m_session != nullptr ? &m_session->settings_cai().metar_internet : nullptr;
+      if (net != nullptr)
+      {
+        if (ui_icon_button_cai("##metar_net", ICON_FA_GLOBE, *net ? theme::k_button : theme::k_button_off))
+        {
+          *net = !*net;
+          if (*net)
+            read_metar_cai();
+        }
+        if (ImGui::IsItemHovered())
+          ui_tooltip_cai(*net ? "Internet METAR (aviationweather.gov): on. Click: off" : "Internet METAR (aviationweather.gov): off. Click: on");
+        ImGui::SameLine();
+      }
       if (m_metar.empty())
-        ImGui::TextColored(theme::k_text_dim, "No METAR (X-Plane live weather has none here, or it is off)");
+        ImGui::TextColored(theme::k_text_dim, "No METAR from X-Plane (live weather has none here, or it is off)");
       else
       {
         const int age_min = static_cast<int>((ImGui::GetTime() - m_metar_at) / 60.0);
         ImGui::TextColored(theme::k_text_dim, "METAR, %s, read %d min ago:", m_metar_source.c_str(), age_min);
         ui_wrapped_text_cai(m_metar);
       }
+      // build 69: from the internet
+      if (net != nullptr && *net)
+        if (const auto net_metar = m_metar_net.get_cai(a.icao))
+        {
+          if (net_metar->busy)
+            ImGui::TextColored(theme::k_text_dim, "Reading the METAR from %s ...", mx::weather::k_metar_source_net);
+          else
+          {
+            const int age_min = static_cast<int>(std::chrono::duration_cast<std::chrono::minutes>(std::chrono::steady_clock::now() - net_metar->at).count());
+            if (!net_metar->error.empty())
+              ImGui::TextColored(theme::k_warn_text, "%s: %s", mx::weather::k_metar_source_net, net_metar->error.c_str());
+            if (net_metar->text.empty() && net_metar->error.empty())
+              ImGui::TextColored(theme::k_text_dim, "No METAR for %s on %s", a.icao.c_str(), mx::weather::k_metar_source_net);
+            else if (!net_metar->text.empty())
+            {
+              ImGui::TextColored(theme::k_text_dim, "METAR, %s, read %d min ago:", mx::weather::k_metar_source_net, age_min);
+              ui_wrapped_text_cai(net_metar->text);
+            }
+          }
+        }
     }
     if (m_sim != nullptr && m_sim->is_ready_cai())
     {

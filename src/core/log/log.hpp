@@ -67,14 +67,16 @@ enum class trace_cat : unsigned
   network       = 1u << 5,   // Pro activation code, downloads
   ui            = 1u << 6,   // windows and panels
   database      = 1u << 7,   // the X-Plane data database: apt.dat / earth_nav.dat build, queries (DB1)
+  weather       = 1u << 8,   // build 69 fix4: METAR (later TAF, winds); HTTP itself is "network"
 };
-inline constexpr unsigned k_trace_all = 0xFFu;
+inline constexpr unsigned k_trace_all = 0x1FFu;
 
 // The name shown in the log and in Settings ("3D objects"), and the settings key ("objects").
 const char* trace_cat_name_cai(trace_cat cat);
 const char* trace_cat_key_cai(trace_cat cat);
 inline constexpr trace_cat k_trace_cats[] = { trace_cat::objects, trace_cat::mission_files, trace_cat::engine, trace_cat::sound,
-                                              trace_cat::map_cues, trace_cat::network, trace_cat::ui, trace_cat::database };
+                                              trace_cat::map_cues, trace_cat::network, trace_cat::ui, trace_cat::database,
+                                              trace_cat::weather };
 
 // The ticked categories (bits of trace_cat).
 void     set_trace_categories_cai(unsigned mask);
@@ -165,3 +167,10 @@ void format_cai(level lvl, const char* file, unsigned line, const char* func, fm
 #define LOG_WARN_AS(name, format, ...)  MX_LOG_IMPL(::mx::log::level::warning, name, format __VA_OPT__(, ) __VA_ARGS__)
 #define LOG_INFO_AS(name, format, ...)  MX_LOG_IMPL(::mx::log::level::info, name, format __VA_OPT__(, ) __VA_ARGS__)
 #define LOG_DEBUG_AS(name, format, ...) MX_LOG_IMPL(::mx::log::level::debug, name, format __VA_OPT__(, ) __VA_ARGS__)
+// build 69 fix4: trace from a lambda
+#define LOG_TRACE_AS(name, cat, format, ...)                                                               \
+  do                                                                                                       \
+  {                                                                                                        \
+    if (::mx::log::trace_on_cai(::mx::log::trace_cat::cat))                                                \
+      MX_LOG_IMPL(::mx::log::level::trace, name, "[" #cat "] " format __VA_OPT__(, ) __VA_ARGS__);         \
+  } while (false)

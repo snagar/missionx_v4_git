@@ -170,7 +170,7 @@ target_compile_options(mx_loguru PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 find_package(Threads REQUIRED)
 target_link_libraries(mx_loguru PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
-# --- curl (pre-built static, with zlib; OpenSSL is inside the Linux/Windows build) ----
+# --- curl (pre-built static, with zlib; Linux: OpenSSL; Windows: Schannel; macOS: system TLS) ----
 # Windows uses include_win/, the others include/.
 add_library(mx_curl INTERFACE)
 if(WIN32)
@@ -259,6 +259,10 @@ add_library(mx_core STATIC
     src/core/util/assets.cpp
     src/core/util/assets.hpp
     src/core/util/zip_reader.cpp
+    src/core/util/http.cpp
+    src/core/util/http.hpp
+    src/core/weather/metar_service.cpp
+    src/core/weather/metar_service.hpp
     src/core/util/zip_reader.hpp
     src/core/util/number_parse.hpp
     src/core/db/sqlite_db.cpp
@@ -379,7 +383,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -688,6 +692,26 @@ if(MX_BUILD_PLUGIN)
         message(STATUS "random pack: no assets/random_pack.zip (markers will be missing)")
     endif()
 
+    # --- assets/certs/cacert.pem next to the plugin (build 69 fix1) ----------------------
+    # Optional CA bundle for HTTPS (the internet METAR): the Mozilla bundle from
+    # https://curl.se/ca/cacert.pem (MPL 2.0). Without it the system's certificates are used.
+    set(MX_CA_FILE "${CMAKE_CURRENT_SOURCE_DIR}/assets/certs/cacert.pem")
+    if(EXISTS "${MX_CA_FILE}")
+        set(_mx_ca_out "${MX_OUT_DIR}/${PROJECT_NAME}/assets/certs/cacert.pem")
+        add_custom_command(OUTPUT "${_mx_ca_out}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MX_CA_FILE}" "${_mx_ca_out}"
+            DEPENDS "${MX_CA_FILE}"
+            COMMENT "Copying cacert.pem next to the plugin"
+            VERBATIM)
+        add_custom_target(${PROJECT_NAME}_certs ALL DEPENDS "${_mx_ca_out}")
+        add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_certs)
+        install(FILES "${MX_CA_FILE}" DESTINATION "${PROJECT_NAME}/assets/certs")
+        message(STATUS "certificates: ${MX_CA_FILE}")
+    else()
+        set(MX_CA_FILE "")
+        message(STATUS "certificates: no assets/certs/cacert.pem (HTTPS uses the system's certificates)")
+    endif()
+
     # --- Deploy into local X-Plane installations (after every build) ----------------
     # Copies the plugin and assets/ (schema, fonts, world.bin, random_pack.zip) to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
     # MX_DEPLOY_XP_ROOTS that exists. -DMX_DEPLOY=OFF to disable.
@@ -733,6 +757,9 @@ foreach(_root IN LISTS XP_ROOTS)
         if(WORLD_FILE AND EXISTS "${WORLD_FILE}")   # step M1a-1: the world map, once made by missionx_world_convert
             configure_file("${WORLD_FILE}" "${_plugins}/${PLUGIN_NAME}/assets/world/world.bin" COPYONLY)
         endif()
+        if(CA_FILE AND EXISTS "${CA_FILE}")   # build 69 fix1: the HTTPS CA bundle
+            configure_file("${CA_FILE}" "${_plugins}/${PLUGIN_NAME}/assets/certs/cacert.pem" COPYONLY)
+        endif()
         message(STATUS "${PLUGIN_NAME}: deployed to ${_dest}")
     endif()
 endforeach()
@@ -749,6 +776,7 @@ endforeach()
                 "-DFONT_FILES=${_mx_fonts_arg}"
                 "-DWORLD_FILE=${MX_WORLD_FILE}"
                 "-DRANDOM_PACK_ZIP=${MX_RANDOM_PACK_ZIP}"
+                "-DCA_FILE=${MX_CA_FILE}"
                 -P "${_mx_deploy_script}"
             COMMENT "Deploying ${PROJECT_NAME} to local X-Plane installations"
             VERBATIM)

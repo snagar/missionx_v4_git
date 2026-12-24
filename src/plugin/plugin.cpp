@@ -38,6 +38,7 @@
 #include <XPLMUtilities.h>
 
 #include "core/util/assets.hpp"
+#include "core/util/http.hpp"
 #include "core/activation/features.hpp"
 #include "core/info.hpp"
 #include "core/log/log.hpp"
@@ -129,6 +130,11 @@ public:
     mx::mission::io::load_report report;
     m_schema.load_cai(mx::util::asset_path_cai(m_plugin_dir, "schema/mission.schema.json"), report);   // M1a-2: assets/schema
     LOG_INFO("schema: {}", m_schema.source_cai());
+    {
+      // build 69 fix1: HTTPS certificates: the bundle in assets/certs when there is one
+      const auto ca = mx::util::asset_path_cai(m_plugin_dir, mx::util::k_http_ca_asset);
+      LOG_INFO("internet: certificates {}", mx::util::set_http_ca_file_cai(ca) ? mx::util::to_utf8_cai(ca) : std::string("from the system"));
+    }
     for (const auto& r : report.results)
       LOG_WARN("schema: {}", r.text);
     return true;

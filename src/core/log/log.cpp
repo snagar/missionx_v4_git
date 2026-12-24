@@ -329,6 +329,7 @@ const char* trace_cat_name_cai(trace_cat cat)
         case trace_cat::network:       return "Networking";
         case trace_cat::ui:            return "UI and windows";
         case trace_cat::database:      return "Database";
+        case trace_cat::weather:       return "Weather";
     }
     return "?";
 }
@@ -345,6 +346,7 @@ const char* trace_cat_key_cai(trace_cat cat)
         case trace_cat::network:       return "network";
         case trace_cat::ui:            return "ui";
         case trace_cat::database:      return "database";
+        case trace_cat::weather:       return "weather";
     }
     return "?";
 }
