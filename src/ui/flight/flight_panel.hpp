@@ -77,6 +77,10 @@ public:
   std::function<void()> show_main;    // the Mission-X window
   std::function<void()> show_map;     // the map
   std::function<void()> show_notes;   // the notes (in the Mission-X window)
+  // build 85: a generated mission waiting for its next leg: the line to show ("" = none), and
+  // its Cancel (no more legs: the mission ends)
+  std::function<std::string()> waiting_text;
+  std::function<void()>        cancel_waiting;
 
 private:
   std::size_t activity_signature_cai() const;

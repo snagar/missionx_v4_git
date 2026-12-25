@@ -317,6 +317,8 @@ add_library(mx_core STATIC
     src/core/generate/scenario_data.hpp
     src/core/generate/leg_builder.cpp
     src/core/generate/leg_builder.hpp
+    src/core/generate/generated_session.cpp
+    src/core/generate/generated_session.hpp
     src/core/nav/cifp_reader.cpp
     src/core/nav/cifp_reader.hpp
     src/core/nav/nav_index.cpp

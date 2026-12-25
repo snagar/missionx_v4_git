@@ -307,6 +307,11 @@ void mission_runner_cai::end_leg_cai(leg_status& ls, bool success)
   auto        it   = std::find_if(legs.begin(), legs.end(), [&](const mm::leg& x) { return x.id == leg_id; });
   if (it != legs.end() && std::next(it) != legs.end())
     start_leg_cai(std::next(it)->id);
+  else if (m_more_legs_coming)   // build 85: a generated mission: the next leg is on its way
+  {
+    m_waiting_for_leg = true;
+    event_cai("waiting for the next leg");
+  }
   else
     finish_cai(run_state::success, "last leg done");
 }
@@ -813,8 +818,58 @@ void mission_runner_cai::restore_cai(const runner_checkpoint& c)
     m_scores[name] = score_sum{ v[0], v[1], static_cast<int>(v[2]) };
 
   event_cai("checkpoint loaded");
+  // build 85: saved between two generated legs: wait for the next one
+  m_waiting_for_leg = m_state == run_state::running && m_active_leg.empty();
   if (!m_active_leg.empty() && on_leg_change)
     on_leg_change(m_active_leg, true);
+}
+
+// ---- legs added in flight (build 85) ---------------------------------------------------
+
+void mission_runner_cai::set_more_legs_coming_cai(bool coming)
+{
+  m_more_legs_coming = coming;
+  // nothing more will come while the runner waits: the mission ends as a normal last leg would
+  if (!coming && m_waiting_for_leg && m_state == run_state::running)
+  {
+    m_waiting_for_leg = false;
+    finish_cai(run_state::success, "last leg done");
+  }
+}
+
+bool mission_runner_cai::append_leg_cai(mm::leg new_leg, std::vector<mm::message> messages, std::vector<mm::trigger> triggers,
+                                        std::vector<mm::object_file> objects)
+{
+  if (leg_def_cai(new_leg.id) != nullptr)
+  {
+    event_cai("append_leg: the leg '" + new_leg.id + "' is already there");
+    return false;
+  }
+  for (auto& file : objects)
+    if (std::none_of(m_mission.objects.begin(), m_mission.objects.end(), [&](const mm::object_file& known) { return known.id == file.id; }))
+      m_mission.objects.push_back(std::move(file));
+  for (auto& message : messages)
+    m_mission.messages.push_back(std::move(message));
+  for (auto& trigger : triggers)
+  {
+    m_triggers.push_back(trigger_status{ trigger.id, false, 0 });
+    m_mission.triggers.push_back(std::move(trigger));
+  }
+  leg_status ls;
+  ls.id       = new_leg.id;
+  ls.revealed = !new_leg.hidden.value_or(false);
+  for (const auto& t : new_leg.tasks)
+    ls.tasks.push_back(task_status{ t.id, task_state::waiting, std::nullopt, std::nullopt, 0.0 });
+  m_legs.push_back(ls);
+  const std::string leg_id = new_leg.id;
+  m_mission.flight_plan.legs.push_back(std::move(new_leg));
+  event_cai("leg " + leg_id + " added");
+  if (m_waiting_for_leg && m_state == run_state::running)
+  {
+    m_waiting_for_leg = false;
+    start_leg_cai(leg_id);
+  }
+  return true;
 }
 
 // ---- scoring ---------------------------------------------------------------------------

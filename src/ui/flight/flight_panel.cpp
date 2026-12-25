@@ -71,6 +71,8 @@ std::size_t flight_panel_cai::activity_signature_cai() const
     lmbda_mix(done);
   }
   lmbda_mix(static_cast<std::size_t>(runner->state_cai()));
+  lmbda_mix(runner->waiting_for_leg_cai() ? 1u : 0u);   // build 85: waiting for a generated leg
+  lmbda_mix(runner->mission_cai().flight_plan.legs.size());
   return signature;
 }
 
@@ -239,6 +241,16 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     ImGui::PopFont();
     if (const auto left = runner->leg_time_left_sec_cai())
       ImGui::TextColored(*left < 60 ? theme::k_error_text : pal.deck_text, ICON_FA_HOURGLASS_HALF " %s left", clock_text_cai(*left).c_str());
+  }
+  else if (const std::string waiting = waiting_text ? waiting_text() : std::string{}; !waiting.empty())
+  {
+    // build 85: a generated mission: the next leg is being built and the pilot waits for it
+    ImGui::TextDisabled("NEXT");
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 6.0f : 2.0f));
+    ImGui::TextWrapped(ICON_FA_SPINNER " %s", waiting.c_str());
+    ImGui::PopFont();
+    if (cancel_waiting && ui_button_cai(ICON_FA_TIMES " Cancel (end the mission here)", button))
+      cancel_waiting();
   }
   ImGui::PopStyleColor();
 

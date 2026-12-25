@@ -302,10 +302,7 @@ void user_panel_cai::ui_draw_cai()
         else
           ui_missions_cai();
         break;
-      case nav::generate:
-        ui_coming_cai("Generate a mission", "Medevac, cargo, oil rig and scenario missions built from the world around you: the next big step. "
-                                            "Steps or on the map, with the next leg built while you fly.");
-        break;
+      case nav::generate: ui_generate_cai(); break;   // build 85
       case nav::flight_plan:
         ui_coming_cai("Flight plan", "Fetch your SimBrief flight plan (or make your own), choose what each waypoint becomes, and build a mission from it.");
         break;
@@ -536,7 +533,7 @@ void user_panel_cai::ui_home_cai()
     bool        later;
   };
   const tile tiles[] = {
-    { "##t_generate", ICON_FA_MAGIC, "Generate a mission", "Coming next: missions built from the world around you", nav::generate, true, false },
+    { "##t_generate", ICON_FA_MAGIC, "Generate a mission", "Medevac or cargo from where you are; the next leg is built while you fly", nav::generate, true, false },
     { "##t_missions", ICON_FA_IMAGES, "Load a mission", missions, nav::missions, false, false },
     { "##t_plan", ICON_FA_ROUTE, "Flight plan", "From SimBrief, or your own (coming)", nav::flight_plan, false, false },
     { "##t_approaches", ICON_FA_PLANE_ARRIVAL, "Practice approaches", "ILS and VFR near you (coming)", nav::approaches, false, false },
@@ -807,7 +804,11 @@ void user_panel_cai::ui_briefing_cai()
           mx::engine::checkpoint_file c;
           std::string                 error;
           if (mx::engine::load_checkpoint_cai(e.file, c, error))
+          {
             m_flight.restore_cai(m, m_file, c, m_datarefs);
+            if (m_generate != nullptr && m_flight.runner_cai() != nullptr)   // build 85: a generated mission goes on building
+              m_generate->resume_cai(m_file, *m_flight.runner_cai());
+          }
           else
             m_note = "Could not read the checkpoint: " + error;
         }
@@ -860,6 +861,233 @@ void user_panel_cai::ui_briefing_cai()
     ImGui::SameLine();
     ImGui::TextColored(theme::k_error_text, "Errors: open it in the Designer.");
   }
+}
+
+// ---- Generate (build 85) ----------------------------------------------------------------
+
+void user_panel_cai::ui_generate_cai()
+{
+  if (m_generate == nullptr)
+  {
+    ui_wrapped_text_cai("Generate is not available here.");
+    return;
+  }
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 5.0f);
+  ImGui::TextUnformatted(ICON_FA_MAGIC " Generate a mission");
+  ImGui::PopFont();
+  switch (m_generate->phase_cai())
+  {
+    case mx::generate::generate_phase::building_first:
+    {
+      ImGui::Spacing();
+      ImGui::TextUnformatted(ICON_FA_SPINNER " Building the first leg ...");
+      ui_wrapped_text_cai("Looking for places around you (the status bar shows each step). Searching OpenStreetMap on the web can take a few seconds.");
+      if (ui_button_cai(ICON_FA_TIMES " Cancel", big_cai(140)))
+        m_generate->cancel_cai();
+      break;
+    }
+    case mx::generate::generate_phase::ready: ui_generate_review_cai(); break;
+    case mx::generate::generate_phase::flying:
+      ui_wrapped_text_cai("A generated mission is being flown: the next legs are built on the way.");
+      if (ui_button_cai(ICON_FA_PLANE " To the flight", big_cai(180)))
+        go_cai(nav::flight);
+      break;
+    default: ui_generate_choices_cai(); break;
+  }
+}
+
+void user_panel_cai::ui_generate_choices_cai()
+{
+  namespace mg     = mx::generate;
+  const auto& pal  = theme::palette_cai();
+  const float font = ImGui::GetFontSize();
+  auto&       choices = m_gen_choices;
+  if (!m_generate->failure_cai().empty())
+    ui_wrapped_text_cai(m_generate->failure_cai(), &theme::k_error_text);
+
+  // step 1: the type
+  ui_separator_help_cai("What to fly", nullptr, true);
+  const ImVec2 tile(std::min(font * 16.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f), font * 4.2f);
+  const bool   medevac = choices.type == mg::mission_type::medevac;
+  if (ui_tile_cai("##gen_medevac", ICON_FA_AMBULANCE, "Medevac", "Helicopter: pick up the injured, fly them to a hospital", medevac ? pal.primary_tile : pal.card_bg,
+                  medevac ? pal.primary_tile_text : pal.card_text, tile))
+    choices.type = mg::mission_type::medevac;
+  ImGui::SameLine();
+  if (ui_tile_cai("##gen_cargo", ICON_FA_BOX, "Cargo", "Your plane: airport to airport", !medevac ? pal.primary_tile : pal.card_bg,
+                  !medevac ? pal.primary_tile_text : pal.card_text, tile))
+    choices.type = mg::mission_type::cargo;
+
+  const std::string plane = m_sim.plane_type_guess_cai();
+  ui_separator_help_cai(medevac ? "The call" : "The flights", nullptr, true);
+  if (medevac)
+  {
+    // the scenario: one of v3's, or any by weight (chosen again for each call, in flight)
+    std::string preview = "Any (random, by weight)";
+    std::string story;
+    if (m_generate_data != nullptr)
+      for (const auto& item : m_generate_data->scenarios)
+        if (item.id == choices.scenario_id)
+        {
+          preview = item.title;
+          story   = item.story;
+        }
+    ImGui::SetNextItemWidth(font * 18.0f);
+    if (ImGui::BeginCombo("Scenario", preview.c_str()))
+    {
+      if (ImGui::Selectable("Any (random, by weight)", choices.scenario_id == mg::k_scenario_any))
+        choices.scenario_id = mg::k_scenario_any;
+      if (m_generate_data != nullptr)
+        for (const auto& item : m_generate_data->scenarios)
+          if (ImGui::Selectable(item.title.c_str(), choices.scenario_id == item.id))
+            choices.scenario_id = item.id;
+      ImGui::EndCombo();
+    }
+    if (!story.empty())
+      ui_wrapped_text_cai(story, &theme::k_text_dim);
+    if (m_generate_data == nullptr)
+      ui_wrapped_text_cai("The Medevac data (assets/generate/medevac.json) was not found: plain pick-ups, no accident scenes.", &theme::k_warn_text);
+    if (!plane.empty() && plane != "helos")
+      ui_wrapped_text_cai(fmt::format("Medevac is for helicopters; your plane looks like \"{}\".", plane), &theme::k_warn_text);
+  }
+  else
+  {
+    ImGui::SetNextItemWidth(font * 12.0f);
+    ImGui::SliderInt("Deliveries", &choices.cargo_legs, mg::k_cargo_min_legs, mg::k_cargo_max_legs);
+    ImGui::TextDisabled("Airports that suit your plane: %s", plane.empty() ? "any (the plane type is not known)" : plane.c_str());
+  }
+
+  // step 2: how the next leg comes
+  ui_separator_help_cai("The next leg", nullptr, true);
+  int mode = choices.mode == mg::next_leg_mode::prefetch ? 0 : 1;
+  ImGui::RadioButton("Built on the way (about 5 nm before the target)", &mode, 0);
+  ImGui::RadioButton("Built only after I finish the leg (you wait for it on the deck)", &mode, 1);
+  choices.mode = mode == 0 ? mg::next_leg_mode::prefetch : mg::next_leg_mode::after_done;
+  ImGui::Checkbox("Show the next leg before I get there", &choices.show_next_leg);
+
+  // step 3: go
+  ImGui::Spacing();
+  const auto  plane_at  = m_sim.plane_cai();
+  const bool  can_start = m_sim.is_ready_cai() && m_flight.runner_cai() == nullptr;
+  ImGui::TextDisabled("Starts where your plane is: %.4f, %.4f", plane_at.lat, plane_at.lon);
+  if (ui_color_button_cai(ICON_FA_MAGIC " Generate", big_cai(170), theme::k_saved, can_start))
+  {
+    choices.plane_type = medevac ? std::string("helos") : plane;
+    choices.seed       = 0;   // a new one each time
+    mg::place start;
+    start.kind = mg::place_kind::start_point;
+    start.id   = "start";
+    start.name = "the start point";
+    start.lat  = plane_at.lat;
+    start.lon  = plane_at.lon;
+    if (m_generate->begin_cai(choices, start))
+      mx::util::status_board_instance_cai().info_cai(fmt::format("Generate: {} from {:.4f}, {:.4f}", medevac ? "Medevac" : "Cargo", start.lat, start.lon));
+  }
+  if (!can_start)
+  {
+    ImGui::SameLine();
+    ImGui::TextDisabled(m_flight.runner_cai() != nullptr ? "A mission is being flown." : "Waiting for X-Plane to load the world.");
+  }
+  ui_generated_saves_cai();
+}
+
+void user_panel_cai::ui_generate_review_cai()
+{
+  const auto* generated = m_generate->mission_cai();
+  if (generated == nullptr)
+    return;
+  const auto& plan = m_generate->plan_cai();
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 3.0f);
+  ImGui::TextWrapped("%s", generated->info.title.c_str());
+  ImGui::PopFont();
+  if (generated->briefer)
+    ui_wrapped_text_cai(text_of_cai(generated->briefer->text));
+  ui_separator_help_cai("The legs", nullptr, true);
+  for (std::size_t index = 0; index < generated->flight_plan.legs.size(); ++index)
+  {
+    const auto& leg    = generated->flight_plan.legs[index];
+    const auto& target = plan.targets[index];
+    ImGui::BulletText("Leg %zu of %d: %s", index + 1, plan.leg_count, leg.title ? leg.title->c_str() : leg.id.c_str());
+    if (!target.detail.empty() || !target.source.empty())
+    {
+      ImGui::SameLine();
+      ImGui::TextDisabled("(%s%s%s)", target.detail.c_str(), target.detail.empty() || target.source.empty() ? "" : ", ", target.source.c_str());
+    }
+  }
+  if (static_cast<int>(generated->flight_plan.legs.size()) < plan.leg_count)
+    ImGui::TextDisabled("The next %d legs are built while you fly.", plan.leg_count - static_cast<int>(generated->flight_plan.legs.size()));
+  ImGui::Spacing();
+  const bool can_fly = m_sim.is_ready_cai() && m_flight.runner_cai() == nullptr;
+  if (ui_color_button_cai(ICON_FA_PLAY " Fly this mission", big_cai(190), theme::k_saved, can_fly))
+    fly_generated_cai();
+  ImGui::SameLine();
+  if (ui_button_cai(ICON_FA_REDO " Generate again", big_cai(170)))
+    m_generate->clear_cai();
+}
+
+void user_panel_cai::fly_generated_cai()
+{
+  const auto* generated = m_generate->mission_cai();
+  if (generated == nullptr)
+    return;
+  if (before_mission_use)
+    before_mission_use();
+  const auto file = m_generate->mission_file_cai();
+  m_flight.start_cai(*generated, mx::mission::io::pack_folder_cai(file), false, file);
+  if (auto* runner = m_flight.runner_cai())
+    m_generate->flight_started_cai(*runner);
+  m_gen_saves_listed = false;
+  mx::util::status_board_instance_cai().info_cai(fmt::format("Mission started: {}", generated->info.title));
+}
+
+void user_panel_cai::ui_generated_saves_cai()
+{
+  if (m_saves_folder.empty())
+    return;
+  if (!m_gen_saves_listed)
+  {
+    m_gen_saves.clear();
+    for (auto& entry : mx::engine::list_checkpoints_cai(m_saves_folder, ""))
+      if (entry.mission_id.rfind("generated_", 0) == 0)
+        m_gen_saves.push_back(std::move(entry));
+    m_gen_saves_listed = true;
+  }
+  if (m_gen_saves.empty())
+    return;
+  ui_separator_help_cai("Go on with a generated mission", nullptr, true);
+  for (const auto& entry : m_gen_saves)
+  {
+    ImGui::PushID(mx::util::to_utf8_cai(entry.file).c_str());
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("%s   %s   %d min   %s", entry.mission_title.c_str(), entry.saved_at.c_str(), static_cast<int>(entry.elapsed_sec / 60),
+                entry.active_leg.c_str());
+    ImGui::SameLine();
+    if (ui_button_cai(ICON_FA_PLAY " Go on", ImVec2(0, 0), m_flight.runner_cai() == nullptr && m_sim.is_ready_cai()))
+    {
+      mx::engine::checkpoint_file checkpoint;
+      std::string                 error;
+      if (!mx::engine::load_checkpoint_cai(entry.file, checkpoint, error))
+        m_gen_note = "Could not read the checkpoint: " + error;
+      else
+      {
+        const auto file   = mx::util::from_utf8_cai(checkpoint.mission_file);
+        const auto loaded = mx::mission::io::load_mission_cai(file, m_checker, m_finder);
+        if (!loaded.parsed || loaded.report.has_errors())
+          m_gen_note = "The generated mission file could not be read: " + checkpoint.mission_file;
+        else
+        {
+          if (before_mission_use)
+            before_mission_use();
+          m_flight.restore_cai(loaded.data, file, checkpoint, m_datarefs);
+          if (auto* runner = m_flight.runner_cai())
+            m_generate->resume_cai(file, *runner);
+          go_cai(nav::flight);
+        }
+      }
+    }
+    ImGui::PopID();
+  }
+  if (!m_gen_note.empty())
+    ui_wrapped_text_cai(m_gen_note, &theme::k_error_text);
 }
 
 void user_panel_cai::ui_flying_cai()

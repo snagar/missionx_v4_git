@@ -189,6 +189,17 @@ public:
   // Ends the current message now (the pilot pressed "Next").
   void skip_message_cai();
 
+  // build 85: a generated mission gets its legs while it is flown. While "more legs are
+  // coming", the last leg's success does not end the mission: the runner waits (no active
+  // leg) until append_leg_cai() adds the next one, which then starts at once.
+  void set_more_legs_coming_cai(bool coming);
+  [[nodiscard]] bool more_legs_coming_cai() const { return m_more_legs_coming; }
+  [[nodiscard]] bool waiting_for_leg_cai() const { return m_waiting_for_leg; }
+  // Adds a leg (and its messages, triggers and object files; object files already there are
+  // kept). False when the id is already used.
+  bool append_leg_cai(mx::mission::leg new_leg, std::vector<mx::mission::message> messages, std::vector<mx::mission::trigger> triggers,
+                      std::vector<mx::mission::object_file> objects);
+
   // Hooks (optional): a leg started or ended; a message started; anything happened.
   std::function<void(const std::string& leg, bool started)> on_leg_change;
   std::function<void(const shown_message&)>                 on_message;
@@ -230,6 +241,8 @@ private:
 
   mx::mission::mission              m_mission;
   const mx::sim::sim_interface_cai& m_sim;
+  bool m_more_legs_coming{ false };   // build 85
+  bool m_waiting_for_leg{ false };    // build 85: the last leg is done, the next is not here yet
   std::filesystem::path             m_folder;
 
   run_state                                  m_state{ run_state::not_started };

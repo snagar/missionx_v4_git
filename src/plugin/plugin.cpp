@@ -27,6 +27,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include <fmt/format.h>
@@ -76,6 +77,13 @@
 #include "ui/common/settings_panel.hpp"
 #include "ui/user/user_panel.hpp"
 #include "core/engine/flight_session.hpp"
+#include "core/generate/generated_session.hpp"
+#include "core/generate/osm_db_source.hpp"
+#include "core/generate/overpass_source.hpp"
+#include "core/generate/place_source.hpp"
+#include "core/generate/point_checks.hpp"
+#include "core/generate/scenario_data.hpp"
+#include "core/util/status_board.hpp"
 #include "core/util/main_queue.hpp"
 
 namespace
@@ -245,6 +253,22 @@ public:
       m_designer->database = m_db_service.get();   // M1a-2: the start page's line
       LOG_INFO("database: {} (X-Plane {}, version {})", mx::util::to_utf8_cai(m_db_service->db_file_cai()), xp_major, xp_version);
     }
+    // build 85: Generate: places from the X-Plane database, the local OSM files ({plugin}/db/osm)
+    // and Overpass (cache in {plugin}/cache/overpass); landing spots checked on this thread;
+    // the Medevac data from assets/generate; generated missions saved in {plugin}/saves/generated
+    {
+      mx::generate::place_sources sources;
+      if (m_db_service)
+        sources.push_back(std::make_shared<mx::generate::db_place_source_cai>(m_db_service->db_file_cai()));
+      sources.push_back(std::make_shared<mx::generate::osm_db_source_cai>(m_plugin_dir / mx::db::k_db_folder / "osm"));
+      sources.push_back(std::make_shared<mx::generate::overpass_source_cai>(m_plugin_dir / "cache" / mx::generate::k_overpass_cache_folder));
+      m_generate = std::make_unique<mx::generate::generated_session_cai>(sources, mx::util::status_board_instance_cai(),
+                                                                         mx::generate::main_thread_terrain_cai(m_main_queue, *m_sim), m_plugin_dir / "saves");
+      std::string data_error;
+      m_generate_data = mx::generate::load_scenario_data_cai(mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_medevac_data_file), data_error);
+      m_generate->set_scenario_data_cai(m_generate_data ? &*m_generate_data : nullptr);
+      m_user_panel->set_generate_cai(m_generate.get(), m_generate_data ? &*m_generate_data : nullptr);
+    }
     // build 26: a page inside the Missions window and the Designer's outline (no window)
     m_user_panel->set_settings_page_cai(m_settings_panel.get());
     m_outline_panel->set_settings_page_cai(m_settings_panel.get());
@@ -267,6 +291,11 @@ public:
       m_user_window->show_cai();
     };
     m_user_panel->draw_deck    = [this](bool big) { m_flight_panel->ui_deck_body_cai(big, true); };   // fix1: monitor and VR
+    m_flight_panel->waiting_text = [this] { return m_generate ? m_generate->waiting_text_cai() : std::string{}; };   // build 85
+    m_flight_panel->cancel_waiting = [this] {
+      if (m_generate)
+        m_generate->cancel_cai();
+    };
     m_user_panel->reset_window = [this] { m_user_window->reset_geometry_cai(); };
     m_settings_panel->reset_main_window = [this] { m_user_window->reset_geometry_cai(); };
     m_designer->set_flight_cai(m_flight.get());
@@ -429,6 +458,10 @@ public:
     // Windows first, then the font atlas they use.
     XPLMUnregisterFlightLoopCallback(frame_loop_cai, this);
     m_main_queue.cancel_all_cai();
+    if (m_user_panel)
+      m_user_panel->set_generate_cai(nullptr, nullptr);
+    m_generate.reset();   // build 85: stops a leg being built and joins its worker
+    m_generate_data.reset();
     if (m_designer)
       m_designer->save_recovery_cai();   // unsaved changes are never lost
     m_windows.clear_cai();   // its functions point at the windows below
@@ -609,6 +642,8 @@ private:
       if (app->m_flight)
       {
         app->m_flight->update_cai();
+        if (app->m_generate)   // build 85: the next leg of a generated mission
+          app->m_generate->update_cai(app->m_flight->runner_cai());
         // build 80: the deck shows itself for something new and hides itself when nothing is;
         // in VR it lives in the Mission-X window instead
         const bool in_vr = vr_enabled_cai();
@@ -831,6 +866,8 @@ private:
   std::unique_ptr<mx::sim::xplane_objects_cai>  m_objects;
   std::unique_ptr<mx::sound::sound_backend_cai> m_sound;
   std::unique_ptr<mx::engine::flight_session_cai> m_flight;
+  std::unique_ptr<mx::generate::generated_session_cai> m_generate;        // build 85
+  std::optional<mx::generate::scenario_data>          m_generate_data;   // build 85: assets/generate/medevac.json
   std::unique_ptr<mx::ui::flight_panel_cai>     m_flight_panel;
   std::unique_ptr<mx::ui::xp_window_cai>        m_flight_window;
   std::unique_ptr<mx::ui::inspector_panel_cai>  m_inspector_panel;

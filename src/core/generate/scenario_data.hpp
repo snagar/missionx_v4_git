@@ -1,0 +1,103 @@
+#pragma once
+// =====================================================================================
+// core/generate/scenario_data.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   build 84: the Medevac data in assets/generate/medevac.json (made from the v3 template by
+//   tools/convert_v3_medevac.py): the accident scenarios, their OSM filters, the 3D accident
+//   scenes and the object pools. The scenario is chosen in flight, for each call: the one the
+//   pilot asked for, or one by weight ("any"). Its scene is placed around the spot, lined up
+//   with the road (v3's "{vec}+bearing|distance").
+//
+// Functions:
+//   parse_scenario_data_cai() / load_scenario_data_cai()
+//   pick_scenario_cai()          - by id, or "any" by weight (only those for the plane)
+//   apply_scenario_cai()         - a pick-up leg step takes the scenario's roads / trails
+//   place_scene_cai()            - a scene variant -> objects at world positions
+// =====================================================================================
+
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/generate/recipe.hpp"
+
+namespace mx::generate
+{
+
+inline constexpr int         k_scenario_data_format = 1;
+inline constexpr const char* k_scenario_any         = "any";
+inline constexpr const char* k_medevac_data_file    = "generate/medevac.json";   // under the plugin's assets
+
+// one object of a scene, placed from the spot along the road's direction ({vec})
+struct scene_object
+{
+  std::string           name;
+  std::string           pool;              // one of the pool's files is used
+  double                bearing_deg{ 0.0 };   // from the road's direction
+  double                distance_m{ 0.0 };
+  std::optional<double> heading_deg;       // from the road's direction; none = 0
+  double                heading_spread_deg{ 0.0 };   // +- random
+  std::optional<double> roll_deg;
+  int                   chance_pct{ 100 };   // v3 "optional=60%"
+};
+using scene_variant = std::vector<scene_object>;
+
+struct pickup_rule
+{
+  std::string              way;      // "road", "trail"
+  std::string              filter;   // a name in scenario_data::filters
+  std::vector<std::string> scenes;   // names in scenario_data::scenes (one is drawn)
+};
+
+struct scenario
+{
+  std::string              id;
+  std::string              title;
+  int                      weight{ 0 };          // 0 = never chosen by "any"
+  std::vector<std::string> plane_types;          // empty = any plane
+  std::string              story;
+  pickup_rule              pickup;
+  int                      min_calls{ 1 };
+  int                      max_calls{ 1 };
+};
+
+struct scenario_data
+{
+  std::vector<scenario>                               scenarios;
+  std::map<std::string, std::vector<std::string>>     filters;   // name -> OSM classes
+  std::map<std::string, std::vector<scene_variant>>   scenes;
+  std::map<std::string, std::vector<std::string>>     pools;     // name -> object files
+  std::vector<scene_variant>                          hospital_scene;
+};
+
+std::optional<scenario_data> parse_scenario_data_cai(std::string_view json_text, std::string& error);
+std::optional<scenario_data> load_scenario_data_cai(const std::filesystem::path& file, std::string& error);
+
+// wanted_id: a scenario's id, or k_scenario_any (by weight). plane_type: "helos" ... ("" = any).
+const scenario* pick_scenario_cai(const scenario_data& data, std::string_view wanted_id, std::string_view plane_type, std::mt19937& rng);
+
+// A pick-up step takes the scenario's road / trail and its OSM classes.
+void apply_scenario_cai(leg_step& step, const scenario& chosen, const scenario_data& data);
+
+struct placed_object
+{
+  std::string           name;
+  std::string           file;
+  double                lat{ 0.0 };
+  double                lon{ 0.0 };
+  double                heading_deg{ 0.0 };
+  std::optional<double> roll_deg;
+};
+
+// One variant of one of the scene names, placed around the spot. road_bearing_deg: the
+// way's direction (none: north). Objects whose pool is empty or missing are left out.
+std::vector<placed_object> place_scene_cai(const std::vector<scene_variant>& variants, const scenario_data& data, double lat, double lon,
+                                           std::optional<double> road_bearing_deg, std::mt19937& rng);
+
+} // namespace mx::generate

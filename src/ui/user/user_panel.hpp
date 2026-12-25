@@ -13,6 +13,8 @@
 //               [Move the plane to the start] [Start the mission]
 //   flying    - the leg now, [Stop]; tasks and messages are in the Mission window
 //   end       - success / fail, the end screen text, the score, [Back to the missions]
+//   generate  - build 85: Medevac or Cargo: the choices, leg 1 built, review, fly (the next legs
+//               are built in flight); checkpoints of generated missions
 //   (Settings: the shared Settings window, ui/common/settings_panel; FIXES M3)
 //
 // build 80: the window is a shell: a rail on the left (Home, Missions, Generate, Flight plan,
@@ -35,6 +37,7 @@
 
 #include "core/designer/mission_list.hpp"
 #include "core/engine/flight_session.hpp"
+#include "core/generate/generated_session.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/settings/settings.hpp"
 #include "ui/common/panel.hpp"
@@ -88,6 +91,13 @@ public:
   // build 80 fix1: puts this window back to its default size and place
   std::function<void()> reset_window;
 
+  // build 85: Generate (nullptr = the page says it is not available here); data may be nullptr
+  void set_generate_cai(mx::generate::generated_session_cai* session, const mx::generate::scenario_data* data)
+  {
+    m_generate      = session;
+    m_generate_data = data;
+  }
+
   // The missions folder changed: list it again next frame.
   void reload_missions_cai() { m_listed = false; }
 
@@ -128,6 +138,11 @@ private:
   void  follow_database_cai();
   bool  locked_cai(nav target) const;   // locked while a mission runs
 
+  void ui_generate_cai();             // build 85
+  void ui_generate_choices_cai();     // build 85: step 1, the choices
+  void ui_generate_review_cai();      // build 85: leg 1 is ready: review, then fly
+  void ui_generated_saves_cai();      // build 85: checkpoints of generated missions
+  void fly_generated_cai();           // build 85
   void ui_missions_cai();
   void ui_briefing_cai();
   void ui_flying_cai();
@@ -164,6 +179,12 @@ private:
   bool                m_map_focus{ false };        // build 81 fix1: the Map page uses (almost) the whole window
   double              m_rail_peek_at{ -1.0 };      // fix1: the mouse came to the folded rail's edge
   bool                m_rail_peek{ false };        // fix1: the rail shows over the map
+  mx::generate::generated_session_cai*       m_generate{ nullptr };        // build 85
+  const mx::generate::scenario_data*         m_generate_data{ nullptr };
+  mx::generate::generate_choices             m_gen_choices;
+  std::string                                m_gen_note;
+  std::vector<mx::engine::checkpoint_entry>  m_gen_saves;
+  bool                                       m_gen_saves_listed{ false };
 };
 
 } // namespace mx::ui
