@@ -13,6 +13,7 @@
 // Each panel gets the text size pushed around its window (theme::push_text_size_cai).
 // =====================================================================================
 
+#include <algorithm>
 #include <string>
 
 #include <imgui.h>
@@ -35,16 +36,33 @@ inline std::string& pending_focus_id_cai()
   return s_id;
 }
 
+// build 80 fix1: the window to put back to its default size and place on its next frame
+inline std::string& pending_reset_id_cai()
+{
+  static std::string s_id;
+  return s_id;
+}
+
 inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& geometry, int text_size)
 {
-  // step 1: where and how big (the remembered geometry, or the panel's default)
-  const float  scale = theme::layout_scale_cai(text_size);
-  const ImVec2 def(panel.default_size_cai().x * scale, panel.default_size_cai().y * scale);
+  // step 1: where and how big (the remembered geometry, or the panel's default for this screen)
+  const float  scale  = theme::layout_scale_cai(text_size);
+  const ImVec2 screen = ImGui::GetMainViewport()->Size;
+  const ImVec2 def    = panel.default_pixels_cai(screen, scale);
   const ImVec2 min_size(panel.min_size_cai().x * scale, panel.min_size_cai().y * scale);
-  ImGui::SetNextWindowPos(ImVec2(static_cast<float>(geometry.left), static_cast<float>(geometry.top)), ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowSize(geometry.width > 0 ? ImVec2(static_cast<float>(geometry.width), static_cast<float>(geometry.height)) : def,
-                           ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowSizeConstraints(min_size, ImVec2(k_max_window_width, k_max_window_height));
+  const bool   reset  = pending_reset_id_cai() == panel.id_cai() || geometry.width <= 0;
+  ImVec2       place(static_cast<float>(geometry.left), static_cast<float>(geometry.top));
+  if (reset)
+  {
+    place = panel.first_place_cai() == panel_cai::first_place::top_right ? ImVec2(screen.x - def.x - 20.0f, 40.0f)
+                                                                         : ImVec2((screen.x - def.x) * 0.5f, (screen.y - def.y) * 0.5f);
+    if (pending_reset_id_cai() == panel.id_cai())
+      pending_reset_id_cai().clear();
+  }
+  const ImGuiCond when = reset ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
+  ImGui::SetNextWindowPos(ImVec2(std::max(0.0f, place.x), std::max(0.0f, place.y)), when);
+  ImGui::SetNextWindowSize(reset ? def : ImVec2(static_cast<float>(geometry.width), static_cast<float>(geometry.height)), when);
+  ImGui::SetNextWindowSizeConstraints(min_size, ImVec2(panel.max_size_cai().x * scale, panel.max_size_cai().y * scale));
   ImGui::SetNextWindowCollapsed(geometry.minimized, ImGuiCond_FirstUseEver);
 
   // step 2: the window ("###id" keeps it the same window when the title changes)

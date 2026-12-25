@@ -116,6 +116,11 @@ void settings_panel_cai::ui_draw_cai()
     ui_general_cai();
     ImGui::EndTabItem();
   }
+  if (ImGui::BeginTabItem("Appearance"))   // build 80 fix1
+  {
+    ui_appearance_cai();
+    ImGui::EndTabItem();
+  }
   if (ImGui::BeginTabItem("Map cues"))
   {
     ui_map_cues_cai();
@@ -147,10 +152,6 @@ void settings_panel_cai::ui_general_cai()
   ImGui::SameLine();
   if (ImGui::RadioButton("Imperial (ft)", m_settings.units == ms::unit_system::imperial))
     m_settings.units = ms::unit_system::imperial;
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Text size");
-  ImGui::SameLine();
-  ui_text_size_combo_cai("##text_size", m_settings.text_size);
   ImGui::Checkbox("Show the windows when X-Plane starts", &m_settings.show_windows_on_start);
   ImGui::SameLine();
   ui_help_marker_cai("Off (default): the windows stay hidden until you open them from the menu.\n"
@@ -171,39 +172,6 @@ void settings_panel_cai::ui_general_cai()
     const std::string guess = plane_type_guess ? plane_type_guess() : std::string{};
     ImGui::TextColored(theme::k_text_dim, "The plane in X-Plane: %s%s", guess.empty() ? "not known" : plane_type_label_cai(guess, "").c_str(),
                        m_settings.forced_plane_type.empty() ? (guess.empty() ? " (props first)" : " (used)") : " (not used: forced)");
-  }
-
-  // build 54: the tooltips' colours
-  ui_separator_help_cai("Tooltips", nullptr, true);
-  {
-    struct style
-    {
-      const char* key;
-      const char* label;
-    };
-    const style k_styles[] = { { "yellow_black", "Yellow on black" }, { "blue", "White on blue" }, { "note", "Black on pale yellow" } };
-    for (const auto& st : k_styles)
-    {
-      if (ImGui::RadioButton(st.label, m_settings.tooltip_style == st.key))
-        m_settings.tooltip_style = st.key;
-      ImGui::SameLine();
-    }
-    ui_help_marker_cai("Tooltips show when the mouse rests on an item, stay where they appear, and hide after a while "
-                       "(or when you scroll or drag).");
-    // build 77: how long they stay
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Stay for");
-    for (std::size_t index = 0; index < std::size(k_tooltip_time_keys); ++index)
-    {
-      ImGui::SameLine();
-      if (ImGui::RadioButton(k_tooltip_time_labels[index], m_settings.tooltip_time == k_tooltip_time_keys[index]))
-        m_settings.tooltip_time = k_tooltip_time_keys[index];
-    }
-    // build 78
-    ImGui::Checkbox("Focus follows the mouse", &m_settings.focus_follows_mouse);
-    ImGui::SameLine();
-    ui_help_marker_cai("In X-Plane: a Mission-X window comes to the front when the mouse rests on it for a second "
-                       "(not while a mouse button is held). Off: click a window to bring it to the front.");
   }
 
   ui_separator_help_cai("Missions folder", nullptr, true);
@@ -291,6 +259,94 @@ void settings_panel_cai::ui_general_cai()
     if (changed)
       ms::apply_log_cai(m_settings);
   }
+}
+
+void settings_panel_cai::ui_appearance_cai()
+{
+  // build 80 fix1: the look of every Mission-X window in one tab
+  ui_separator_help_cai("Text", nullptr, true);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Text size");
+  ImGui::SameLine();
+  ui_text_size_combo_cai("##text_size", m_settings.text_size);
+
+  // the Mission-X window's default size (the first time, Reset, and in VR)
+  ui_separator_help_cai("Mission-X window", nullptr, true);
+  {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Size");
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Normal", m_settings.main_window_size != "smaller"))
+      m_settings.main_window_size = "normal";
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Smaller (two thirds)", m_settings.main_window_size == "smaller"))
+      m_settings.main_window_size = "smaller";
+    ImGui::SameLine();
+    ui_help_marker_cai("Normal: about three quarters of the screen (never the whole screen).\n"
+                       "Smaller: two thirds of that. Used the first time, on Reset and when the window goes to VR.");
+    if (reset_main_window)
+    {
+      ImGui::SameLine();
+      if (ui_button_cai("Apply now"))
+        reset_main_window();
+    }
+  }
+
+  // build 80: the colour theme (every Mission-X window follows at once)
+  ui_separator_help_cai("Colours", nullptr, true);
+  {
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 18.0f);
+    const std::size_t count   = std::size(theme::k_theme_keys);
+    std::size_t       current = 0;
+    for (std::size_t index = 0; index < count; ++index)
+      if (m_settings.theme == theme::k_theme_keys[index])
+        current = index;
+    if (ImGui::BeginCombo("Theme##theme", theme::k_theme_labels[current]))
+    {
+      for (std::size_t index = 0; index < count; ++index)
+        if (ImGui::Selectable(theme::k_theme_labels[index], index == current) && index != current)
+        {
+          m_settings.theme = theme::k_theme_keys[index];
+          theme::set_theme_cai(m_settings.theme);
+          LOG_INFO("ui: theme: {}", m_settings.theme);
+        }
+      ImGui::EndCombo();
+    }
+  }
+
+  // build 54: the tooltips' colours
+  ui_separator_help_cai("Tooltips", nullptr, true);
+  {
+    struct style
+    {
+      const char* key;
+      const char* label;
+    };
+    const style k_styles[] = { { "yellow_black", "Yellow on black" }, { "blue", "White on blue" }, { "note", "Black on pale yellow" } };
+    for (const auto& st : k_styles)
+    {
+      if (ImGui::RadioButton(st.label, m_settings.tooltip_style == st.key))
+        m_settings.tooltip_style = st.key;
+      ImGui::SameLine();
+    }
+    ui_help_marker_cai("Tooltips show when the mouse rests on an item, stay where they appear, and hide after a while "
+                       "(or when you scroll or drag).");
+    // build 77: how long they stay
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Stay for");
+    for (std::size_t index = 0; index < std::size(k_tooltip_time_keys); ++index)
+    {
+      ImGui::SameLine();
+      if (ImGui::RadioButton(k_tooltip_time_labels[index], m_settings.tooltip_time == k_tooltip_time_keys[index]))
+        m_settings.tooltip_time = k_tooltip_time_keys[index];
+    }
+    // build 78
+    ImGui::Checkbox("Focus follows the mouse", &m_settings.focus_follows_mouse);
+    ImGui::SameLine();
+    ui_help_marker_cai("In X-Plane: a Mission-X window comes to the front when the mouse rests on it for a second "
+                       "(not while a mouse button is held). Off: click a window to bring it to the front.");
+  }
+
 }
 
 void settings_panel_cai::ui_map_cues_cai()

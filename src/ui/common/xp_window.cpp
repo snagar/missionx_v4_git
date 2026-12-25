@@ -73,13 +73,14 @@ xp_window_cai::xp_window_cai(panel_cai& panel, mx::settings::settings_data& sett
   // step 1: the ImgWindow constructor leaves this window's ImGui context current
   ImGui::GetIO().IniFilename = nullptr;   // no imgui.ini in X-Plane's folder
   theme::apply_base_style_cai(m_text_size);
+  m_theme_revision = theme::theme_revision_cai();
   install_clipboard_cai();
 
   // step 2: limits (scaled with the text size) and title
   const float  scale    = theme::layout_scale_cai(m_text_size);
   const ImVec2 min_size = panel.min_size_cai();
-  SetWindowResizingLimits(static_cast<int>(min_size.x * scale), header_height_cai(), static_cast<int>(k_max_window_width),
-                          static_cast<int>(k_max_window_height));
+  SetWindowResizingLimits(static_cast<int>(min_size.x * scale), header_height_cai(), static_cast<int>(panel.max_size_cai().x * scale),
+                          static_cast<int>(panel.max_size_cai().y * scale));
   m_title = panel.title_cai();
   SetWindowTitle(m_title);
 
@@ -92,8 +93,62 @@ xp_window_cai::xp_window_cai(panel_cai& panel, mx::settings::settings_data& sett
                                                static_cast<int>(panel.default_size_cai().y * scale));
     SetWindowGeometry(safe.left, safe.top, safe.right, safe.bottom);
   }
+  else
+    reset_geometry_cai();   // build 80 fix1: the first time: the panel's size and place
   if (g.minimized)
     toggle_minimized_cai();
+}
+
+// build 80 fix1: the panel's default size and place. See xp_window.hpp.
+void xp_window_cai::reset_geometry_cai()
+{
+  int screen_left = 0, screen_top = 0, screen_right = 0, screen_bottom = 0;
+  XPLMGetScreenBoundsGlobal(&screen_left, &screen_top, &screen_right, &screen_bottom);
+  const float  scale  = theme::layout_scale_cai(m_text_size);
+  const ImVec2 pixels = m_panel.default_pixels_cai(ImVec2(static_cast<float>(screen_right - screen_left), static_cast<float>(screen_top - screen_bottom)), scale);
+  const int    width  = static_cast<int>(pixels.x);
+  const int    height = static_cast<int>(pixels.y);
+  if (m_minimized)
+  {
+    m_minimized      = false;
+    m_restore_height = height;
+  }
+  if (IsInVR())
+  {
+    SetWindowGeometryVR(width, height);
+    LOG_INFO("ui: {}: reset to {} x {} (VR)", m_panel.id_cai(), width, height);
+    return;
+  }
+  if (IsPoppedOut())
+  {
+    int left = 0, top = 0, right = 0, bottom = 0;
+    GetWindowGeometryOS(left, top, right, bottom);
+    SetWindowGeometryOS(left, top, left + width, top - height);
+    LOG_INFO("ui: {}: reset to {} x {} (popped out)", m_panel.id_cai(), width, height);
+    return;
+  }
+  int left = screen_left + (screen_right - screen_left - width) / 2;
+  int top  = screen_top - (screen_top - screen_bottom - height) / 2;
+  if (m_panel.first_place_cai() == panel_cai::first_place::top_right)
+  {
+    left = screen_right - k_top_right_margin_x - width;
+    top  = screen_top - k_top_right_margin_y;
+  }
+  SetWindowGeometry(left, top, left + width, top - height);
+  remember_geometry_cai();
+  LOG_INFO("ui: {}: reset to {} x {} at {}, {}", m_panel.id_cai(), width, height, left, top);
+}
+
+// fix3: see xp_window.hpp.
+bool xp_window_cai::larger_than_default_cai() const
+{
+  int screen_left = 0, screen_top = 0, screen_right = 0, screen_bottom = 0;
+  XPLMGetScreenBoundsGlobal(&screen_left, &screen_top, &screen_right, &screen_bottom);
+  const ImVec2 pixels = m_panel.default_pixels_cai(ImVec2(static_cast<float>(screen_right - screen_left), static_cast<float>(screen_top - screen_bottom)),
+                                                   theme::layout_scale_cai(m_text_size));
+  int left = 0, top = 0, right = 0, bottom = 0;
+  GetCurrentWindowGeometry(left, top, right, bottom);
+  return static_cast<float>(right - left) >= pixels.x - 1.0f || static_cast<float>(top - bottom) >= pixels.y - 1.0f;
 }
 
 // Shows the window. See xp_window.hpp.
@@ -160,6 +215,18 @@ void xp_window_cai::buildInterface()
 {
   // step 0: follow the text size setting; the size is pushed for this frame (popped at the end)
   follow_text_size_cai();
+  // build 80 fix1: entering VR: the panel's default size there too
+  if (IsInVR() != m_was_in_vr)
+  {
+    m_was_in_vr = IsInVR();
+    if (m_was_in_vr)
+      reset_geometry_cai();
+  }
+  if (m_theme_revision != theme::theme_revision_cai())   // build 80: the theme changed
+  {
+    m_theme_revision = theme::theme_revision_cai();
+    theme::apply_theme_colors_cai();
+  }
   theme::push_text_size_cai(m_text_size);
   set_tooltip_style_cai(m_settings.tooltip_style);   // build 54
   set_tooltip_time_cai(m_settings.tooltip_time);     // build 77

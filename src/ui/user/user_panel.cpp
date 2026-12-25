@@ -10,6 +10,8 @@
 #include "ui/user/user_panel.hpp"
 
 #include <algorithm>
+#include <cfloat>
+#include <string_view>
 
 #include "core/db/xp_db_service.hpp"
 
@@ -21,9 +23,17 @@
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include "core/about.hpp"
+#include "core/engine/geo.hpp"
+#include "core/activation/features.hpp"
+#include "core/info.hpp"
 #include "core/log/log.hpp"
+#include "core/util/status_board.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/theme.hpp"
+#include "ui/common/clipboard.hpp"
+#include "ui/common/notes_panel.hpp"
+#include "ui/common/status_bar.hpp"
 #include "ui/common/widgets.hpp"
 
 namespace mx::ui
@@ -96,59 +106,502 @@ std::string user_panel_cai::text_of_cai(const mm::text_block& tb) const
   return ss.str();
 }
 
+// ---- build 80: the shell ------------------------------------------------------------------
+
+namespace
+{
+constexpr float k_rail_width_em        = 5.8f;    // the rail with labels (x the font size; fix3: was 5.2)
+constexpr float k_rail_narrow_width_em = 2.9f;    // icons only
+constexpr float k_rail_narrow_below_em = 30.0f;   // a narrower window: icons only (fix1: was 36)
+constexpr float k_tile_height_em       = 6.2f;
+constexpr int   k_back_history_max     = 20;
+
+struct rail_item
+{
+  user_panel_cai::nav target;
+  const char*         icon;
+  const char*         label;
+};
+
+const char* nav_title_cai(user_panel_cai::nav target)
+{
+  using nav = user_panel_cai::nav;
+  switch (target)
+  {
+    case nav::flight: return "Flight";
+    case nav::home: return "Home";
+    case nav::missions: return "Load a mission";
+    case nav::generate: return "Generate a mission";
+    case nav::flight_plan: return "Flight plan";
+    case nav::approaches: return "Practice approaches";
+    case nav::stats: return "Stats";
+    case nav::settings: return "Settings";
+    case nav::about: return "About Mission-X";
+  }
+  return "";
+}
+
+// a big tile: a coloured card with an icon, a title and a line of text; true when clicked
+bool ui_tile_cai(const char* id, const char* icon, const char* title, const char* text, const ImVec4& bg, const ImVec4& fg, ImVec2 size,
+                 bool dashed = false)
+{
+  const ImVec2 at      = ImGui::GetCursorScreenPos();
+  const bool   clicked = ImGui::InvisibleButton(id, size);
+  const bool   hovered = ImGui::IsItemHovered();
+  ImDrawList*  draw    = ImGui::GetWindowDrawList();
+  const float  font    = ImGui::GetFontSize();
+  const float  pad     = font * 0.8f;
+  ImVec4       fill    = bg;
+  if (hovered)
+    fill = ImVec4(std::min(1.0f, bg.x + 0.06f), std::min(1.0f, bg.y + 0.06f), std::min(1.0f, bg.z + 0.06f), bg.w);
+  const ImVec2 end(at.x + size.x, at.y + size.y);
+  if (dashed)
+    draw->AddRect(at, end, ImGui::GetColorU32(theme::k_button_off), font * 0.6f, 0, 1.5f);
+  else
+    draw->AddRectFilled(at, end, ImGui::GetColorU32(fill), font * 0.6f);
+  const ImU32 ink = ImGui::GetColorU32(fg);
+  draw->AddText(ImGui::GetFont(), font * 1.5f, ImVec2(at.x + pad, at.y + pad), ink, icon);
+  draw->AddText(ImGui::GetFont(), font * 1.1f, ImVec2(at.x + pad, at.y + pad + font * 2.0f), ink, title);
+  draw->AddText(ImGui::GetFont(), font * 0.85f, ImVec2(at.x + pad, at.y + pad + font * 3.4f), ink, text, nullptr, size.x - pad * 2.0f);
+  return clicked;
+}
+} // namespace
+
+ImVec2 user_panel_cai::default_pixels_cai(ImVec2 screen, float scale) const
+{
+  // a part of the screen, within the limits (never the whole screen), x the text scale
+  const float width  = std::clamp(screen.x * k_main_screen_part_x, k_main_min_width * scale, std::max(k_main_min_width * scale, std::min(k_main_max_width * scale, screen.x * 0.95f)));
+  const float height = std::clamp(screen.y * k_main_screen_part_y, k_main_min_height * scale, std::max(k_main_min_height * scale, std::min(k_main_max_height * scale, screen.y * 0.95f)));
+  if (m_settings.main_window_size == "smaller")
+    return ImVec2(std::max(min_size_cai().x * scale, width * k_main_smaller_part), std::max(min_size_cai().y * scale, height * k_main_smaller_part));
+  return ImVec2(width, height);
+}
+
+bool user_panel_cai::locked_cai(nav target) const
+{
+  const auto* runner = m_flight.runner_cai();
+  if (runner == nullptr || runner->is_finished_cai())
+    return false;
+  return target == nav::missions || target == nav::generate || target == nav::flight_plan || target == nav::approaches;
+}
+
+void user_panel_cai::go_cai(nav target)
+{
+  if (target == m_nav || locked_cai(target))
+    return;
+  m_back.push_back(m_nav);
+  if (static_cast<int>(m_back.size()) > k_back_history_max)
+    m_back.erase(m_back.begin());
+  m_nav = target;
+}
+
+// the airport database's build shows as a job in the status bar
+void user_panel_cai::follow_database_cai()
+{
+  if (m_database == nullptr)
+    return;
+  auto& board = mx::util::status_board_instance_cai();
+  if (m_database->busy_cai())
+  {
+    if (m_database_job == 0)
+      m_database_job = board.begin_job_cai("Airport database");
+    board.job_stage_cai(m_database_job, database_status_line_cai(*m_database));
+  }
+  else if (m_database_job != 0)
+  {
+    const bool failed = m_database->status_cai().stage == mx::db::build_stage::failed;
+    board.end_job_cai(m_database_job, !failed, failed ? database_status_line_cai(*m_database) : std::string("Airport database ready"));
+    m_database_job = 0;
+  }
+}
+
 void user_panel_cai::ui_draw_cai()
 {
   // step 1: follow the flight (a Test fly from the Designer shows here too)
-  if (auto* r = m_flight.runner_cai())
-  {
-    m_page = r->is_finished_cai() ? page::end : page::flying;
-  }
+  const auto* runner  = m_flight.runner_cai();
+  const bool  running = runner != nullptr;
+  if (running)
+    m_page = runner->is_finished_cai() ? page::end : page::flying;
   else if (m_page == page::flying || m_page == page::end)
     m_page = page::missions;
+  if (running && !m_was_running)
+    go_cai(nav::flight);   // a mission started: its page
+  if (!running && m_nav == nav::flight)
+    m_nav = nav::home;
+  m_was_running = running;
+  if (locked_cai(m_nav))
+    m_nav = nav::flight;
+  follow_database_cai();
 
-  // step 2: the top row
-  // Settings: a toggle; the Settings page replaces the page while it is on (build 26)
-  if (m_show_settings && m_settings_page != nullptr)
-  {
-    if (ui_button_cai(ICON_FA_ARROW_LEFT " Back", big_cai(110)))
-      m_show_settings = false;
-    ImGui::SameLine();
-    ui_version_line_cai();
-    ImGui::Separator();
-    m_settings_page->ui_draw_cai();
-    return;
-  }
-  if (ui_button_cai(ICON_FA_COG " Settings", big_cai(110), m_settings_page != nullptr))
-    m_show_settings = true;
+  // step 2: the status bar's height, then the rail and the page above it
+  auto&             board   = mx::util::status_board_instance_cai();
+  const auto        view    = board.view_cai();
+  const std::string idle    = "Ready";
+  const float       bar_h   = status_bar_height_cai(view, true);
+  const float       body_h  = std::max(ImGui::GetFrameHeight() * 4.0f, ImGui::GetContentRegionAvail().y - bar_h - ImGui::GetStyle().ItemSpacing.y);
+  ui_rail_cai(body_h);
   ImGui::SameLine();
-  notes_cai().ui_toggle_button_cai(id_cai());   // build 79
-  ImGui::SameLine();
-  ui_version_line_cai();
-  // build 79: PC and sim time at the right of the top row
-  {
-    const float clock_w = ui_clock_text_cai(true);
-    const float right_x = ImGui::GetWindowContentRegionMax().x - clock_w;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + ImGui::GetStyle().ItemSpacing.x, right_x));
-    ImGui::AlignTextToFramePadding();
-    ui_clock_text_cai();
-  }
+  // fix3: the header is a toolbar that never scrolls; the page scrolls under it
+  ImGui::BeginGroup();
+  ui_page_header_cai();
   ImGui::Separator();
-  if (m_database != nullptr)
+  const float page_h = std::max(ImGui::GetFrameHeight() * 2.0f, body_h - (ImGui::GetCursorPosY() - ImGui::GetStyle().WindowPadding.y));
+  if (ImGui::BeginChild("##page", ImVec2(0.0f, page_h), ImGuiChildFlags_None))
   {
-    const auto stage = m_database->status_cai().stage;
-    if (m_database->busy_cai() || stage == mx::db::build_stage::failed)
+    switch (m_nav)
     {
-      const auto& color = stage == mx::db::build_stage::failed ? theme::k_error_text : theme::k_text_dim;
-      ui_text_ellipsis_cai(database_status_line_cai(*m_database), ImGui::GetContentRegionAvail().x, &color);
+      case nav::flight: ui_flight_page_cai(); break;
+      case nav::home: ui_home_cai(); break;
+      case nav::missions:
+        if (m_page == page::briefing)
+          ui_briefing_cai();
+        else
+          ui_missions_cai();
+        break;
+      case nav::generate:
+        ui_coming_cai("Generate a mission", "Medevac, cargo, oil rig and scenario missions built from the world around you: the next big step. "
+                                            "Steps or on the map, with the next leg built while you fly.");
+        break;
+      case nav::flight_plan:
+        ui_coming_cai("Flight plan", "Fetch your SimBrief flight plan (or make your own), choose what each waypoint becomes, and build a mission from it.");
+        break;
+      case nav::approaches:
+        ui_coming_cai("Practice approaches", "Find runways with ILS or VFR approaches around you and fly one, starting on the runway or at a ramp.");
+        break;
+      case nav::stats: ui_coming_cai("Stats", "Your last flights: scores, landings and legs, and two flights side by side."); break;
+      case nav::settings:
+        if (m_settings_page != nullptr)
+          m_settings_page->ui_draw_cai();
+        break;
+      case nav::about: ui_about_cai(); break;
     }
   }
+  ImGui::EndChild();
+  ImGui::EndGroup();
+  ui_status_bar_cai(view, idle, board);
+}
 
-  switch (m_page)
+void user_panel_cai::ui_rail_cai(float height)
+{
+  const auto&  pal    = theme::palette_cai();
+  const float  font   = ImGui::GetFontSize();
+  const bool   narrow = ImGui::GetContentRegionAvail().x < font * k_rail_narrow_below_em;
+  const float  width  = font * (narrow ? k_rail_narrow_width_em : k_rail_width_em);
+  const bool   flying = m_flight.runner_cai() != nullptr;
+  std::vector<rail_item> items;
+  if (flying)
+    items.push_back({ nav::flight, ICON_FA_PLANE, "Flight" });
+  items.push_back({ nav::home, ICON_FA_HOME, "Home" });
+  items.push_back({ nav::missions, ICON_FA_IMAGES, "Missions" });
+  items.push_back({ nav::generate, ICON_FA_MAGIC, "Generate" });
+  items.push_back({ nav::flight_plan, ICON_FA_ROUTE, "Flight plan" });
+  items.push_back({ nav::approaches, ICON_FA_PLANE_ARRIVAL, "Approaches" });
+  items.push_back({ nav::stats, ICON_FA_CHART_BAR, "Stats" });
+
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.rail_bg);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * 0.3f, font * 0.4f));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, font * 0.25f));
+  if (ImGui::BeginChild("##rail", ImVec2(width, height), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar))
   {
-    case page::missions: ui_missions_cai(); break;
-    case page::briefing: ui_briefing_cai(); break;
-    case page::flying:   ui_flying_cai(); break;
-    case page::end:      ui_end_cai(); break;
+    const float item_w = ImGui::GetContentRegionAvail().x;
+    const float item_h = narrow ? font * 2.3f : font * 3.3f;
+    ImDrawList* draw   = ImGui::GetWindowDrawList();
+    auto lmbda_item = [&](const char* icon, const char* label, bool active, bool locked, const char* tip) {
+      const ImVec2 at      = ImGui::GetCursorScreenPos();
+      ImGui::PushID(label);
+      bool clicked = false;
+      if (locked)
+        ImGui::BeginDisabled();
+      clicked = ImGui::InvisibleButton("##rail_item", ImVec2(item_w, item_h));
+      if (locked)
+        ImGui::EndDisabled();
+      const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+      ImGui::PopID();
+      const ImVec2 end(at.x + item_w, at.y + item_h);
+      const bool   overlay = active && std::string_view(label) == "Notes";   // fix3: the notes card is an overlay: green
+      if (active)
+        draw->AddRectFilled(at, end, ImGui::GetColorU32(overlay ? theme::k_saved : pal.rail_active), font * 0.5f);
+      else if (hovered && !locked)
+        draw->AddRectFilled(at, end, ImGui::GetColorU32(ImVec4(pal.rail_text.x, pal.rail_text.y, pal.rail_text.z, 0.12f)), font * 0.5f);
+      const ImU32  ink       = ImGui::GetColorU32(active ? pal.rail_active_text : locked ? pal.rail_off : pal.rail_text);
+      const float  icon_size = font * 1.15f;
+      const ImVec2 icon_dim  = ImGui::GetFont()->CalcTextSizeA(icon_size, FLT_MAX, 0.0f, icon);
+      const float  icon_y    = narrow ? at.y + (item_h - icon_dim.y) * 0.5f : at.y + font * 0.35f;
+      draw->AddText(ImGui::GetFont(), icon_size, ImVec2(at.x + (item_w - icon_dim.x) * 0.5f, icon_y), ink, icon);
+      if (!narrow)
+      {
+        const float  label_size = font * 0.85f;   // fix3: was 0.72
+        const ImVec2 label_dim  = ImGui::GetFont()->CalcTextSizeA(label_size, FLT_MAX, 0.0f, label);
+        draw->AddText(ImGui::GetFont(), label_size, ImVec2(at.x + std::max(0.0f, (item_w - label_dim.x) * 0.5f), at.y + font * 1.85f), ink, label);
+      }
+      if (hovered)   // fix3: every item has a tooltip, in a larger font
+      {
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 3.0f);
+        ui_tooltip_cai(locked ? fmt::format("{}: finish or stop the mission first", label).c_str() : tip != nullptr ? tip : label);
+        ImGui::PopFont();
+      }
+      return clicked && !locked;
+    };
+    for (const auto& item : items)
+      if (lmbda_item(item.icon, item.label, m_nav == item.target, locked_cai(item.target), nullptr))
+        go_cai(item.target);
+    // Notes: the card in this window (not a page)
+    if (lmbda_item(ICON_FA_STICKY_NOTE, "Notes", notes_cai().is_open_in_cai(id_cai()), false,
+                   notes_cai().is_open_in_cai(id_cai()) ? "Notes: open over this page (click: close them)" : "Notes: open your notes over this page"))
+      notes_cai().toggle_in_cai(id_cai());
+    if (lmbda_item(ICON_FA_COG, "Settings", m_nav == nav::settings, m_settings_page == nullptr, nullptr))
+      go_cai(nav::settings);
+    if (lmbda_item(ICON_FA_INFO_CIRCLE, "About", m_nav == nav::about, false, nullptr))
+      go_cai(nav::about);
+  }
+  ImGui::EndChild();
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor();
+}
+
+void user_panel_cai::ui_page_header_cai()
+{
+  if (m_nav != nav::home)
+  {
+    if (ui_button_cai(ICON_FA_ARROW_LEFT " Back"))
+    {
+      nav target = nav::home;
+      while (!m_back.empty())
+      {
+        target = m_back.back();
+        m_back.pop_back();
+        if (!locked_cai(target) && target != m_nav && (target != nav::flight || m_flight.runner_cai() != nullptr))
+          break;
+        target = nav::home;
+      }
+      m_nav = target;
+    }
+    ImGui::SameLine();
+  }
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 4.0f);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(nav_title_cai(m_nav));
+  ImGui::PopFont();
+  // fix1: the clock and Reset keep the minimize button's corner free (ui_top_right_reserve_cai)
+  // fix4: SameLine(x) counts from the group's start (after the rail): place it with SetCursorPosX
+  // (window-local) on the same line, from the window's own right edge
+  const float clock_w = ui_clock_text_cai(true);
+  const float reset_w = reset_window ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x : 0.0f;
+  const float right   = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
+  ImGui::SameLine();
+  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - clock_w - reset_w - ui_top_right_reserve_cai()));
+  ImGui::AlignTextToFramePadding();
+  ui_clock_text_cai();
+  if (reset_window)
+  {
+    ImGui::SameLine();
+    // fix3: the icon says what Reset will do: shrink a window larger than the default, grow a smaller one
+    const bool larger = window_larger_than_default && window_larger_than_default();
+    if (ImGui::Button(larger ? ICON_FA_COMPRESS_ARROWS_ALT "##reset_window" : ICON_FA_EXPAND_ARROWS_ALT "##reset_window", ImVec2(ImGui::GetFrameHeight(), 0.0f)))
+      reset_window();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(larger ? "Back to the default size (centred). The size is set in Settings > Appearance."
+                            : "Grow to the default size (centred). The size is set in Settings > Appearance.");
+  }
+  ImGui::Spacing();
+}
+
+void user_panel_cai::ui_home_cai()
+{
+  const auto& pal  = theme::palette_cai();
+  const float font = ImGui::GetFontSize();
+  // the running mission: a banner back to it
+  if (const auto* runner = m_flight.runner_cai())
+  {
+    const std::string title = fmt::format("Continue: {}", runner->mission_cai().info.title);
+    const std::string line  = runner->is_finished_cai() ? std::string("The mission ended: see the result") : std::string("A mission is running");
+    if (ui_tile_cai("##continue", ICON_FA_PLAY, title.c_str(), line.c_str(), pal.banner_bg, pal.banner_text,
+                    ImVec2(ImGui::GetContentRegionAvail().x, font * 4.8f)))
+      go_cai(nav::flight);
+  }
+  if (!m_listed)
+    refresh_cai();
+  const int   columns = ImGui::GetContentRegionAvail().x > font * 34.0f ? 3 : 2;
+  const float gap     = ImGui::GetStyle().ItemSpacing.x;
+  const float tile_w  = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+  const ImVec2 size(tile_w, font * k_tile_height_em);
+  const std::string missions = fmt::format("{} missions in your missions folder", m_list.size());
+  struct tile
+  {
+    const char* id;
+    const char* icon;
+    const char* title;
+    std::string text;
+    nav         target;
+    bool        primary;
+    bool        later;
+  };
+  const tile tiles[] = {
+    { "##t_generate", ICON_FA_MAGIC, "Generate a mission", "Coming next: missions built from the world around you", nav::generate, true, false },
+    { "##t_missions", ICON_FA_IMAGES, "Load a mission", missions, nav::missions, false, false },
+    { "##t_plan", ICON_FA_ROUTE, "Flight plan", "From SimBrief, or your own (coming)", nav::flight_plan, false, false },
+    { "##t_approaches", ICON_FA_PLANE_ARRIVAL, "Practice approaches", "ILS and VFR near you (coming)", nav::approaches, false, false },
+    { "##t_stats", ICON_FA_CHART_BAR, "Stats", "Scores and landings (coming)", nav::stats, false, false },
+    { "##t_templates", ICON_FA_COPY, "Templates", "Shared mission templates: later", nav::home, false, true },
+  };
+  int column = 0;
+  for (const auto& item : tiles)
+  {
+    if (column > 0)
+      ImGui::SameLine();
+    const bool   locked = locked_cai(item.target);
+    const ImVec4 bg     = item.primary ? pal.primary_tile : pal.card_bg;
+    const ImVec4 fg     = item.later || locked ? theme::k_text_dim : item.primary ? pal.primary_tile_text : pal.card_text;
+    if (ui_tile_cai(item.id, item.icon, item.title, item.text.c_str(), bg, fg, size, item.later) && !item.later)
+      go_cai(item.target);
+    if (locked && ImGui::IsItemHovered())
+      ui_tooltip_cai("Finish or stop the mission first");
+    column = (column + 1) % columns;
+  }
+}
+
+void user_panel_cai::ui_flight_page_cai()
+{
+  const auto* runner = m_flight.runner_cai();
+  if (runner == nullptr)
+  {
+    ui_wrapped_text_cai("No mission is being flown.");
+    return;
+  }
+  if (runner->is_finished_cai())
+  {
+    ui_end_cai();
+    if (m_flight.runner_cai() == nullptr)
+      m_nav = nav::missions;
+    return;
+  }
+  if (!draw_deck)
+  {
+    ui_flying_cai();
+    return;
+  }
+  // build 80 fix1: the deck lives here while this window is open (monitor and VR); the small
+  // deck window takes over when this window is closed
+  const auto& pal = theme::palette_cai();
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.deck_bg);
+  ImGui::PushStyleColor(ImGuiCol_Text, pal.deck_text);
+  ImGui::PushStyleColor(ImGuiCol_TextDisabled, pal.deck_dim);
+  if (ImGui::BeginChild("##deck_page", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding))
+    draw_deck(ui_in_vr_cai());
+  ImGui::EndChild();
+  ImGui::PopStyleColor(3);
+}
+
+void user_panel_cai::ui_coming_cai(const char* title, const char* text)
+{
+  const auto& pal = theme::palette_cai();
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.card_bg);
+  ImGui::PushStyleColor(ImGuiCol_Text, pal.card_text);
+  if (ImGui::BeginChild("##coming", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding))
+  {
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 2.0f);
+    ImGui::TextUnformatted(title);
+    ImGui::PopFont();
+    ImGui::TextWrapped("%s", text);
+    ImGui::Spacing();
+    ImGui::TextColored(theme::k_text_dim, "Coming in a later build. See the design in the roadmap.");
+  }
+  ImGui::EndChild();
+  ImGui::PopStyleColor(2);
+}
+
+void user_panel_cai::ui_about_cai()
+{
+  const auto& pal = theme::palette_cai();
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.banner_bg);
+  ImGui::PushStyleColor(ImGuiCol_Text, pal.banner_text);
+  if (ImGui::BeginChild("##about_head", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding))
+  {
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 8.0f);
+    ImGui::TextUnformatted("Mission-X");
+    ImGui::PopFont();
+    ImGui::TextUnformatted(mx::info::version_text_cai().c_str());
+    ImGui::TextUnformatted("by Snagar.Dev");
+  }
+  ImGui::EndChild();
+  ImGui::PopStyleColor(2);
+
+  const std::string internet = mx::about::internet_text_cai();
+  const std::string log_file = mx::util::to_utf8_cai(mx::log::log_file_path_cai());
+  const bool        pro      = mx::activation::has_feature_cai(mx::activation::feature::designer);
+  ImGui::Text("Pro features: %s", pro ? "active" : "not active");
+  ImGui::Text("Internet: %s", internet.c_str());
+  ImGui::TextWrapped("Log file: %s", log_file.c_str());
+  if (ui_button_cai(ICON_FA_COPY " Copy for a bug report"))
+  {
+    const std::string report = fmt::format("{}\nPro features: {}\nInternet: {}\nTheme: {}\n", mx::info::version_text_cai(), pro ? "active" : "not active",
+                                           internet, theme::theme_key_cai());
+    copy_cai(report);
+    mx::util::status_board_instance_cai().info_cai("Copied the version details for a bug report");
+  }
+
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Made with");
+  // fix1: in groups; "used for" under the name; fixed columns so nothing wraps letter by letter
+  struct group
+  {
+    const char*                          title;
+    std::vector<mx::about::library_info> items;
+  };
+  std::vector<group> groups = {
+    { "Plugin and windows",
+      { { "X-Plane SDK", "4", "X-Plane SDK", "the plugin" },
+        { "Dear ImGui", IMGUI_VERSION, "MIT", "every window" },
+        { "ImgWindow", "2.7", "BSD style", "X-Plane windows" },
+        { "ImGee TimedTooltip, Markdown", "ImgWindow 2.7", "BSD 3-Clause", "tooltips, notes" } } },
+    { "Internet", {} },
+    { "Data and files", {} },
+    { "Text and log", {} },
+    { "Fonts and icons", { { "Noto Sans", "—", "SIL OFL 1.1", "text" }, { "Font Awesome 5 Free", "5", "OFL 1.1 / MIT", "icons" } } },
+    { "Map and data sources",
+      { { "Natural Earth", "—", "public domain", "the world map" },
+        { "X-Plane's own data", "—", "Laminar Research", "airports, navaids, scenery" },
+        { "Your Custom Data (Navigraph)", "—", "your licence", "procedures and plates: read only, never shipped" },
+        { "aviationweather.gov", "—", "public (NOAA)", "METAR (when on)" } } },
+  };
+  for (auto& library : mx::about::core_libraries_cai())
+  {
+    const std::string& name = library.name;
+    const bool         web  = name == "libcurl" || name == "zlib" || library.used_for.find("HTTPS") != std::string::npos;
+    const int          slot = web ? 1 : name == "fmt" || name == "loguru" ? 3 : 2;
+    groups[static_cast<std::size_t>(slot)].items.push_back(std::move(library));
+  }
+  const float font = ImGui::GetFontSize();
+  if (ImGui::BeginTable("##libraries", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit))
+  {
+    ImGui::TableSetupColumn("Library", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Version", ImGuiTableColumnFlags_WidthFixed, font * 7.0f);
+    ImGui::TableSetupColumn("Licence", ImGuiTableColumnFlags_WidthFixed, font * 9.5f);
+    ImGui::TableHeadersRow();
+    for (const auto& item : groups)
+    {
+      if (item.items.empty())
+        continue;
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextColored(theme::k_button, "%s", item.title);
+      for (const auto& library : item.items)
+      {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Indent(font * 0.6f);
+        ImGui::TextUnformatted(library.name.c_str());
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase - 2.0f);
+        ImGui::TextColored(theme::k_text_dim, "%s", library.used_for.c_str());
+        ImGui::PopFont();
+        ImGui::Unindent(font * 0.6f);
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(library.version.c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(library.licence.c_str());
+      }
+    }
+    ImGui::EndTable();
   }
 }
 
@@ -271,13 +724,28 @@ void user_panel_cai::ui_briefing_cai()
   // step 4: buttons
   if (ui_button_cai(ICON_FA_PLANE " Move the plane to the start", big_cai(230)))
   {
-    std::optional<double> elev;
-    if (m.start.elev_ft)
-      elev = *m.start.elev_ft * 0.3048;
-    bool ok = m_sim.place_plane_cai(m.start.lat, m.start.lon, elev, m.start.heading_deg.value_or(0.0), elev ? 60.0 : 0.0);
-    if (!ok && m.start.icao)
-      ok = m_sim.place_at_airport_cai(*m.start.icao);
-    m_note = ok ? "The plane was moved to the start." : "Could not move the plane there (the scenery is not loaded): fly closer or set the start's elevation.";
+    // fix4: already there (k_start_close_m or closer): no move
+    const auto   plane    = m_sim.plane_cai();
+    const double distance = mx::engine::distance_m_cai({ plane.lat, plane.lon }, { m.start.lat, m.start.lon });
+    auto&        board    = mx::util::status_board_instance_cai();
+    if (distance <= k_start_close_m)
+    {
+      m_note = fmt::format("The plane is already at the start ({:.0f} m away): not moved.", distance);
+      board.info_cai(m_note);
+      LOG_INFO("mission: start: the plane is {:.1f} m from the start: not moved", distance);
+    }
+    else
+    {
+      std::optional<double> elev;
+      if (m.start.elev_ft)
+        elev = *m.start.elev_ft * 0.3048;
+      bool ok = m_sim.place_plane_cai(m.start.lat, m.start.lon, elev, m.start.heading_deg.value_or(0.0), elev ? 60.0 : 0.0);
+      if (!ok && m.start.icao)
+        ok = m_sim.place_at_airport_cai(*m.start.icao);
+      m_note = ok ? "The plane was moved to the start." : "Could not move the plane there (the scenery is not loaded): fly closer or set the start's elevation.";
+      board.post_cai(ok ? mx::util::status_kind::info : mx::util::status_kind::warning, fmt::format("{} ({:.1f} km away)", m_note, distance / 1000.0));
+      LOG_INFO("mission: start: move the plane {:.0f} m: {}", distance, ok ? "done" : "failed");
+    }
   }
   ImGui::SameLine();
   const bool can_start = !report.has_errors() && m_sim.is_ready_cai();   // not before X-Plane loaded the world
@@ -286,6 +754,7 @@ void user_panel_cai::ui_briefing_cai()
     if (before_mission_use)
       before_mission_use();
     m_flight.start_cai(m, mx::mission::io::pack_folder_cai(m_file), false, m_file);
+    mx::util::status_board_instance_cai().info_cai(fmt::format("Mission started: {}", m.info.title));   // fix4
   }
   if (!can_start)
   {

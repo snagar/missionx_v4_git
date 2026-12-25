@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "core/util/http.hpp"
+#include "core/util/status_board.hpp"
 
 #include <algorithm>
 #include <array>
@@ -194,6 +195,7 @@ http_result http_request_cai(const http_request& request)
   const bool         quiet     = request.log_mode == http_log::quiet;
   const std::string  target    = quiet ? http_host_cai(url) + " (quiet)" : url;
   const char*        method    = request.post_body ? "POST" : "GET";
+  const std::string  host      = http_host_cai(url);   // build 80: the status bar names only the host
   std::call_once(g_curl_init, [] {
     curl_global_init(CURL_GLOBAL_DEFAULT);
     const curl_version_info_data* version = curl_version_info(CURLVERSION_NOW);
@@ -262,10 +264,14 @@ http_result http_request_cai(const http_request& request)
         if (!out.ok)
         {
           out.error = "the server answered " + std::to_string(out.status);
+          status_board_instance_cai().warn_cai(fmt::format("{}: the server answered {} (try {} of {})", host, out.status, try_number, tries));   // build 80
           LOG_WARN("http: {} {} answered {} after {} ms ({} bytes), certificates: {}", method, target, out.status, elapsed_ms, out.body.size(), source.name);
         }
         else
+        {
           LOG_INFO("http: {} {} answered {} after {} ms ({} bytes), certificates: {}", method, target, out.status, elapsed_ms, out.body.size(), source.name);
+          status_board_instance_cai().info_cai(fmt::format("{}: {} in {} ms", host, out.status, elapsed_ms));   // build 80
+        }
         if (!quiet)
           LOG_TRACE(network, "http: answer starts: {}", out.body.substr(0, k_http_log_answer_chars));
         done = true;
@@ -280,6 +286,7 @@ http_result http_request_cai(const http_request& request)
                source.name, try_next ? "; trying " + sources[attempt + 1].name : std::string{});
       if (!try_next)
       {
+        status_board_instance_cai().warn_cai(fmt::format("{}: {} (try {} of {})", host, curl_easy_strerror(code), try_number, tries));   // build 80
         if (cert_problem && bundle.empty())
           out.error += ". Try a CA bundle: put cacert.pem in the plugin's assets/certs folder";
         done = true;

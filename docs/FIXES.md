@@ -1032,3 +1032,28 @@ tested here (tests only with approval).
   - Notes "Both": the editor and the preview scroll together only while both have a scrollbar; when one side fits, each scrolls on its own, and sync starts again from where each is (no jump). The 🔗 button is dimmed until then (its tooltip says so).
   - Inspector: a close button (✕, top right, next to Save; also when no mission is open). The Designer's Windows menu opens it again.
 - fix4: the Inspector's close button sits on the Save row, next to the window's minimize button (it went to the next line).
+
+## Build 80: the end user base: themes, the Mission-X window's rail and status bar, the flight deck, About
+- Colour themes (General settings, "Colours"): Slate (as before), Banana (yellow, beige, light blue), Night, High contrast. Every window follows at once. The `theme::k_...` colour names are now references into the current palette (`theme::palette_cai()`, `set_theme_cai()`, `theme_revision_cai()`); windows re-apply their ImGui colours when the revision changes (`apply_theme_colors_cai`). New palette roles for the end user screens: rail, status bar, cards, banner, primary tile, deck.
+- The Mission-X window is a shell: a rail on the left (Home, Missions, Generate, Flight plan, Approaches, Stats, Notes, Settings, About; "Flight" while a mission runs; icons only when the window is narrow), Back with history, the page title and the PC / sim clock, and the status bar at the bottom.
+  - While a mission runs, Missions, Generate, Flight plan and Approaches are locked ("Finish or stop the mission first").
+  - Home: a Continue banner while a mission runs; tiles for Generate, Load a mission, Flight plan, Practice approaches, Stats, Templates (the coming ones say so).
+  - About: version, Pro features, internet (curl and TLS), the log file, "Copy for a bug report", and the libraries with versions and licences (read from curl, SQLite, fmt, nlohmann json, loguru, Dear ImGui).
+- The status bar (`core/util/status_board`, `ui/common/status_bar`): 0 to 3 lines: a running job (spinner, task, stage, time, Cancel), the newest info (10 s), the newest warning (25 s); the history button shows the last 50. Thread-safe. HTTP posts each answer ("host: 200 in 840 ms") and each failure ("host: Timeout was reached (try 1 of 3)") with the host only. The airport database build shows as a job.
+- The flight deck (was the "Mission" window, now `deck`): a small window at the top right (the first time), themed dark. Header (title, "Leg 2 of 4", pin, open the Mission-X window), the message with Next or what to do now, buttons (Map, Notes, Markers, Save checkpoint, Details, Stop with a second click). It hides itself after 8 s with nothing new (setting `deck_auto_hide`, on; the pin keeps it open) and comes back for a new message, leg, task done or the end. In VR it stays hidden and the deck is the Mission-X window's Flight page (bigger).
+- Tests: "status board: only the lines there are; cancel; history", "about: the core libraries name their versions"; UI: "theme: the colour names follow the chosen theme", "status bar: as many lines as there are messages, at most three".
+- fix1:
+  - The flight deck is the Mission-X window's Flight page while that window is open (monitor and VR); the small deck window stays hidden then, and takes over when the Mission-X window is closed or minimized.
+  - The Mission-X window opens large: "Normal" is 75 % x 80 % of the screen within 900 x 620 .. 1500 x 1000 (x the text scale), never the whole screen; "Smaller" is two thirds of that (Settings > Appearance > Mission-X window > Size, "Apply now"). Used the first time, on Reset and when the window goes to VR. Windows can be as large as their panel allows (`max_size_cai`).
+  - Reset size and place: a button in the Mission-X window's header, and Plugins > Mission-X > Windows: "Reset the Mission-X window", "Reset the flight deck" (back to the top right), "Reset all windows" (commands `missionx_v4/reset_main_window`, `reset_deck`, `reset_all_windows`). Panels give their default size per screen (`default_pixels_cai`) and place (`first_place_cai`: centre or top right).
+  - Settings: a new "Appearance" tab: text size, the Mission-X window size, the theme, tooltips, focus follows the mouse.
+  - About: the libraries in groups (plugin and windows, internet, data and files, text and log, fonts and icons, map and data sources) with "used for" under each name and fixed columns; TLS shows its name and version apart.
+  - The page header keeps the minimize button's corner free (the clock was under it). The rail shows labels from 30 em wide (was 36).
+- fix2: the Missions menu item and command did nothing: the "else" after the new "Reset all windows" loop belonged to the loop's "if" (the -Wdangling-else warning). Braces added.
+- fix3:
+  - The Mission-X window's header (Back, title, clock, Reset) is a toolbar that never scrolls; the page scrolls under it.
+  - The rail: larger labels (0.85 of the text, was 0.72) and a little wider; every item has a tooltip in a larger font. Notes, when open, is green (the card is an overlay).
+  - The Reset button's icon says what it will do: "compress" when the window is at least its default size, "expand" when it is smaller (`larger_than_default_cai`).
+- fix4:
+  - The header's clock and size button were placed too far right (under the minimize button, the button out of sight): inside the page group, SameLine(x) counts from the group's start (after the rail). Now placed with SetCursorPosX from the window's right edge.
+  - "Move the plane to the start": when the plane is 20 m or closer (`k_start_close_m`), it is not moved ("already at the start"). The move and the mission start post to the status bar and the log.

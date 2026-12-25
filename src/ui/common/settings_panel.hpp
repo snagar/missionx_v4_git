@@ -67,6 +67,8 @@ public:
   void ui_draw_cai() override;
 
   std::function<void()> on_sound_changed;
+  // build 80 fix1: "Apply now" for the Mission-X window size (puts it back to its default size and place)
+  std::function<void()> reset_main_window;
   std::function<void()> on_missions_folder_changed;
   // build 39: drawn at the top of the Database tab (the test app's folders). Not set in X-Plane.
   std::function<void()> ui_database_extra;
@@ -78,6 +80,7 @@ public:
 
 private:
   void ui_general_cai();
+  void ui_appearance_cai();   // build 80 fix1
   void ui_map_cues_cai();
   void ui_sound_cai();
   void ui_designer_cai();

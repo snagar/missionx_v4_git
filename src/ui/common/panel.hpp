@@ -52,6 +52,21 @@ public:
   // The smallest size.
   virtual ImVec2 min_size_cai() const { return ImVec2(260.0f, 160.0f); }
 
+  // build 80 fix1: the largest size (x the text scale)
+  virtual ImVec2 max_size_cai() const { return ImVec2(k_max_window_width, k_max_window_height); }
+
+  // build 80 fix1: the size in pixels the first time and on "Reset size and place", for a screen
+  // this big ("scale": the text size's layout scale). Default: default_size_cai() x scale.
+  virtual ImVec2 default_pixels_cai(ImVec2 /*screen*/, float scale) const { return ImVec2(default_size_cai().x * scale, default_size_cai().y * scale); }
+
+  // build 80 fix1: where the window goes the first time and on Reset
+  enum class first_place
+  {
+    center,
+    top_right
+  };
+  virtual first_place first_place_cai() const { return first_place::center; }
+
   // Draws the content.
   virtual void ui_draw_cai() = 0;
 

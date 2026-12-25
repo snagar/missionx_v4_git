@@ -15,11 +15,18 @@
 //   end       - success / fail, the end screen text, the score, [Back to the missions]
 //   (Settings: the shared Settings window, ui/common/settings_panel; FIXES M3)
 //
+// build 80: the window is a shell: a rail on the left (Home, Missions, Generate, Flight plan,
+// Approaches, Stats, Notes, Settings, About; "Flight" while a mission runs), the page, and
+// the status bar at the bottom (core/util/status_board: 0 to 3 lines). While a mission runs,
+// the pages that would start another one are locked. In VR the flight deck is drawn here
+// (draw_deck); on a monitor it is its own small window (show_deck).
+//
 // Functions:
 //   ui_draw_cai()   - the page.
 //   on_sound_changed - called after a sound setting changed (the plugin makes a new backend).
 // =====================================================================================
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -36,6 +43,17 @@
 namespace mx::ui
 {
 
+// build 80 fix1: the Mission-X window's default size ("normal": a part of the screen within
+// these limits, x the text scale; "smaller": two thirds of it)
+inline constexpr float k_main_screen_part_x = 0.75f;
+inline constexpr float k_main_screen_part_y = 0.80f;
+inline constexpr float k_main_min_width     = 900.0f;
+inline constexpr float k_main_min_height    = 620.0f;
+inline constexpr float k_main_max_width     = 1500.0f;
+inline constexpr float k_main_max_height    = 1000.0f;
+inline constexpr float k_main_smaller_part  = 2.0f / 3.0f;
+inline constexpr double k_start_close_m     = 20.0;   // fix4: the plane this close to the start is not moved
+
 // user_panel_cai
 // Role: the pilot's window (see the file comment).
 class user_panel_cai : public panel_cai
@@ -48,8 +66,11 @@ public:
   const char* id_cai() const override { return "user"; }
   bool hosts_notes_cai() const override { return true; }   // build 79
   std::string title_cai() const override { return "Mission-X"; }
-  ImVec2      default_size_cai() const override { return ImVec2(620.0f, 560.0f); }
-  ImVec2      min_size_cai() const override { return ImVec2(420.0f, 320.0f); }
+  ImVec2      default_size_cai() const override { return ImVec2(k_main_min_width, k_main_min_height); }   // build 80: room for the rail
+  ImVec2      min_size_cai() const override { return ImVec2(460.0f, 360.0f); }
+  ImVec2      max_size_cai() const override { return ImVec2(k_main_max_width, k_main_max_height); }   // build 80 fix1
+  // build 80 fix1: "normal": 75 % x 80 % of the screen within the limits; "smaller": two thirds of it
+  ImVec2      default_pixels_cai(ImVec2 screen, float scale) const override;
 
   void ui_draw_cai() override;
 
@@ -60,6 +81,12 @@ public:
   void set_database_cai(const mx::db::xp_db_service_cai* service) { m_database = service; }
   // build 33: called before a mission is flown (the host makes sure the random pack is there)
   std::function<void()> before_mission_use;
+  // build 80: the flight deck drawn inside this window ("big": VR)
+  std::function<void(bool big)> draw_deck;
+  // build 80 fix1: puts this window back to its default size and place
+  std::function<void()> reset_window;
+  // fix3: the window is now at least its default size (Reset would shrink it)
+  std::function<bool()> window_larger_than_default;
 
   // The missions folder changed: list it again next frame.
   void reload_missions_cai() { m_listed = false; }
@@ -71,8 +98,34 @@ public:
     m_datarefs     = datarefs;
   }
 
+  // build 80: the rail's pages
+  enum class nav
+  {
+    flight,
+    home,
+    missions,
+    generate,
+    flight_plan,
+    approaches,
+    stats,
+    settings,
+    about
+  };
+  nav  nav_cai() const { return m_nav; }
+  void go_cai(nav target);   // with Back history
+
 private:
   enum class page { missions, briefing, flying, end };
+
+  // build 80: the shell
+  void  ui_rail_cai(float height);
+  void  ui_page_header_cai();
+  void  ui_home_cai();
+  void  ui_flight_page_cai();
+  void  ui_coming_cai(const char* title, const char* text);
+  void  ui_about_cai();
+  void  follow_database_cai();
+  bool  locked_cai(nav target) const;   // locked while a mission runs
 
   void ui_missions_cai();
   void ui_briefing_cai();
@@ -103,7 +156,10 @@ private:
   bool                                      m_saves_listed{ false };
   settings_panel_cai* m_settings_page{ nullptr };
   const mx::db::xp_db_service_cai* m_database{ nullptr };
-  bool                m_show_settings{ false };   // the Settings toggle is on
+  nav                 m_nav{ nav::home };          // build 80
+  std::vector<nav>    m_back;                      // build 80: Back history (newest last)
+  bool                m_was_running{ false };      // build 80: a mission ran last frame
+  std::uint64_t       m_database_job{ 0 };         // build 80: the status bar's database job (0 = none)
 };
 
 } // namespace mx::ui

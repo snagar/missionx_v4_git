@@ -276,7 +276,9 @@ int main(int argc, char** argv)
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr;
+  mx::ui::theme::set_theme_cai(settings.theme);   // build 80
   mx::ui::theme::apply_base_style_cai(settings.text_size);
+  int theme_revision = mx::ui::theme::theme_revision_cai();
   const std::string fonts = mx::ui::fonts::load_fonts_cai(*ImGui::GetIO().Fonts,
                                                           lmbda_asset("fonts/NotoSans-Regular.ttf", std::string(MX_SOURCE_DIR) + "/libs/fonts/NotoSans-Regular.ttf").parent_path(), {});
   std::printf("test app: fonts: %s\n", fonts.c_str());
@@ -424,7 +426,7 @@ int main(int argc, char** argv)
     }
     ImGui::Spacing();
   };
-  mx::ui::flight_panel_cai       flight_panel(flight);
+  mx::ui::flight_panel_cai       flight_panel(flight, settings);
   flight_panel.set_checkpoints_cai("missionx_test_saves", nullptr);
   designer.set_flight_cai(&flight);
   // the 2D map cues (step 15): the same shapes the plugin draws on X-Plane's map
@@ -471,6 +473,24 @@ int main(int argc, char** argv)
     map_panel.show_point_cai(lat, lon, label);
   };
 
+  // build 80: the deck (shows and hides itself) and the shell's buttons
+  bool deck_visible        = false;
+  flight_panel.show_main   = [&] { settings.window_cai(user.id_cai()).open = true; };
+  flight_panel.show_map    = [&] { settings.window_cai(map_panel.id_cai()).open = true; };
+  flight_panel.show_notes  = [&] {
+    if (!mx::ui::notes_cai().is_open_in_cai(user.id_cai()))
+      mx::ui::notes_cai().toggle_in_cai(user.id_cai());
+    settings.window_cai(user.id_cai()).open = true;
+  };
+  user.draw_deck    = [&](bool big) { flight_panel.ui_deck_body_cai(big, true); };   // fix1: monitor and VR
+  user.reset_window = [&] { mx::ui::pending_reset_id_cai() = user.id_cai(); };
+  user.window_larger_than_default = [&] {   // fix3
+    const auto&  geometry = settings.window_cai(user.id_cai());
+    const ImVec2 pixels   = user.default_pixels_cai(ImGui::GetMainViewport()->Size, mx::ui::theme::layout_scale_cai(settings.text_size));
+    return static_cast<float>(geometry.width) >= pixels.x - 1.0f || static_cast<float>(geometry.height) >= pixels.y - 1.0f;
+  };
+  settings_panel.reset_main_window = [&] { mx::ui::pending_reset_id_cai() = user.id_cai(); };
+
   // a panel is drawn only while it is open
   auto lmbda_host = [&](mx::ui::panel_cai& panel) {
     auto& g = settings.window_cai(panel.id_cai());
@@ -511,6 +531,11 @@ int main(int argc, char** argv)
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
+    if (theme_revision != mx::ui::theme::theme_revision_cai())   // build 80: the theme changed
+    {
+      theme_revision = mx::ui::theme::theme_revision_cai();
+      mx::ui::theme::apply_theme_colors_cai();
+    }
     mx::ui::set_tooltip_style_cai(settings.tooltip_style);   // build 54
     mx::ui::set_tooltip_time_cai(settings.tooltip_time);     // build 77
 
@@ -543,7 +568,12 @@ int main(int argc, char** argv)
     }
     lmbda_host(map_cues_panel);
     lmbda_host(user);
-    if (flight.runner_cai() != nullptr)
+    if (flight.take_show_request_cai())
+      deck_visible = true;
+    flight_panel.set_main_open_cai(settings.window_cai(user.id_cai()).open && !settings.window_cai(user.id_cai()).minimized);
+    if (const auto want = flight_panel.visibility_request_cai(deck_visible))
+      deck_visible = *want;
+    if (deck_visible && flight.runner_cai() != nullptr)
       mx::ui::ui_host_panel_cai(flight_panel, settings.window_cai(flight_panel.id_cai()), settings.text_size);
 
     mx::log::flush_mirror_cai();   // build 69 fix3: other threads' warnings to the terminal

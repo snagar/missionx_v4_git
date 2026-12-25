@@ -50,6 +50,10 @@ void shutdown_xp_fonts_cai();
 inline constexpr double k_focus_rest_sec = 1.0;   // build 78: the mouse rests this long before the window comes to the front
 inline constexpr int    k_focus_rest_px  = 4;     // moving less than this still counts as resting
 
+// build 80 fix1: "top_right" windows (the deck) keep this far from the screen's edges (pixels)
+inline constexpr int k_top_right_margin_x = 20;
+inline constexpr int k_top_right_margin_y = 60;
+
 class xp_window_cai : public ImgWindow
 {
 public:
@@ -69,6 +73,12 @@ public:
 
   // True when the window is minimized to its header.
   bool is_minimized_cai() const { return m_minimized; }
+
+  // build 80 fix1: back to the panel's default size and place (centred, or the top right),
+  // restored from minimized. In VR: the default size; popped out: the default size in place.
+  void reset_geometry_cai();
+  // fix3: the window is at least as large as its default size now (either side)
+  bool larger_than_default_cai() const;
 
 protected:
   // ImgWindow: no scroll bar on the window itself (panels scroll their own parts).
@@ -92,6 +102,8 @@ private:
   mx::settings::settings_data& m_settings;
   std::string                  m_title;
   bool                         m_minimized{ false };
+  int                          m_theme_revision{ -1 };   // build 80: the theme these colours are from
+  bool                         m_was_in_vr{ false };     // build 80 fix1: entering VR sets the default VR size
   double                       m_mouse_rest_since{ -1.0 };   // build 78: < 0 = the mouse is not resting here
   int                          m_mouse_rest_x{ 0 };
   int                          m_mouse_rest_y{ 0 };

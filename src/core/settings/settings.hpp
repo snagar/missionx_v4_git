@@ -151,6 +151,9 @@ struct settings_data
   bool                                   plate_cards_scale{ true };   // build 63: the plate's cards scale with the map (like a printed plate)
   std::string                            plate_tags{ k_default_plate_tags };
   bool                                   metar_internet{ k_default_metar_internet };   // build 69   // build 65: the plate details shown (see k_default_plate_tags)
+  std::string                            theme{ "slate" };
+  std::string                            main_window_size{ "normal" };   // build 80 fix1: the Mission-X window's default size: normal, smaller   // build 80: colour theme: slate, banana, night, high_contrast
+  bool                                   deck_auto_hide{ true };   // build 80: the flight deck hides itself (comes back when something needs you)
   std::string                            tooltip_style{ "yellow_black" };
   bool                                   focus_follows_mouse{ false };
   std::string                            notes_views;

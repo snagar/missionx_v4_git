@@ -31,6 +31,8 @@
 
 #include <fmt/format.h>
 
+#include <XPLMDataAccess.h>
+#include <XPLMDisplay.h>
 #include <XPLMGraphics.h>
 #include <XPLMMenus.h>
 #include <XPLMScenery.h>
@@ -103,6 +105,13 @@ void xplane_log_sink_cai(const char* line)
 // k_stop_slow_step_ms also as a warning), the total at the end (info). Kept for future work on
 // a slow stop.
 constexpr long long k_stop_slow_step_ms = 500;
+// build 80: X-Plane is in VR now (sim/graphics/VR/enabled)
+bool vr_enabled_cai()
+{
+  static XPLMDataRef vr_ref = XPLMFindDataRef("sim/graphics/VR/enabled");
+  return vr_ref != nullptr && XPLMGetDatai(vr_ref) != 0;
+}
+
 struct stop_timer
 {
   explicit stop_timer(const char* what) : name(what), started(std::chrono::steady_clock::now()), last(started) {}
@@ -153,6 +162,7 @@ public:
       LOG_WARN("{}", error);
     mx::log::set_mirror_to_xplane_cai(m_settings.log_to_xplane);
     mx::settings::apply_log_cai(m_settings);   // the log level and trace categories
+    mx::ui::theme::set_theme_cai(m_settings.theme);   // build 80: before the windows are made
     LOG_INFO("settings: {}", mx::util::to_utf8_cai(settings_file));
 
     // step 4: the schema (the file next to the plugin first, the built-in copy second)
@@ -244,10 +254,22 @@ public:
       m_user_window->show_cai();
     else
       m_user_window->hide_cai();
-    m_flight_panel  = std::make_unique<mx::ui::flight_panel_cai>(*m_flight);
+    // build 80: the flight deck: a small window at the top right (the first time), hidden until
+    // a mission runs; it hides itself and comes back when something needs the pilot
+    m_flight_panel  = std::make_unique<mx::ui::flight_panel_cai>(*m_flight, m_settings);
     m_flight_panel->set_checkpoints_cai(m_plugin_dir / "saves", m_dataref_registry.get());
-    m_flight_window = std::make_unique<mx::ui::xp_window_cai>(*m_flight_panel, m_settings);
+    m_flight_window = std::make_unique<mx::ui::xp_window_cai>(*m_flight_panel, m_settings);   // the top right (first_place_cai)
     m_flight_window->hide_cai();   // shown when a mission starts
+    m_flight_panel->show_main  = [this] { m_user_window->show_cai(); };
+    m_flight_panel->show_notes = [this] {
+      if (!mx::ui::notes_cai().is_open_in_cai("user"))
+        mx::ui::notes_cai().toggle_in_cai("user");
+      m_user_window->show_cai();
+    };
+    m_user_panel->draw_deck    = [this](bool big) { m_flight_panel->ui_deck_body_cai(big, true); };   // fix1: monitor and VR
+    m_user_panel->reset_window = [this] { m_user_window->reset_geometry_cai(); };
+    m_user_panel->window_larger_than_default = [this] { return m_user_window->larger_than_default_cai(); };   // fix3
+    m_settings_panel->reset_main_window = [this] { m_user_window->reset_geometry_cai(); };
     m_designer->set_flight_cai(m_flight.get());
     m_inspector_panel  = std::make_unique<mx::ui::inspector_panel_cai>(*m_designer);
     m_inspector_window = std::make_unique<mx::ui::xp_window_cai>(*m_inspector_panel, m_settings);
@@ -293,6 +315,7 @@ public:
       m_map_panel->show_leg_cai(leg_id);
     };
     m_designer->open_map = [this] { m_map_window->show_cai(); };   // build 40: "Pick on map"
+    m_flight_panel->show_map = [this] { m_map_window->show_cai(); };   // build 80: the deck's Map
     m_designer->show_point_on_map = [this](double lat, double lon, const std::string& label) {   // build 42
       m_map_window->show_cai();
       m_map_panel->show_point_cai(lat, lon, label);
@@ -334,6 +357,13 @@ public:
     XPLMRegisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
     m_cmd_notes = XPLMCreateCommand("missionx_v4/toggle_notes", "Mission-X v4: show or hide the Notes card (in the window it was last in)");   // build 79
     XPLMRegisterCommandHandler(m_cmd_notes, command_cai, 1, this);
+    // build 80 fix1: window size and place back to the defaults
+    m_cmd_reset_main = XPLMCreateCommand("missionx_v4/reset_main_window", "Mission-X v4: reset the Mission-X window's size and place");
+    XPLMRegisterCommandHandler(m_cmd_reset_main, command_cai, 1, this);
+    m_cmd_reset_deck = XPLMCreateCommand("missionx_v4/reset_deck", "Mission-X v4: put the flight deck back at the top right");
+    XPLMRegisterCommandHandler(m_cmd_reset_deck, command_cai, 1, this);
+    m_cmd_reset_all = XPLMCreateCommand("missionx_v4/reset_all_windows", "Mission-X v4: reset every Mission-X window's size and place");
+    XPLMRegisterCommandHandler(m_cmd_reset_all, command_cai, 1, this);
 
     // the 2D map cues (step 15): the layer is added whenever X-Plane's map opens
     m_map_cues = std::make_unique<mx::map::map_cue_source_cai>(m_settings);
@@ -346,6 +376,13 @@ public:
     XPLMAppendMenuItemWithCommand(m_menu, "Designer", m_cmd_designer);
     XPLMAppendMenuItemWithCommand(m_menu, "UI check", m_cmd_ui_check);
     XPLMAppendMenuItemWithCommand(m_menu, "Map cues on / off", m_cmd_map_cues);
+    {
+      const int windows_item = XPLMAppendMenuItem(m_menu, "Windows", nullptr, 0);   // build 80 fix1
+      m_windows_menu         = XPLMCreateMenu("Windows", m_menu, windows_item, nullptr, nullptr);
+      XPLMAppendMenuItemWithCommand(m_windows_menu, "Reset the Mission-X window", m_cmd_reset_main);
+      XPLMAppendMenuItemWithCommand(m_windows_menu, "Reset the flight deck", m_cmd_reset_deck);
+      XPLMAppendMenuItemWithCommand(m_windows_menu, "Reset all windows", m_cmd_reset_all);
+    }
 
     // step 5: the flight loop: once a second (log lines from other threads)
     XPLMRegisterFlightLoopCallback(flight_loop_cai, 1.0f, this);
@@ -372,10 +409,16 @@ public:
       XPLMUnregisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
     if (m_cmd_notes != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_notes, command_cai, 1, this);
+    for (XPLMCommandRef command : { m_cmd_reset_main, m_cmd_reset_deck, m_cmd_reset_all })   // build 80 fix1
+      if (command != nullptr)
+        XPLMUnregisterCommandHandler(command, command_cai, 1, this);
     mx::ui::notes_cai().save_if_dirty_cai();   // build 79
     timer.step_cai("notes");
     m_map_layer.reset();   // before the source it draws
     m_map_cues.reset();
+    if (m_windows_menu != nullptr)
+      XPLMDestroyMenu(m_windows_menu);
+    m_windows_menu = nullptr;
     if (m_menu != nullptr)
       XPLMDestroyMenu(m_menu);
     m_menu = nullptr;
@@ -563,10 +606,29 @@ private:
       if (app->m_flight)
       {
         app->m_flight->update_cai();
-        if (app->m_flight->take_show_request_cai() && app->m_flight_window)
-          app->m_flight_window->show_cai();
-        else if (app->m_flight->runner_cai() == nullptr && app->m_flight_window && app->m_flight_window->GetVisible())
-          app->m_flight_window->hide_cai();   // "Close" was pressed
+        // build 80: the deck shows itself for something new and hides itself when nothing is;
+        // in VR it lives in the Mission-X window instead
+        const bool in_vr = vr_enabled_cai();
+        if (app->m_flight_panel && app->m_flight_window)
+        {
+          app->m_flight_panel->set_in_vr_cai(in_vr);
+          // fix1: the Mission-X window open = its Flight page is the deck
+          app->m_flight_panel->set_main_open_cai(app->m_user_window && app->m_user_window->GetVisible() && !app->m_user_window->is_minimized_cai());
+          if (app->m_flight->take_show_request_cai())
+          {
+            if (in_vr && app->m_user_window)
+              app->m_user_window->show_cai();
+            else
+              app->m_flight_window->show_cai();
+          }
+          if (const auto want = app->m_flight_panel->visibility_request_cai(app->m_flight_window->GetVisible()))
+          {
+            if (*want)
+              app->m_flight_window->show_cai();
+            else
+              app->m_flight_window->hide_cai();
+          }
+        }
       }
       app->update_map_cues_cai();
     }
@@ -615,6 +677,21 @@ private:
         app->toggle_map_cues_cai();
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_notes)
         app->toggle_notes_cai();
+      else if (phase == xplm_CommandBegin && cmd == app->m_cmd_reset_main && app->m_user_window)
+        app->m_user_window->reset_geometry_cai();
+      else if (phase == xplm_CommandBegin && cmd == app->m_cmd_reset_deck && app->m_flight_window)
+        app->m_flight_window->reset_geometry_cai();
+      else if (phase == xplm_CommandBegin && cmd == app->m_cmd_reset_all)
+      {
+        // fix2: braces: without them the "else" below belonged to this loop's "if", so the
+        // Missions command never ran (-Wdangling-else)
+        for (auto* window : { app->m_user_window.get(), app->m_flight_window.get(), app->m_outline_window.get(), app->m_inspector_window.get(),
+                              app->m_object_browser_window.get(), app->m_map_window.get(), app->m_ui_check_window.get() })
+        {
+          if (window != nullptr)
+            window->reset_geometry_cai();
+        }
+      }
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_missions && app->m_user_window)
       {
         if (app->m_user_window->GetVisible())
@@ -734,6 +811,9 @@ private:
   XPLMCommandRef                              m_cmd_missions{ nullptr };
   XPLMCommandRef                              m_cmd_map_cues{ nullptr };
   XPLMCommandRef                              m_cmd_notes{ nullptr };   // build 79
+  XPLMCommandRef                              m_cmd_reset_main{ nullptr };   // build 80 fix1
+  XPLMCommandRef                              m_cmd_reset_deck{ nullptr };
+  XPLMCommandRef                              m_cmd_reset_all{ nullptr };
   std::unique_ptr<mx::map::map_cue_source_cai> m_map_cues;
   std::unique_ptr<mx::plugin::xp_map_layer_cai> m_map_layer;
   std::unique_ptr<mx::ui::user_panel_cai>     m_user_panel;
@@ -764,6 +844,7 @@ private:
   std::unique_ptr<mx::ui::object_preview_cai>        m_inspector_preview;
   std::unique_ptr<mx::ui::object_preview_cai>        m_browser_preview;
   XPLMMenuID                                  m_menu{ nullptr };
+  XPLMMenuID                                  m_windows_menu{ nullptr };   // build 80 fix1
 };
 
 // The plugin's one object, created in XPluginStart and destroyed in XPluginStop.

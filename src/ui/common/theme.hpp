@@ -15,44 +15,77 @@
 //                            (Small 15, Normal 17, Large 19, Extra large 21 px).
 //   body_font_size_cai(), help_font_size_cai(), layout_scale_cai() - text sizes.
 //   text_size_name_cai()   - "Normal (17 px)" for the settings.
+//   palette_cai(), set_theme_cai() - build 80: the colour themes (see below).
 // =====================================================================================
+
+#include <string>
 
 #include <imgui.h>
 
 namespace mx::ui::theme
 {
 
+// build 80: the colours come from a palette that can change while the plugin runs (the
+// "theme" setting: slate, banana, night, high_contrast). The names below stay as they were:
+// each is a reference into the current palette, so code that reads theme::k_button gets the
+// chosen theme's colour. Windows re-apply their ImGui style when theme_revision_cai() changes.
+struct palette
+{
+  // panel and text
+  ImVec4 panel_bg, panel_bg_dark, popup_bg, popup_window_bg, input_bg, list_row_line;
+  ImVec4 text, status_bar_bg, text_dim, text_on_warn, text_on_color, help_text;
+  // buttons
+  ImVec4 button, button_hover, button_active, button_off;
+  // states
+  ImVec4 changed, changed_text, saved, hint_text, chosen, saved_text, error, error_text, warn_yellow, warn_text;
+  // build 80: the end user screens (rail, status bar, cards, the deck)
+  ImVec4 title_bar, rail_bg, rail_text, rail_active, rail_active_text, rail_off;
+  ImVec4 bar_bg, bar_text, bar_dim, bar_line, bar_warn;
+  ImVec4 card_bg, card_text, banner_bg, banner_text, primary_tile, primary_tile_text;
+  ImVec4 deck_bg, deck_panel, deck_text, deck_dim;
+  bool   dark{ false };   // ImGui's dark base style (scroll bars, sliders, ...)
+};
+
+inline constexpr const char* k_theme_keys[]   = { "slate", "banana", "night", "high_contrast" };
+inline constexpr const char* k_theme_labels[] = { "Slate (grey blue)", "Banana (yellow, beige, light blue)", "Night", "High contrast" };
+inline constexpr const char* k_default_theme  = "slate";
+
+palette&    palette_cai();                          // the current palette
+bool        set_theme_cai(const std::string& key);  // false = unknown key (the default is used)
+const std::string& theme_key_cai();
+int         theme_revision_cai();                    // goes up on each change
+
 // Panel and text
-inline const ImVec4 k_panel_bg       = {0.725f, 0.737f, 0.800f, 1.0f};   // window background (grey-blue)
-inline const ImVec4 k_panel_bg_dark   = {0.650f, 0.663f, 0.733f, 1.0f};   // headers, separators, neutral strips
-inline const ImVec4 k_popup_bg       = {0.850f, 0.860f, 0.910f, 1.0f};   // group headers, locked fields
-inline const ImVec4 k_popup_window_bg = {0.580f, 0.596f, 0.675f, 1.0f};  // build 45 fix1: popups, menus, tooltips: darker than the window
-inline const ImVec4 k_input_bg       = {0.960f, 0.960f, 0.980f, 1.0f};   // inputs, list background
-inline const ImVec4 k_list_row_line   = {0.880f, 0.886f, 0.918f, 1.0f};
-inline const ImVec4 k_text          = {0.000f, 0.000f, 0.000f, 1.0f};
-inline const ImVec4 k_status_bar_bg  = {0.925f, 0.935f, 0.965f, 0.94f};   // build 71: the map's status bar
-inline const ImVec4 k_text_dim       = {0.200f, 0.210f, 0.260f, 1.0f};   // secondary / disabled text (dark enough to read)
-inline const ImVec4 k_text_on_warn   = {0.100f, 0.080f, 0.000f, 1.0f};   // text on the yellow warning colour (white is hard to read)
-inline const ImVec4 k_text_on_color   = {1.000f, 1.000f, 1.000f, 1.0f};
-inline const ImVec4 k_help_text      = {0.000f, 0.000f, 0.000f, 1.0f};
+inline const ImVec4& k_panel_bg        = palette_cai().panel_bg;          // window background
+inline const ImVec4& k_panel_bg_dark   = palette_cai().panel_bg_dark;     // headers, separators, neutral strips
+inline const ImVec4& k_popup_bg        = palette_cai().popup_bg;          // group headers, locked fields
+inline const ImVec4& k_popup_window_bg = palette_cai().popup_window_bg;   // popups, menus, tooltips
+inline const ImVec4& k_input_bg        = palette_cai().input_bg;          // inputs, list background
+inline const ImVec4& k_list_row_line   = palette_cai().list_row_line;
+inline const ImVec4& k_text            = palette_cai().text;
+inline const ImVec4& k_status_bar_bg   = palette_cai().status_bar_bg;     // the map's status bar
+inline const ImVec4& k_text_dim        = palette_cai().text_dim;          // secondary text (dark enough to read)
+inline const ImVec4& k_text_on_warn    = palette_cai().text_on_warn;      // text on the yellow warning colour
+inline const ImVec4& k_text_on_color   = palette_cai().text_on_color;
+inline const ImVec4& k_help_text       = palette_cai().help_text;
 
 // Buttons
-inline const ImVec4 k_button        = {0.247f, 0.498f, 0.851f, 1.0f};
-inline const ImVec4 k_button_hover   = {0.337f, 0.596f, 0.937f, 1.0f};
-inline const ImVec4 k_button_active  = {0.180f, 0.400f, 0.741f, 1.0f};
-inline const ImVec4 k_button_off     = {0.560f, 0.580f, 0.650f, 1.0f};
+inline const ImVec4& k_button        = palette_cai().button;
+inline const ImVec4& k_button_hover  = palette_cai().button_hover;
+inline const ImVec4& k_button_active = palette_cai().button_active;
+inline const ImVec4& k_button_off    = palette_cai().button_off;
 
 // States
-inline const ImVec4 k_changed       = {0.851f, 0.451f, 0.051f, 1.0f};   // unsaved / next: backgrounds
-inline const ImVec4 k_changed_text   = {0.702f, 0.361f, 0.000f, 1.0f};
-inline const ImVec4 k_saved         = {0.180f, 0.620f, 0.267f, 1.0f};   // saved / done: backgrounds
-inline const ImVec4 k_hint_text     = {0.580f, 0.590f, 0.640f, 1.0f};   // grey hint text in empty fields
-inline const ImVec4 k_chosen        = {0.600f, 0.830f, 0.620f, 1.0f};   // the chosen entry in a list / drop-down (FIXES D28)
-inline const ImVec4 k_saved_text     = {0.118f, 0.478f, 0.200f, 1.0f};
-inline const ImVec4 k_error         = {0.780f, 0.180f, 0.180f, 1.0f};
-inline const ImVec4 k_error_text     = {0.650f, 0.080f, 0.080f, 1.0f};
-inline const ImVec4 k_warn_yellow  = {0.960f, 0.720f, 0.040f, 1.0f};   // the warning triangle
-inline const ImVec4 k_warn_text    = {0.600f, 0.420f, 0.000f, 1.0f};   // warning text, dark enough to read
+inline const ImVec4& k_changed      = palette_cai().changed;        // unsaved / next: backgrounds
+inline const ImVec4& k_changed_text = palette_cai().changed_text;
+inline const ImVec4& k_saved        = palette_cai().saved;          // saved / done: backgrounds
+inline const ImVec4& k_hint_text    = palette_cai().hint_text;      // grey hint text in empty fields
+inline const ImVec4& k_chosen       = palette_cai().chosen;         // the chosen entry in a list (FIXES D28)
+inline const ImVec4& k_saved_text   = palette_cai().saved_text;
+inline const ImVec4& k_error        = palette_cai().error;
+inline const ImVec4& k_error_text   = palette_cai().error_text;
+inline const ImVec4& k_warn_yellow  = palette_cai().warn_yellow;    // the warning triangle
+inline const ImVec4& k_warn_text    = palette_cai().warn_text;      // warning text, dark enough to read
 
 // Text sizes (UI_GUIDELINES 3). The settings' "text_size" picks one of k_text_sizes.
 inline constexpr float k_text_sizes[]     = { 15.0f, 17.0f, 19.0f, 21.0f };   // Small, Normal, Large, Extra large
@@ -86,6 +119,8 @@ inline float help_font_size_cai()
 
 // Applies the base style to the current ImGui context (once per window).
 void apply_base_style_cai(int text_size = k_text_size_normal);
+// build 80: only the colours (after a theme change; see theme_revision_cai())
+void apply_theme_colors_cai();
 
 // The text size for one window's frame. Call push after NewFrame (before the window's
 // Begin when the host makes it) and pop at the end. ImGui only takes a size change this

@@ -4,42 +4,67 @@
 // Developer: Snagar.Dev
 //
 // Role:
-//   The "Mission" window while a mission is flown (works in VR: big buttons, no hover-only
-//   information). Until the user screens (step 12) it is also the message window.
+//   build 80: the flight deck. On a monitor it is a small window at the top right that hides
+//   itself after k_deck_hide_sec when nothing needs the pilot (setting deck_auto_hide, on by
+//   default; the pin keeps it open) and comes back by itself when something happens: a new
+//   message, a new leg, a task done, the end. In VR it is drawn inside the Mission-X window
+//   (ui_deck_body_cai(true), bigger buttons) and its own window stays hidden.
 //
 // Layout:
-//   title, state chip, time
-//   message box: label (in its colour) + text, [Next]
-//   leg: title, description, time left, tasks with ✔ / ⏳ / ○
-//   [Stop] [Close]  - Close only after the mission ended
-//   What happened (collapsed): the event lines
+//   header: mission title, "Leg 2 of 4", pin (auto-hide), open the Mission-X window
+//   the message (label + text, [Next], "2 more") or what to do now (the leg, time left)
+//   buttons: Map, Notes, Markers (off = the challenge), Save checkpoint, Details, Stop
+//   footer: auto-hide state, the last checkpoint note
+//   Details (opened by its button): tasks, 3D objects, problems, what happened
 //
 // Functions:
-//   ui_draw_cai() - draws the above for flight_session_cai::runner_cai().
+//   ui_draw_cai()               - the deck window.
+//   ui_deck_body_cai(big, in_main) - the deck's content (its window, or the Mission-X window's
+//                                 Flight page: on a monitor and in VR, fix1).
+//   visibility_request_cai()    - each frame, also while hidden: show (true) / hide (false).
 // =====================================================================================
 
+#include <cstddef>
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <string>
 
 #include "core/engine/flight_session.hpp"
+#include "core/settings/settings.hpp"
 #include "ui/common/panel.hpp"
 
 namespace mx::ui
 {
 
+inline constexpr double k_deck_hide_sec        = 8.0;    // the deck hides after this long with nothing new
+inline constexpr double k_deck_stop_arm_sec    = 4.0;    // "Stop" needs a second click within this
+inline constexpr float  k_deck_width           = 380.0f; // the deck window (x the text scale)
+inline constexpr float  k_deck_height          = 270.0f;
+
 // flight_panel_cai
-// Role: the Mission window (see the file comment).
+// Role: the flight deck (see the file comment).
 class flight_panel_cai : public panel_cai
 {
 public:
-  explicit flight_panel_cai(mx::engine::flight_session_cai& flight) : m_flight(flight) {}
+  flight_panel_cai(mx::engine::flight_session_cai& flight, mx::settings::settings_data& settings) : m_flight(flight), m_settings(settings) {}
 
-  const char* id_cai() const override { return "flight"; }
-  std::string title_cai() const override { return "Mission"; }
-  ImVec2      default_size_cai() const override { return ImVec2(460.0f, 420.0f); }
-  ImVec2      min_size_cai() const override { return ImVec2(340.0f, 220.0f); }
+  const char* id_cai() const override { return "deck"; }   // build 80: was "flight" (a new place and size)
+  std::string title_cai() const override { return "Mission-X deck"; }
+  ImVec2      default_size_cai() const override { return ImVec2(k_deck_width, k_deck_height); }
+  ImVec2      min_size_cai() const override { return ImVec2(300.0f, 180.0f); }
+  first_place first_place_cai() const override { return first_place::top_right; }   // build 80 fix1
 
   void ui_draw_cai() override;
+  void ui_deck_body_cai(bool big, bool in_main = false);   // in_main: the Mission-X window's Flight page (no pin, no "open")
+
+  // each frame (also while hidden): true = show the deck, false = hide it, nothing = leave it.
+  // In VR it always asks to stay hidden (the deck is in the Mission-X window).
+  std::optional<bool> visibility_request_cai(bool visible);
+  void                set_in_vr_cai(bool in_vr) { m_in_vr = in_vr; }
+  // build 80 fix1: the Mission-X window is open (its Flight page is the deck): the small deck
+  // stays hidden, and comes back when that window closes
+  void                set_main_open_cai(bool open);
 
   // Where "Save checkpoint" writes, and the datarefs to save (registry may be nullptr).
   void set_checkpoints_cai(std::filesystem::path saves_folder, mx::sim::dataref_registry_cai* datarefs)
@@ -48,11 +73,28 @@ public:
     m_datarefs     = datarefs;
   }
 
+  // the host's windows (nullptr: no button)
+  std::function<void()> show_main;    // the Mission-X window
+  std::function<void()> show_map;     // the map
+  std::function<void()> show_notes;   // the notes (in the Mission-X window)
+
 private:
+  std::size_t activity_signature_cai() const;
+  void        ui_details_cai();
+
   mx::engine::flight_session_cai& m_flight;
+  mx::settings::settings_data&    m_settings;
   std::filesystem::path           m_saves_folder;
   mx::sim::dataref_registry_cai*  m_datarefs{ nullptr };
   std::string                     m_saved_note;
+  bool                            m_in_vr{ false };
+  bool                            m_main_open{ false };
+  bool                            m_main_closed_now{ false };   // fix1: the Mission-X window just closed
+  bool                            m_details{ false };
+  std::size_t                     m_signature{ 0 };
+  double                          m_activity_at{ 0.0 };   // the last new thing (ui clock)
+  double                          m_hover_at{ 0.0 };      // the mouse was over the deck
+  double                          m_stop_armed_at{ -100.0 };
 };
 
 } // namespace mx::ui

@@ -86,11 +86,183 @@ bool ui_text_size_combo_cai(const char* id, int& text_size)
     return changed;
 }
 
-// Applies the plugin's light style and colours to the current ImGui context.
+// ---- build 80: colour themes ------------------------------------------------------------
+namespace
+{
+constexpr ImVec4 rgb_cai(unsigned int value, float alpha = 1.0f)
+{
+  return ImVec4(static_cast<float>((value >> 16) & 0xFFu) / 255.0f, static_cast<float>((value >> 8) & 0xFFu) / 255.0f,
+                static_cast<float>(value & 0xFFu) / 255.0f, alpha);
+}
+
+theme::palette slate_palette_cai()
+{
+  return theme::palette{
+    .panel_bg = { 0.725f, 0.737f, 0.800f, 1.0f }, .panel_bg_dark = { 0.650f, 0.663f, 0.733f, 1.0f },
+    .popup_bg = { 0.850f, 0.860f, 0.910f, 1.0f }, .popup_window_bg = { 0.580f, 0.596f, 0.675f, 1.0f },
+    .input_bg = { 0.960f, 0.960f, 0.980f, 1.0f }, .list_row_line = { 0.880f, 0.886f, 0.918f, 1.0f },
+    .text = { 0.0f, 0.0f, 0.0f, 1.0f }, .status_bar_bg = { 0.925f, 0.935f, 0.965f, 0.94f },
+    .text_dim = { 0.200f, 0.210f, 0.260f, 1.0f }, .text_on_warn = { 0.100f, 0.080f, 0.000f, 1.0f },
+    .text_on_color = { 1.0f, 1.0f, 1.0f, 1.0f }, .help_text = { 0.0f, 0.0f, 0.0f, 1.0f },
+    .button = { 0.247f, 0.498f, 0.851f, 1.0f }, .button_hover = { 0.337f, 0.596f, 0.937f, 1.0f },
+    .button_active = { 0.180f, 0.400f, 0.741f, 1.0f }, .button_off = { 0.560f, 0.580f, 0.650f, 1.0f },
+    .changed = { 0.851f, 0.451f, 0.051f, 1.0f }, .changed_text = { 0.702f, 0.361f, 0.000f, 1.0f },
+    .saved = { 0.180f, 0.620f, 0.267f, 1.0f }, .hint_text = { 0.580f, 0.590f, 0.640f, 1.0f },
+    .chosen = { 0.600f, 0.830f, 0.620f, 1.0f }, .saved_text = { 0.118f, 0.478f, 0.200f, 1.0f },
+    .error = { 0.780f, 0.180f, 0.180f, 1.0f }, .error_text = { 0.650f, 0.080f, 0.080f, 1.0f },
+    .warn_yellow = { 0.960f, 0.720f, 0.040f, 1.0f }, .warn_text = { 0.600f, 0.420f, 0.000f, 1.0f },
+    .title_bar = rgb_cai(0x3b3f4e), .rail_bg = rgb_cai(0x2b3042), .rail_text = rgb_cai(0xd9ddea), .rail_active = rgb_cai(0x2f6fd0),
+    .rail_active_text = rgb_cai(0xffffff), .rail_off = rgb_cai(0x6b7188),
+    .bar_bg = rgb_cai(0x232838), .bar_text = rgb_cai(0xe8ebf3), .bar_dim = rgb_cai(0xc9d0e2), .bar_line = rgb_cai(0x2f6fd0), .bar_warn = rgb_cai(0xffcf8a),
+    .card_bg = rgb_cai(0xeef0f6), .card_text = rgb_cai(0x1d2233), .banner_bg = rgb_cai(0x1f3f78), .banner_text = rgb_cai(0xffffff),
+    .primary_tile = rgb_cai(0x23893d), .primary_tile_text = rgb_cai(0xffffff),
+    .deck_bg = rgb_cai(0x1b2030), .deck_panel = rgb_cai(0x262c40), .deck_text = rgb_cai(0xe8ebf3), .deck_dim = rgb_cai(0xb9c0d4),
+    .dark = false
+  };
+}
+
+theme::palette banana_palette_cai()
+{
+  return theme::palette{
+    .panel_bg = rgb_cai(0xefe4c2), .panel_bg_dark = rgb_cai(0xe0d1a0), .popup_bg = rgb_cai(0xf7efd6), .popup_window_bg = rgb_cai(0xe6d6a4),
+    .input_bg = rgb_cai(0xfffaea), .list_row_line = rgb_cai(0xeadfbf), .text = rgb_cai(0x2e2612), .status_bar_bg = rgb_cai(0xfffaea, 0.94f),
+    .text_dim = rgb_cai(0x5e5232), .text_on_warn = rgb_cai(0x1a1400), .text_on_color = rgb_cai(0xffffff), .help_text = rgb_cai(0x2e2612),
+    .button = rgb_cai(0x2f78b8), .button_hover = rgb_cai(0x4a90cc), .button_active = rgb_cai(0x23639c), .button_off = rgb_cai(0xb8a876),
+    .changed = rgb_cai(0xd9730d), .changed_text = rgb_cai(0x8a4b00), .saved = rgb_cai(0x2f8a45), .hint_text = rgb_cai(0x8c8160),
+    .chosen = rgb_cai(0xbfe0b0), .saved_text = rgb_cai(0x1f6a32), .error = rgb_cai(0xb3261e), .error_text = rgb_cai(0x8f1d17),
+    .warn_yellow = rgb_cai(0xf2c230), .warn_text = rgb_cai(0x7a5600),
+    .title_bar = rgb_cai(0x6b5420), .rail_bg = rgb_cai(0xf3d36b), .rail_text = rgb_cai(0x3d3218), .rail_active = rgb_cai(0x2f78b8),
+    .rail_active_text = rgb_cai(0xffffff), .rail_off = rgb_cai(0x9a8448),
+    .bar_bg = rgb_cai(0x3d3218), .bar_text = rgb_cai(0xfff6d8), .bar_dim = rgb_cai(0xf0e2b4), .bar_line = rgb_cai(0x2f78b8), .bar_warn = rgb_cai(0xffd27a),
+    .card_bg = rgb_cai(0xfffaea), .card_text = rgb_cai(0x2e2612), .banner_bg = rgb_cai(0x2f78b8), .banner_text = rgb_cai(0xffffff),
+    .primary_tile = rgb_cai(0xf2c230), .primary_tile_text = rgb_cai(0x2e2612),
+    .deck_bg = rgb_cai(0x3d3218), .deck_panel = rgb_cai(0x54451f), .deck_text = rgb_cai(0xfff6d8), .deck_dim = rgb_cai(0xe6d7a8),
+    .dark = false
+  };
+}
+
+theme::palette night_palette_cai()
+{
+  return theme::palette{
+    .panel_bg = rgb_cai(0x151925), .panel_bg_dark = rgb_cai(0x1f2433), .popup_bg = rgb_cai(0x20263a), .popup_window_bg = rgb_cai(0x262c40),
+    .input_bg = rgb_cai(0x0f121b), .list_row_line = rgb_cai(0x262c40), .text = rgb_cai(0xe3e7f0), .status_bar_bg = rgb_cai(0x10131c, 0.94f),
+    .text_dim = rgb_cai(0xa6adc2), .text_on_warn = rgb_cai(0x1a1400), .text_on_color = rgb_cai(0xffffff), .help_text = rgb_cai(0xe3e7f0),
+    .button = rgb_cai(0x3a5fa8), .button_hover = rgb_cai(0x4a72c0), .button_active = rgb_cai(0x2d4c88), .button_off = rgb_cai(0x4a5168),
+    .changed = rgb_cai(0xd9730d), .changed_text = rgb_cai(0xffb15c), .saved = rgb_cai(0x2f7d45), .hint_text = rgb_cai(0x6b7188),
+    .chosen = rgb_cai(0x2f5a3a), .saved_text = rgb_cai(0x7fd39a), .error = rgb_cai(0xc0392b), .error_text = rgb_cai(0xff8a80),
+    .warn_yellow = rgb_cai(0xf2c230), .warn_text = rgb_cai(0xffcf6a),
+    .title_bar = rgb_cai(0x0b0d14), .rail_bg = rgb_cai(0x10131c), .rail_text = rgb_cai(0xc9cfdf), .rail_active = rgb_cai(0xc58a2a),
+    .rail_active_text = rgb_cai(0x10131c), .rail_off = rgb_cai(0x5b6175),
+    .bar_bg = rgb_cai(0x0b0d14), .bar_text = rgb_cai(0xd9deea), .bar_dim = rgb_cai(0xaab1c4), .bar_line = rgb_cai(0xc58a2a), .bar_warn = rgb_cai(0xffcf8a),
+    .card_bg = rgb_cai(0x20263a), .card_text = rgb_cai(0xe3e7f0), .banner_bg = rgb_cai(0x3a2f17), .banner_text = rgb_cai(0xfff3df),
+    .primary_tile = rgb_cai(0x2f7d45), .primary_tile_text = rgb_cai(0xffffff),
+    .deck_bg = rgb_cai(0x0f121b), .deck_panel = rgb_cai(0x1b2030), .deck_text = rgb_cai(0xe3e7f0), .deck_dim = rgb_cai(0xa6adc2),
+    .dark = true
+  };
+}
+
+theme::palette high_contrast_palette_cai()
+{
+  return theme::palette{
+    .panel_bg = rgb_cai(0xffffff), .panel_bg_dark = rgb_cai(0xd0d0d0), .popup_bg = rgb_cai(0xf0f0f0), .popup_window_bg = rgb_cai(0xe0e0e0),
+    .input_bg = rgb_cai(0xffffff), .list_row_line = rgb_cai(0xc0c0c0), .text = rgb_cai(0x000000), .status_bar_bg = rgb_cai(0xffffff),
+    .text_dim = rgb_cai(0x222222), .text_on_warn = rgb_cai(0x000000), .text_on_color = rgb_cai(0xffffff), .help_text = rgb_cai(0x000000),
+    .button = rgb_cai(0x0040c0), .button_hover = rgb_cai(0x0050e0), .button_active = rgb_cai(0x003090), .button_off = rgb_cai(0x707070),
+    .changed = rgb_cai(0xb35000), .changed_text = rgb_cai(0x803800), .saved = rgb_cai(0x006b1f), .hint_text = rgb_cai(0x555555),
+    .chosen = rgb_cai(0xa8e0b0), .saved_text = rgb_cai(0x00561a), .error = rgb_cai(0xb00000), .error_text = rgb_cai(0x900000),
+    .warn_yellow = rgb_cai(0xffcc00), .warn_text = rgb_cai(0x6b4b00),
+    .title_bar = rgb_cai(0x000000), .rail_bg = rgb_cai(0x000000), .rail_text = rgb_cai(0xffffff), .rail_active = rgb_cai(0x0040c0),
+    .rail_active_text = rgb_cai(0xffffff), .rail_off = rgb_cai(0x9a9a9a),
+    .bar_bg = rgb_cai(0x000000), .bar_text = rgb_cai(0xffffff), .bar_dim = rgb_cai(0xe0e0e0), .bar_line = rgb_cai(0xffcc00), .bar_warn = rgb_cai(0xffcc00),
+    .card_bg = rgb_cai(0xf4f4f4), .card_text = rgb_cai(0x000000), .banner_bg = rgb_cai(0x0040c0), .banner_text = rgb_cai(0xffffff),
+    .primary_tile = rgb_cai(0x006b1f), .primary_tile_text = rgb_cai(0xffffff),
+    .deck_bg = rgb_cai(0x000000), .deck_panel = rgb_cai(0x1a1a1a), .deck_text = rgb_cai(0xffffff), .deck_dim = rgb_cai(0xe0e0e0),
+    .dark = false
+  };
+}
+
+std::string g_theme_key      = theme::k_default_theme;
+int         g_theme_revision = 0;
+} // namespace
+
+theme::palette& theme::palette_cai()
+{
+  static palette current = slate_palette_cai();
+  return current;
+}
+
+bool theme::set_theme_cai(const std::string& key)
+{
+  palette next;
+  bool    known = true;
+  if (key == "banana")
+    next = banana_palette_cai();
+  else if (key == "night")
+    next = night_palette_cai();
+  else if (key == "high_contrast")
+    next = high_contrast_palette_cai();
+  else
+  {
+    known = key == "slate";
+    next  = slate_palette_cai();
+  }
+  const std::string chosen = known ? key : std::string(k_default_theme);
+  if (chosen == g_theme_key && g_theme_revision > 0)
+    return known;
+  palette_cai() = next;   // the k_ references see the new colours
+  g_theme_key   = chosen;
+  ++g_theme_revision;
+  return known;
+}
+
+const std::string& theme::theme_key_cai()
+{
+  return g_theme_key;
+}
+
+int theme::theme_revision_cai()
+{
+  return g_theme_revision;
+}
+
+// build 80: the theme's colours in the current ImGui context (after apply_base_style_cai, and
+// again when theme_revision_cai() changes)
+void theme::apply_theme_colors_cai()
+{
+    ImGuiStyle& style = ImGui::GetStyle();
+    const auto& pal   = palette_cai();
+    if (pal.dark)
+      ImGui::StyleColorsDark(&style);
+    else
+      ImGui::StyleColorsLight(&style);
+    ImVec4* colors = style.Colors;
+    colors[ImGuiCol_WindowBg]          = k_panel_bg;
+    colors[ImGuiCol_ChildBg]           = ImVec4(0, 0, 0, 0);
+    colors[ImGuiCol_PopupBg]           = k_popup_window_bg;   // build 45 fix1: darker than the window
+    colors[ImGuiCol_Text]              = k_text;
+    colors[ImGuiCol_TextDisabled]      = k_text_dim;
+    colors[ImGuiCol_Button]            = k_button;
+    colors[ImGuiCol_ButtonHovered]     = k_button_hover;
+    colors[ImGuiCol_ButtonActive]      = k_button_active;
+    colors[ImGuiCol_FrameBg]           = k_input_bg;
+    colors[ImGuiCol_FrameBgHovered]    = pal.dark ? k_popup_bg : ImVec4(1, 1, 1, 1);
+    colors[ImGuiCol_FrameBgActive]     = pal.dark ? k_popup_bg : ImVec4(1, 1, 1, 1);
+    colors[ImGuiCol_Header]            = k_chosen;          // the chosen entry: green (the outline pushes blue for its selection)
+    colors[ImGuiCol_HeaderHovered]     = k_button_hover;
+    colors[ImGuiCol_HeaderActive]      = k_button;
+    colors[ImGuiCol_CheckMark]         = pal.dark ? k_text : k_button;
+    colors[ImGuiCol_Separator]         = k_panel_bg_dark;
+    colors[ImGuiCol_Border]            = k_button_off;
+    colors[ImGuiCol_ModalWindowDimBg]  = ImVec4(0, 0, 0, 0);   // ImgWindow draws the dimming itself
+    colors[ImGuiCol_TitleBg]           = k_button;
+    colors[ImGuiCol_TitleBgActive]     = k_button;
+    colors[ImGuiCol_TitleBgCollapsed]  = k_button;
+}
+
+// Applies the plugin's style and the theme's colours to the current ImGui context.
 void theme::apply_base_style_cai(int text_size)
 {
     ImGuiStyle& style = ImGui::GetStyle();
-    ImGui::StyleColorsLight(&style);
     style.WindowPadding    = ImVec2(14.0f, 12.0f);
     style.ItemSpacing      = ImVec2(8.0f, 7.0f);
     style.FramePadding     = ImVec2(8.0f, 5.0f);
@@ -102,29 +274,7 @@ void theme::apply_base_style_cai(int text_size)
     style.PopupBorderSize  = 2.0f;
     style.ScrollbarSize    = 12.0f;
     style.FontSizeBase     = body_font_size_cai(text_size);   // the first frame; then push_text_size_cai()
-
-    ImVec4* colors = style.Colors;
-    colors[ImGuiCol_WindowBg]          = k_panel_bg;
-    colors[ImGuiCol_ChildBg]           = ImVec4(0, 0, 0, 0);
-    colors[ImGuiCol_PopupBg]           = k_popup_window_bg;   // build 45 fix1: darker than the window
-    colors[ImGuiCol_Text]              = k_text;
-    colors[ImGuiCol_TextDisabled]      = k_text_dim;
-    colors[ImGuiCol_Button]            = k_button;
-    colors[ImGuiCol_ButtonHovered]     = k_button_hover;
-    colors[ImGuiCol_ButtonActive]      = k_button_active;
-    colors[ImGuiCol_FrameBg]           = k_input_bg;
-    colors[ImGuiCol_FrameBgHovered]    = ImVec4(1, 1, 1, 1);
-    colors[ImGuiCol_FrameBgActive]     = ImVec4(1, 1, 1, 1);
-    colors[ImGuiCol_Header]            = k_chosen;          // the chosen entry: green (the outline pushes blue for its selection)
-    colors[ImGuiCol_HeaderHovered]     = k_button_hover;
-    colors[ImGuiCol_HeaderActive]      = k_button;
-    colors[ImGuiCol_CheckMark]         = k_button;
-    colors[ImGuiCol_Separator]         = k_panel_bg_dark;
-    colors[ImGuiCol_Border]            = k_button_off;
-    colors[ImGuiCol_ModalWindowDimBg]  = ImVec4(0, 0, 0, 0);   // ImgWindow draws the dimming itself
-    colors[ImGuiCol_TitleBg]           = k_button;
-    colors[ImGuiCol_TitleBgActive]     = k_button;
-    colors[ImGuiCol_TitleBgCollapsed]  = k_button;
+    apply_theme_colors_cai();
 }
 
 // The running version and build in small grey text.
