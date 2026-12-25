@@ -62,7 +62,18 @@ inline bool ui_host_panel_cai(panel_cai& panel, mx::settings::window_geometry& g
   const ImGuiCond when = reset ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
   ImGui::SetNextWindowPos(ImVec2(std::max(0.0f, place.x), std::max(0.0f, place.y)), when);
   ImGui::SetNextWindowSize(reset ? def : ImVec2(static_cast<float>(geometry.width), static_cast<float>(geometry.height)), when);
-  ImGui::SetNextWindowSizeConstraints(min_size, ImVec2(panel.max_size_cai().x * scale, panel.max_size_cai().y * scale));
+  // build 88: a panel that fits its content (the deck): its height is fixed to that (+ the title)
+  if (const float wanted = panel.wanted_content_height_cai(); wanted > 0.0f && !geometry.minimized)
+  {
+    theme::push_text_size_cai(text_size);
+    const float height = wanted + ImGui::GetFrameHeight();
+    theme::pop_text_size_cai();
+    ImGui::SetNextWindowSizeConstraints(ImVec2(min_size.x, height), ImVec2(panel.max_size_cai().x * scale, height));
+  }
+  else
+    ImGui::SetNextWindowSizeConstraints(min_size, ImVec2(panel.max_size_cai().x * scale, panel.max_size_cai().y * scale));
+  if (const float alpha = panel.window_bg_alpha_cai(); alpha < 1.0f)
+    ImGui::SetNextWindowBgAlpha(alpha);
   ImGui::SetNextWindowCollapsed(geometry.minimized, ImGuiCond_FirstUseEver);
 
   // step 2: the window ("###id" keeps it the same window when the title changes)

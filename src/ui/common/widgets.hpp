@@ -193,4 +193,10 @@ confirm_result ui_popup_confirm_cai(const char* id, const std::string& message, 
 // A message with a single Close button. Open it with ImGui::OpenPopup(id), call every frame.
 void ui_popup_message_cai(const char* id, const std::string& message, const char* close_label = "Close");
 
+// build 89 fix1: a small delete button that needs a second click within k_delete_arm_sec
+// ("Delete? click again"). "key" names the row; "armed_key" / "armed_at" are the caller's state.
+// True on the second click. "blocked_why" set: shown disabled, the reason in its tooltip.
+inline constexpr double k_delete_arm_sec = 4.0;
+bool ui_delete_button_cai(const std::string& key, std::string& armed_key, double& armed_at, const std::string& blocked_why = {});
+
 } // namespace mx::ui

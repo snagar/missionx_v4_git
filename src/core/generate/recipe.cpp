@@ -120,6 +120,14 @@ recipe ga_explore_recipe_cai()
   return made;
 }
 
+leg_step ga_leg_range_cai(leg_step step, double min_leg_nm, double max_leg_nm)
+{
+  const double longest = std::clamp(max_leg_nm, k_ga_min_max_leg_nm, k_ga_max_max_leg_nm);
+  step.max_nm          = longest;
+  step.min_nm          = std::clamp(min_leg_nm, k_ga_lowest_leg_nm, longest - k_range_min_gap_nm);
+  return step;
+}
+
 leg_step ga_leg_ring_cai(leg_step step, double max_leg_nm)
 {
   const double longest = std::clamp(max_leg_nm, k_ga_min_max_leg_nm, k_ga_max_max_leg_nm);

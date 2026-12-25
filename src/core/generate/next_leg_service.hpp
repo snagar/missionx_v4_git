@@ -75,6 +75,9 @@ public:
   next_leg_service_cai(const next_leg_service_cai&)            = delete;
   next_leg_service_cai& operator=(const next_leg_service_cai&) = delete;
 
+  // build 89: reads the runways, helipads and ramps around a target found (on the worker)
+  void set_features_cai(features_fn features) { m_features = std::move(features); }
+
   // False when a job is running or a result has not been taken yet.
   bool start_cai(next_leg_request request);
   [[nodiscard]] next_leg_state state_cai() const;
@@ -92,6 +95,7 @@ private:
 
   place_sources               m_sources;
   terrain_fn                  m_terrain;
+  features_fn                 m_features;   // build 89
   util::status_board_cai&     m_board;
   mutable std::mutex          m_mutex;
   std::thread                 m_worker;

@@ -626,9 +626,12 @@ void world_map_view_cai::long_press_cai(ImDrawList* dl, bool hovered, bool activ
     else if (held >= k_map_long_press_s)
     {
       const auto [lat, lon] = to_lat_lon_cai(io.MouseClickedPos[0]);
-      m_copy_failed         = !copy_text(coord_text_cai(lat, lon));
-      m_copied_at           = now;
       m_press_done          = true;
+      if (!on_long_press || !on_long_press(lat, lon))   // build 87: the host's card (moving the plane), else the copy
+      {
+        m_copy_failed = !copy_text(coord_text_cai(lat, lon));
+        m_copied_at   = now;
+      }
     }
     else if (held > 0.25f)
     {

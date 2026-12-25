@@ -64,4 +64,23 @@ std::vector<std::string> list_folders_cai(const std::filesystem::path& folder);
 // Why "name" cannot be a mission folder; "" when it can.
 std::string folder_name_problem_cai(const std::string& name);
 
+// build 89 fix1: deleting generated missions (never a hand-made one)
+inline constexpr const char* k_generated_id_prefix          = "generated_";   // every Generate mission's id starts so
+inline constexpr const char* k_generated_plan_extension_text = ".plan";        // the slot's plan next to it (generate: k_generate_plan_extension)
+
+struct delete_result
+{
+  bool        ok{ false };
+  std::string text;   // what was removed, or why nothing was
+};
+
+// A mission made by Generate (its id starts with k_generated_id_prefix).
+bool is_generated_entry_cai(const mission_entry& entry);
+// Deletes a generated mission of the missions folder. The one slot (random/mission/generated.json):
+// that file and its .plan only. A mission pack of its own (<missions>/<id>/): the whole folder, only
+// when it is directly in the missions folder and its file's id (read again) is a generated one.
+delete_result delete_generated_cai(const mission_entry& entry, const std::filesystem::path& missions_folder);
+// Deletes a checkpoint of the saves folder and its own copy of the mission (saves/<name>/).
+delete_result delete_checkpoint_cai(const std::filesystem::path& checkpoint_file, const std::filesystem::path& saves_folder);
+
 } // namespace mx::designer

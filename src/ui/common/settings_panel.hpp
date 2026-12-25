@@ -15,6 +15,9 @@
 //   General   units, text size, show the windows at X-Plane start, missions folder, log
 //   Map cues  the on/off switches and what X-Plane's map shows: a Designer column
 //             (Designer feature) and a Pilot column (Pro "map_cues" feature); line width
+//   Mission map  targets and moving the plane on the Mission-X map (build 87)
+//   Generate  the Overpass servers (Use, add, remove, order, Test), tries, waits and the
+//             time limit; v3's list offered once (build 88)
 //   Sound     player, COM1, volume (next mission)
 //   Designer  new-leg helpers (Designer feature)
 //   Database  the X-Plane data (airports, ILS, navaids): status, live progress, Rebuild (DB1b)
@@ -36,6 +39,12 @@
 namespace mx::db
 {
 class xp_db_service_cai;
+}
+
+namespace mx::generate
+{
+class overpass_source_cai;
+class overpass_server_tester_cai;
 }
 
 namespace mx::ui
@@ -70,10 +79,20 @@ public:
   // build 80 fix1: "Apply now" for the Mission-X window size (puts it back to its default size and place)
   std::function<void()> reset_main_window;
   std::function<void()> on_missions_folder_changed;
+  // 88 fix2: the Deck opacity slider moved (the host shows the floating deck for a moment)
+  std::function<void()> on_deck_opacity_changed;
   // build 39: drawn at the top of the Database tab (the test app's folders). Not set in X-Plane.
   std::function<void()> ui_database_extra;
   // build 45 fix1: the plane type read from the plane in X-Plane ("" = none: the test app)
   std::function<std::string()> plane_type_guess;
+
+  // build 88: the Generate tab: the Overpass source gets the servers and tries each time they
+  // change; the tester runs the "Test" buttons; the v3 preferences file is offered once
+  // ("" = none). nullptr source: the tab still edits the settings.
+  void set_overpass_cai(mx::generate::overpass_source_cai* source, mx::generate::overpass_server_tester_cai* tester,
+                        std::filesystem::path v3_preferences);
+  // Sends the settings' servers and tries to the Overpass source (the host calls it at start).
+  void apply_overpass_cai();
 
   // The database worker (nullptr: the Database tab says it is not available, test app).
   void set_database_cai(mx::db::xp_db_service_cai* service) { m_database = service; }
@@ -82,6 +101,8 @@ private:
   void ui_general_cai();
   void ui_appearance_cai();   // build 80 fix1
   void ui_map_cues_cai();
+  void ui_mission_map_cai();   // build 87
+  void ui_generate_cai();      // build 88
   void ui_sound_cai();
   void ui_designer_cai();
   void ui_database_cai();
@@ -91,6 +112,12 @@ private:
   std::string                  m_folder_edit;
   bool                         m_folder_loaded{ false };
   mx::db::xp_db_service_cai*   m_database{ nullptr };
+  // build 88: Generate
+  mx::generate::overpass_source_cai*        m_overpass{ nullptr };
+  mx::generate::overpass_server_tester_cai* m_overpass_tester{ nullptr };
+  std::filesystem::path                     m_v3_preferences;
+  std::string                               m_new_server;
+  std::string                               m_generate_note;   // e.g. Copied 4 servers from v3
 };
 
 } // namespace mx::ui

@@ -324,6 +324,20 @@ std::optional<bearing_ref> opt_bearing_ref_cai(const json& j, std::string_view k
   return std::nullopt;
 }
 
+// build 89: "keep": "mission" or "leg"
+std::optional<item_keep> opt_keep_cai(const json& j, const std::string& path, load_report& rep)
+{
+  auto s = opt_string_cai(j, "keep", path, rep);
+  if (!s)
+    return std::nullopt;
+  if (*s == "mission")
+    return item_keep::mission;
+  if (*s == "leg")
+    return item_keep::leg;
+  rep.add_error(child_path_cai(path, "keep"), "expected \"mission\" or \"leg\"");
+  return std::nullopt;
+}
+
 // Reads an "offset" block.
 std::optional<position_offset> read_offset_cai(const json& j, const std::string& path, load_report& rep)
 {
@@ -500,6 +514,7 @@ std::optional<marker> read_marker_cai(const json& j, const std::string& path, lo
     s.above_ground_ft = opt_number_cai(j, "above_ground_ft", path, rep);
     m.kind = std::move(s);
   }
+  m.keep     = opt_keep_cai(j, path, rep);   // build 89
   m.comments = read_comments_cai(j);
   return m;
 }
@@ -523,6 +538,7 @@ std::optional<instance> read_instance_cai(const json& j, const std::string& path
   in.roll_deg        = opt_number_cai(j, "roll_deg", path, rep);
   in.above_ground_ft = opt_number_cai(j, "above_ground_ft", path, rep);
   in.show_distance_m = opt_number_cai(j, "show_distance_m", path, rep);
+  in.keep            = opt_keep_cai(j, path, rep);   // build 89
   in.comments        = read_comments_cai(j);
   return in;
 }

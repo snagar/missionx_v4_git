@@ -12,6 +12,7 @@
 #include "ui/common/xp_window.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
@@ -37,6 +38,12 @@ namespace
 int header_height_cai()
 {
   return static_cast<int>(ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f + 4.0f);
+}
+
+// 88 fix2: the deck has no X-Plane frame (its opacity then shows the world behind it)
+XPLMWindowDecoration decoration_for_cai(const panel_cai& panel)
+{
+  return panel.self_decorated_cai() ? xplm_WindowDecorationSelfDecoratedResizable : xplm_WindowDecorationRoundRectangle;
 }
 
 } // namespace
@@ -65,8 +72,8 @@ void shutdown_xp_fonts_cai()
 xp_window_cai::xp_window_cai(panel_cai& panel, mx::settings::settings_data& settings)
   : ImgWindow(WindowGeometry::Centered(static_cast<int>(panel.default_size_cai().x * theme::layout_scale_cai(settings.text_size)),
                                        static_cast<int>(panel.default_size_cai().y * theme::layout_scale_cai(settings.text_size)),
-                                       xplm_WindowDecorationRoundRectangle),
-              xplm_WindowDecorationRoundRectangle, xplm_WindowLayerFloatingWindows),
+                                       decoration_for_cai(panel)),
+              decoration_for_cai(panel), xplm_WindowLayerFloatingWindows),
     m_panel(panel),
     m_settings(settings),
     m_text_size(settings.text_size)
@@ -157,6 +164,8 @@ void xp_window_cai::hide_cai()
 // No scroll bar on the window itself.
 ImGuiWindowFlags_ xp_window_cai::beforeBegin()
 {
+  if (const float alpha = m_panel.window_bg_alpha_cai(); alpha < 1.0f)   // build 88: the deck draws its own
+    ImGui::SetNextWindowBgAlpha(alpha);
   return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 }
 
@@ -217,6 +226,8 @@ void xp_window_cai::buildInterface()
     theme::apply_theme_colors_cai();
   }
   theme::push_text_size_cai(m_text_size);
+  if (m_panel.self_decorated_cai())   // 88 fix2: no X-Plane title bar: the top band drags the window
+    SetWindowDragArea(0, 0, INT_MAX, header_height_cai());
   set_tooltip_style_cai(m_settings.tooltip_style);   // build 54
   set_tooltip_time_cai(m_settings.tooltip_time);     // build 77
   set_ui_clock_cai([]() -> double { return static_cast<double>(XPLMGetElapsedTime()); });   // build 78: X-Plane's clock
@@ -273,6 +284,16 @@ void xp_window_cai::buildInterface()
     ui_panel_notes_cai(m_panel);   // build 79
   }
   set_top_right_reserve_cai(0.0f);
+
+  // build 88: a panel that fits its content (the deck): the height follows it, the top stays
+  if (const float wanted = m_panel.wanted_content_height_cai(); wanted > 0.0f && !m_minimized && IsInsideSim() && !IsInVR())
+  {
+    int left = 0, top = 0, right = 0, bottom = 0;
+    GetWindowGeometry(left, top, right, bottom);
+    const int height = std::max(header_height_cai(), static_cast<int>(wanted + 0.5f));
+    if (std::abs((top - bottom) - height) > k_fit_slack_px && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+      SetWindowGeometry(left, top, right, top - height);
+  }
 
   // build 44: no active-window frame here (fix1 of 45): X-Plane draws its own window
   // decoration. The test app's windows keep it.

@@ -36,6 +36,8 @@
 #include "core/generate/next_leg_service.hpp"
 #include "core/generate/osm_db_source.hpp"
 #include "core/generate/overpass_source.hpp"
+#include "core/generate/overpass_servers.hpp"
+#include "core/mission/defaults.hpp"
 #include "core/generate/place.hpp"
 #include "core/generate/place_pick.hpp"
 #include "core/generate/place_source.hpp"
@@ -657,6 +659,104 @@ TEST_CASE("generate: the Overpass source: next server, cache, cancel")
   std::filesystem::remove_all(cache, error);
 }
 
+// build 88: Settings > Generate: the servers, tries, the wait after 429, v3's list
+TEST_CASE("generate: the Overpass settings: servers, tries, 429, v3 import")
+{
+  clear_query_text_overrides_cai();
+  mx::settings::settings_data settings;
+  CHECK(settings.overpass_servers.size() == 3);
+  settings.overpass_servers[1].use = false;
+  auto options = options_from_settings_cai(settings);
+  CHECK(options.from_settings);
+  REQUIRE(options.servers.size() == 2);
+  CHECK(options.servers[1] == settings.overpass_servers[2].url);
+  CHECK(options.tries == mx::settings::k_default_overpass_tries);
+  settings.overpass_only_first = true;
+  CHECK(options_from_settings_cai(settings).servers.size() == 1);
+
+  // two tries per server, no wait: server 1 answers 429 twice, server 2 answers
+  std::vector<std::string> asked;
+  overpass_source_cai      source({}, [&](const mx::util::http_request& request) {
+    asked.push_back(request.url);
+    mx::util::http_result answer;
+    if (asked.size() <= 2)
+    {
+      answer.status = 429;
+      answer.error  = "HTTP 429";
+      return answer;
+    }
+    answer.ok     = true;
+    answer.status = 200;
+    answer.body   = k_overpass_hospitals_json;
+    return answer;
+  });
+  overpass_options two_tries;
+  two_tries.from_settings = true;
+  two_tries.servers       = { "https://one.example/api", "https://two.example/api" };
+  two_tries.tries         = 2;
+  source.set_options_cai(two_tries);
+  auto result = source.find_cai(query_at_cai(place_kind::hospital, 0.0, 40.0), {});
+  CHECK(result.error.empty());
+  REQUIRE(asked.size() == 3);
+  CHECK(asked[0] == asked[1]);
+  CHECK(asked[2] == "https://two.example/api");
+
+  // nothing ticked: an error, nothing sent
+  asked.clear();
+  overpass_options none;
+  none.from_settings = true;
+  source.set_options_cai(none);
+  result = source.find_cai(query_at_cai(place_kind::hospital, 10.0, 40.0), {});
+  CHECK(asked.empty());
+  CHECK(result.error.find("no Overpass server") != std::string::npos);
+
+  // every server fails: the error lists what each said
+  overpass_source_cai failing({}, [](const mx::util::http_request&) {
+    mx::util::http_result answer;
+    answer.status = 504;
+    answer.error  = "HTTP 504";
+    return answer;
+  });
+  failing.set_options_cai(two_tries);
+  result = failing.find_cai(query_at_cai(place_kind::hospital, 20.0, 40.0), {});
+  CHECK(result.error.find("did not answer") != std::string::npos);
+  CHECK(result.error.find("one.example: 504") != std::string::npos);
+
+  // v3's preferences: its pick first, "lock to my pick"
+  const auto folder = fresh_folder_cai("mx_test_v3_pref");
+  const auto file   = folder / k_v3_preferences_file;
+  {
+    std::ofstream output(file);
+    output << "<MISSIONX><overpass><url>http://localhost:8080/api/interpreter</url>"
+              "<url>https://overpass-api.de/api/interpreter</url><url>https://overpass.kumi.systems/api/interpreter</url></overpass>"
+              "<setup><setup_lock_overpass_url_to_user_pick type=\"1\">true</setup_lock_overpass_url_to_user_pick>"
+              "<overpass_url type=\"6\">https://overpass.kumi.systems/api/interpreter</overpass_url></setup></MISSIONX>";
+  }
+  const auto imported = read_v3_overpass_servers_cai(file);
+  CHECK(imported.found);
+  REQUIRE(imported.servers.size() == 3);
+  CHECK(imported.servers[0].url == "https://overpass.kumi.systems/api/interpreter");
+  CHECK(imported.servers[1].url == "http://localhost:8080/api/interpreter");
+  CHECK(imported.only_first);
+  CHECK_FALSE(read_v3_overpass_servers_cai(folder / "none.xml").found);
+
+  // the settings file keeps them
+  std::string error_text;
+  const auto  settings_file = folder / "settings.json";
+  mx::settings::settings_data saved;
+  REQUIRE(saved.load_cai(settings_file, error_text));   // missing: the defaults, saved here
+  saved.overpass_servers = imported.servers;
+  saved.overpass_tries   = 3;
+  REQUIRE(saved.save_cai(error_text));
+  mx::settings::settings_data loaded;
+  REQUIRE(loaded.load_cai(settings_file, error_text));
+  CHECK(loaded.overpass_servers == imported.servers);
+  CHECK(loaded.overpass_tries == 3);
+
+  std::error_code error;
+  std::filesystem::remove_all(folder, error);
+}
+
 TEST_CASE("generate: the local OSM database source")
 {
   clear_query_text_overrides_cai();
@@ -1225,6 +1325,13 @@ TEST_CASE("generate: a Medevac mission from Generate to its last leg, legs built
   CHECK(runner.legs_cai()[0].state == mx::engine::leg_state::success);
   REQUIRE(settle_cai(session, &runner));
   REQUIRE(runner.mission_cai().flight_plan.legs.size() == 2);
+  // build 88: the countdown after the pick-up (loading the patient); Next skips it
+  REQUIRE(runner.countdown_cai().has_value());
+  CHECK(runner.countdown_cai()->text == "Loading the patient");
+  CHECK(runner.countdown_cai()->total_sec == doctest::Approx(k_pickup_countdown_sec));
+  CHECK(runner.active_leg_cai() == nullptr);
+  runner.skip_countdown_cai();
+  CHECK_FALSE(runner.countdown_cai().has_value());
   REQUIRE(runner.active_leg_cai() != nullptr);
   CHECK(runner.active_leg_cai()->id == "leg_02");
   CHECK(session.plan_cai().targets[1].kind == place_kind::hospital);
@@ -1390,6 +1497,144 @@ TEST_CASE("generate: a call with no pick-up place is skipped whole and listed")
     REQUIRE(settle_cai(empty_session, nullptr));
   CHECK(empty_session.phase_cai() == generate_phase::failed);
   CHECK_FALSE(empty_session.failure_cai().empty());
+
+  std::error_code error;
+  std::filesystem::remove_all(saves, error);
+}
+
+namespace
+{
+// build 88: a source that never answers (as Overpass on a busy day)
+class silent_source_cai final : public place_source_cai
+{
+public:
+  [[nodiscard]] std::string name_cai() const override { return "Overpass (OpenStreetMap)"; }
+  [[nodiscard]] bool        serves_cai(place_kind kind) const override { return kind == place_kind::osm_spot || kind == place_kind::hospital; }
+  source_result             find_cai(const place_query&, const cancel_check&) override
+  {
+    source_result result;
+    result.error = "did not answer (overpass-api.de: 504)";
+    return result;
+  }
+};
+} // namespace
+
+// build 88: the review's note, the status bar, the airport pick-up, "Build again from this leg"
+TEST_CASE("generate: Overpass failed: an airport pick-up, a note, a warning, build again")
+{
+  clear_query_text_overrides_cai();
+  const auto                 saves = fresh_folder_cai("mx_test_generated_rebuild");
+  mx::util::status_board_cai board;
+  auto pads = std::make_shared<fixed_place_source_cai>(
+    "pads", std::vector<place>{ make_place_cai(place_kind::helipad, "pad_1", 32.0, 35.15), make_place_cai(place_kind::helipad, "pad_2", 32.05, 35.15),
+                                make_place_cai(place_kind::heliport, "port_1", 32.1, 35.0) });
+  generated_session_cai session({ std::make_shared<silent_source_cai>(), pads }, board, {}, saves);
+  session.set_scenario_data_cai(&medevac_data_cai());
+  generate_choices choices;
+  choices.scenario_id = "main_road";
+  choices.plane_type  = "helos";
+  choices.seed        = 11;
+  REQUIRE(session.begin_cai(choices, make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0)));
+  for (int round = 0; round < 12 && session.phase_cai() == generate_phase::building_first; ++round)
+    REQUIRE(settle_cai(session, nullptr));
+  REQUIRE(session.phase_cai() == generate_phase::ready);
+  const auto& plan = session.plan_cai();
+  REQUIRE(plan.targets.size() == 3);
+  REQUIRE(plan.notes.size() == 3);
+  CHECK(plan.targets[0].kind == place_kind::helipad);
+  CHECK(plan.notes[0].find("did not answer") != std::string::npos);
+  CHECK(plan.notes[0].find("An airport helipad was used instead") != std::string::npos);
+  CHECK(plan.target_steps == std::vector<int>{ 0, 1, 2 });
+  const auto history = board.history_cai();
+  CHECK(std::any_of(history.begin(), history.end(), [](const auto& line) {
+    return line.kind == mx::util::status_kind::warning && line.text.find("Leg 1 (") != std::string::npos && line.text.find("did not answer") != std::string::npos;
+  }));
+
+  // the airport pick-up: the ambulance only, its own message; the target markers are there
+  const auto& pickup = session.mission_cai()->flight_plan.legs[0];
+  CHECK_FALSE(pickup.instances.empty());
+  CHECK(pickup.instances.size() < 6);
+  const auto& messages = session.mission_cai()->messages;
+  const auto  start_message = std::find_if(messages.begin(), messages.end(), [](const auto& message) { return message.id == "leg_01_start"; });
+  REQUIRE(start_message != messages.end());
+  CHECK(start_message->text.lines[0].find("ambulance") != std::string::npos);
+  const auto& objects = session.mission_cai()->objects;
+  CHECK(std::any_of(objects.begin(), objects.end(), [](const auto& object) { return object.id == mx::mission::k_default_marker_object; }));
+  CHECK(std::any_of(objects.begin(), objects.end(), [](const auto& object) { return object.id == mx::mission::k_default_ring_object; }));
+
+  // build again from leg 1: everything after it too; a new draw
+  CHECK(session.can_rebuild_cai());
+  CHECK_FALSE(session.rebuild_from_cai(7));
+  REQUIRE(session.rebuild_from_cai(0));
+  CHECK(session.phase_cai() == generate_phase::building_first);
+  for (int round = 0; round < 12 && session.phase_cai() == generate_phase::building_first; ++round)
+    REQUIRE(settle_cai(session, nullptr));
+  REQUIRE(session.phase_cai() == generate_phase::ready);
+  CHECK(session.plan_cai().reroll == 1);
+  CHECK(session.plan_cai().targets.size() == 3);
+  CHECK(session.mission_cai()->flight_plan.legs.size() == 3);
+  CHECK(session.mission_cai()->messages.size() == messages.size());
+
+  // the plan file keeps the notes and steps
+  std::string error_text;
+  const auto  again = plan_from_json_cai(plan_to_json_cai(session.plan_cai()), error_text);
+  REQUIRE(again);
+  CHECK(again->notes == session.plan_cai().notes);
+  CHECK(again->target_steps == session.plan_cai().target_steps);
+  CHECK(again->reroll == 1);
+
+  std::error_code error;
+  std::filesystem::remove_all(saves, error);
+}
+
+// build 88: in flight (dynamic), a leg with no good place: the deck asks; the worst case is End here
+TEST_CASE("generate: in flight, the deck asks when the next leg has no good place")
+{
+  clear_query_text_overrides_cai();
+  const auto                 saves = fresh_folder_cai("mx_test_generated_offer");
+  mx::util::status_board_cai board;
+  // a pick-up spot, no hospital, no heliport: the hospital step can only fall back to the start
+  auto places = std::make_shared<fixed_place_source_cai>("one spot", std::vector<place>{ make_place_cai(place_kind::osm_spot, "spot_1", 32.0, 35.15) });
+  generated_session_cai session({ places }, board, {}, saves);
+  session.set_scenario_data_cai(&medevac_data_cai());
+  generate_choices choices;
+  choices.scenario_id = "main_road";
+  choices.plane_type  = "helos";
+  choices.legs        = legs_plan::after_each;
+  choices.seed        = 5;
+  REQUIRE(session.begin_cai(choices, make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0)));
+  REQUIRE(settle_cai(session, nullptr));
+  REQUIRE(session.phase_cai() == generate_phase::ready);
+  CHECK(session.can_rebuild_cai());
+
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 35.0, 100, 300, 90, 50, false };
+  mx::engine::mission_runner_cai runner(*session.mission_cai(), sim);
+  session.flight_started_cai(runner);
+  CHECK_FALSE(session.can_rebuild_cai());
+  runner.start_cai();
+  const auto first = session.plan_cai().targets[0];
+  fly_generated_cai(sim, runner, &session, first.lat, first.lon, 12, true);
+  REQUIRE(settle_cai(session, &runner));
+  REQUIRE(session.offer_cai().has_value());
+  const auto& options = session.offer_cai()->options;
+  CHECK(options.front() == leg_choice::use_found);
+  CHECK(options.back() == leg_choice::end_here);
+  CHECK(std::find(options.begin(), options.end(), leg_choice::try_farther) == options.end());   // a hospital: the nearest
+  CHECK(std::find(options.begin(), options.end(), leg_choice::back_to_base) != options.end());
+  CHECK(runner.mission_cai().flight_plan.legs.size() == 1);   // nothing added while asking
+  CHECK(runner.more_legs_coming_cai());
+
+  // try again: still nothing better: asked again
+  session.choose_cai(leg_choice::try_again);
+  REQUIRE(settle_cai(session, &runner));
+  REQUIRE(session.offer_cai().has_value());
+  CHECK(session.plan_cai().reroll == 1);
+
+  // end here: the mission ends as "ended early"
+  session.choose_cai(leg_choice::end_here);
+  CHECK_FALSE(session.offer_cai().has_value());
+  CHECK(runner.state_cai() == mx::engine::run_state::ended_early);
 
   std::error_code error;
   std::filesystem::remove_all(saves, error);

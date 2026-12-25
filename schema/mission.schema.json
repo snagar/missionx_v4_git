@@ -761,6 +761,13 @@
           "center": {
             "$ref": "#/definitions/center"
           },
+          "keep": {
+            "enum": [
+              "mission",
+              "leg"
+            ],
+            "description": "How long it stays once its leg started: until the mission ends, or while the leg runs. Default: a single marker and an object stay; a ring goes with its leg."
+          },
           "ring": {
             "type": "object",
             "properties": {
@@ -821,6 +828,13 @@
           },
           "above_ground_ft": {
             "type": "number"
+          },
+          "keep": {
+            "enum": [
+              "mission",
+              "leg"
+            ],
+            "description": "How long it stays once its leg started: until the mission ends, or while the leg runs. Default: a single marker and an object stay; a ring goes with its leg."
           }
         },
         "required": [
@@ -883,6 +897,13 @@
           "minimum": 100,
           "maximum": 92600,
           "description": "Shown while the plane is within this many meters (100 m .. 50 nm). Default: the object's, else 10 nm (18520)."
+        },
+        "keep": {
+          "enum": [
+            "mission",
+            "leg"
+          ],
+          "description": "A leg's object: how long it stays once its leg started: until the mission ends (default) or while the leg runs."
         }
       },
       "required": [

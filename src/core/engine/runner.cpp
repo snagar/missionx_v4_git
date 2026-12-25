@@ -9,6 +9,7 @@
 #include "core/engine/runner.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -173,6 +174,8 @@ void mission_runner_cai::finish_cai(run_state result, const std::string& why)
         on_leg_change(ls.id, false);
     }
   m_active_leg.clear();
+  m_countdown_until = 0.0;   // build 88
+  m_countdown_next.clear();
   event_cai(fmt::format("mission {} ({})", run_state_name_cai(result), why));
 }
 
@@ -306,7 +309,23 @@ void mission_runner_cai::end_leg_cai(leg_status& ls, bool success)
   // the next leg in the list, or the end
   const auto& legs = m_mission.flight_plan.legs;
   auto        it   = std::find_if(legs.begin(), legs.end(), [&](const mm::leg& x) { return x.id == leg_id; });
-  if (it != legs.end() && std::next(it) != legs.end())
+  const bool  next_here = it != legs.end() && std::next(it) != legs.end();
+  // build 88: a countdown before the next leg (only when there is one, or one is coming)
+  if ((next_here || m_more_legs_coming) && leg_countdown)
+  {
+    const countdown_ask ask = leg_countdown(leg_id);
+    if (ask.seconds > 0.0)
+    {
+      m_countdown_total = ask.seconds;
+      m_countdown_until = now_cai() + ask.seconds;
+      m_countdown_text  = ask.text;
+      m_countdown_next  = next_here ? std::next(it)->id : std::string{};
+      m_waiting_for_leg = !next_here;
+      event_cai(fmt::format("countdown {:.0f} s before the next leg: {}", ask.seconds, ask.text));
+      return;
+    }
+  }
+  if (next_here)
     start_leg_cai(std::next(it)->id);
   else if (m_more_legs_coming)   // build 85: a generated mission: the next leg is on its way
   {
@@ -371,6 +390,8 @@ void mission_runner_cai::update_cai()
   if (m_state != run_state::running)
     return;
   update_triggers_cai();
+  if (m_state == run_state::running)
+    update_countdown_cai();   // build 88
   if (m_state == run_state::running)
     update_leg_cai();
   if (m_state == run_state::running)
@@ -821,6 +842,28 @@ void mission_runner_cai::restore_cai(const runner_checkpoint& c)
   event_cai("checkpoint loaded");
   // build 85: saved between two generated legs: wait for the next one
   m_waiting_for_leg = m_state == run_state::running && m_active_leg.empty();
+  // build 88: saved during a countdown with the next leg already there: it starts now
+  m_countdown_until = 0.0;
+  m_countdown_next.clear();
+  if (m_waiting_for_leg)
+    for (const auto& ls : m_legs)
+      if (ls.state == leg_state::waiting && std::none_of(m_legs.begin(), m_legs.end(), [](const leg_status& other) { return other.state == leg_state::active; }))
+      {
+        // the first leg not started after the last one done
+        bool after_done = false;
+        for (const auto& other : m_legs)
+        {
+          if (&other == &ls)
+            break;
+          after_done = other.state == leg_state::success;
+        }
+        if (after_done)
+        {
+          m_waiting_for_leg = false;
+          start_leg_cai(ls.id);
+          break;
+        }
+      }
   if (!m_active_leg.empty() && on_leg_change)
     on_leg_change(m_active_leg, true);
 }
@@ -833,6 +876,8 @@ void mission_runner_cai::end_early_cai()
     return;
   m_more_legs_coming = false;
   m_waiting_for_leg  = false;
+  m_countdown_until  = 0.0;   // build 88
+  m_countdown_next.clear();
   finish_cai(run_state::ended_early, "the pilot ended it early");   // the active leg: skipped
 }
 
@@ -840,7 +885,8 @@ void mission_runner_cai::set_more_legs_coming_cai(bool coming)
 {
   m_more_legs_coming = coming;
   // nothing more will come while the runner waits: the mission ends as a normal last leg would
-  if (!coming && m_waiting_for_leg && m_state == run_state::running)
+  // (build 88: after the countdown, when one runs)
+  if (!coming && m_waiting_for_leg && m_state == run_state::running && m_countdown_until <= 0.0)
   {
     m_waiting_for_leg = false;
     finish_cai(run_state::success, "last leg done");
@@ -877,9 +923,43 @@ bool mission_runner_cai::append_leg_cai(mm::leg new_leg, std::vector<mm::message
   if (m_waiting_for_leg && m_state == run_state::running)
   {
     m_waiting_for_leg = false;
-    start_leg_cai(leg_id);
+    if (m_countdown_until > 0.0)
+      m_countdown_next = leg_id;   // build 88: starts when the countdown ends
+    else
+      start_leg_cai(leg_id);
   }
   return true;
+}
+
+// ---- the countdown before the next leg (build 88) --------------------------------------
+
+std::optional<mission_runner_cai::countdown_info> mission_runner_cai::countdown_cai() const
+{
+  if (m_countdown_until <= 0.0 || m_state != run_state::running)
+    return std::nullopt;
+  return countdown_info{ m_countdown_text, std::max(0.0, m_countdown_until - now_cai()), m_countdown_total };
+}
+
+void mission_runner_cai::skip_countdown_cai()
+{
+  if (m_countdown_until <= 0.0)
+    return;
+  event_cai("countdown skipped");
+  m_countdown_until = now_cai();
+  update_countdown_cai();
+}
+
+void mission_runner_cai::update_countdown_cai()
+{
+  if (m_countdown_until <= 0.0 || now_cai() < m_countdown_until)
+    return;
+  m_countdown_until = 0.0;
+  const std::string next = std::exchange(m_countdown_next, std::string{});
+  if (!next.empty())
+    start_leg_cai(next);
+  else if (!m_more_legs_coming)
+    finish_cai(run_state::success, "last leg done");
+  // else: still waiting for the next leg (m_waiting_for_leg)
 }
 
 // ---- scoring ---------------------------------------------------------------------------

@@ -400,8 +400,8 @@ std::vector<ramp_row> xp_queries_cai::ramps_in_box_cai(double min_lat, double ma
     return out;
   const std::string lon_cond = min_lon <= max_lon ? "r.max_lon >= ?3 and r.min_lon <= ?4" : "(r.max_lon >= ?3 or r.min_lon <= ?4)";
   const std::string ids      = "(select r.id from xp_airports_rtree r where r.max_lat >= ?1 and r.min_lat <= ?2 and " + lon_cond + ")";
-  statement st = m_db->prepare_cai("select icao_id, name, lat, lon, heading_deg, ifnull(for_planes, ''), ifnull(width_code, ''), 1 from xp_ramps where icao_id in " + ids +
-                                   " union all select icao_id, name, lat, lon, heading_deg, '|helos|', 'B', 2 from xp_helipads where icao_id in " + ids +
+  statement st = m_db->prepare_cai("select icao_id, name, lat, lon, heading_deg, ifnull(for_planes, ''), ifnull(width_code, ''), 1, 0.0 from xp_ramps where icao_id in " + ids +
+                                   " union all select icao_id, name, lat, lon, heading_deg, '|helos|', 'B', 2, max(ifnull(length_m, 0), ifnull(width_m, 0)) from xp_helipads where icao_id in " + ids +
                                    " limit ?5");
   st.bind_double_cai(1, min_lat).bind_double_cai(2, max_lat).bind_double_cai(3, min_lon).bind_double_cai(4, max_lon).bind_int_cai(5, limit);
   while (st.step_cai() == step_result::row)
@@ -415,6 +415,7 @@ std::vector<ramp_row> xp_queries_cai::ramps_in_box_cai(double min_lat, double ma
     r.for_planes  = st.column_text_cai(5);
     r.width_code  = st.column_text_cai(6);
     r.is_helipad  = st.column_int_cai(7) == 2;
+    r.size_m      = st.column_double_cai(8);   // build 89
     out.push_back(std::move(r));
   }
   return out;

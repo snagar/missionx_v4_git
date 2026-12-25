@@ -11,6 +11,12 @@
 //     - messages: at the start, 2 nm before (a trigger), when done
 //     - 3D objects: the scenario's accident scene at a pick-up (lined up with the road),
 //       an ambulance at the hospital
+//     - build 88: a pick-up that fell back to an airport / heliport: no accident scene, an
+//       ambulance near the target, its own messages ("leg_pickup_airport_*")
+//     - build 89: the scene keeps off runways, helipads and ramps (safe_spot): moved aside, or
+//       left out with a note
+//     - build 88: the mission has the "marker" and "ring_marker" objects, so the land / hover
+//       markers are the target markers (before: the mission's first object was used)
 //   The message texts come from query_texts by name ("leg_pickup_start" ...), with {name},
 //   {detail}, {story}, {scenario} filled, so they can be reworded later without a build.
 //   Inventory comes when the v4 mission model has it.
@@ -29,6 +35,7 @@
 
 #include "core/generate/place.hpp"
 #include "core/generate/recipe.hpp"
+#include "core/generate/safe_spot.hpp"
 #include "core/generate/scenario_data.hpp"
 #include "core/mission/types.hpp"
 
@@ -41,6 +48,10 @@ inline constexpr double k_airport_land_radius_m  = 1000.0;   // a helicopter at 
 inline constexpr double k_plane_area_radius_m    = 1500.0;   // a plane: on the ground this close to the airport's centre
 inline constexpr double k_plane_hold_sec         = 10.0;
 inline constexpr double k_near_message_nm        = 2.0;      // v3: the "2 nm" message
+// build 88: a Medevac pick-up at an airport / heliport (no road was found): no accident scene,
+// only the ambulance, this far from the target (not on the pad); the safe spot comes in build 89
+inline constexpr double k_fallback_ambulance_m    = 60.0;
+inline constexpr double k_fallback_ambulance_deg  = 135.0;
 
 struct leg_build_input
 {
@@ -51,6 +62,7 @@ struct leg_build_input
   const scenario*         scenario_used{ nullptr };   // pick-ups: the call's scenario (its story and scene)
   const scenario_data*    data{ nullptr };
   std::uint32_t           seed{ 0 };        // the scene's draw
+  const airport_features* features{ nullptr };   // build 89: the scene keeps off these
 };
 
 struct built_leg
@@ -60,7 +72,11 @@ struct built_leg
   std::vector<mission::trigger>     triggers;
   std::vector<mission::object_file> objects;
   std::string                       summary;   // for the log
+  std::string                       scene_note;   // build 89: "the scene was moved 20 m (it was on runway 09/27)" ("" = none)
 };
+
+// build 88: a pick-up whose place is not a road / trail spot (an airport, a heliport)
+bool pickup_fell_back_cai(leg_role role, const place& target);
 
 std::string leg_id_for_index_cai(int leg_index);   // "leg_01"
 std::string object_id_for_file_cai(std::string_view file);

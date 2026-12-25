@@ -108,6 +108,7 @@ struct ramp_row
   std::string for_planes;
   std::string width_code;
   bool        is_helipad{ false };
+  double      size_m{ 0.0 };   // build 89: a helipad's length or width, the larger (0 = not known)
 };
 
 // build 40: an airport frequency (apt.dat 1050..1056)

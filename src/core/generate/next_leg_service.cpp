@@ -97,6 +97,12 @@ void next_leg_service_cai::run_cai(next_leg_request request, std::uint64_t job_i
   auto         lmbda_stage  = [this, job_id](const std::string& stage) { m_board.job_stage_cai(job_id, stage); };
 
   target_result found = find_leg_target_cai(request.step, request.state, m_sources, rng, lmbda_stage, lmbda_cancel, m_terrain);
+  // build 89: what the leg's scene must keep off (runways, helipads, ramps)
+  if (found.target && !found.cancelled && m_features)
+  {
+    lmbda_stage("Checking the airport around the target");
+    found.features = m_features(found.target->lat, found.target->lon, k_features_radius_m);
+  }
 
   next_leg_state end_state = next_leg_state::ready;
   if (found.cancelled)

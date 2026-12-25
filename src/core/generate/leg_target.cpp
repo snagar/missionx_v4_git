@@ -6,10 +6,14 @@
 
 #include "core/generate/leg_target.hpp"
 
+#include <algorithm>
+
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include "core/engine/geo.hpp"
 #include "core/generate/place_pick.hpp"
@@ -35,6 +39,22 @@ place start_place_cai(const build_state& state)
   return home;
 }
 
+// "an airport", "a road or trail spot" (build 88: the review's notes)
+std::string kind_words_cai(place_kind kind)
+{
+  switch (kind)
+  {
+    case place_kind::airport:     return "an airport";
+    case place_kind::heliport:    return "a heliport";
+    case place_kind::helipad:     return "an airport helipad";
+    case place_kind::oil_rig:     return "an oil rig";
+    case place_kind::hospital:    return "a hospital";
+    case place_kind::osm_spot:    return "a road or trail spot";
+    case place_kind::start_point: return "the start";
+  }
+  return "a place";
+}
+
 std::string place_short_cai(const place& found)
 {
   const std::string label = found.icao.empty() ? found.name : fmt::format("{} {}", found.icao, found.name);
@@ -42,6 +62,19 @@ std::string place_short_cai(const place& found)
 }
 
 } // namespace
+
+std::string target_note_cai(const target_result& result)
+{
+  const std::string why = result.source_errors.empty() ? std::string{} : fmt::format("{}", fmt::join(result.source_errors, "; "));
+  if (!result.target)
+    return why.empty() ? result.summary : fmt::format("{}. {}", why, result.summary);
+  if (!result.fell_back)
+    return why.empty() ? std::string{} : fmt::format("{}. Another source answered.", why);
+  const std::string used = kind_words_cai(result.target->kind);
+  std::string       text = why.empty() ? fmt::format("No {} was found", result.wanted) : why;
+  text += fmt::format(". {}{} was used instead.", static_cast<char>(std::toupper(static_cast<unsigned char>(used.front()))), used.substr(1));
+  return text;
+}
 
 target_result find_leg_target_cai(const leg_step& step, const build_state& state, const place_sources& sources, std::mt19937& rng,
                                   const progress_fn& progress, const cancel_check& cancel, const terrain_fn& terrain)
@@ -56,6 +89,8 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
     return result;
   };
 
+  if (!step.order.empty())
+    result.wanted = kind_words_cai(step.order.front().kind).substr(kind_words_cai(step.order.front().kind).find(' ') + 1);   // "road or trail spot"
   std::optional<double> avoid_bearing;
   if (step.avoid_back && state.came_from_lat && state.came_from_lon)
     avoid_bearing = engine::bearing_deg_cai({ state.lat, state.lon }, { *state.came_from_lat, *state.came_from_lon });
@@ -69,7 +104,8 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
     }
     if (attempt.kind == place_kind::start_point)
     {
-      result.target = start_place_cai(state);
+      result.target    = start_place_cai(state);
+      result.fell_back = &attempt != &step.order.front();
       result.tries.push_back("start_point: always found");
       return lmbda_finish(place_short_cai(*result.target));
     }
@@ -108,6 +144,9 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
                                              answer.error, answer.elapsed_ms);
         LOG_WARN("generate: {}", line);
         result.tries.push_back(line);
+        const std::string error_line = fmt::format("{}: {}", source->name_cai(), answer.error);
+        if (std::find(result.source_errors.begin(), result.source_errors.end(), error_line) == result.source_errors.end())
+          result.source_errors.push_back(error_line);   // build 88: for the review
         continue;
       }
       pick_result pick = pick_place_cai(answer.places, query, rng);
@@ -143,7 +182,8 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
       }
       if (pick.chosen)
       {
-        result.target = pick.chosen;
+        result.target    = pick.chosen;
+        result.fell_back = !step.order.empty() && (&attempt != &step.order.front()) && attempt.kind != step.order.front().kind;
         return lmbda_finish(place_short_cai(*result.target));
       }
     }

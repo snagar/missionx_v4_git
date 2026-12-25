@@ -129,6 +129,9 @@ public:
   // build 83: the terrain at a place: its height and whether it is water. std::nullopt = not
   // known (the scenery there is not loaded, or no sim). X-Plane: main thread only.
   virtual std::optional<terrain_sample> terrain_at_cai(double /*lat*/, double /*lon*/) const { return std::nullopt; }
+
+  // build 87: pause / go on (a plane moved into the air starts paused). X-Plane: main thread.
+  virtual void set_paused_cai(bool /*paused*/) {}
 };
 
 } // namespace mx::sim

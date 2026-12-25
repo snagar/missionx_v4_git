@@ -10,6 +10,7 @@
 #include "ui/user/user_panel.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cfloat>
 #include <cmath>
 #include <string_view>
@@ -77,8 +78,11 @@ std::filesystem::path user_panel_cai::missions_folder_cai() const
 
 void user_panel_cai::refresh_cai()
 {
-  m_list   = mx::designer::list_missions_cai(missions_folder_cai());
-  m_listed = true;
+  const auto started = std::chrono::steady_clock::now();
+  m_list             = mx::designer::list_missions_cai(missions_folder_cai());
+  m_listed           = true;
+  LOG_INFO("user: {} missions read from {} in {:.0f} ms", m_list.size(), mx::util::to_utf8_cai(missions_folder_cai()),
+           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
 }
 
 void user_panel_cai::open_cai(const std::filesystem::path& file)
@@ -161,31 +165,78 @@ bool ui_centered_icon_button_cai(const char* id, const char* icon)
 }
 
 // a big tile: a coloured card with an icon, a title and a line of text; true when clicked
+// build 88: the tile's parts, measured (the title may wrap; the text goes below it)
+constexpr float k_tile_icon_em  = 1.5f;
+constexpr float k_tile_title_em = 1.1f;
+constexpr float k_tile_text_em  = 0.85f;
+constexpr float k_tile_pad_em   = 0.8f;
+constexpr float k_tile_gap_em   = 0.35f;
+constexpr float k_locked_alpha  = 0.38f;   // build 88: a locked tile is faded and shows a lock
+
+float tile_height_cai(const char* title, const char* text, float width, bool icon_beside = false)
+{
+  const float font  = ImGui::GetFontSize();
+  const float pad   = font * k_tile_pad_em;
+  const float inner = std::max(font * 4.0f, width - pad * 2.0f - (icon_beside ? font * (k_tile_icon_em + 0.8f) : 0.0f));
+  const float title_h = ImGui::GetFont()->CalcTextSizeA(font * k_tile_title_em, FLT_MAX, inner, title).y;
+  const float text_h  = text != nullptr && *text != 0 ? ImGui::GetFont()->CalcTextSizeA(font * k_tile_text_em, FLT_MAX, inner, text).y : 0.0f;
+  const float icon_h  = icon_beside ? 0.0f : font * k_tile_icon_em + font * k_tile_gap_em;
+  return pad * 2.0f + icon_h + title_h + font * k_tile_gap_em + text_h;
+}
+
 bool ui_tile_cai(const char* id, const char* icon, const char* title, const char* text, const ImVec4& bg, const ImVec4& fg, ImVec2 size,
-                 bool dashed = false)
+                 bool dashed = false, bool locked = false, bool icon_beside = false)
 {
   const ImVec2 at      = ImGui::GetCursorScreenPos();
   const bool   clicked = ImGui::InvisibleButton(id, size);
-  const bool   hovered = ImGui::IsItemHovered();
+  const bool   hovered = ImGui::IsItemHovered() && !locked;
   ImDrawList*  draw    = ImGui::GetWindowDrawList();
   const float  font    = ImGui::GetFontSize();
-  const float  pad     = font * 0.8f;
+  const float  pad     = font * k_tile_pad_em;
   ImVec4       fill    = bg;
   if (hovered)
     fill = ImVec4(std::min(1.0f, bg.x + 0.06f), std::min(1.0f, bg.y + 0.06f), std::min(1.0f, bg.z + 0.06f), bg.w);
+  if (locked)
+    fill.w *= k_locked_alpha;
   const ImVec2 end(at.x + size.x, at.y + size.y);
-  if (dashed)
+  if (dashed || locked)
     draw->AddRect(at, end, ImGui::GetColorU32(theme::k_button_off), font * 0.6f, 0, 1.5f);
-  else
+  if (!dashed)
     draw->AddRectFilled(at, end, ImGui::GetColorU32(fill), font * 0.6f);
-  const ImU32 ink = ImGui::GetColorU32(fg);
-  // build 86 fix1: everything stays inside the tile (the text wraps; what does not fit is cut)
+  ImVec4 ink_colour = fg;
+  if (locked)
+    ink_colour.w *= 0.55f;
+  const ImU32 ink = ImGui::GetColorU32(ink_colour);
+  // build 86 fix1: everything stays inside the tile; build 88: the text follows the title's height
   draw->PushClipRect(at, end, true);
-  draw->AddText(ImGui::GetFont(), font * 1.5f, ImVec2(at.x + pad, at.y + pad), ink, icon);
-  draw->AddText(ImGui::GetFont(), font * 1.1f, ImVec2(at.x + pad, at.y + pad + font * 2.0f), ink, title, nullptr, size.x - pad * 2.0f);
-  draw->AddText(ImGui::GetFont(), font * 0.85f, ImVec2(at.x + pad, at.y + pad + font * 3.4f), ink, text, nullptr, size.x - pad * 2.0f);
+  const float text_x = at.x + pad + (icon_beside ? font * (k_tile_icon_em + 0.8f) : 0.0f);
+  const float inner  = std::max(font * 4.0f, end.x - pad - text_x);
+  float       line_y = at.y + pad;
+  draw->AddText(ImGui::GetFont(), font * k_tile_icon_em, ImVec2(at.x + pad, at.y + pad), ink, icon);
+  if (!icon_beside)
+    line_y += font * k_tile_icon_em + font * k_tile_gap_em;
+  draw->AddText(ImGui::GetFont(), font * k_tile_title_em, ImVec2(text_x, line_y), ink, title, nullptr, inner);
+  line_y += ImGui::GetFont()->CalcTextSizeA(font * k_tile_title_em, FLT_MAX, inner, title).y + font * k_tile_gap_em;
+  if (text != nullptr)
+    draw->AddText(ImGui::GetFont(), font * k_tile_text_em, ImVec2(text_x, line_y), ink, text, nullptr, inner);
+  // build 88: a lock at the top right of a locked tile
+  if (locked)
+  {
+    const ImVec2 lock_dim = ImGui::GetFont()->CalcTextSizeA(font * 1.1f, FLT_MAX, 0.0f, ICON_FA_LOCK);
+    draw->AddText(ImGui::GetFont(), font * 1.1f, ImVec2(end.x - pad - lock_dim.x, at.y + pad), ImGui::GetColorU32(fg), ICON_FA_LOCK);
+  }
   draw->PopClipRect();
-  return clicked;
+  return clicked && !locked;
+}
+// build 89: a file's path inside the missions folder ("random/mission/generated.json"); the full
+// path when it is elsewhere
+std::string in_missions_text_cai(const std::filesystem::path& file, const std::filesystem::path& missions)
+{
+  std::error_code error;
+  const auto      inside = std::filesystem::relative(file, missions, error);
+  if (error || inside.empty() || *inside.begin() == std::filesystem::path(".."))
+    return mx::util::to_utf8_cai(file);
+  return mx::util::to_utf8_cai(inside);
 }
 } // namespace
 
@@ -209,6 +260,9 @@ bool user_panel_cai::locked_cai(nav target) const
 
 void user_panel_cai::go_cai(nav target)
 {
+  // 88 fix2: the missions are read again each time "Missions" is opened (also when it is open)
+  if (target == nav::missions && !locked_cai(target))
+    m_listed = false;
   if (target == m_nav || locked_cai(target))
     return;
   m_back.push_back(m_nav);
@@ -401,6 +455,11 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
       const ImVec2 icon_dim  = ImGui::GetFont()->CalcTextSizeA(icon_size, FLT_MAX, 0.0f, icon);
       const float  icon_y    = narrow ? at.y + (item_h - icon_dim.y) * 0.5f : at.y + font * 0.35f;
       draw->AddText(ImGui::GetFont(), icon_size, ImVec2(at.x + (item_w - icon_dim.x) * 0.5f, icon_y), ink, icon);
+      if (locked)   // build 88: a small lock on a locked item
+      {
+        const float lock_size = font * 0.7f;
+        draw->AddText(ImGui::GetFont(), lock_size, ImVec2(at.x + item_w - lock_size - font * 0.25f, at.y + font * 0.2f), ImGui::GetColorU32(pal.rail_text), ICON_FA_LOCK);
+      }
       if (!narrow)
       {
         const float  label_size = font * 0.85f;   // fix3: was 0.72
@@ -544,17 +603,28 @@ void user_panel_cai::ui_home_cai()
   if (const auto* runner = m_flight.runner_cai())
   {
     const std::string title = fmt::format("Continue: {}", runner->mission_cai().info.title);
-    const std::string line  = runner->is_finished_cai() ? std::string("The mission ended: see the result") : std::string("A mission is running");
+    // build 88: the leg being flown too; the banner is as tall as its text
+    std::string line = runner->is_finished_cai() ? std::string("The mission ended: see the result") : std::string("A mission is running");
+    if (const auto* active = runner->active_leg_cai(); active != nullptr && !runner->is_finished_cai())
+    {
+      const auto& legs = runner->mission_cai().flight_plan.legs;
+      for (std::size_t index = 0; index < legs.size(); ++index)
+        if (legs[index].id == active->id)
+          line = fmt::format("Leg {} of {}: {}", index + 1, legs.size(), legs[index].title ? *legs[index].title : legs[index].id);
+    }
+    const float banner_w = ImGui::GetContentRegionAvail().x;
     if (ui_tile_cai("##continue", ICON_FA_PLAY, title.c_str(), line.c_str(), pal.banner_bg, pal.banner_text,
-                    ImVec2(ImGui::GetContentRegionAvail().x, font * 4.8f)))
+                    ImVec2(banner_w, tile_height_cai(title.c_str(), line.c_str(), banner_w, true)), false, false, true))
       go_cai(nav::flight);
+    ImGui::Spacing();
   }
   if (!m_listed)
     refresh_cai();
   const int   columns = ImGui::GetContentRegionAvail().x > font * 34.0f ? 3 : 2;
   const float gap     = ImGui::GetStyle().ItemSpacing.x;
   const float tile_w  = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
-  const ImVec2 size(tile_w, font * k_tile_height_em);
+  // build 88: every tile as tall as the tallest text needs (at least the usual height)
+  float tile_h = font * k_tile_height_em;
   const std::string missions = fmt::format("{} missions in your missions folder", m_list.size());
   struct tile
   {
@@ -574,6 +644,9 @@ void user_panel_cai::ui_home_cai()
     { "##t_stats", ICON_FA_CHART_BAR, "Stats", "Scores and landings (coming)", nav::stats, false, false },
     { "##t_templates", ICON_FA_COPY, "Templates", "Shared mission templates: later", nav::home, false, true },
   };
+  for (const auto& item : tiles)
+    tile_h = std::max(tile_h, tile_height_cai(item.title, item.text.c_str(), tile_w));
+  const ImVec2 size(tile_w, tile_h);
   int column = 0;
   for (const auto& item : tiles)
   {
@@ -581,11 +654,11 @@ void user_panel_cai::ui_home_cai()
       ImGui::SameLine();
     const bool   locked = locked_cai(item.target);
     const ImVec4 bg     = item.primary ? pal.primary_tile : pal.card_bg;
-    const ImVec4 fg     = item.later || locked ? theme::k_text_dim : item.primary ? pal.primary_tile_text : pal.card_text;
-    if (ui_tile_cai(item.id, item.icon, item.title, item.text.c_str(), bg, fg, size, item.later) && !item.later)
+    const ImVec4 fg     = item.later ? theme::k_text_dim : item.primary ? pal.primary_tile_text : pal.card_text;
+    if (ui_tile_cai(item.id, item.icon, item.title, item.text.c_str(), bg, fg, size, item.later, locked) && !item.later)
       go_cai(item.target);
-    if (locked && ImGui::IsItemHovered())
-      ui_tooltip_cai("Finish or stop the mission first");
+    if (locked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai("Locked while a mission runs: finish or stop it first");
     column = (column + 1) % columns;
   }
 }
@@ -751,8 +824,26 @@ void user_panel_cai::ui_missions_cai()
     ImGui::PushID(mx::util::to_utf8_cai(e.file).c_str());
     const std::string label = e.readable ? fmt::format("{}\n{} legs   {}", e.title.empty() ? e.name : e.title, e.legs, e.name)
                                          : e.name + "\n(cannot be read)";
-    if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_None, ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 2.2f)) && e.readable)
+    // build 89 fix1: a generated mission can be deleted (never a hand-made one)
+    const bool  generated = mx::designer::is_generated_entry_cai(e);
+    const float delete_w  = generated ? ImGui::CalcTextSize(ICON_FA_TRASH " Delete? click again").x + ImGui::GetStyle().FramePadding.x * 2.0f +
+                                         ImGui::GetStyle().ItemSpacing.x
+                                      : 0.0f;
+    if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_None,
+                          ImVec2(ImGui::GetContentRegionAvail().x - delete_w, ImGui::GetTextLineHeightWithSpacing() * 2.2f)) &&
+        e.readable)
       open_cai(e.file);
+    if (generated)
+    {
+      ImGui::SameLine();
+      const std::string why = m_flight.flies_from_cai(mx::mission::io::pack_folder_cai(e.file)) ? "It is being flown: stop it first" : std::string{};
+      if (ui_delete_button_cai(mx::util::to_utf8_cai(e.file), m_delete_armed, m_delete_armed_at, why))
+      {
+        const auto done = mx::designer::delete_generated_cai(e, missions_folder_cai());
+        mx::util::status_board_instance_cai().post_cai(done.ok ? mx::util::status_kind::info : mx::util::status_kind::warning, done.text);
+        m_listed = false;   // read again after this frame
+      }
+    }
     ImGui::Separator();
     ImGui::PopID();
   }
@@ -1000,12 +1091,15 @@ void user_panel_cai::ui_generate_types_cai()
   const float gap     = ImGui::GetStyle().ItemSpacing.x;
   const float tile_w  = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
   int         column  = 0;
+  float       tile_h  = font * k_tile_height_em;   // build 88: as tall as the longest text needs
+  for (const auto& item : k_generate_types)
+    tile_h = std::max(tile_h, tile_height_cai(item.title, item.text, tile_w));
   for (const auto& item : k_generate_types)
   {
     if (column > 0)
       ImGui::SameLine();
     ImGui::PushID(static_cast<int>(item.type));
-    if (ui_tile_cai("##gen_type", item.icon, item.title, item.text, pal.card_bg, pal.card_text, ImVec2(tile_w, font * k_tile_height_em)))
+    if (ui_tile_cai("##gen_type", item.icon, item.title, item.text, pal.card_bg, pal.card_text, ImVec2(tile_w, tile_h)))
     {
       m_gen_choices.type = item.type;
       m_gen_type_chosen  = true;
@@ -1086,6 +1180,21 @@ void user_panel_cai::ui_generate_choices_cai()
       ui_wrapped_text_cai(story, &theme::k_text_dim);
     if (m_generate_data == nullptr)
       ui_wrapped_text_cai("The Medevac data (assets/generate/medevac.json) was not found: plain pick-ups, no accident scenes.", &theme::k_warn_text);
+    // build 89: how far the calls are (from the base, then from the last hospital)
+    {
+      float from = static_cast<float>(choices.call_min_nm);
+      float to   = static_cast<float>(choices.call_max_nm);
+      ImGui::SetNextItemWidth(font * 16.0f);
+      if (ImGui::DragFloatRange2("Distance to the calls", &from, &to, 0.5f, static_cast<float>(mg::k_medevac_call_lowest_nm) - 1.0f,
+                                 static_cast<float>(mg::k_medevac_call_highest_nm), "from %.0f nm", "to %.0f nm", ImGuiSliderFlags_AlwaysClamp))
+      {
+        choices.call_max_nm = std::max(static_cast<double>(to), static_cast<double>(from) + mg::k_range_min_gap_nm);
+        choices.call_min_nm = std::min(static_cast<double>(from), choices.call_max_nm - mg::k_range_min_gap_nm);
+      }
+      ImGui::SameLine();
+      ui_help_marker_cai("How far each call is from where you are then (the base, or the last hospital). Drag, or Ctrl+click to type. "
+                         "The hospital is always the nearest one, up to 40 nm.");
+    }
     ImGui::TextDisabled("Landing places for helicopters.");
     choices.plane_type.clear();   // Medevac: always helicopters
   }
@@ -1094,11 +1203,19 @@ void user_panel_cai::ui_generate_choices_cai()
     ui_separator_help_cai("The flights", nullptr, true);
     ImGui::SetNextItemWidth(font * 12.0f);
     ImGui::SliderInt("Landings", &choices.ga_landings, mg::k_ga_min_landings, mg::k_ga_max_landings);
-    float longest = static_cast<float>(choices.ga_max_leg_nm);
-    ImGui::SetNextItemWidth(font * 12.0f);
-    if (ImGui::SliderFloat("Longest leg", &longest, static_cast<float>(mg::k_ga_min_max_leg_nm), static_cast<float>(mg::k_ga_max_max_leg_nm), "%.0f nm"))
-      choices.ga_max_leg_nm = longest;
-    const auto ring = mg::ga_leg_ring_cai(mg::leg_step{}, choices.ga_max_leg_nm);
+    // build 89: the leg length, from / to (was: the longest leg, the shortest two thirds of it)
+    float from = static_cast<float>(choices.ga_min_leg_nm);
+    float to   = static_cast<float>(choices.ga_max_leg_nm);
+    ImGui::SetNextItemWidth(font * 16.0f);
+    if (ImGui::DragFloatRange2("Leg length", &from, &to, 0.5f, static_cast<float>(mg::k_ga_lowest_leg_nm), static_cast<float>(mg::k_ga_max_max_leg_nm),
+                               "from %.0f nm", "to %.0f nm", ImGuiSliderFlags_AlwaysClamp))
+    {
+      choices.ga_max_leg_nm = std::max({ static_cast<double>(to), static_cast<double>(from) + mg::k_range_min_gap_nm, mg::k_ga_min_max_leg_nm });
+      choices.ga_min_leg_nm = std::min(static_cast<double>(from), choices.ga_max_leg_nm - mg::k_range_min_gap_nm);
+    }
+    ImGui::SameLine();
+    ui_help_marker_cai("Each leg is between these distances (drag, or Ctrl+click to type). A wider range finds airports more easily.");
+    const auto ring = mg::ga_leg_range_cai(mg::leg_step{}, choices.ga_min_leg_nm, choices.ga_max_leg_nm);
     ImGui::TextDisabled("Flight area: %.0f to %.0f nm per leg.", ring.min_nm, ring.max_nm);
     // the airports suit GA planes (the mission type); opt-in: the plane flown now
     bool match = !choices.plane_type.empty();
@@ -1186,18 +1303,43 @@ void user_panel_cai::ui_generate_review_cai()
   ImGui::PopFont();
   if (generated->briefer)
     ui_wrapped_text_cai(text_of_cai(generated->briefer->text));
-  ui_separator_help_cai("The legs", nullptr, true);
-  for (std::size_t index = 0; index < generated->flight_plan.legs.size(); ++index)
+  ui_separator_help_cai("The legs", "Build again from a leg: that leg and the legs after it are made again (Overpass is asked again).", true);
+  int rebuild_from = -1;   // build 88
+  for (std::size_t index = 0; index < generated->flight_plan.legs.size() && index < plan.targets.size(); ++index)
   {
     const auto& leg    = generated->flight_plan.legs[index];
     const auto& target = plan.targets[index];
+    ImGui::PushID(static_cast<int>(index));
     ImGui::BulletText("Leg %zu: %s", index + 1, leg.title ? leg.title->c_str() : leg.id.c_str());
     if (!target.detail.empty() || !target.source.empty())
     {
       ImGui::SameLine();
       ImGui::TextDisabled("(%s%s%s)", target.detail.c_str(), target.detail.empty() || target.source.empty() ? "" : ", ", target.source.c_str());
     }
+    // build 88: where the place came from when it is not the one wanted (Overpass did not answer)
+    const std::string note = index < plan.notes.size() ? plan.notes[index] : std::string{};
+    ImGui::BeginDisabled(!m_generate->can_rebuild_cai());
+    if (!note.empty())
+    {
+      ImGui::Indent();
+      ui_wrapped_text_cai(std::string(ICON_FA_EXCLAMATION_TRIANGLE " ") + note, &theme::k_warn_text);
+      if (ImGui::SmallButton(ICON_FA_REDO " Build again from this leg"))
+        rebuild_from = static_cast<int>(index);
+      ImGui::Unindent();
+    }
+    else
+    {
+      ImGui::SameLine();
+      if (ImGui::SmallButton(ICON_FA_REDO))
+        rebuild_from = static_cast<int>(index);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ui_tooltip_cai("Build again from this leg (a new place; the legs after it too)");
+    }
+    ImGui::EndDisabled();
+    ImGui::PopID();
   }
+  if (rebuild_from >= 0 && m_generate->rebuild_from_cai(rebuild_from))
+    mx::util::status_board_instance_cai().info_cai(fmt::format("Generate: building again from leg {}", rebuild_from + 1));
   if (plan.more_steps_cai())
     ImGui::TextDisabled("The next legs are made while you fly.");
   else if (plan.choices.reveal_one_at_a_time)
@@ -1213,12 +1355,17 @@ void user_panel_cai::ui_generate_review_cai()
                        mx::engine::distance_m_cai({ m_sim.plane_cai().lat, m_sim.plane_cai().lon }, { plan.start.lat, plan.start.lon }) / 1000.0);
   // fix4: where it is saved; an opt-in copy as its own mission pack
   ImGui::Spacing();
-  ui_wrapped_text_cai(fmt::format("Saved as {} (the next Generate replaces it).", mx::util::to_utf8_cai(m_generate->mission_file_cai())), &theme::k_text_dim);
+  // build 89: say plainly that this is the missions folder (Custom Scenery/missionx_v4), not the plugin's
+  ui_wrapped_text_cai(fmt::format("Saved in your missions folder ({}) as {} (the next Generate replaces it).", mx::util::to_utf8_cai(missions_folder_cai()),
+                                  in_missions_text_cai(m_generate->mission_file_cai(), missions_folder_cai())),
+                      &theme::k_text_dim);
   if (ImGui::SmallButton(ICON_FA_SAVE " Keep it as its own mission pack"))
   {
     std::string error;
     const auto  file = m_generate->save_as_pack_cai(missions_folder_cai(), error);
-    m_gen_pack_note  = file.empty() ? error : "Saved as " + mx::util::to_utf8_cai(file);
+    m_gen_pack_note  = file.empty() ? error
+                                    : fmt::format("Saved in your missions folder as {}",
+                                                  in_missions_text_cai(file, missions_folder_cai()));
     m_listed         = false;   // the Missions list shows it
     mx::util::status_board_instance_cai().post_cai(file.empty() ? mx::util::status_kind::warning : mx::util::status_kind::info, m_gen_pack_note);
   }
@@ -1275,6 +1422,18 @@ void user_panel_cai::ui_generated_saves_cai()
     ImGui::Text("%s   %s   %d min   %s", entry.mission_title.c_str(), entry.saved_at.c_str(), static_cast<int>(entry.elapsed_sec / 60),
                 entry.active_leg.c_str());
     ImGui::SameLine();
+    // build 89 fix1: delete this checkpoint and its own copy of the mission
+    {
+      const auto        copy = m_saves_folder / entry.file.stem();
+      const std::string why  = m_flight.flies_from_cai(copy) ? "It is being flown: stop it first" : std::string{};
+      if (ui_delete_button_cai(mx::util::to_utf8_cai(entry.file), m_delete_armed, m_delete_armed_at, why))
+      {
+        const auto done = mx::designer::delete_checkpoint_cai(entry.file, m_saves_folder);
+        mx::util::status_board_instance_cai().post_cai(done.ok ? mx::util::status_kind::info : mx::util::status_kind::warning, done.text);
+        m_gen_saves_listed = false;
+      }
+      ImGui::SameLine();
+    }
     if (ui_button_cai(ICON_FA_PLAY " Go on", ImVec2(0, 0), m_flight.runner_cai() == nullptr && m_sim.is_ready_cai()))
     {
       mx::engine::checkpoint_file checkpoint;

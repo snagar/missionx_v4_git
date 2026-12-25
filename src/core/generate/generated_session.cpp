@@ -7,6 +7,7 @@
 #include "core/generate/generated_session.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <ctime>
 #include <fstream>
@@ -30,6 +31,8 @@ namespace
 {
 
 inline constexpr std::uint32_t k_leg_seed_step = 7919;   // each leg's own seed: the mission's seed + index x this
+inline constexpr const char*   k_old_random_prefix = "../random/";   // build 89: written as "{random}/" in a pack copy
+inline constexpr std::uint32_t k_reroll_seed_step = 104729;   // build 88: a rebuild / "Try again" draws again
 
 std::string stamp_now_cai()
 {
@@ -118,6 +121,9 @@ std::string plan_to_json_cai(const generate_plan& plan)
             { "scenario_id", choices.scenario_id },
             { "ga_landings", choices.ga_landings },
             { "ga_max_leg_nm", choices.ga_max_leg_nm },
+            { "ga_min_leg_nm", choices.ga_min_leg_nm },   // build 89
+            { "call_min_nm", choices.call_min_nm },
+            { "call_max_nm", choices.call_max_nm },
             { "plane_type", choices.plane_type },
             { "legs", legs_plan_key_cai(choices.legs) },
             { "reveal_one_at_a_time", choices.reveal_one_at_a_time },
@@ -131,6 +137,10 @@ std::string plan_to_json_cai(const generate_plan& plan)
     { "targets", targets },
     { "used_ids", plan.used_ids },
     { "scenario_ids", plan.scenario_ids },
+    { "target_steps", plan.target_steps },   // build 88
+    { "notes", plan.notes },
+    { "skipped_steps", plan.skipped_steps },
+    { "reroll", plan.reroll },
   };
   return doc.dump(1);
 }
@@ -159,6 +169,10 @@ std::optional<generate_plan> plan_from_json_cai(std::string_view text, std::stri
     choices.scenario_id  = in.value("scenario_id", std::string(k_scenario_any));
     choices.ga_landings   = in.value("ga_landings", in.value("cargo_legs", k_ga_default_landings));
     choices.ga_max_leg_nm = in.value("ga_max_leg_nm", k_ga_default_max_leg_nm);
+    // build 89: older plans: the shortest leg was two thirds of the longest
+    choices.ga_min_leg_nm = in.value("ga_min_leg_nm", choices.ga_max_leg_nm * k_ga_shortest_leg_part);
+    choices.call_min_nm   = in.value("call_min_nm", k_medevac_pickup_min_nm);
+    choices.call_max_nm   = in.value("call_max_nm", k_medevac_pickup_max_nm);
     choices.plane_type   = in.value("plane_type", std::string{});
     choices.legs         = legs_plan_from_key_cai(in.value("legs", std::string("full"))).value_or(legs_plan::full);
     choices.reveal_one_at_a_time = in.value("reveal_one_at_a_time", false);
@@ -181,6 +195,17 @@ std::optional<generate_plan> plan_from_json_cai(std::string_view text, std::stri
   lmbda_strings("used_ids", plan.used_ids);
   lmbda_strings("scenario_ids", plan.scenario_ids);
   lmbda_strings("skipped", plan.skipped);
+  lmbda_strings("notes", plan.notes);   // build 88
+  auto lmbda_ints = [&doc](const char* key, std::vector<int>& out) {
+    if (doc.contains(key) && doc[key].is_array())
+      for (const auto& item : doc[key])
+        if (item.is_number_integer())
+          out.push_back(item.get<int>());
+  };
+  lmbda_ints("target_steps", plan.target_steps);
+  lmbda_ints("skipped_steps", plan.skipped_steps);
+  plan.reroll = doc.value("reroll", static_cast<std::uint32_t>(0));
+  plan.notes.resize(plan.targets.size());   // older plans: no notes
   plan.next_step = std::clamp(doc.value("next_step", static_cast<int>(plan.targets.size())), 0, plan.leg_count);
   return plan;
 }
@@ -188,8 +213,22 @@ std::optional<generate_plan> plan_from_json_cai(std::string_view text, std::stri
 // --- the session ------------------------------------------------------------------------
 
 generated_session_cai::generated_session_cai(place_sources sources, util::status_board_cai& board, terrain_fn terrain, std::filesystem::path output_folder)
-  : m_service(std::move(sources), board, std::move(terrain)), m_output_folder(std::move(output_folder))
+  : m_service(std::move(sources), board, std::move(terrain)), m_output_folder(std::move(output_folder)), m_board(board)
 {
+}
+
+const char* leg_choice_label_cai(leg_choice choice)
+{
+  switch (choice)
+  {
+    case leg_choice::use_found:    return "Use it";
+    case leg_choice::try_again:    return "Try again";
+    case leg_choice::try_farther:  return "Try farther";
+    case leg_choice::skip_call:    return "Skip this call";
+    case leg_choice::back_to_base: return "Back to base";
+    case leg_choice::end_here:     return "End here";
+  }
+  return "End here";
 }
 
 generated_session_cai::~generated_session_cai() = default;
@@ -230,7 +269,7 @@ bool generated_session_cai::begin_cai(const generate_choices& choices, const pla
   {
     // v3's GA screen: "Flight area: 41 to 62. You will have up to 4 landing locations."
     m_plan.leg_count  = std::clamp(choices.ga_landings, k_ga_min_landings, k_ga_max_landings);
-    const auto ring   = ga_leg_ring_cai(leg_step{}, choices.ga_max_leg_nm);
+    const auto ring   = ga_leg_range_cai(leg_step{}, choices.ga_min_leg_nm, choices.ga_max_leg_nm);   // build 89
     story             = fmt::format("Flight area: {:.0f} to {:.0f} nm per leg. You will have up to {} landing locations. Discover the airfields around you!",
                                     ring.min_nm, ring.max_nm, m_plan.leg_count);
   }
@@ -243,6 +282,10 @@ bool generated_session_cai::begin_cai(const generate_choices& choices, const pla
   LOG_INFO("generate: new {} mission {}: {} steps, legs {}{}, seed {}, from {} {:.5f},{:.5f}{}", mission_type_key_cai(choices.type), m_plan.mission_id,
            m_plan.leg_count, legs_plan_key_cai(choices.legs), choices.reveal_one_at_a_time ? " (revealed one at a time)" : "", m_plan.choices.seed,
            m_plan.start.name, start.lat, start.lon, air_start ? " (in the air)" : "");
+  if (choices.type == mission_type::medevac)   // build 89: the pilot's range
+    LOG_INFO("generate: the calls {:.0f} to {:.0f} nm away", choices.call_min_nm, choices.call_max_nm);
+  else
+    LOG_INFO("generate: legs of {:.0f} to {:.0f} nm", choices.ga_min_leg_nm, choices.ga_max_leg_nm);
   m_phase = generate_phase::building_first;
   request_step_cai(0);
   return true;
@@ -269,8 +312,22 @@ leg_step generated_session_cai::step_for_cai(int step_index)
   const recipe used = recipe_for_cai(m_plan.choices.type);
   leg_step     step = used.step_for_leg_cai(step_index, m_plan.leg_count);
   m_building_scenario = nullptr;
+  if (m_home_now)
+  {
+    // build 88: "Back to base" on the deck: the way home now (an air start: below)
+    step       = leg_step{};
+    step.role  = leg_role::return_home;
+    step.order = { { place_kind::start_point } };
+  }
   if (m_plan.choices.type == mission_type::ga_explore)
-    step = ga_leg_ring_cai(step, m_plan.choices.ga_max_leg_nm);   // the pilot's longest leg
+    step = ga_leg_range_cai(step, m_plan.choices.ga_min_leg_nm, m_plan.choices.ga_max_leg_nm);   // build 89: the pilot's range
+  if (step.role == leg_role::pickup)
+  {
+    // build 89: the pilot's distance to the calls
+    const double highest = std::clamp(m_plan.choices.call_max_nm, k_medevac_call_lowest_nm + k_range_min_gap_nm, k_medevac_call_highest_nm);
+    step.max_nm          = highest;
+    step.min_nm          = std::clamp(m_plan.choices.call_min_nm, 0.0, highest - k_range_min_gap_nm);
+  }
   if (step.role == leg_role::pickup && m_data != nullptr)
   {
     // Medevac: each call's scenario (the full plan: all at Generate; dynamic: in flight)
@@ -301,6 +358,9 @@ leg_step generated_session_cai::step_for_cai(int step_index)
       step.order.push_back({ place_kind::heliport });
     step.order.push_back({ place_kind::airport });
   }
+  // build 88: "Try farther" on the deck
+  if (m_farther_scale > 1.0 && step_index == m_offer_step)
+    step.max_nm *= m_farther_scale;
   return step;
 }
 
@@ -326,13 +386,16 @@ void generated_session_cai::request_step_cai(int step_index)
   request.state.leg_index  = static_cast<int>(m_plan.targets.size());
   request.state.leg_count  = m_plan.leg_count;
   request.state.used_ids   = m_plan.used_ids;
-  request.seed             = m_plan.choices.seed + static_cast<std::uint32_t>(step_index) * k_leg_seed_step;
+  // build 88: a rebuild / "Try again" draws again
+  request.seed = m_plan.choices.seed + static_cast<std::uint32_t>(step_index) * k_leg_seed_step + m_plan.reroll * k_reroll_seed_step;
   if (m_service.start_cai(request))
     m_building_step = step_index;
 }
 
-void generated_session_cai::add_leg_cai(leg_role role, const place& target)
+void generated_session_cai::add_leg_cai(leg_role role, const place& target, int step_index, std::string note, const airport_features& features)
 {
+  if (m_runner == nullptr)
+    m_snapshots.push_back(*m_mission);   // build 88: for "Build again from this leg"
   const auto   plane     = plane_category_cai();
   const int    leg_index = static_cast<int>(m_plan.targets.size());
   leg_build_input input;
@@ -343,12 +406,23 @@ void generated_session_cai::add_leg_cai(leg_role role, const place& target)
   input.scenario_used = role == leg_role::pickup ? m_building_scenario : nullptr;
   input.data          = m_data;
   input.seed          = m_plan.choices.seed + static_cast<std::uint32_t>(leg_index) * k_leg_seed_step + 2u;
+  input.features      = &features;   // build 89
   built_leg built     = build_leg_cai(input);
+  // build 89: the scene moved aside or left out: in the leg's note (the review) and on the status bar
+  if (!built.scene_note.empty())
+  {
+    note += (note.empty() ? "" : " ") + std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(built.scene_note.front())))) +
+            built.scene_note.substr(1) + ".";
+    if (built.leg.instances.empty())
+      m_board.warn_cai(fmt::format("Leg {}: {}", leg_index + 1, built.scene_note));
+  }
   // the full plan, "Reveal one leg at a time": each leg hidden (and out of the GPS) until it starts
   if (m_plan.choices.legs == legs_plan::full && m_plan.choices.reveal_one_at_a_time && leg_index > 0)
     built.leg.hidden = true;
 
   m_plan.targets.push_back(target);
+  m_plan.target_steps.push_back(step_index);
+  m_plan.notes.push_back(std::move(note));
   if (target.kind != place_kind::start_point)
     m_plan.used_ids.push_back(target.id);
   if (m_runner != nullptr)
@@ -367,6 +441,7 @@ void generated_session_cai::skip_step_cai(int step_index, const leg_step& step, 
     line = fmt::format("Leg {} ({}) skipped: {}.", m_plan.targets.size() + 1, leg_role_label_cai(step.role), why);
   LOG_WARN("generate: {}", line);
   m_plan.skipped.push_back(line);
+  m_plan.skipped_steps.push_back(step_index);
   // a Medevac call is skipped whole (its hospital needs the pick-up)
   m_plan.next_step = step.role == leg_role::pickup ? step_index + 2 : step_index + 1;
 }
@@ -403,14 +478,27 @@ void generated_session_cai::take_result_cai()
     return;
   }
 
-  const leg_step step = step_for_cai(step_index);
+  const leg_step    step = step_for_cai(step_index);
+  const std::string note = target_note_cai(*result);
+  // build 88: in flight (dynamic plans): no place, or not the place wanted: the deck asks
+  if (!first && m_runner != nullptr && (!(state == next_leg_state::ready && result->target) || result->fell_back || !result->source_errors.empty()) &&
+      step.role != leg_role::return_home)
+  {
+    offer_cai(step_index, step, std::move(*result));
+    save_cai();
+    return;
+  }
+  m_home_now      = false;
+  m_farther_scale = 1.0;
   if (state == next_leg_state::ready && result->target)
   {
-    add_leg_cai(step.role, *result->target);
-    m_plan.next_step = step_index + 1;
+    if (!note.empty())
+      warn_note_cai(static_cast<int>(m_plan.targets.size()) + 1, step, note);
+    add_leg_cai(step.role, *result->target, step_index, note, result->features);
+    m_plan.next_step = step.role == leg_role::return_home ? m_plan.leg_count : step_index + 1;
   }
   else
-    skip_step_cai(step_index, step, result->summary);
+    skip_step_cai(step_index, step, note.empty() ? result->summary : note);
 
   if (!m_plan.more_steps_cai())
     finish_building_cai();
@@ -452,7 +540,7 @@ void generated_session_cai::update_cai(engine::mission_runner_cai* runner)
     m_phase  = generate_phase::idle;
     return;
   }
-  if (runner->is_finished_cai() || m_building_step >= 0 || !m_plan.more_steps_cai() || m_plan.choices.legs == legs_plan::full)
+  if (runner->is_finished_cai() || m_building_step >= 0 || m_offer || !m_plan.more_steps_cai() || m_plan.choices.legs == legs_plan::full)
     return;
 
   // dynamic: the next leg follows the last one built: build it when the pilot flies that one
@@ -482,7 +570,12 @@ void generated_session_cai::update_cai(engine::mission_runner_cai* runner)
 
 void generated_session_cai::flight_started_cai(engine::mission_runner_cai& runner)
 {
+  m_snapshots.clear();   // build 88: no rebuild in flight (the deck's choices instead)
   m_runner = &runner;
+  // build 88: a countdown after each leg (loading the patient ...)
+  runner.leg_countdown = [this, followed = &runner](const std::string& leg_id) {
+    return m_runner == followed ? countdown_after_cai(leg_id) : engine::mission_runner_cai::countdown_ask{};
+  };
   m_phase  = generate_phase::flying;
   runner.set_more_legs_coming_cai(m_plan.more_steps_cai());
   LOG_INFO("generate: flying {}: {} legs built, {}", m_plan.mission_id, m_plan.targets.size(),
@@ -533,7 +626,12 @@ std::filesystem::path generated_session_cai::save_as_pack_cai(const std::filesys
     folder = missions_folder / util::from_utf8_cai(fmt::format("{}_{}", m_plan.mission_id, number));
   const auto file = mission::io::pack_mission_file_cai(folder);   // <pack>/mission/<pack>.json
   std::filesystem::create_directories(file.parent_path(), fs_error);
-  const auto report = mission::io::save_mission_cai(*m_mission, file);
+  // build 89: the random pack's objects by "{random}/..." (found wherever the pack is moved)
+  mission::mission copy = *m_mission;
+  for (auto& object : copy.objects)
+    if (object.file.rfind(k_old_random_prefix, 0) == 0)
+      object.file = std::string(mission::io::k_random_folder_token) + object.file.substr(std::string_view(k_old_random_prefix).size());
+  const auto report = mission::io::save_mission_cai(copy, file);
   if (fs_error || report.has_errors())
   {
     error = fmt::format("Could not write {}", util::to_utf8_cai(file));
@@ -550,6 +648,8 @@ void generated_session_cai::cancel_cai()
 
 void generated_session_cai::end_now_cai()
 {
+  m_offer.reset();
+  m_held_target.reset();
   if (m_service.state_cai() == next_leg_state::running)
     m_service.cancel_cai();
   m_plan.next_step = m_plan.leg_count;
@@ -577,6 +677,13 @@ void generated_session_cai::clear_cai()
   m_building_step     = -1;
   m_building_scenario = nullptr;
   m_failure.clear();
+  m_snapshots.clear();
+  m_offer.reset();
+  m_offer_step = -1;
+  m_held_target.reset();
+  m_held_note.clear();
+  m_farther_scale = 1.0;
+  m_home_now      = false;
 }
 
 std::string generated_session_cai::waiting_text_cai() const
@@ -592,6 +699,144 @@ std::string generated_session_cai::building_text_cai() const
   if (m_phase != generate_phase::building_first)
     return {};
   return fmt::format("Building leg {} of about {} ... {:.0f} s", m_plan.targets.size() + 1, m_plan.leg_count, m_service.running_sec_cai());
+}
+
+engine::mission_runner_cai::countdown_ask generated_session_cai::countdown_after_cai(const std::string& leg_id) const
+{
+  int leg_index = -1;
+  for (int index = 0; index < static_cast<int>(m_plan.targets.size()); ++index)
+    if (leg_id_for_index_cai(index) == leg_id)
+      leg_index = index;
+  if (leg_index < 0)
+    return {};
+  const int    step_index = leg_index < static_cast<int>(m_plan.target_steps.size()) ? m_plan.target_steps[static_cast<std::size_t>(leg_index)] : leg_index;
+  const recipe used       = recipe_for_cai(m_plan.choices.type);
+  const auto   role       = used.step_for_leg_cai(step_index, m_plan.leg_count).role;
+  if (role == leg_role::pickup)
+    return { k_pickup_countdown_sec, "Loading the patient" };
+  if (role == leg_role::hospital)
+    return { k_leg_countdown_sec, "Handing over the patient" };
+  return { k_leg_countdown_sec, "Getting ready for the next leg" };
+}
+
+// build 88: the status bar: one clear warning when a leg's place is not the one wanted
+void generated_session_cai::warn_note_cai(int leg_number, const leg_step& step, const std::string& note)
+{
+  const std::string line = fmt::format("Leg {} ({}): {}", leg_number, leg_role_label_cai(step.role), note);
+  LOG_WARN("generate: {}", line);
+  m_board.warn_cai(line);
+}
+
+void generated_session_cai::offer_cai(int step_index, const leg_step& step, target_result result)
+{
+  leg_choice_offer offer;
+  const std::string note  = target_note_cai(result);
+  const char*       label = leg_role_label_cai(step.role);
+  if (result.target)
+  {
+    offer.text    = fmt::format("Next leg ({}): {} Fly to {}?", label, note, result.target->name);
+    m_held_target   = result.target;
+    m_held_note     = note;
+    m_held_features = result.features;
+    offer.options.push_back(leg_choice::use_found);
+  }
+  else
+    offer.text = fmt::format("No place was found for the next leg ({}). {}", label, note);
+  offer.options.push_back(leg_choice::try_again);
+  if (step.role != leg_role::hospital && m_farther_scale * k_farther_scale_step <= k_farther_scale_max)
+    offer.options.push_back(leg_choice::try_farther);   // a hospital is the nearest one: farther does not help
+  const bool another_call = step.role == leg_role::pickup && step_index + 2 < m_plan.leg_count - (m_plan.leg_count % 2 == 1 ? 1 : 0);
+  if (another_call)
+    offer.options.push_back(leg_choice::skip_call);
+  if (!m_plan.targets.empty() && step.role != leg_role::return_home)
+    offer.options.push_back(leg_choice::back_to_base);
+  offer.options.push_back(leg_choice::end_here);
+  LOG_WARN("generate: the pilot is asked: {}", offer.text);
+  m_board.warn_cai(offer.text);
+  m_offer      = std::move(offer);
+  m_offer_step = step_index;
+}
+
+void generated_session_cai::choose_cai(leg_choice choice)
+{
+  if (!m_offer)
+    return;
+  const int      step_index = m_offer_step;
+  const leg_step step       = step_for_cai(step_index);
+  LOG_INFO("generate: the pilot chose \"{}\" for step {} ({})", leg_choice_label_cai(choice), step_index + 1, leg_role_label_cai(step.role));
+  m_offer.reset();
+  switch (choice)
+  {
+    case leg_choice::use_found:
+      if (m_held_target)
+      {
+        add_leg_cai(step.role, *m_held_target, step_index, m_held_note, m_held_features);
+        m_plan.next_step = step_index + 1;
+      }
+      break;
+    case leg_choice::try_farther:
+      m_farther_scale = std::min(k_farther_scale_max, m_farther_scale * k_farther_scale_step);
+      [[fallthrough]];
+    case leg_choice::try_again:
+      ++m_plan.reroll;
+      m_held_target.reset();
+      request_step_cai(step_index);
+      return;
+    case leg_choice::skip_call:
+      skip_step_cai(step_index, step, "skipped by the pilot");
+      break;
+    case leg_choice::back_to_base:
+      m_home_now        = true;
+      m_farther_scale   = 1.0;
+      m_held_target.reset();
+      request_step_cai(m_plan.leg_count - 1);
+      return;
+    case leg_choice::end_here:
+      m_held_target.reset();
+      end_now_cai();
+      return;
+  }
+  m_held_target.reset();
+  m_held_note.clear();
+  m_farther_scale = 1.0;
+  if (!m_plan.more_steps_cai())
+    finish_building_cai();
+  save_cai();
+}
+
+bool generated_session_cai::rebuild_from_cai(int leg_index)
+{
+  if (!can_rebuild_cai() || leg_index < 0 || leg_index >= static_cast<int>(m_plan.targets.size()) ||
+      leg_index >= static_cast<int>(m_snapshots.size()) || leg_index >= static_cast<int>(m_plan.target_steps.size()))
+    return false;
+  const int step_index = m_plan.target_steps[static_cast<std::size_t>(leg_index)];
+  LOG_INFO("generate: building again from leg {} (step {}) of {}", leg_index + 1, step_index + 1, m_plan.mission_id);
+  // back to the mission before that leg
+  m_mission = m_snapshots[static_cast<std::size_t>(leg_index)];
+  m_snapshots.resize(static_cast<std::size_t>(leg_index));
+  m_plan.targets.resize(static_cast<std::size_t>(leg_index));
+  m_plan.target_steps.resize(static_cast<std::size_t>(leg_index));
+  m_plan.notes.resize(static_cast<std::size_t>(leg_index));
+  for (std::size_t line = m_plan.skipped_steps.size(); line-- > 0;)
+    if (m_plan.skipped_steps[line] >= step_index && line < m_plan.skipped.size())
+    {
+      m_plan.skipped.erase(m_plan.skipped.begin() + static_cast<std::ptrdiff_t>(line));
+      m_plan.skipped_steps.erase(m_plan.skipped_steps.begin() + static_cast<std::ptrdiff_t>(line));
+    }
+  m_plan.used_ids.clear();
+  for (const auto& target : m_plan.targets)
+    if (target.kind != place_kind::start_point)
+      m_plan.used_ids.push_back(target.id);
+  // Medevac: the calls from here draw their scenario again
+  const auto calls_kept = static_cast<std::size_t>(step_index / 2);
+  if (m_plan.choices.type == mission_type::medevac && m_plan.scenario_ids.size() > calls_kept && calls_kept > 0)
+    m_plan.scenario_ids.resize(calls_kept);
+  ++m_plan.reroll;
+  m_plan.next_step = step_index;
+  m_failure.clear();
+  m_phase = generate_phase::building_first;
+  request_step_cai(step_index);
+  return true;
 }
 
 void generated_session_cai::save_cai()

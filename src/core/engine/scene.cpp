@@ -49,7 +49,17 @@ void scene_cai::leg_changed_cai(const std::string& leg, bool started)
   if (started)
     place_leg_items_cai(leg);
   else
-    remove_leg_items_cai(leg);
+    remove_leg_items_cai(leg, true);   // build 89: the rest stays until the mission ends
+}
+
+void scene_cai::place_done_legs_cai()
+{
+  for (const auto& status : m_runner.legs_cai())
+    if (status.state == leg_state::success || status.state == leg_state::fail)
+    {
+      place_leg_items_cai(status.id);
+      remove_leg_items_cai(status.id, true);
+    }
 }
 
 // ---- files -----------------------------------------------------------------------------
@@ -109,12 +119,13 @@ double scene_cai::show_distance_cai(const std::string& object_id, std::optional<
 
 void scene_cai::add_item_cai(const std::string& leg, bool is_marker, const std::string& object_id, const geo_point& where,
                              std::optional<double> elev_ft, std::optional<double> above_ground_ft, double heading, double pitch, double roll,
-                             std::optional<double> show_distance_m)
+                             std::optional<double> show_distance_m, bool leg_only)
 {
   // Nothing is probed or created here: update_cai() does that once the item is in range.
   item it;
   it.leg       = leg;
   it.is_marker = is_marker;
+  it.leg_only  = leg_only && !leg.empty();
   it.name      = object_id;
   it.file      = file_for_cai(object_id);
   it.failed    = it.file.empty();
@@ -129,13 +140,14 @@ void scene_cai::add_item_cai(const std::string& leg, bool is_marker, const std::
 }
 
 void scene_cai::add_ring_cai(const std::string& leg, const std::string& object_id, const geo_point& center, double radius_m, int count,
-                             std::optional<double> above_ground_ft)
+                             std::optional<double> above_ground_ft, bool leg_only)
 {
   count = std::clamp(count, mm::k_marker_ring_count_low, mm::k_marker_ring_count_high);
   for (int i = 0; i < count; ++i)
   {
     const double bearing = 360.0 * i / count;
-    add_item_cai(leg, true, object_id, destination_cai(center, bearing, radius_m), std::nullopt, above_ground_ft, bearing, 0.0, 0.0);
+    add_item_cai(leg, true, object_id, destination_cai(center, bearing, radius_m), std::nullopt, above_ground_ft, bearing, 0.0, 0.0, std::nullopt,
+                 leg_only);
   }
 }
 
@@ -177,7 +189,8 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
     const double heading = in.heading_deg.value_or(0.0)
                          + (in.heading_from.value_or(mm::bearing_ref::north) == mm::bearing_ref::plane_heading ? heading_base_cai(leg_id) : 0.0);
     add_item_cai(leg_id, false, in.object, *at, in.at.at ? in.at.at->elev_ft : std::nullopt, in.above_ground_ft, heading,
-                 in.pitch_deg.value_or(0.0), in.roll_deg.value_or(0.0), in.show_distance_m);
+                 in.pitch_deg.value_or(0.0), in.roll_deg.value_or(0.0), in.show_distance_m,
+                 in.keep.value_or(mm::item_keep::mission) == mm::item_keep::leg);   // build 89: stays by default
   }
 
   // step 2: markers
@@ -186,13 +199,16 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
     if (const auto* s = std::get_if<mm::marker_single>(&mk.kind))
     {
       if (const auto at = m_runner.resolve_cai(s->at, leg_id))
-        add_item_cai(leg_id, true, s->object, *at, s->at.at ? s->at.at->elev_ft : std::nullopt, s->above_ground_ft, 0.0, 0.0, 0.0);
+        add_item_cai(leg_id, true, s->object, *at, s->at.at ? s->at.at->elev_ft : std::nullopt,
+                     s->above_ground_ft.value_or(mm::k_default_marker_agl_ft), 0.0, 0.0, 0.0, std::nullopt,   // 88 fix3: 60 ft by default
+                     mk.keep.value_or(mm::item_keep::mission) == mm::item_keep::leg);   // build 89: stays by default
     }
     else if (const auto* r = std::get_if<mm::marker_ring>(&mk.kind))
     {
       const auto center = r->center ? m_runner.resolve_cai(*r->center, leg_id) : m_runner.leg_target_cai(leg_id);
       if (center)
-        add_ring_cai(leg_id, r->object, *center, r->radius_m, r->count, r->above_ground_ft);
+        add_ring_cai(leg_id, r->object, *center, r->radius_m, r->count, r->above_ground_ft,
+                     mk.keep.value_or(mm::item_keep::leg) == mm::item_keep::leg);   // build 89: a ring goes with its leg by default
     }
   }
 
@@ -220,7 +236,7 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
       ring_object = object;
     if (target)
     {
-      add_item_cai(leg_id, true, object, *target, std::nullopt, std::nullopt, 0.0, 0.0, 0.0);
+      add_item_cai(leg_id, true, object, *target, std::nullopt, mm::k_default_marker_agl_ft, 0.0, 0.0, 0.0);   // 88 fix3: 60 ft above the target
       if (lh->rings.value_or(true))   // build 47: opt out with "rings": false
       {
         add_ring_cai(leg_id, ring_object, *target, radius, radius > mm::k_land_ring_big_m ? mm::k_land_ring_count_big : mm::k_land_hover_ring_count,
@@ -232,15 +248,16 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
   update_cai();
 }
 
-void scene_cai::remove_leg_items_cai(const std::string& leg_id)
+void scene_cai::remove_leg_items_cai(const std::string& leg_id, bool leg_only)
 {
+  auto lmbda_goes = [&](const item& it) { return it.leg == leg_id && (!leg_only || it.leg_only); };
   for (auto& it : m_items)
-    if (it.leg == leg_id && it.instance != 0)
+    if (lmbda_goes(it) && it.instance != 0)
     {
       m_backend.destroy_cai(it.instance);
       it.instance = 0;
     }
-  m_items.erase(std::remove_if(m_items.begin(), m_items.end(), [&](const item& it) { return it.leg == leg_id; }), m_items.end());
+  m_items.erase(std::remove_if(m_items.begin(), m_items.end(), lmbda_goes), m_items.end());
 }
 
 void scene_cai::hide_item_cai(item& it)

@@ -265,7 +265,7 @@ TEST_CASE("checks: the leg target is a task (D30) and info notes (D33)")
     auto& l       = m.flight_plan.legs.front();
     l.target.task = "";
     m.objects.push_back({ "flag", "lib/flag.obj", {}, {} });
-    l.markers.push_back(mm::marker{ mm::marker_single{ "flag", mm::center_ref{}, std::nullopt }, {} });
+    l.markers.push_back(mm::marker{ mm::marker_single{ "flag", mm::center_ref{}, std::nullopt }, std::nullopt, {} });
   });
   CHECK(lmbda_has(mx::mission::io::severity::info, "has no target task"));
   CHECK(lmbda_has(mx::mission::io::severity::error, "no target task, so \"own target\""));

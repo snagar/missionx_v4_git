@@ -195,12 +195,34 @@ public:
   void set_more_legs_coming_cai(bool coming);
   // build 86: the pilot's "End now" before the end: the mission ends as "ended early"
   void end_early_cai();
+  // build 87: something the host did, written to the flight's events (and the log): a move of
+  // the plane by the pilot
+  void note_event_cai(std::string text) { event_cai(std::move(text)); }
   [[nodiscard]] bool more_legs_coming_cai() const { return m_more_legs_coming; }
   [[nodiscard]] bool waiting_for_leg_cai() const { return m_waiting_for_leg; }
   // Adds a leg (and its messages, triggers and object files; object files already there are
   // kept). False when the id is already used.
   bool append_leg_cai(mx::mission::leg new_leg, std::vector<mx::mission::message> messages, std::vector<mx::mission::trigger> triggers,
                       std::vector<mx::mission::object_file> objects);
+
+  // build 88: a countdown between a leg that is done and the next one ("Loading the patient",
+  // 40 s): the host's leg_countdown tells how long after each leg (0 = none). The next leg
+  // starts when it ends, or at once with skip_countdown_cai() (the deck's Next). A leg added
+  // while it runs waits for it. Not kept in a checkpoint (the next leg starts after a load).
+  struct countdown_info
+  {
+    std::string text;
+    double      left_sec{ 0.0 };
+    double      total_sec{ 0.0 };
+  };
+  struct countdown_ask
+  {
+    double      seconds{ 0.0 };
+    std::string text;
+  };
+  std::function<countdown_ask(const std::string& done_leg_id)> leg_countdown;
+  [[nodiscard]] std::optional<countdown_info> countdown_cai() const;
+  void                                        skip_countdown_cai();
 
   // Hooks (optional): a leg started or ended; a message started; anything happened.
   std::function<void(const std::string& leg, bool started)> on_leg_change;
@@ -245,6 +267,13 @@ private:
   const mx::sim::sim_interface_cai& m_sim;
   bool m_more_legs_coming{ false };   // build 85
   bool m_waiting_for_leg{ false };    // build 85: the last leg is done, the next is not here yet
+  // build 88: the countdown before the next leg (m_countdown_until 0 = none); the leg to start
+  // after it ("" = not here yet: the runner also waits for it)
+  double      m_countdown_until{ 0.0 };
+  double      m_countdown_total{ 0.0 };
+  std::string m_countdown_text;
+  std::string m_countdown_next;
+  void        update_countdown_cai();
   std::filesystem::path             m_folder;
 
   run_state                                  m_state{ run_state::not_started };

@@ -25,7 +25,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "map_show_navaids", "map_navaids_detail", "map_show_status_bar", "map_show_ils", "map_show_weather", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "plate_tags", "metar_internet", "theme", "main_window_size", "deck_auto_hide", "tooltip_style", "tooltip_time", "focus_follows_mouse", "notes_views", "notes_sync_scroll", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "map_show_navaids", "map_navaids_detail", "map_show_status_bar", "map_show_ils", "map_show_weather", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "plate_tags", "metar_internet", "theme", "main_window_size", "deck_auto_hide", "deck_opacity", "tooltip_style", "tooltip_time", "focus_follows_mouse", "map_flight_targets", "map_targets_visible", "map_move_plane", "move_approach_agl_ft_plane", "move_approach_agl_ft_helo", "overpass_servers", "overpass_only_first", "overpass_tries", "overpass_retry_wait_sec", "overpass_search_limit_sec", "overpass_v3_import_asked", "notes_views", "notes_sync_scroll", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
                                      "sound_backend", "sound_on_com", "sound_volume" };
 
 // True when "key" is one this version reads.
@@ -177,9 +177,32 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "theme", theme);
     read_if_cai(root, "main_window_size", main_window_size);
     read_if_cai(root, "deck_auto_hide", deck_auto_hide);
+    read_if_cai(root, "deck_opacity", deck_opacity);   // build 88
+    deck_opacity = std::clamp(deck_opacity, k_min_deck_opacity, 100);
     read_if_cai(root, "tooltip_style", tooltip_style);
     read_if_cai(root, "tooltip_time", tooltip_time);
     read_if_cai(root, "focus_follows_mouse", focus_follows_mouse);
+    read_if_cai(root, "map_flight_targets", map_flight_targets);   // build 87
+    read_if_cai(root, "map_targets_visible", map_targets_visible);
+    read_if_cai(root, "map_move_plane", map_move_plane);
+    read_if_cai(root, "move_approach_agl_ft_plane", move_approach_agl_ft_plane);
+    read_if_cai(root, "move_approach_agl_ft_helo", move_approach_agl_ft_helo);
+    // build 88: Overpass
+    if (auto it = root.find("overpass_servers"); it != root.end() && it->is_array())
+    {
+      overpass_servers.clear();
+      for (const auto& item : *it)
+        if (item.is_object() && item.value("url", std::string{}).size() > 0)
+          overpass_servers.push_back({ item.value("url", std::string{}), item.value("use", true) });
+    }
+    read_if_cai(root, "overpass_only_first", overpass_only_first);
+    read_if_cai(root, "overpass_tries", overpass_tries);
+    read_if_cai(root, "overpass_retry_wait_sec", overpass_retry_wait_sec);
+    read_if_cai(root, "overpass_search_limit_sec", overpass_search_limit_sec);
+    read_if_cai(root, "overpass_v3_import_asked", overpass_v3_import_asked);
+    overpass_tries            = overpass_tries < 1 ? 1 : (overpass_tries > 5 ? 5 : overpass_tries);
+    overpass_retry_wait_sec   = overpass_retry_wait_sec < 0 ? 0 : (overpass_retry_wait_sec > 60 ? 60 : overpass_retry_wait_sec);
+    overpass_search_limit_sec = overpass_search_limit_sec < 5 ? 5 : (overpass_search_limit_sec > 300 ? 300 : overpass_search_limit_sec);
     read_if_cai(root, "notes_views", notes_views);
     read_if_cai(root, "notes_sync_scroll", notes_sync_scroll);
     read_if_cai(root, "map_show_procedures", map_show_procedures);   // build 55: layers
@@ -320,9 +343,26 @@ bool settings_data::save_cai(std::string& error) const
     root["theme"]                  = theme;
     root["main_window_size"]       = main_window_size;
     root["deck_auto_hide"]         = deck_auto_hide;
+    root["deck_opacity"]           = deck_opacity;
     root["tooltip_style"]          = tooltip_style;
     root["tooltip_time"] = tooltip_time;
     root["focus_follows_mouse"] = focus_follows_mouse;
+    root["map_flight_targets"]  = map_flight_targets;   // build 87
+    root["map_targets_visible"] = map_targets_visible;
+    root["map_move_plane"]      = map_move_plane;
+    root["move_approach_agl_ft_plane"] = move_approach_agl_ft_plane;
+    root["move_approach_agl_ft_helo"]  = move_approach_agl_ft_helo;
+    {   // build 88: Overpass
+      json servers = json::array();
+      for (const auto& server : overpass_servers)
+        servers.push_back({ { "url", server.url }, { "use", server.use } });
+      root["overpass_servers"]          = servers;
+      root["overpass_only_first"]       = overpass_only_first;
+      root["overpass_tries"]            = overpass_tries;
+      root["overpass_retry_wait_sec"]   = overpass_retry_wait_sec;
+      root["overpass_search_limit_sec"] = overpass_search_limit_sec;
+      root["overpass_v3_import_asked"]  = overpass_v3_import_asked;
+    }
     root["notes_views"] = notes_views;
     root["notes_sync_scroll"] = notes_sync_scroll;
     root["map_show_procedures"]    = map_show_procedures;

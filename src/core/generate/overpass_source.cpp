@@ -12,6 +12,7 @@
 #include <random>
 #include <sstream>
 #include <system_error>
+#include <thread>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -224,6 +225,30 @@ std::vector<place> parse_overpass_places_cai(std::string_view body, const place_
   return places;
 }
 
+void overpass_source_cai::set_options_cai(overpass_options options)
+{
+  const std::lock_guard<std::mutex> lock(m_options_mutex);
+  m_options = std::move(options);
+}
+
+overpass_options overpass_source_cai::options_cai() const
+{
+  overpass_options options;
+  {
+    const std::lock_guard<std::mutex> lock(m_options_mutex);
+    options = m_options;
+  }
+  if (options.servers.empty() && !options.from_settings)
+  {
+    // nothing set by the host (the tests): the query texts' servers, at most k_overpass_max_servers
+    options.servers = server_lines_cai(query_text_cai(k_text_overpass_servers));
+    if (options.servers.size() > static_cast<std::size_t>(k_overpass_max_servers))
+      options.servers.resize(static_cast<std::size_t>(k_overpass_max_servers));
+  }
+  options.tries = std::max(1, options.tries);
+  return options;
+}
+
 overpass_source_cai::overpass_source_cai(std::filesystem::path cache_folder, http_fetch_fn fetch)
   : m_cache_folder(std::move(cache_folder)), m_fetch(std::move(fetch))
 {
@@ -279,67 +304,82 @@ source_result overpass_source_cai::find_cai(const place_query& query, const canc
     }
   }
 
-  // step 2: the servers, one after the other
+  // step 2: the servers, one after the other (build 88: the pilot's list and tries, a wait after
+  // "429 too many requests", a time limit for the whole search)
   std::string parse_error;
   if (body.empty())
   {
-    const auto servers = server_lines_cai(query_text_cai(k_text_overpass_servers));
-    if (servers.empty())
+    const overpass_options options = options_cai();
+    if (options.servers.empty())
     {
-      result.error      = "no Overpass servers are set";
+      result.error      = "no Overpass server is ticked (Settings > Generate)";
       result.elapsed_ms = ms_since_cai(started);
       return result;
     }
-    const int tries = std::min(static_cast<int>(servers.size()), k_overpass_max_servers);
-    for (int server_index = 0; server_index < tries; ++server_index)
+    std::vector<std::string> failures;   // "overpass-api.de: 502", for the review and the status bar
+    auto lmbda_over_time = [&]() { return ms_since_cai(started) > options.search_limit_sec * 1000.0; };
+    for (std::size_t server_index = 0; server_index < options.servers.size() && body.empty() && !lmbda_over_time(); ++server_index)
     {
-      if (cancel && cancel())
+      const std::string& server = options.servers[server_index];
+      for (int try_number = 1; try_number <= options.tries && body.empty() && !lmbda_over_time(); ++try_number)
       {
-        result.cancelled  = true;
-        result.elapsed_ms = ms_since_cai(started);
-        return result;
+        if (cancel && cancel())
+        {
+          result.cancelled  = true;
+          result.elapsed_ms = ms_since_cai(started);
+          return result;
+        }
+        util::http_request request;
+        request.url       = server;
+        request.post_body = "data=" + url_encode_cai(filled);
+        request.headers   = { k_overpass_post_header };
+        request.timeout_s = k_overpass_timeout_s;
+        request.max_body  = k_overpass_max_body;
+        request.cancel    = cancel;
+        log_sent_text_cai("generate: overpass", text_name,
+                          fmt::format("{} (server {} of {}, try {} of {})", server, server_index + 1, options.servers.size(), try_number, options.tries), filled);
+        const auto              sent_at = std::chrono::steady_clock::now();
+        const util::http_result answer  = m_fetch(request);
+        const double            took_ms = ms_since_cai(sent_at);
+        if (cancel && cancel())
+        {
+          result.cancelled  = true;
+          result.elapsed_ms = ms_since_cai(started);
+          return result;
+        }
+        const std::string host = util::http_host_cai(server);
+        if (!answer.ok)
+        {
+          const std::string why = answer.status != 0 ? std::to_string(answer.status) : (answer.error.empty() ? std::string("no answer") : answer.error);
+          failures.push_back(fmt::format("{}: {}", host, why));
+          LOG_WARN("generate: overpass: {} failed after {:.0f} ms (try {} of {}): {}", host, took_ms, try_number, options.tries, answer.error);
+          // "too many requests": wait before the next try (Cancel still works)
+          if (answer.status == 429 && options.retry_wait_sec > 0.0 && try_number < options.tries)
+            for (double waited = 0.0; waited < options.retry_wait_sec && !(cancel && cancel()); waited += 0.1)
+              std::this_thread::sleep_for(std::chrono::milliseconds(100));
+          continue;
+        }
+        std::string check_error;
+        parse_overpass_places_cai(answer.body, query, check_error);
+        if (!check_error.empty())
+        {
+          failures.push_back(fmt::format("{}: {}", host, check_error));
+          LOG_WARN("generate: overpass: {} answered {} bytes in {:.0f} ms that could not be read: {}", host, answer.body.size(), took_ms, check_error);
+          parse_error = check_error;
+          continue;
+        }
+        LOG_INFO("generate: overpass: {} answered {} bytes in {:.0f} ms", host, answer.body.size(), took_ms);
+        body = answer.body;
+        if (!cache_file.empty())
+          write_cache_cai(cache_file, body);
       }
-      const std::string& server = servers[static_cast<std::size_t>(server_index)];
-      util::http_request request;
-      request.url       = server;
-      request.post_body = "data=" + url_encode_cai(filled);
-      request.headers   = { k_overpass_post_header };
-      request.timeout_s = k_overpass_timeout_s;
-      request.max_body  = k_overpass_max_body;
-      request.cancel    = cancel;
-      log_sent_text_cai("generate: overpass", text_name, fmt::format("{} (server {} of {})", server, server_index + 1, tries), filled);
-      const auto              sent_at = std::chrono::steady_clock::now();
-      const util::http_result answer  = m_fetch(request);
-      const double            took_ms = ms_since_cai(sent_at);
-      if (cancel && cancel())
-      {
-        result.cancelled  = true;
-        result.elapsed_ms = ms_since_cai(started);
-        return result;
-      }
-      if (!answer.ok)
-      {
-        LOG_WARN("generate: overpass: {} failed after {:.0f} ms: {}", util::http_host_cai(server), took_ms, answer.error);
-        continue;
-      }
-      std::string check_error;
-      parse_overpass_places_cai(answer.body, query, check_error);
-      if (!check_error.empty())
-      {
-        LOG_WARN("generate: overpass: {} answered {} bytes in {:.0f} ms that could not be read: {}", util::http_host_cai(server), answer.body.size(), took_ms,
-                 check_error);
-        parse_error = check_error;
-        continue;
-      }
-      LOG_INFO("generate: overpass: {} answered {} bytes in {:.0f} ms", util::http_host_cai(server), answer.body.size(), took_ms);
-      body = answer.body;
-      if (!cache_file.empty())
-        write_cache_cai(cache_file, body);
-      break;
     }
     if (body.empty())
     {
-      result.error      = parse_error.empty() ? fmt::format("no Overpass server answered ({} tried)", tries) : parse_error;
+      if (lmbda_over_time())
+        failures.push_back(fmt::format("time limit {:.0f} s", options.search_limit_sec));
+      result.error = !parse_error.empty() && failures.size() == 1 ? parse_error
+                                                                  : fmt::format("did not answer ({})", fmt::join(failures, ", "));
       result.elapsed_ms = ms_since_cai(started);
       return result;
     }

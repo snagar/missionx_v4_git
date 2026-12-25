@@ -12,6 +12,8 @@
 //
 // Layout:
 //   header: mission title, "Leg 2 of 4", pin (auto-hide), open the Mission-X window
+//   build 88: a question about the next leg (a generated mission), the countdown before the
+//   next leg ("Loading the patient 0:32", Next skips it)
 //   the message (label + text, [Next], "2 more") or what to do now (the leg, time left)
 //   buttons: Map, Notes, Markers (off = the challenge), Save checkpoint, Details, Stop
 //   footer: auto-hide state, the last checkpoint note
@@ -29,6 +31,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "core/engine/flight_session.hpp"
 #include "core/settings/settings.hpp"
@@ -40,7 +43,16 @@ namespace mx::ui
 inline constexpr double k_deck_hide_sec        = 8.0;    // the deck hides after this long with nothing new
 inline constexpr double k_deck_stop_arm_sec    = 4.0;    // "Stop" needs a second click within this
 inline constexpr float  k_deck_width           = 380.0f; // the deck window (x the text scale)
-inline constexpr float  k_deck_height          = 270.0f;
+inline constexpr float  k_deck_height          = 200.0f;   // build 88: the first size; the deck then fits its content
+
+inline constexpr double k_deck_preview_sec = 4.0;   // 88 fix2: shown this long after the opacity changed
+
+// build 88: a question the deck asks (a generated leg with no good place): its text and answers
+struct deck_question
+{
+  std::string              text;
+  std::vector<std::string> options;   // the last one is the worst case ("End here")
+};
 
 // flight_panel_cai
 // Role: the flight deck (see the file comment).
@@ -52,7 +64,14 @@ public:
   const char* id_cai() const override { return "deck"; }   // build 80: was "flight" (a new place and size)
   std::string title_cai() const override { return "Mission-X deck"; }
   ImVec2      default_size_cai() const override { return ImVec2(k_deck_width, k_deck_height); }
-  ImVec2      min_size_cai() const override { return ImVec2(300.0f, 180.0f); }
+  ImVec2      min_size_cai() const override { return ImVec2(300.0f, 100.0f); }
+  // build 88: the floating deck draws its own background (Deck opacity) and fits its content
+  float       window_bg_alpha_cai() const override { return 0.0f; }
+  float       wanted_content_height_cai() const override { return m_content_height; }
+  bool        self_decorated_cai() const override { return true; }   // 88 fix2: no X-Plane frame behind it
+  // 88 fix2: the deck shows for a moment (also while the Mission-X window is open): the
+  // Deck opacity slider was moved
+  void        preview_cai();
   first_place first_place_cai() const override { return first_place::top_right; }   // build 80 fix1
 
   void ui_draw_cai() override;
@@ -76,12 +95,16 @@ public:
   // the host's windows (nullptr: no button)
   std::function<void()> show_main;    // the Mission-X window
   std::function<void()> show_map;     // the map
-  std::function<void()> show_notes;   // the notes (in the Mission-X window)
+  std::function<void()> show_notes;   // the notes (in the Mission-X window); build 87: open / close
+  std::function<bool()> notes_open;   // build 87: lights the Notes button
   // build 85: a generated mission waiting for its next leg: the line to show ("" = none)
   std::function<std::string()> waiting_text;
   // build 86: "End now" (a generated mission): shown when can_end_now(); the result is "ended early"
   std::function<bool()> can_end_now;
   std::function<void()> end_now;
+  // build 88: a question about the next leg (nullopt = none) and the pilot's answer (its index)
+  std::function<std::optional<deck_question>()> question;
+  std::function<void(int)>                      answer;
 
 private:
   std::size_t activity_signature_cai() const;
@@ -101,6 +124,8 @@ private:
   double                          m_hover_at{ 0.0 };      // the mouse was over the deck
   double                          m_stop_armed_at{ -100.0 };
   double                          m_end_armed_at{ -100.0 };   // build 86
+  float                           m_content_height{ 0.0f };   // build 88: the floating deck's content
+  double                          m_preview_until{ 0.0 };     // 88 fix2
 };
 
 } // namespace mx::ui

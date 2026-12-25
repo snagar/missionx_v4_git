@@ -18,6 +18,8 @@
 
 #include "core/activation/features.hpp"
 #include "core/db/xp_db_service.hpp"
+#include "core/generate/overpass_servers.hpp"
+#include "core/generate/overpass_source.hpp"
 #include "core/log/log.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/theme.hpp"
@@ -124,6 +126,16 @@ void settings_panel_cai::ui_draw_cai()
   if (ImGui::BeginTabItem("Map cues"))
   {
     ui_map_cues_cai();
+    ImGui::EndTabItem();
+  }
+  if (ImGui::BeginTabItem("Mission map"))   // build 87
+  {
+    ui_mission_map_cai();
+    ImGui::EndTabItem();
+  }
+  if (ImGui::BeginTabItem("Generate"))   // build 88
+  {
+    ui_generate_cai();
     ImGui::EndTabItem();
   }
   if (ImGui::BeginTabItem("Sound"))
@@ -345,8 +357,215 @@ void settings_panel_cai::ui_appearance_cai()
     ImGui::SameLine();
     ui_help_marker_cai("In X-Plane: a Mission-X window comes to the front when the mouse rests on it for a second "
                        "(not while a mouse button is held). Off: click a window to bring it to the front.");
+    // build 88: the floating deck lets the sky show through
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+    if (ImGui::SliderInt("Deck opacity (%)", &m_settings.deck_opacity, ms::k_min_deck_opacity, 100) && on_deck_opacity_changed)
+      on_deck_opacity_changed();   // 88 fix2: the deck shows for a moment, so the change is seen
+    ImGui::SameLine();
+    ui_help_marker_cai("How much the floating flight deck covers the view: lower lets the sky show through. The text stays fully readable. "
+                       "During a flight the deck shows for a moment while you move the slider.");
   }
 
+}
+
+void settings_panel_cai::set_overpass_cai(mx::generate::overpass_source_cai* source, mx::generate::overpass_server_tester_cai* tester,
+                                          std::filesystem::path v3_preferences)
+{
+  m_overpass        = source;
+  m_overpass_tester = tester;
+  m_v3_preferences  = std::move(v3_preferences);
+  apply_overpass_cai();
+}
+
+void settings_panel_cai::apply_overpass_cai()
+{
+  if (m_overpass != nullptr)
+    m_overpass->set_options_cai(mx::generate::options_from_settings_cai(m_settings));
+}
+
+// build 88: the Overpass servers and how they are asked
+void settings_panel_cai::ui_generate_cai()
+{
+  namespace gen = mx::generate;
+  constexpr ImVec4 k_good_colour(0.30f, 0.75f, 0.35f, 1.0f);
+  constexpr ImVec4 k_bad_colour(0.90f, 0.45f, 0.30f, 1.0f);
+  bool             changed = false;
+
+  // v3's list, offered once when its preferences file is there
+  if (!m_settings.overpass_v3_import_asked && !m_v3_preferences.empty())
+  {
+    std::error_code error;
+    if (std::filesystem::is_regular_file(m_v3_preferences, error))
+    {
+      ui_wrapped_text_cai("Mission-X v3's Overpass servers were found. Copy them here?");
+      if (ui_button_cai(ICON_FA_FILE_IMPORT " Copy v3's servers"))
+      {
+        const auto imported = gen::read_v3_overpass_servers_cai(m_v3_preferences);
+        if (imported.found)
+        {
+          m_settings.overpass_servers    = imported.servers;
+          m_settings.overpass_only_first = imported.only_first;
+          m_generate_note                = fmt::format("Copied {} server(s) from v3.", imported.servers.size());
+          changed                        = true;
+        }
+        else
+          m_generate_note = "v3's file has no Overpass servers.";
+        m_settings.overpass_v3_import_asked = true;
+      }
+      ImGui::SameLine();
+      if (ui_button_cai("No, thanks"))
+        m_settings.overpass_v3_import_asked = true;
+      ImGui::Separator();
+    }
+  }
+  if (!m_generate_note.empty())
+    ui_wrapped_text_cai(m_generate_note.c_str());
+
+  ImGui::TextUnformatted("Overpass servers");
+  ImGui::SameLine();
+  ui_help_marker_cai("Generate asks these servers for roads and hospitals near a target when the local OSM files have none. "
+                     "They are asked in this order; unticked servers are skipped. Test sends a tiny question and shows the answer.");
+
+  auto& servers   = m_settings.overpass_servers;
+  int   move_up   = -1;
+  int   move_down = -1;
+  int   remove    = -1;
+  if (ImGui::BeginTable("##overpass_servers", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit))
+  {
+    ImGui::TableSetupColumn("Use");
+    ImGui::TableSetupColumn("Server", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Test");
+    ImGui::TableSetupColumn("Order");
+    ImGui::TableHeadersRow();
+    for (int row = 0; row < static_cast<int>(servers.size()); ++row)
+    {
+      auto& server = servers[static_cast<std::size_t>(row)];
+      ImGui::PushID(row);
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      changed |= ImGui::Checkbox("##use", &server.use);
+      ImGui::TableNextColumn();
+      ImGui::BeginDisabled(!server.use);
+      ImGui::TextUnformatted(server.url.c_str());
+      ImGui::EndDisabled();
+      if (m_overpass_tester != nullptr)
+      {
+        const auto state = m_overpass_tester->state_cai(server.url);
+        if (!state.text.empty())
+          ImGui::TextColored(state.running ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : (state.ok ? k_good_colour : k_bad_colour), "%s",
+                             state.text.c_str());
+      }
+      ImGui::TableNextColumn();
+      ImGui::BeginDisabled(m_overpass_tester == nullptr);
+      if (ui_button_cai("Test") && m_overpass_tester != nullptr)
+        m_overpass_tester->start_cai(server.url);
+      ImGui::EndDisabled();
+      ImGui::TableNextColumn();
+      ImGui::BeginDisabled(row == 0);
+      if (ui_button_cai(ICON_FA_ARROW_UP "##up"))
+        move_up = row;
+      ImGui::EndDisabled();
+      ImGui::SameLine();
+      ImGui::BeginDisabled(row + 1 >= static_cast<int>(servers.size()));
+      if (ui_button_cai(ICON_FA_ARROW_DOWN "##down"))
+        move_down = row;
+      ImGui::EndDisabled();
+      ImGui::SameLine();
+      if (ui_button_cai(ICON_FA_TRASH "##remove"))
+        remove = row;
+      ImGui::PopID();
+    }
+    ImGui::EndTable();
+  }
+  if (move_up > 0)
+    std::swap(servers[static_cast<std::size_t>(move_up)], servers[static_cast<std::size_t>(move_up - 1)]);
+  if (move_down >= 0 && move_down + 1 < static_cast<int>(servers.size()))
+    std::swap(servers[static_cast<std::size_t>(move_down)], servers[static_cast<std::size_t>(move_down + 1)]);
+  if (remove >= 0)
+    servers.erase(servers.begin() + remove);
+  changed |= move_up > 0 || move_down >= 0 || remove >= 0;
+
+  // add a server
+  const float add_w = ImGui::CalcTextSize(ICON_FA_PLUS " Add").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+  ImGui::SetNextItemWidth(-add_w);
+  ImGui::InputTextWithHint("##new_server", "https://.../api/interpreter", &m_new_server);
+  ImGui::SameLine();
+  const bool url_ok = m_new_server.rfind("http://", 0) == 0 || m_new_server.rfind("https://", 0) == 0;
+  const bool known  = std::any_of(servers.begin(), servers.end(), [this](const auto& server) { return server.url == m_new_server; });
+  ImGui::BeginDisabled(!url_ok || known);
+  if (ui_button_cai(ICON_FA_PLUS " Add"))
+  {
+    servers.push_back({ m_new_server, true });
+    m_new_server.clear();
+    changed = true;
+  }
+  ImGui::EndDisabled();
+  if (!m_new_server.empty() && !url_ok)
+    ImGui::TextDisabled("Start the address with http:// or https://");
+
+  if (std::none_of(servers.begin(), servers.end(), [](const auto& server) { return server.use; }))
+    ImGui::TextColored(k_bad_colour, ICON_FA_EXCLAMATION_TRIANGLE " No server is ticked: Generate will not ask Overpass.");
+
+  changed |= ImGui::Checkbox("Use only the first ticked server", &m_settings.overpass_only_first);
+  ImGui::SameLine();
+  ui_help_marker_cai("For example your own local server: the others are not asked when it fails (v3: lock to my pick).");
+
+  ImGui::Separator();
+  ImGui::TextUnformatted("When a server does not answer");
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+  changed |= ImGui::SliderInt("Tries per server", &m_settings.overpass_tries, 1, 3);
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+  changed |= ImGui::SliderInt("Wait after \"too many requests\" (s)", &m_settings.overpass_retry_wait_sec, 0, 30);
+  ImGui::SameLine();
+  ui_help_marker_cai("A busy server answers 429 \"too many requests\". Generate waits this long before asking it again.");
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+  changed |= ImGui::SliderInt("Time limit for one search (s)", &m_settings.overpass_search_limit_sec, 10, 120);
+  ImGui::SameLine();
+  ui_help_marker_cai("After this time Generate stops asking Overpass and uses the next kind of place (an airport, a helipad). "
+                     "The review then says that Overpass did not answer.");
+
+  ImGui::Separator();
+  if (ui_button_cai("Reset settings to defaults##generate"))
+  {
+    const mx::settings::settings_data defaults;
+    m_settings.overpass_servers          = defaults.overpass_servers;
+    m_settings.overpass_only_first       = defaults.overpass_only_first;
+    m_settings.overpass_tries            = defaults.overpass_tries;
+    m_settings.overpass_retry_wait_sec   = defaults.overpass_retry_wait_sec;
+    m_settings.overpass_search_limit_sec = defaults.overpass_search_limit_sec;
+    m_generate_note.clear();
+    changed = true;
+  }
+  if (changed)
+  {
+    LOG_INFO("settings: Overpass: {} server(s), {} ticked{}, {} tries, {} s wait, {} s limit", servers.size(),
+             std::count_if(servers.begin(), servers.end(), [](const auto& server) { return server.use; }),
+             m_settings.overpass_only_first ? " (first only)" : "", m_settings.overpass_tries, m_settings.overpass_retry_wait_sec,
+             m_settings.overpass_search_limit_sec);
+    apply_overpass_cai();
+  }
+}
+
+// build 87: the Mission-X window's map during a flight
+void settings_panel_cai::ui_mission_map_cai()
+{
+  ui_wrapped_text_cai("The map in the Mission-X window (not X-Plane's map) during a flight.");
+  ImGui::Checkbox("Show the mission's targets on the map", &m_settings.map_flight_targets);
+  ImGui::SameLine();
+  ui_help_marker_cai("The active target with its landing area and the 2 nm ring, the next targets you may see, the legs done "
+                     "(grey), and the route. Legs that are not shown yet stay hidden. A map button and the command "
+                     "missionx_v4/toggle_map_targets hide and show them.");
+  ImGui::Checkbox("Allow moving the plane from the map", &m_settings.map_move_plane);
+  ImGui::SameLine();
+  ui_help_marker_cai("Click a target (or long-press any point) on the map: move the plane there on the ground, above it, or "
+                     "2 nm before it, heading to it. Moves into the air pause X-Plane. A move during a mission is written "
+                     "to the log and the flight's events.");
+  ImGui::BeginDisabled(!m_settings.map_move_plane);
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+  ImGui::SliderInt("Approach height, planes (ft above the ground)", &m_settings.move_approach_agl_ft_plane, 300, 5000);
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+  ImGui::SliderInt("Approach height, helicopters (ft above the ground)", &m_settings.move_approach_agl_ft_helo, 100, 3000);
+  ImGui::EndDisabled();
 }
 
 void settings_panel_cai::ui_map_cues_cai()
@@ -452,7 +671,7 @@ void settings_panel_cai::ui_map_cues_cai()
     }
   }
 
-  if (ui_button_cai("Back to the defaults"))
+  if (ui_button_cai("Reset settings to defaults"))
   {
     d = ms::k_default_map_cue_designer;
     p = ms::k_default_map_cue_pilot;

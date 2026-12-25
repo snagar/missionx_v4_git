@@ -14,6 +14,7 @@
 #include "core/mission/io/paths.hpp"
 
 #include <algorithm>
+#include <mutex>
 #include <system_error>
 #include <vector>
 
@@ -80,6 +81,24 @@ bool looks_absolute_cai(const std::string& text, const std::filesystem::path& p)
 
 
 // Works out the mission folder and root. See paths.hpp.
+namespace
+{
+std::mutex            g_random_mutex;
+std::filesystem::path g_random_folder;
+} // namespace
+
+void set_random_folder_cai(std::filesystem::path folder)
+{
+  const std::lock_guard<std::mutex> lock(g_random_mutex);
+  g_random_folder = std::move(folder);
+}
+
+std::filesystem::path random_folder_cai()
+{
+  const std::lock_guard<std::mutex> lock(g_random_mutex);
+  return g_random_folder;
+}
+
 mission_folders folders_for_file_cai(const std::filesystem::path& mission_file)
 {
   mission_folders f;
@@ -190,6 +209,24 @@ resolved_file resolve_file_cai(const mission_folders& folders,
   {
     report.add_error(json_path, what + " path is empty");
     return out;
+  }
+
+  // build 89: "{random}/...": the missions folder's random pack, else the one next to the pack
+  if (kind == file_kind::object && path_text.rfind(k_random_folder_token, 0) == 0)
+  {
+    const std::filesystem::path rest = mx::util::from_utf8_cai(path_text.substr(std::string_view(k_random_folder_token).size()));
+    std::vector<std::filesystem::path> tries;
+    if (const auto folder = random_folder_cai(); !folder.empty())
+      tries.push_back(folder / rest);
+    tries.push_back(folders.mission_dir.parent_path() / k_random_folder_name / rest);
+    for (const auto& candidate : tries)
+      if (exists_cai(candidate))
+      {
+        out.how  = found_as::physical_path;
+        out.file = candidate;
+        return out;
+      }
+    return out;   // not found: the caller decides
   }
 
   // step 1: path text checks

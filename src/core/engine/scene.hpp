@@ -71,6 +71,9 @@ public:
 
   // The mission-level instances (after runner.start_cai()).
   void place_mission_items_cai();
+  // build 89: after a checkpoint: the kept items of the legs already done (the active leg's come
+  // from the runner's leg start)
+  void place_done_legs_cai();
 
   // Each frame: range checks, then up to k_scene_batch_size creates / refreshes.
   void update_cai();
@@ -99,6 +102,7 @@ private:
   {
     std::string           leg;        // "" = mission level
     bool                  is_marker{ false };
+    bool                  leg_only{ false };   // build 89: removed when its leg ends (else: kept until the mission ends)
     std::string           name;       // for problems: the object id
     std::string           file;       // what the backend loads
     mx::sim::world_pose   pose;
@@ -114,12 +118,13 @@ private:
 
   void leg_changed_cai(const std::string& leg, bool started);
   void place_leg_items_cai(const std::string& leg_id);
-  void remove_leg_items_cai(const std::string& leg_id);
+  // build 89: leg_only = only the items that go with their leg (the leg ended); else all of them
+  void remove_leg_items_cai(const std::string& leg_id, bool leg_only = false);
   void add_item_cai(const std::string& leg, bool is_marker, const std::string& object_id, const geo_point& where,
                     std::optional<double> elev_ft, std::optional<double> above_ground_ft, double heading, double pitch, double roll,
-                    std::optional<double> show_distance_m = std::nullopt);
+                    std::optional<double> show_distance_m = std::nullopt, bool leg_only = false);
   void add_ring_cai(const std::string& leg, const std::string& object_id, const geo_point& center, double radius_m, int count,
-                    std::optional<double> above_ground_ft);
+                    std::optional<double> above_ground_ft, bool leg_only = true);
   // The show distance: the instance's, else the object's, else the default.
   double show_distance_cai(const std::string& object_id, std::optional<double> own_m) const;
   void   check_ranges_cai();

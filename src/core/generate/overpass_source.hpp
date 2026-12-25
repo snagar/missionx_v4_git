@@ -11,8 +11,10 @@
 //   The servers and the queries come from query_texts (overpass_*), so they can be changed
 //   later without a new build. The query is POSTed (form encoded, as v3); every query is
 //   logged in full, with the server, the answer's size and the time.
-//   One server at a time, k_overpass_timeout_s each, at most k_overpass_max_servers; the
-//   next server after a time-out, an error answer or an answer that is not Overpass JSON.
+//   One server at a time, k_overpass_timeout_s each; build 88: the servers, tries per server,
+//   the wait after "429 too many requests" and the search's time limit come from Settings >
+//   Generate (set_options_cai); the next try / server after a time-out, an error answer or an
+//   answer that is not Overpass JSON. The error lists what each server said.
 //   Cache: answers are kept k_overpass_cache_hours in the cache folder, one file per query
 //   (the box is grown to a k_overpass_grid_deg grid, so near searches share it).
 //
@@ -46,6 +48,16 @@ inline constexpr std::size_t k_overpass_max_body     = 16u * 1024u * 1024u;
 inline constexpr const char* k_overpass_post_header  = "Content-Type: application/x-www-form-urlencoded";   // v3: with every call
 inline constexpr const char* k_overpass_cache_folder = "overpass";          // under the plugin's cache folder
 
+// build 88: the pilot's Overpass settings (Settings > Generate)
+struct overpass_options
+{
+  std::vector<std::string> servers;            // in order; empty + !from_settings: the query texts' list
+  int                      tries{ 1 };         // per server
+  double                   retry_wait_sec{ 0.0 };   // after "429 too many requests"
+  double                   search_limit_sec{ 30.0 };
+  bool                     from_settings{ false };  // set by the host (an empty list then means "none ticked")
+};
+
 // How a request is sent: http_request_cai in the plugin, a fake in the tests.
 using http_fetch_fn = std::function<util::http_result(const util::http_request&)>;
 
@@ -58,8 +70,13 @@ public:
   [[nodiscard]] std::string name_cai() const override { return "Overpass (OpenStreetMap)"; }
   [[nodiscard]] bool        serves_cai(place_kind kind) const override;
   source_result             find_cai(const place_query& query, const cancel_check& cancel) override;
+  // build 88: the servers and tries (the host sets them from Settings before each Generate)
+  void                       set_options_cai(overpass_options options);
+  [[nodiscard]] overpass_options options_cai() const;
 
 private:
+  mutable std::mutex    m_options_mutex;
+  overpass_options      m_options;
   std::filesystem::path m_cache_folder;
   http_fetch_fn         m_fetch;
   std::mutex            m_mutex;

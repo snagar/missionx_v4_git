@@ -65,6 +65,10 @@ public:
   std::optional<terrain_sample> terrain_at_cai(double /*lat*/, double /*lon*/) const override { return m_terrain; }
   std::optional<terrain_sample> m_terrain;
 
+  // build 87: the fake pause (the test app's Fake sim window may show it)
+  void set_paused_cai(bool paused) override { m_paused = paused; }
+  bool m_paused{ false };
+
   // True for a path in m_virtual_paths.
   bool find_virtual_cai(const std::string& virtual_path) const override
   {

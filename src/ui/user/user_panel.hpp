@@ -168,6 +168,8 @@ private:
 
   page                                      m_page{ page::missions };
   bool                                      m_listed{ false };
+  std::string                               m_delete_armed;        // build 89 fix1: the row asked to delete (two clicks)
+  double                                    m_delete_armed_at{ 0.0 };
   std::vector<mx::designer::mission_entry>  m_list;
   std::filesystem::path                     m_file;
   std::optional<mx::mission::io::load_result> m_loaded;

@@ -12,7 +12,10 @@
 
 #include <fmt/format.h>
 
+#include "core/engine/geo.hpp"
 #include "core/generate/query_texts.hpp"
+#include "core/mission/defaults.hpp"
+#include "core/mission/io/random_pack.hpp"
 #include "core/log/log.hpp"
 
 namespace mx::generate
@@ -62,6 +65,11 @@ mission::point point_cai(double lat, double lon)
 }
 
 } // namespace
+
+bool pickup_fell_back_cai(leg_role role, const place& target)
+{
+  return role == leg_role::pickup && target.kind != place_kind::osm_spot;
+}
 
 std::string leg_id_for_index_cai(int leg_index)
 {
@@ -114,6 +122,13 @@ built_leg build_leg_cai(const leg_build_input& input)
     task.kind             = on_ground;
   }
   leg.tasks.push_back(task);
+  // build 89: a plane's leg gets the target marker too (a helicopter's land / hover task has its own)
+  if (!input.helicopter)
+  {
+    mission::marker target_marker;
+    target_marker.kind = mission::marker_single{ mission::k_default_marker_object, mission::center_ref{}, std::nullopt };
+    leg.markers.push_back(target_marker);
+  }
   leg.target.task = task.id;
   leg.target.name = target.name;
   if (!target.icao.empty())
@@ -127,10 +142,13 @@ built_leg build_leg_cai(const leg_build_input& input)
                                        { "icao", target.icao },
                                        { "story", story },
                                        { "scenario", scenario_title } };
+  const bool fell_back = pickup_fell_back_cai(input.role, target);   // build 88: its own messages
   auto lmbda_message = [&](const char* when) {
     mission::message made;
     made.id   = fmt::format("{}_{}", leg_id, when);
-    std::string text = fill_text_cai(query_text_cai(fmt::format("{}{}_{}", k_text_leg_prefix, role, when)), values);
+    const std::string text_name = fell_back ? fmt::format("{}{}_airport_{}", k_text_leg_prefix, role, when)
+                                            : fmt::format("{}{}_{}", k_text_leg_prefix, role, when);
+    std::string text = fill_text_cai(query_text_cai(text_name), values);
     // an empty {story} leaves a space at the front
     text.erase(0, text.find_first_not_of(' '));
     made.text = text_cai(std::move(text));
@@ -161,7 +179,14 @@ built_leg build_leg_cai(const leg_build_input& input)
   if (input.data != nullptr)
   {
     std::mt19937 scene_rng(input.seed);
-    if (input.role == leg_role::pickup && input.scenario_used != nullptr && !input.scenario_used->pickup.scenes.empty())
+    if (fell_back)
+    {
+      // build 88: no accident scene at an airport: the ambulance waits beside the pad
+      const auto beside = engine::destination_cai({ target.lat, target.lon }, k_fallback_ambulance_deg, k_fallback_ambulance_m);
+      placed = place_scene_cai(input.data->hospital_scene, *input.data, beside.lat, beside.lon, std::nullopt, scene_rng);
+      built.summary = "no scene (an airport), an ambulance";
+    }
+    else if (input.role == leg_role::pickup && input.scenario_used != nullptr && !input.scenario_used->pickup.scenes.empty())
     {
       const auto&                                names = input.scenario_used->pickup.scenes;
       std::uniform_int_distribution<std::size_t> pick_name(0, names.size() - 1);
@@ -174,6 +199,15 @@ built_leg build_leg_cai(const leg_build_input& input)
     }
     else if (input.role == leg_role::hospital)
       placed = place_scene_cai(input.data->hospital_scene, *input.data, target.lat, target.lon, std::nullopt, scene_rng);
+  }
+  // build 89: off runways, helipads and ramps
+  if (input.features != nullptr && !placed.empty())
+  {
+    safe_scene safe = make_scene_safe_cai(std::move(placed), *input.features);
+    placed          = std::move(safe.objects);
+    built.scene_note = safe.note;
+    if (!safe.note.empty())
+      LOG_INFO("generate: {}: {}", leg_id, safe.note);
   }
   for (const auto& object : placed)
   {
@@ -228,6 +262,16 @@ mission::mission new_generated_mission_cai(const recipe& used, const place& star
     made.start.icao = start.icao;
   if (!start.name.empty())
     made.start.name = start.name;
+  // build 88: the target markers (the land / hover markers use "marker" and "ring_marker"; without
+  // them the mission's first object, such as a person of a scene, was used)
+  for (const auto& [object_id, object_path] : { std::pair{ mission::k_default_marker_object, mission::io::k_default_marker_file },
+                                               std::pair{ mission::k_default_ring_object, mission::io::k_default_ring_file } })
+  {
+    mission::object_file file;
+    file.id   = object_id;
+    file.file = object_path;
+    made.objects.push_back(file);
+  }
   mission::briefer_info briefer;
   briefer.text = text_cai(story.empty() ? fmt::format("A {} mission from {}.", used.title, start.name) : std::string(story));
   made.briefer = briefer;

@@ -9,6 +9,7 @@
 #include "ui/flight/flight_panel.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -74,6 +75,11 @@ std::size_t flight_panel_cai::activity_signature_cai() const
   lmbda_mix(static_cast<std::size_t>(runner->state_cai()));
   lmbda_mix(runner->waiting_for_leg_cai() ? 1u : 0u);   // build 85: waiting for a generated leg
   lmbda_mix(runner->mission_cai().flight_plan.legs.size());
+  // build 88: a question about the next leg, a countdown: the deck comes back
+  if (question)
+    if (const auto asked = question())
+      lmbda_mix(std::hash<std::string>{}(asked->text));
+  lmbda_mix(runner->countdown_cai() ? 7u : 0u);
   return signature;
 }
 
@@ -84,10 +90,21 @@ void flight_panel_cai::set_main_open_cai(bool open)
   m_main_open = open;
 }
 
+void flight_panel_cai::preview_cai()
+{
+  m_preview_until = ui_clock_now_cai() + k_deck_preview_sec;
+}
+
 std::optional<bool> flight_panel_cai::visibility_request_cai(bool visible)
 {
   const double now       = ui_clock_now_cai();
   const auto*  runner    = m_flight.runner_cai();
+  // 88 fix2: the opacity is being changed: show the deck now, even over the Mission-X window
+  if (runner != nullptr && !m_in_vr && now < m_preview_until)
+  {
+    m_activity_at = now;
+    return visible ? std::nullopt : std::optional<bool>(true);
+  }
   if (runner == nullptr || m_in_vr || m_main_open)
   {
     m_main_closed_now = false;
@@ -131,18 +148,27 @@ void flight_panel_cai::ui_draw_cai()
   const auto&  pal = theme::palette_cai();
   const ImVec2 at  = ImGui::GetWindowPos();
   const ImVec2 dim = ImGui::GetWindowSize();
-  ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + dim.x, at.y + dim.y), ImGui::GetColorU32(pal.deck_bg));
+  // build 88: light, with the pilot's opacity (the window's own background is off)
+  ImVec4 background = pal.deck_bg;
+  background.w      = static_cast<float>(m_settings.deck_opacity) / 100.0f;
+  ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + dim.x, at.y + dim.y), ImGui::GetColorU32(background), ImGui::GetStyle().WindowRounding);
   if (ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
     m_hover_at = ui_clock_now_cai();
   ImGui::PushStyleColor(ImGuiCol_Text, pal.deck_text);
   ImGui::PushStyleColor(ImGuiCol_TextDisabled, pal.deck_dim);
   ui_deck_body_cai(false);
   ImGui::PopStyleColor(2);
+  // build 88: the content's height (the window fits it)
+  m_content_height = std::ceil(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y);
 }
 
 void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
 {
   const auto& pal    = theme::palette_cai();
+  // build 88: inside the Mission-X window the deck uses that window's colours (a card), so it
+  // reads on its background; the floating deck uses its own
+  const ImVec4& panel_colour = in_main ? pal.card_bg : pal.deck_panel;
+  const ImVec4& text_colour  = in_main ? pal.card_text : pal.deck_text;
   auto*       runner = m_flight.runner_cai();
   if (runner == nullptr)
   {
@@ -209,7 +235,50 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       m_flight.clear_cai();
     return;
   }
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.deck_panel);
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, panel_colour);
+  ImGui::PushStyleColor(ImGuiCol_Text, text_colour);
+  // build 88: a question about the next leg (a generated mission): before anything else
+  if (const auto asked = question ? question() : std::nullopt; asked && answer)
+  {
+    if (ImGui::BeginChild("##deck_question", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders))
+    {
+      ImGui::TextColored(theme::k_warn_text, ICON_FA_QUESTION_CIRCLE " THE NEXT LEG");
+      ImGui::TextWrapped("%s", asked->text.c_str());
+      for (std::size_t index = 0; index < asked->options.size(); ++index)
+      {
+        const std::string label = asked->options[index] + "##deck_answer" + std::to_string(index);
+        const float       width = ImGui::CalcTextSize(asked->options[index].c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        if (index > 0)
+        {
+          ImGui::SameLine();
+          if (ImGui::GetContentRegionAvail().x < width)
+            ImGui::NewLine();
+        }
+        const bool last = index + 1 == asked->options.size();
+        if (last ? ui_color_button_cai(label.c_str(), button, theme::k_changed) : ui_button_cai(label.c_str(), button))
+          answer(static_cast<int>(index));
+      }
+    }
+    ImGui::EndChild();
+  }
+  // build 88: the countdown before the next leg (Next starts it now)
+  if (const auto countdown = runner->countdown_cai(); countdown && !runner->message_cai())
+  {
+    if (ImGui::BeginChild("##deck_countdown", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding))
+    {
+      ImGui::TextDisabled("NEXT LEG IN");
+      ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 8.0f : 3.0f));
+      ImGui::Text(ICON_FA_HOURGLASS_HALF " %s  %s", countdown->text.c_str(), clock_text_cai(countdown->left_sec).c_str());
+      ImGui::PopFont();
+      const float part = countdown->total_sec > 0.0 ? static_cast<float>(1.0 - countdown->left_sec / countdown->total_sec) : 1.0f;
+      ImGui::ProgressBar(part, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 0.5f), "");
+      if (ui_button_cai(ICON_FA_FORWARD " Next", ImVec2(font * 6.0f, button.y)))
+        runner->skip_countdown_cai();
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Start the next leg now");
+    }
+    ImGui::EndChild();
+  }
   if (const auto& message = runner->message_cai())
   {
     if (ImGui::BeginChild("##deck_message", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding))
@@ -244,7 +313,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     ImGui::TextWrapped("%s", definition != nullptr && definition->title ? definition->title->c_str() : leg->id.c_str());
     ImGui::PopFont();
     if (const auto left = runner->leg_time_left_sec_cai())
-      ImGui::TextColored(*left < 60 ? theme::k_error_text : pal.deck_text, ICON_FA_HOURGLASS_HALF " %s left", clock_text_cai(*left).c_str());
+      ImGui::TextColored(*left < 60 ? theme::k_error_text : text_colour, ICON_FA_HOURGLASS_HALF " %s left", clock_text_cai(*left).c_str());
   }
   else if (const std::string waiting = waiting_text ? waiting_text() : std::string{}; !waiting.empty())
   {
@@ -255,20 +324,40 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     ImGui::PopFont();
     ImGui::TextDisabled("\"End now\" ends the mission here (ended early).");
   }
-  ImGui::PopStyleColor();
+  ImGui::PopStyleColor(2);
 
-  // step 3: the buttons
+  // step 3: the buttons (build 88: a button that does not fit goes to the next line)
   ImGui::Spacing();
+  auto lmbda_wrap = [](const char* label) {
+    const float width = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    if (ImGui::GetCursorPosX() > ImGui::GetStyle().WindowPadding.x + 1.0f && ImGui::GetContentRegionAvail().x < width)
+      ImGui::NewLine();
+  };
+  // 88 fix2: the Mission-X window, with a label (the header's small icon was easy to miss)
+  if (show_main && !in_main)
+  {
+    if (ui_button_cai(ICON_FA_EXPAND_ALT " Mission-X", button))
+      show_main();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Open the Mission-X window (the deck is its Flight page while it is open)");
+    ImGui::SameLine();
+  }
   if (show_map)
   {
+    lmbda_wrap(ICON_FA_MAP " Map");
     if (ui_button_cai(ICON_FA_MAP " Map", button))
       show_map();
     ImGui::SameLine();
   }
   if (show_notes)
   {
-    if (ui_button_cai(ICON_FA_STICKY_NOTE " Notes", button))
+    // build 87: a toggle, lit (green, as on the rail) while the notes are open
+    const bool open = notes_open && notes_open();
+    lmbda_wrap(ICON_FA_STICKY_NOTE " Notes");
+    if (open ? ui_color_button_cai(ICON_FA_STICKY_NOTE " Notes", button, theme::k_saved) : ui_button_cai(ICON_FA_STICKY_NOTE " Notes", button))
       show_notes();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(open ? "Close the notes" : "Open your notes (in the Mission-X window)");
     ImGui::SameLine();
   }
   if (auto* scene = m_flight.scene_ptr_cai())
@@ -301,8 +390,10 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   // build 86: "End now" (a generated mission): the mission ends here as "ended early" (click twice)
   if (can_end_now && end_now && can_end_now())
   {
-    const bool end_armed = ui_clock_now_cai() - m_end_armed_at < k_deck_stop_arm_sec;
-    if (ui_color_button_cai(end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now", button, theme::k_changed))
+    const bool  end_armed = ui_clock_now_cai() - m_end_armed_at < k_deck_stop_arm_sec;
+    const char* end_label = end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now";
+    lmbda_wrap(end_label);
+    if (ui_color_button_cai(end_label, button, theme::k_changed))
     {
       if (end_armed)
       {
@@ -316,8 +407,10 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       ui_tooltip_cai("End the mission here: no more legs; the result is \"ended early\" (click twice)");
     ImGui::SameLine();
   }
-  const bool armed = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;
-  if (ui_color_button_cai(armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP "##deck_stop", button, theme::k_error))
+  const bool  armed      = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;
+  const char* stop_label = armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP "##deck_stop";
+  lmbda_wrap(stop_label);
+  if (ui_color_button_cai(stop_label, button, theme::k_error))
   {
     if (armed)
     {

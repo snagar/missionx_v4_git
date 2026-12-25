@@ -70,6 +70,15 @@ public:
   // Draws the content.
   virtual void ui_draw_cai() = 0;
 
+  // build 88: the window's own background alpha (1 = the theme's; the deck draws its own, 0)
+  virtual float window_bg_alpha_cai() const { return 1.0f; }
+  // build 88: the content height the window should have (pixels, from the window's top inside,
+  // padding included; 0 = the user's size). The deck fits its content.
+  virtual float wanted_content_height_cai() const { return 0.0f; }
+  // 88 fix2: X-Plane draws no frame around the window (its own background shows through, so a
+  // see-through window is really see-through); dragged by its top band, resized at its edges
+  virtual bool self_decorated_cai() const { return false; }
+
   // build 79: can this window show the Notes card (host name = id_cai())?
   virtual bool hosts_notes_cai() const { return false; }
   // build 79: where the Notes card was drawn this frame (the map keeps the mouse off it)

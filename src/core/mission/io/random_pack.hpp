@@ -16,8 +16,10 @@
 //   Key parts (k_random_pack_keys): random/, random/obj/land_hover01.obj, random/mission/.
 //   The zip may hold the files at its top or inside one "random/" folder.
 //
-//   Missions point to the pack's objects with paths that start at their own pack folder:
-//   "../random/obj/land_hover01.obj" (k_default_marker_file).
+//   Missions point to the pack's objects with "{random}/obj/land_hover01.obj" (build 89,
+//   k_default_marker_file): the random pack of the missions folder, wherever the mission pack is.
+//   Older files use "../random/obj/..." (from their own pack folder); those still work.
+//   The keeper tells paths.hpp where the random pack is (set_random_folder_cai).
 //
 // Functions / classes:
 //   random_pack_missing_cai()  - the key parts that are missing (empty = fine)
@@ -38,8 +40,10 @@ namespace mx::mission::io
 
 inline constexpr const char* k_random_pack_name    = "random";
 inline constexpr const char* k_random_pack_zip     = "random_pack.zip";
-inline constexpr const char* k_default_marker_file = "../random/obj/marker_five_parts_02.obj";   // build 47: the target marker (as v3)
-inline constexpr const char* k_default_ring_file   = "../random/obj/land_hover01.obj";          // the ring markers (v3's land and hover marker)
+// build 89: "{random}/..." = the random pack in the missions folder, wherever the mission pack is
+// (was "../random/obj/...": a pack moved out of the missions folder lost them; old files still work)
+inline constexpr const char* k_default_marker_file = "{random}/obj/marker_five_parts_02.obj";   // build 47: the target marker (as v3)
+inline constexpr const char* k_default_ring_file   = "{random}/obj/land_hover01.obj";          // the ring markers (v3's land and hover marker)
 inline constexpr const char* k_random_pack_keys[]  = { "", "obj/land_hover01.obj", "obj/marker_five_parts_02.obj", "mission/" };   // under random/
 
 struct pack_install_result
@@ -64,10 +68,7 @@ pack_install_result      ensure_random_pack_cai(const std::filesystem::path& zip
 class random_pack_keeper_cai
 {
 public:
-  random_pack_keeper_cai(std::filesystem::path zip_file, std::filesystem::path missions_folder)
-    : m_zip(std::move(zip_file)), m_missions(std::move(missions_folder))
-  {
-  }
+  random_pack_keeper_cai(std::filesystem::path zip_file, std::filesystem::path missions_folder);
   ~random_pack_keeper_cai();
 
   // Checks (fast) and, when a key part is missing, unpacks on a worker thread.

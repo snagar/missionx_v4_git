@@ -66,6 +66,8 @@
 #include "core/generate/generated_session.hpp"
 #include "core/generate/osm_db_source.hpp"
 #include "core/generate/overpass_source.hpp"
+#include "core/generate/overpass_servers.hpp"
+#include "core/generate/safe_spot.hpp"
 #include "core/generate/place_source.hpp"
 #include "core/generate/scenario_data.hpp"
 #include "core/util/status_board.hpp"
@@ -448,6 +450,7 @@ int main(int argc, char** argv)
     world_loader.start_cai(world_file);
   }
   mx::ui::map_panel_cai map_panel(world_loader, &designer, &sim);
+  map_panel.set_mover_cai(&sim);   // build 87: "move the plane" from the map moves the fake plane
 
   // the windows: only the Designer outline opens at first; the others from its "Windows"
   // button (FIXES D2, D3). Each one remembers whether it was open.
@@ -488,29 +491,36 @@ int main(int argc, char** argv)
     user.go_cai(mx::ui::user_panel_cai::nav::map);
   };
   user.draw_map = [&] { map_panel.ui_flight_draw_cai(); };   // build 81
-  flight_panel.show_notes  = [&] {
-    if (!mx::ui::notes_cai().is_open_in_cai(user.id_cai()))
-      mx::ui::notes_cai().toggle_in_cai(user.id_cai());
-    settings.window_cai(user.id_cai()).open = true;
+  flight_panel.show_notes  = [&] {   // build 87: a toggle
+    mx::ui::notes_cai().toggle_in_cai(user.id_cai());
+    if (mx::ui::notes_cai().is_open_in_cai(user.id_cai()))
+      settings.window_cai(user.id_cai()).open = true;
   };
+  flight_panel.notes_open = [&] { return mx::ui::notes_cai().is_open_in_cai(user.id_cai()); };
   user.draw_deck    = [&](bool big) { flight_panel.ui_deck_body_cai(big, true); };   // fix1: monitor and VR
 
   // build 86 fix1: Generate, as in the plugin: the X-Plane database, the local OSM files and
   // Overpass from the test app's plugin folder; the Medevac data from assets/generate (no
   // terrain checks: the fake sim has no scenery)
+  auto gen_overpass = std::make_shared<mx::generate::overpass_source_cai>(plugin_dir / "cache" / mx::generate::k_overpass_cache_folder);
   mx::generate::place_sources gen_sources = {
     std::make_shared<mx::generate::db_place_source_cai>(plugin_dir / mx::db::k_db_folder / mx::db::k_db_file_name),
     std::make_shared<mx::generate::osm_db_source_cai>(plugin_dir / mx::db::k_db_folder / "osm"),
-    std::make_shared<mx::generate::overpass_source_cai>(plugin_dir / "cache" / mx::generate::k_overpass_cache_folder),
+    gen_overpass,
   };
+  // build 88: Settings > Generate (no v3 file in the test app)
+  mx::generate::overpass_server_tester_cai overpass_tester(
+    [](const mx::util::http_request& request) { return mx::util::http_request_cai(request); });
+  settings_panel.set_overpass_cai(gen_overpass.get(), &overpass_tester, {});
   mx::generate::generated_session_cai generate(gen_sources, mx::util::status_board_instance_cai(), {}, "missionx_test_saves");
+  generate.set_features_cai(mx::generate::db_airport_features_cai(plugin_dir / mx::db::k_db_folder / mx::db::k_db_file_name));   // build 89
   std::optional<mx::generate::scenario_data> gen_data;
   // fix2: custom_medevac.json first; the page's sync button reads it again
   auto lmbda_load_generate_data = [&] {
     std::string gen_error;
-    const auto  file = mx::generate::scenario_data_file_cai(
+    const auto  data_file = mx::generate::scenario_data_file_cai(
       lmbda_asset(mx::generate::k_medevac_data_file, std::string(MX_SOURCE_DIR) + "/assets/" + mx::generate::k_medevac_data_file));
-    gen_data = mx::generate::load_scenario_data_cai(file, gen_error);
+    gen_data = mx::generate::load_scenario_data_cai(data_file, gen_error);
     generate.set_scenario_data_cai(gen_data ? &*gen_data : nullptr);
     user.set_generate_cai(&generate, gen_data ? &*gen_data : nullptr);
   };
@@ -519,9 +529,24 @@ int main(int argc, char** argv)
   flight_panel.waiting_text = [&generate] { return generate.waiting_text_cai(); };
   flight_panel.can_end_now  = [&generate, &flight] { return generate.follows_cai(flight.runner_cai()); };
   flight_panel.end_now      = [&generate] { generate.end_now_cai(); };
+  // build 88: the deck asks about the next leg (no good place); the answer goes back
+  flight_panel.question = [&generate]() -> std::optional<mx::ui::deck_question> {
+    if (!generate.offer_cai())
+      return std::nullopt;
+    mx::ui::deck_question asked;
+    asked.text = generate.offer_cai()->text;
+    for (const auto choice : generate.offer_cai()->options)
+      asked.options.emplace_back(mx::generate::leg_choice_label_cai(choice));
+    return asked;
+  };
+  flight_panel.answer = [&generate](int index) {
+    if (generate.offer_cai() && index >= 0 && index < static_cast<int>(generate.offer_cai()->options.size()))
+      generate.choose_cai(generate.offer_cai()->options[static_cast<std::size_t>(index)]);
+  };
   user.reset_window = [&] { mx::ui::pending_reset_id_cai() = user.id_cai(); };
 
   settings_panel.reset_main_window = [&] { mx::ui::pending_reset_id_cai() = user.id_cai(); };
+  settings_panel.on_deck_opacity_changed = [&] { flight_panel.preview_cai(); };   // 88 fix2
 
   // a panel is drawn only while it is open
   auto lmbda_host = [&](mx::ui::panel_cai& panel) {
@@ -583,6 +608,7 @@ int main(int argc, char** argv)
 
     // the fake sim's clock follows real time; the mission engine runs every frame
     sim.m_time_sec += ImGui::GetIO().DeltaTime;
+    map_panel.run_pending_move_cai();   // 88 fix2: a move from the map, outside the drawing
     flight.update_cai();
     generate.update_cai(flight.runner_cai());   // build 86 fix1: the next leg of a generated mission
     {

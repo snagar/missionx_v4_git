@@ -35,6 +35,7 @@
 #include "ui/common/map_layer.hpp"
 #include "ui/common/navaid_layer.hpp"
 #include "ui/common/weather_layer.hpp"
+#include "core/engine/plane_move.hpp"
 #include "ui/common/panel.hpp"
 #include "ui/common/procedure_layer.hpp"
 #include "ui/common/world_map_view.hpp"
@@ -63,6 +64,10 @@ inline constexpr double k_card_tuck_pan_px = 150.0;   // a real pan (not a small
 inline constexpr double k_card_tuck_zoom   = 1.9;     // about one zoom step
 inline constexpr double k_card_pop_sec     = 0.35;    // rest on the tab
 inline constexpr double k_card_away_sec    = 1.0;     // with a plate open: after the mouse left the card
+inline constexpr double k_zoom_to_plane_level   = 11.0;   // build 87: "Zoom to the plane" zooms in to this when further out
+inline constexpr double k_flight_target_ring_nm = 2.0;    // build 87: the ring around the active target (the "2 nm" message)
+inline constexpr float  k_flight_target_click_px = 14.0f; // build 87: a click this close to a target opens its move card
+inline constexpr double k_move_arm_sec          = 4.0;    // build 87: a move needs a second click within this
 
 class map_panel_cai : public panel_cai
 {
@@ -80,6 +85,13 @@ public:
     m_view.draw_layers    = [this](ImDrawList* dl, bool hovered) {
       draw_airports_cai(dl, hovered, airport_pass::main);       // build 38: airports
       m_procs.draw_cai(m_view, dl, hovered);   // build 51: procedures, on top
+    };
+    // build 87: a long press: the move card (when moving the plane is allowed), else the copy
+    m_view.on_long_press = [this](double lat, double lon) {
+      if (m_session == nullptr || !m_session->settings_cai().map_move_plane)
+        return false;
+      open_move_menu_cai("a point on the map", lat, lon, std::nullopt);
+      return true;
     };
     m_view.on_click = [this](double lat, double lon) {   // build 40; build 55: the layers first (top first)
       if (m_layers_ready && m_layers.click_cai(m_view, ImGui::GetIO().MousePos))
@@ -121,9 +133,19 @@ public:
   int                     m_ramp_fix_index{ -1 };
 
   world_map_view_cai& view_cai() { return m_view; }
+  // build 87: the sim that moves the plane (the map reads through a const sim); nullptr = no moves
+  void set_mover_cai(mx::sim::sim_interface_cai* mover) { m_mover = mover; }
+  // 88 fix2: a move chosen on the map runs here, called by the host's frame loop (outside any
+  // window drawing: X-Plane loads the scenery there at once, which hung when done in a draw)
+  void run_pending_move_cai();
+  [[nodiscard]] bool move_pending_cai() const { return m_pending_move.has_value(); }
 
 private:
   void update_overlay_cai();
+  void update_flight_overlay_cai();   // build 87
+  void zoom_to_plane_cai();           // build 87
+  void open_move_menu_cai(const std::string& label, double lat, double lon, std::optional<mx::engine::geo_point> before);   // build 87
+  void ui_move_menu_cai();            // build 87
   void update_plane_cai();
   void ui_plane_tools_cai();
   void draw_airports_cai(ImDrawList* dl, bool hovered, airport_pass pass);
@@ -208,6 +230,21 @@ private:
   // build 81: a mission is being designed here (false in flight mode)
   bool designing_cai() const { return !m_flight_mode && m_session != nullptr && m_session->has_mission_cai(); }
   bool m_flight_mode{ false };
+  // build 87: the flight's targets drawn (for clicks), the move card
+  struct flight_target
+  {
+    std::string                          label;
+    double                               lat{ 0.0 };
+    double                               lon{ 0.0 };
+    std::optional<mx::engine::geo_point> before;   // the target before it (the way in)
+  };
+  std::vector<flight_target>               m_flight_targets;
+  std::optional<mx::engine::move_request> m_move_menu;
+  bool                                     m_open_move_menu{ false };
+  int                                      m_move_armed{ -1 };
+  double                                   m_move_armed_at{ -100.0 };
+  mx::sim::sim_interface_cai*              m_mover{ nullptr };
+  std::optional<mx::engine::move_request>  m_pending_move;   // 88 fix2: run by run_pending_move_cai()
   // build 81 fix1: the airport card steps aside (see update_card_tuck_cai)
   bool                      update_card_tuck_cai(ImVec2 origin, ImVec2 size);
   void                      pop_card_cai();

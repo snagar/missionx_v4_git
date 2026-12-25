@@ -31,6 +31,7 @@
 #include "ui/common/theme.hpp"
 #include "ui/common/widgets.hpp"
 #include "core/db/sqlite_db.hpp"
+#include "core/util/status_board.hpp"
 
 namespace mx::ui
 {
@@ -45,50 +46,22 @@ ImU32 cue_im_color_cai(const mx::map::cue_shape& s)
                   static_cast<int>(c[3] * 255.0f));
 }
 
-} // namespace
-
-void map_panel_cai::show_leg_cai(const std::string& leg_id)
-{
-  m_focus_leg = leg_id;
-  if (designing_cai())
-  {
-    mx::designer::item_ref r;
-    r.kind = mx::designer::item_kind::leg;
-    r.leg  = leg_id;
-    r.id   = leg_id;
-    m_session->doc_cai().select_cai(r);
-  }
-}
-
-void map_panel_cai::update_overlay_cai()
+// build 87: the cue shapes as map overlay items (the Designer's mission and a flight's targets)
+std::vector<map_overlay_item> overlay_from_cues_cai(const std::vector<mx::map::cue_shape>& shapes, double start_heading_deg,
+                                                   std::optional<std::pair<double, double>>* focus)
 {
   namespace mm = mx::map;
-  m_clock += static_cast<double>(ImGui::GetIO().DeltaTime);
-  if (!designing_cai())
-  {
-    m_view.set_overlay_cai({});
-    return;
-  }
-  // the 2D map cues of the edited mission: everything on, Designer mode
-  m_cue_settings.map_cues_designer = true;
-  m_cue_settings.map_cue_designer  = mx::settings::k_default_map_cue_designer;
-  mm::cue_inputs in;
-  in.now_sec        = m_clock;
-  in.designer_shown = true;
-  in.edited         = &m_session->doc_cai().mission_cai();
-  in.selected_leg   = m_session->doc_cai().selected_cai().leg;
-  in.sim            = m_sim;
-  m_cues.update_cai(in);
-
   std::vector<map_overlay_item> items;
+  std::optional<std::pair<double, double>> no_focus;
+  if (focus == nullptr)
+    focus = &no_focus;
   const auto                    to_pts = [](const mm::cue_shape& s) {
     std::vector<std::pair<double, double>> p;
     for (const auto& g : s.points)
       p.emplace_back(g.lat, g.lon);
     return p;
   };
-  std::optional<std::pair<double, double>> focus;
-  for (const auto& s : m_cues.shapes_cai())
+  for (const auto& s : shapes)
   {
     map_overlay_item it;
     it.color = cue_im_color_cai(s);
@@ -124,13 +97,13 @@ void map_panel_cai::update_overlay_cai()
         it.label = s.label;
         it.points = to_pts(s);
         if (!s.dim && !s.points.empty())
-          focus = std::make_pair(s.points[0].lat, s.points[0].lon);
+          *focus = std::make_pair(s.points[0].lat, s.points[0].lon);
         break;
       case mm::cue_kind::start:
         it.kind   = map_overlay_kind::plane;
         it.color  = color::u32_cai(color::mx_start_plane);
         it.points = to_pts(s);
-        it.heading_deg = static_cast<float>(m_session->doc_cai().mission_cai().start.heading_deg.value_or(0.0));
+        it.heading_deg = static_cast<float>(start_heading_deg);
         break;
       case mm::cue_kind::marker:
       case mm::cue_kind::instance:
@@ -140,6 +113,51 @@ void map_panel_cai::update_overlay_cai()
     }
     items.push_back(std::move(it));
   }
+  return items;
+}
+
+} // namespace
+
+void map_panel_cai::show_leg_cai(const std::string& leg_id)
+{
+  m_focus_leg = leg_id;
+  if (designing_cai())
+  {
+    mx::designer::item_ref r;
+    r.kind = mx::designer::item_kind::leg;
+    r.leg  = leg_id;
+    r.id   = leg_id;
+    m_session->doc_cai().select_cai(r);
+  }
+}
+
+void map_panel_cai::update_overlay_cai()
+{
+  namespace mm = mx::map;
+  m_clock += static_cast<double>(ImGui::GetIO().DeltaTime);
+  if (m_flight_mode)
+  {
+    update_flight_overlay_cai();   // build 87: the running mission's targets
+    return;
+  }
+  if (!designing_cai())
+  {
+    m_view.set_overlay_cai({});
+    return;
+  }
+  // the 2D map cues of the edited mission: everything on, Designer mode
+  m_cue_settings.map_cues_designer = true;
+  m_cue_settings.map_cue_designer  = mx::settings::k_default_map_cue_designer;
+  mm::cue_inputs in;
+  in.now_sec        = m_clock;
+  in.designer_shown = true;
+  in.edited         = &m_session->doc_cai().mission_cai();
+  in.selected_leg   = m_session->doc_cai().selected_cai().leg;
+  in.sim            = m_sim;
+  m_cues.update_cai(in);
+
+  std::optional<std::pair<double, double>> focus;
+  std::vector<map_overlay_item> items = overlay_from_cues_cai(m_cues.shapes_cai(), m_session->doc_cai().mission_cai().start.heading_deg.value_or(0.0), &focus);
   // stars last: drawn on top of the lines
   std::stable_partition(items.begin(), items.end(), [](const map_overlay_item& i) {
     return i.kind == map_overlay_kind::line || i.kind == map_overlay_kind::ring || i.kind == map_overlay_kind::dot;
@@ -153,6 +171,179 @@ void map_panel_cai::update_overlay_cai()
     m_view.center_on_cai(focus->first, focus->second, std::max(m_view.state_cai().ppd, k_map_focus_ppd));
     m_focus_leg.clear();
   }
+}
+
+// build 87: the running mission's targets on the Mission-X map (Settings > Mission map, opt-in;
+// the map button and missionx_v4/toggle_map_targets hide / show them): the active leg's cues
+// (target, areas), the 2 nm ring, the other legs that may be seen (done ones grey), the route.
+// Legs not revealed yet stay hidden. The targets are kept for clicks (move the plane there).
+void map_panel_cai::update_flight_overlay_cai()
+{
+  namespace mm = mx::map;
+  m_flight_targets.clear();
+  auto*       flight = m_session != nullptr ? m_session->flight_cai() : nullptr;
+  const auto* runner = flight != nullptr ? flight->runner_cai() : nullptr;
+  if (runner == nullptr || !m_session->settings_cai().map_flight_targets || !m_session->settings_cai().map_targets_visible)
+  {
+    m_view.set_overlay_cai({});
+    return;
+  }
+  mm::cue_options options;
+  options.mode = mm::cue_mode::pilot;
+  options.show = m_session->settings_cai().map_cue_pilot;
+  if (m_sim != nullptr && m_sim->is_ready_cai())
+  {
+    const auto plane = m_sim->plane_cai();
+    options.plane    = mx::engine::geo_point{ plane.lat, plane.lon };
+  }
+  const auto& mission = runner->mission_cai();
+  std::vector<map_overlay_item> items =
+    runner->is_finished_cai() ? std::vector<map_overlay_item>{} : overlay_from_cues_cai(mm::build_cues_cai(*runner, options), mission.start.heading_deg.value_or(0.0), nullptr);
+
+  // the route through the legs that may be seen, their stars, the 2 nm ring of the active one
+  map_overlay_item route;
+  route.kind  = map_overlay_kind::line;
+  route.color = IM_COL32(120, 160, 220, 200);
+  route.points.emplace_back(mission.start.lat, mission.start.lon);
+  std::optional<mx::engine::geo_point> before = mx::engine::geo_point{ mission.start.lat, mission.start.lon };
+  const auto* active = runner->active_leg_cai();
+  int         number = 0;
+  for (const auto& leg_state : runner->legs_cai())
+  {
+    ++number;
+    if (!leg_state.revealed)
+      continue;
+    const auto at = runner->leg_target_cai(leg_state.id);
+    if (!at)
+      continue;
+    const mx::mission::leg* definition = nullptr;
+    for (const auto& item : mission.flight_plan.legs)
+      if (item.id == leg_state.id)
+        definition = &item;
+    const std::string title = definition != nullptr && definition->title ? *definition->title : leg_state.id;
+    route.points.emplace_back(at->lat, at->lon);
+    const bool is_active = active != nullptr && active->id == leg_state.id;
+    const bool done      = leg_state.state == mx::engine::leg_state::success || leg_state.state == mx::engine::leg_state::fail ||
+                      leg_state.state == mx::engine::leg_state::skipped;
+    if (is_active)
+    {
+      map_overlay_item ring;
+      ring.kind  = map_overlay_kind::ring;
+      ring.color = IM_COL32(120, 160, 220, 160);
+      for (const auto& point : mm::circle_points_cai(*at, k_flight_target_ring_nm * mx::engine::k_m_per_nm))
+        ring.points.emplace_back(point.lat, point.lon);
+      items.push_back(std::move(ring));
+    }
+    if (!is_active || runner->is_finished_cai())
+    {
+      map_overlay_item star;
+      star.kind  = map_overlay_kind::star_small;
+      star.color = done ? IM_COL32(150, 150, 150, 255) : color::u32_cai(color::mx_target_star);
+      star.label = fmt::format("{} {}", number, title);
+      star.points.emplace_back(at->lat, at->lon);
+      items.push_back(std::move(star));
+    }
+    m_flight_targets.push_back({ fmt::format("leg {}: {}", number, title), at->lat, at->lon, before });
+    before = *at;
+  }
+  if (route.points.size() > 1)
+    items.insert(items.begin(), std::move(route));
+  std::stable_partition(items.begin(), items.end(), [](const map_overlay_item& item) {
+    return item.kind == map_overlay_kind::line || item.kind == map_overlay_kind::ring || item.kind == map_overlay_kind::dot;
+  });
+  m_view.set_overlay_cai(std::move(items));
+}
+
+// build 87: one click: centre on the plane, and zoom in to k_zoom_to_plane_level when the map is
+// further out (closer: the zoom stays)
+void map_panel_cai::zoom_to_plane_cai()
+{
+  if (m_sim == nullptr || !m_sim->is_ready_cai())
+    return;
+  const auto  plane = m_sim->plane_cai();
+  const auto  zoom  = m_view.zoom_level_cai();
+  const float ppd   = zoom < k_zoom_to_plane_level ? m_view.state_cai().ppd * static_cast<float>(std::pow(2.0, k_zoom_to_plane_level - zoom))
+                                                   : m_view.state_cai().ppd;
+  m_view.center_on_cai(plane.lat, plane.lon, ppd);
+}
+
+// build 87: a target clicked (or a long press anywhere): the move card
+void map_panel_cai::open_move_menu_cai(const std::string& label, double lat, double lon, std::optional<mx::engine::geo_point> before)
+{
+  mx::engine::move_request request;
+  request.lat       = lat;
+  request.lon       = lon;
+  request.label     = label;
+  request.came_from = before;
+  m_move_menu       = request;
+  m_move_armed      = -1;
+  m_open_move_menu  = true;
+}
+
+void map_panel_cai::ui_move_menu_cai()
+{
+  if (m_open_move_menu)
+  {
+    ImGui::OpenPopup("##move_plane_menu");
+    m_open_move_menu = false;
+  }
+  if (!m_move_menu || !ImGui::BeginPopup("##move_plane_menu"))
+    return;
+  auto&       request = *m_move_menu;
+  const auto& s       = m_session->settings_cai();
+  ImGui::TextDisabled("Move the plane to %s", request.label.c_str());
+  ImGui::Separator();
+  const std::string type      = m_sim != nullptr ? m_sim->plane_type_guess_cai() : std::string{};
+  request.helicopter          = type == "helos";
+  request.approach_agl_ft     = request.helicopter ? s.move_approach_agl_ft_helo : s.move_approach_agl_ft_plane;
+  constexpr mx::engine::move_kind k_kinds[] = { mx::engine::move_kind::on_ground, mx::engine::move_kind::above, mx::engine::move_kind::before };
+  for (const auto kind : k_kinds)
+  {
+    const int         index = static_cast<int>(kind);
+    const bool        armed = m_move_armed == index && ui_clock_now_cai() - m_move_armed_at < k_move_arm_sec;
+    const std::string text  = kind == mx::engine::move_kind::on_ground ? std::string(mx::engine::move_kind_text_cai(kind))
+                                                                      : fmt::format("{} ({:.0f} ft above the ground, paused)",
+                                                                                    mx::engine::move_kind_text_cai(kind), request.approach_agl_ft);
+    if (ImGui::Selectable(armed ? fmt::format(ICON_FA_PLANE " {}: click again", text).c_str() : fmt::format(ICON_FA_PLANE " {}", text).c_str(), armed,
+                          ImGuiSelectableFlags_NoAutoClosePopups))
+    {
+      if (!armed)
+      {
+        m_move_armed    = index;
+        m_move_armed_at = ui_clock_now_cai();
+      }
+      else if (m_mover != nullptr)
+      {
+        request.kind   = kind;
+        m_pending_move = request;   // 88 fix2: runs in the next frame loop, not in this draw
+        LOG_INFO("plane move: chosen ({}), runs in the next frame", mx::engine::move_kind_text_cai(kind));
+        m_move_menu.reset();
+        ImGui::CloseCurrentPopup();
+      }
+    }
+  }
+  if (m_mover == nullptr)
+    ImGui::TextDisabled("Moving the plane is not available here.");
+  ImGui::Separator();
+  if (ImGui::Selectable(ICON_FA_COPY " Copy the position"))
+    copy_cai(world_map_view_cai::coord_text_cai(request.lat, request.lon));
+  ImGui::EndPopup();
+}
+
+// 88 fix2: the move chosen on the map, run from the frame loop
+void map_panel_cai::run_pending_move_cai()
+{
+  if (!m_pending_move || m_mover == nullptr)
+    return;
+  const mx::engine::move_request request = *m_pending_move;
+  m_pending_move.reset();
+  mx::engine::move_plan done;
+  const bool            ok = mx::engine::execute_move_cai(*m_mover, request, done);
+  // a move during a mission goes to its events too (the stats database later)
+  if (auto* flight = m_session->flight_cai(); ok && flight != nullptr && flight->runner_cai() != nullptr && !flight->runner_cai()->is_finished_cai())
+    flight->runner_cai()->note_event_cai(done.text);
+  mx::util::status_board_instance_cai().post_cai(ok ? mx::util::status_kind::info : mx::util::status_kind::warning,
+                                                  ok ? "Plane " + done.text : std::string("The plane could not be moved there (the scenery is not loaded)"));
 }
 
 // build 36: the plane on the map: read every frame (the map is drawn every frame anyway),
@@ -189,6 +380,23 @@ void map_panel_cai::ui_plane_tools_cai()
     s.map_follow_plane = !s.map_follow_plane;
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(s.map_follow_plane ? "Stop following the plane" : "Follow the plane: keep it in the centre");
+  // build 87: centre on the plane (and zoom in to level 11 when further out)
+  ImGui::SameLine();
+  ImGui::BeginDisabled(m_sim == nullptr || !m_sim->is_ready_cai());
+  if (ui_icon_button_cai("##zoom_plane", ICON_FA_SEARCH_LOCATION, theme::k_button))
+    zoom_to_plane_cai();
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai("Zoom to the plane: centre on it (and zoom in when the map is further out)");
+  // build 87: the mission's targets (Settings > Mission map); the command missionx_v4/toggle_map_targets too
+  if (m_flight_mode && s.map_flight_targets)
+  {
+    ImGui::SameLine();
+    if (ui_icon_button_cai("##flight_targets", ICON_FA_MAP_MARKER_ALT, theme::k_button, s.map_targets_visible))
+      s.map_targets_visible = !s.map_targets_visible;
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(s.map_targets_visible ? "Hide the mission's targets" : "Show the mission's targets");
+  }
   ImGui::SameLine();
   ui_toolbar_separator_cai();
   // build 45: focus on the node selected in the outline (fix1: Designer only)
@@ -697,8 +905,8 @@ void map_panel_cai::ui_draw_cai()
     m_view.show_overlay = m_session->settings_cai().map_show_markers;
     m_view.show_labels  = m_session->settings_cai().map_show_labels;
   }
-  if (m_flight_mode)
-    m_view.show_overlay = false;   // build 81: no Designer mission in a flight (markers stay the pilot's choice)
+  if (m_flight_mode)   // build 81: no Designer mission in a flight; build 87: the flight's targets (opt-in)
+    m_view.show_overlay = m_session != nullptr && m_session->settings_cai().map_flight_targets && m_session->settings_cai().map_targets_visible;
   m_view.show_clock = !m_flight_mode;   // fix1: the Mission-X window's header shows the clock
   m_procs.set_card_min_zoom_cai(m_flight_mode ? k_plate_card_min_zoom_flight : k_plate_card_min_zoom);   // fix2
   // build 40: Esc ends picking or closes the airport panel
@@ -730,6 +938,7 @@ void map_panel_cai::ui_draw_cai()
   m_airports.ui_hover_tooltip_cai();   // build 63: one tooltip after both airport layers
   ui_pick_banner_cai();
   ui_ramp_menu_cai();
+  ui_move_menu_cai();   // build 87
   m_procs.ui_plate_cai(m_view);                        // 2
   if (m_session != nullptr)
     m_view.show_status_bar = m_session->settings_cai().map_show_status_bar;   // build 72 fix1
@@ -791,7 +1000,20 @@ std::string thousands_cai(int value)
 } // namespace
 
 void map_panel_cai::on_map_click_cai(double lat, double lon)
-{
+{  // build 87: a flight target clicked (moving the plane allowed): the move card
+  if (m_flight_mode && m_session != nullptr && m_session->settings_cai().map_move_plane)
+  {
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    for (const auto& target : m_flight_targets)
+    {
+      const ImVec2 at = m_view.to_screen_cai(target.lat, target.lon);
+      if (std::hypot(at.x - mouse.x, at.y - mouse.y) <= k_flight_target_click_px)
+      {
+        open_move_menu_cai(target.label, target.lat, target.lon, target.before);
+        return;
+      }
+    }
+  }
   if (m_session != nullptr && m_session->map_pick_cai())
   {
     m_session->finish_map_pick_cai(lat, lon);

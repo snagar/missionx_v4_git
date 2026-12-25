@@ -45,6 +45,8 @@ std::string initialize_xp_fonts_cai(const std::filesystem::path& fonts_dir, cons
 // Frees the shared font atlas (after all windows are gone).
 void shutdown_xp_fonts_cai();
 
+inline constexpr int k_fit_slack_px = 3;   // build 88: a fitted window changes height only past this
+
 // xp_window_cai
 // Role: an ImgWindow that shows one panel (see the file comment).
 inline constexpr double k_focus_rest_sec = 1.0;   // build 78: the mouse rests this long before the window comes to the front

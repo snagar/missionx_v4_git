@@ -1311,6 +1311,34 @@ void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
     });
 }
 
+// build 89: how long a leg's object or marker stays ("" = the default is kept in the file as
+// nothing). True when it changed.
+static bool ui_keep_cai(std::optional<mm::item_keep>& keep, mm::item_keep fallback)
+{
+  const char* labels[] = { "until the mission ends", "while this leg runs" };
+  int         current  = keep.value_or(fallback) == mm::item_keep::mission ? 0 : 1;
+  const int   fallback_index = fallback == mm::item_keep::mission ? 0 : 1;
+  ui_label_cai("stays", "Once its leg started: until the mission ends, or only while the leg runs.");
+  ImGui::SetNextItemWidth(field_width_cai());
+  const std::string preview = fmt::format("{}{}", labels[current], current == fallback_index ? " (default)" : "");
+  bool changed = false;
+  if (ImGui::BeginCombo("##keep", preview.c_str()))
+  {
+    for (int index = 0; index < 2; ++index)
+    {
+      const std::string text = fmt::format("{}{}", labels[index], index == fallback_index ? " (default)" : "");
+      if (ImGui::Selectable(text.c_str(), index == current) && index != current)
+      {
+        // the default is written as nothing
+        keep    = index == fallback_index ? std::nullopt : std::optional<mm::item_keep>(index == 0 ? mm::item_keep::mission : mm::item_keep::leg);
+        changed = true;
+      }
+    }
+    ImGui::EndCombo();
+  }
+  return changed;
+}
+
 void inspector_panel_cai::ui_marker_cai(const form_ctx& ctx)
 {
   auto&       doc = m_session.doc_cai();
@@ -1319,7 +1347,7 @@ void inspector_panel_cai::ui_marker_cai(const form_ctx& ctx)
   if (src == nullptr)
     return;
   ui_header_cai("Marker", fmt::format("{} #{}", sel.leg, sel.index + 1));
-  ImGui::TextColored(theme::k_text_dim, "A guide for the pilot while its leg runs; the pilot can hide all markers.");
+  ImGui::TextColored(theme::k_text_dim, "A guide for the pilot from its leg's start; the pilot can hide all markers.");
   const std::string leg_id = sel.leg;
   const std::size_t index  = sel.index;
   auto              e      = *src;
@@ -1360,6 +1388,8 @@ void inspector_panel_cai::ui_marker_cai(const form_ctx& ctx)
     ui_label_cai("above ground");
     ch |= ui_length_field_cai("##agl", r->above_ground_ft, length_unit::ft, ctx.units, 90.0f * ImGui::GetFontSize() / theme::k_body_font_size, "0 = on the ground");
   }
+  // build 89: a single marker stays until the mission ends by default, a ring goes with its leg
+  ch |= ui_keep_cai(e.keep, std::holds_alternative<mm::marker_single>(e.kind) ? mm::item_keep::mission : mm::item_keep::leg);
   if (ch)
     doc.apply_cai("edit marker", [&](mm::mission& x) {
       if (auto* p = marker_in_cai(x, leg_id, index))
@@ -1375,7 +1405,8 @@ void inspector_panel_cai::ui_instance_cai(const form_ctx& ctx)
   if (src == nullptr)
     return;
   ui_header_cai(sel.leg.empty() ? "Scenery instance (whole mission)" : "Scenery instance", src->id);
-  ImGui::TextColored(theme::k_text_dim, "Scenery: always shown while %s (tents, cars, people).", sel.leg.empty() ? "the mission runs" : "its leg runs");
+  ImGui::TextColored(theme::k_text_dim, "Scenery (tents, cars, people): shown %s.",
+                     sel.leg.empty() ? "while the mission runs" : "from its leg's start; by default it stays until the mission ends");
   const std::string leg_id  = sel.leg;
   const std::string inst_id = src->id;
   std::string       new_id;
@@ -1417,6 +1448,8 @@ void inspector_panel_cai::ui_instance_cai(const form_ctx& ctx)
                                                               : show_distance_hint_cai(mm::k_default_show_distance_m, "default");
     ch |= ui_show_distance_cai("##show", e.show_distance_m, hint);
   }
+  if (!leg_id.empty())   // build 89: a leg's object: until the mission ends (default) or while its leg runs
+    ch |= ui_keep_cai(e.keep, mm::item_keep::mission);
   if (ch)
     doc.apply_cai("edit instance " + inst_id, [&](mm::mission& x) {
       if (auto* p = instance_in_cai(x, leg_id, inst_id))

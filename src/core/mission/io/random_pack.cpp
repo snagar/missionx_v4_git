@@ -132,10 +132,17 @@ random_pack_keeper_cai::~random_pack_keeper_cai()
     m_thread.join();
 }
 
+random_pack_keeper_cai::random_pack_keeper_cai(fs::path zip_file, fs::path missions_folder)
+  : m_zip(std::move(zip_file)), m_missions(std::move(missions_folder))
+{
+  set_random_folder_cai(m_missions / k_random_pack_name);   // build 89: "{random}/..." paths
+}
+
 void random_pack_keeper_cai::set_missions_folder_cai(fs::path folder)
 {
   std::lock_guard lock(m_mutex);
   m_missions = std::move(folder);
+  set_random_folder_cai(m_missions / k_random_pack_name);   // build 89
 }
 
 void random_pack_keeper_cai::ensure_async_cai()

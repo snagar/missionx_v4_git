@@ -127,6 +127,8 @@ public:
 
   // build 40: a short click on the map (no pan, no long press), with its position.
   std::function<void(double lat, double lon)> on_click;
+  // build 87: a long press: the host may take it (true: no copy of the position)
+  std::function<bool(double lat, double lon)> on_long_press;
 
   // build 44 fix2: one list of label boxes per frame, shared by every layer. claim_label_cai()
   // is false (and claims nothing) when the box would cover a label already placed.

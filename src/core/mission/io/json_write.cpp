@@ -316,6 +316,8 @@ json marker_cai(const marker& m)
     put_opt_cai(rw, "above_ground_ft", r->above_ground_ft);
     w.put_cai("ring", rw.finish_cai({}));
   }
+  if (m.keep)   // build 89
+    w.put_cai("keep", *m.keep == item_keep::leg ? "leg" : "mission");
   return w.finish_cai(m.comments);
 }
 
@@ -333,6 +335,8 @@ json instance_cai(const instance& in)
   put_opt_cai(w, "roll_deg", in.roll_deg);
   put_opt_cai(w, "above_ground_ft", in.above_ground_ft);
   put_opt_cai(w, "show_distance_m", in.show_distance_m);
+  if (in.keep)   // build 89
+    w.put_cai("keep", *in.keep == item_keep::leg ? "leg" : "mission");
   return w.finish_cai(in.comments);
 }
 

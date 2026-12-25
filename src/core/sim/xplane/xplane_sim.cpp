@@ -11,6 +11,7 @@
 
 #include <XPLMCamera.h>
 #include <XPLMDataAccess.h>
+#include <XPLMUtilities.h>
 #include <XPLMGraphics.h>
 #include <XPLMPlanes.h>
 #include <XPLMScenery.h>
@@ -210,6 +211,17 @@ std::optional<terrain_sample> xplane_sim_cai::terrain_at_cai(double lat, double 
   sample.elev_m = elev;
   sample.is_wet = info.is_wet != 0;
   return sample;
+}
+
+void xplane_sim_cai::set_paused_cai(bool paused)
+{
+  if (!m_ready)
+    return;
+  static XPLMDataRef    paused_ref = XPLMFindDataRef("sim/time/paused");
+  static XPLMCommandRef toggle     = XPLMFindCommand("sim/operation/pause_toggle");
+  const bool            now_paused = paused_ref != nullptr && XPLMGetDatai(paused_ref) != 0;
+  if (now_paused != paused && toggle != nullptr)
+    XPLMCommandOnce(toggle);
 }
 
 bool xplane_sim_cai::place_at_airport_cai(const std::string& icao)

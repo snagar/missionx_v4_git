@@ -16,9 +16,11 @@
 #include <sstream>
 #include <system_error>
 
+#include <fmt/format.h>
 #include <nlohmann/json.hpp>
 
 #include "core/mission/types.hpp"
+#include "core/log/log.hpp"
 #include "core/util/utf8_path.hpp"
 
 namespace mx::designer
@@ -162,6 +164,82 @@ std::vector<mission_entry> recent_missions_cai(const std::vector<std::string>& f
     out.push_back(read_entry_cai(file, mx::util::to_utf8_cai(in_pack ? mx::mission::io::pack_folder_cai(file).filename() : file.filename())));
   }
   return out;
+}
+
+// ---- build 89 fix1: deleting generated missions ------------------------------------------
+
+bool is_generated_entry_cai(const mission_entry& entry)
+{
+  return entry.readable && entry.id.rfind(k_generated_id_prefix, 0) == 0;
+}
+
+namespace
+{
+bool same_folder_cai(const std::filesystem::path& first, const std::filesystem::path& second)
+{
+  std::error_code error;
+  return std::filesystem::equivalent(first, second, error) && !error;
+}
+} // namespace
+
+delete_result delete_generated_cai(const mission_entry& entry, const std::filesystem::path& missions_folder)
+{
+  delete_result result;
+  // step 1: read the file again: it must still be a generated mission
+  const mission_entry now = read_entry_cai(entry.file, entry.name);
+  if (!is_generated_entry_cai(now))
+  {
+    result.text = fmt::format("Not deleted: {} is not a generated mission", mx::util::to_utf8_cai(entry.file));
+    LOG_WARN("missions: {}", result.text);
+    return result;
+  }
+  std::error_code error;
+  const auto      pack = mx::mission::io::pack_folder_cai(entry.file);
+  // step 2: the one slot of the random pack: the mission and its plan only
+  if (same_folder_cai(pack, missions_folder / mx::mission::io::k_random_folder_name))
+  {
+    std::filesystem::remove(entry.file, error);
+    std::filesystem::remove(std::filesystem::path(entry.file).replace_extension(k_generated_plan_extension_text), error);
+    result.ok   = !std::filesystem::exists(entry.file);
+    result.text = result.ok ? fmt::format("Deleted the generated mission {}", now.title.empty() ? now.id : now.title)
+                            : fmt::format("Could not delete {}", mx::util::to_utf8_cai(entry.file));
+    LOG_INFO("missions: {} ({})", result.text, mx::util::to_utf8_cai(entry.file));
+    return result;
+  }
+  // step 3: a pack of its own: directly in the missions folder, never the random pack itself
+  if (!same_folder_cai(pack.parent_path(), missions_folder) || pack.filename() == mx::mission::io::k_random_folder_name)
+  {
+    result.text = fmt::format("Not deleted: {} is not a mission pack of the missions folder", mx::util::to_utf8_cai(pack));
+    LOG_WARN("missions: {}", result.text);
+    return result;
+  }
+  const auto removed = std::filesystem::remove_all(pack, error);
+  result.ok          = !error && !std::filesystem::exists(pack);
+  result.text        = result.ok ? fmt::format("Deleted the generated mission pack {}", mx::util::to_utf8_cai(pack.filename()))
+                                 : fmt::format("Could not delete {}: {}", mx::util::to_utf8_cai(pack), error.message());
+  LOG_INFO("missions: {} ({} files, {})", result.text, static_cast<long long>(removed), mx::util::to_utf8_cai(pack));
+  return result;
+}
+
+delete_result delete_checkpoint_cai(const std::filesystem::path& checkpoint_file, const std::filesystem::path& saves_folder)
+{
+  delete_result   result;
+  std::error_code error;
+  if (!same_folder_cai(checkpoint_file.parent_path(), saves_folder) || checkpoint_file.extension() != ".json")
+  {
+    result.text = fmt::format("Not deleted: {} is not a checkpoint of the saves folder", mx::util::to_utf8_cai(checkpoint_file));
+    LOG_WARN("missions: {}", result.text);
+    return result;
+  }
+  std::filesystem::remove(checkpoint_file, error);
+  const auto copy = saves_folder / checkpoint_file.stem();   // its own copy of a generated mission
+  if (std::filesystem::is_directory(copy, error))
+    std::filesystem::remove_all(copy, error);
+  result.ok   = !std::filesystem::exists(checkpoint_file);
+  result.text = result.ok ? fmt::format("Deleted the checkpoint {}", mx::util::to_utf8_cai(checkpoint_file.stem()))
+                          : fmt::format("Could not delete {}", mx::util::to_utf8_cai(checkpoint_file));
+  LOG_INFO("missions: {} ({})", result.text, mx::util::to_utf8_cai(checkpoint_file));
+  return result;
 }
 
 } // namespace mx::designer

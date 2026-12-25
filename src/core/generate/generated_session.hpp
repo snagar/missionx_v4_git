@@ -74,6 +74,9 @@ struct generate_choices
   std::string   scenario_id{ k_scenario_any };   // Medevac: a scenario's id or "any"
   int           ga_landings{ k_ga_default_landings };     // GA explore: how many landings
   double        ga_max_leg_nm{ k_ga_default_max_leg_nm }; // GA explore: the longest leg
+  double        ga_min_leg_nm{ k_ga_default_min_leg_nm }; // build 89: GA explore: the shortest leg
+  double        call_min_nm{ k_medevac_pickup_min_nm };   // build 89: Medevac: the calls this far ...
+  double        call_max_nm{ k_medevac_pickup_max_nm };   // ... to this far from the last place
   // the airports' plane type: "" = the mission type's (GA: props); set = the pilot's opt-in
   // "airports for my plane" (helos, props, jets ...)
   std::string   plane_type;
@@ -96,11 +99,47 @@ struct generate_plan
   std::vector<std::string> scenario_ids;        // Medevac: each call's scenario
   std::vector<std::string> skipped;             // build 86: "Leg 3 (pick up): nothing found"
   std::string              mission_id;
+  // build 88: per built leg: its recipe step and a note for the review ("" = none: the place
+  // wanted, every source answered); per skipped line: its step; the rebuild count (a new draw)
+  std::vector<int>         target_steps;
+  std::vector<std::string> notes;
+  std::vector<int>         skipped_steps;
+  std::uint32_t            reroll{ 0 };
   [[nodiscard]] bool more_steps_cai() const { return next_step < leg_count; }
 };
 
 std::string   plan_to_json_cai(const generate_plan& plan);
 std::optional<generate_plan> plan_from_json_cai(std::string_view text, std::string& error);
+
+// build 88: when a leg built in flight (dynamic plans) has no place, or a place that is not the
+// one wanted, the deck asks the pilot. The worst case is always "End here".
+enum class leg_choice
+{
+  use_found,      // fly to the place that was found (an airport instead of a road)
+  try_again,      // ask the sources again (a new draw)
+  try_farther,    // ask again with a wider ring
+  skip_call,      // Medevac: skip this call, go on with the next one
+  back_to_base,   // the last leg now: back to the start (an air start: a heliport / airport near it)
+  end_here,       // no more legs: the mission ends as "ended early"
+};
+const char* leg_choice_label_cai(leg_choice choice);
+
+struct leg_choice_offer
+{
+  std::string             text;      // "No pick-up place was found (Overpass: did not answer ...)."
+  std::vector<leg_choice> options;   // in the order shown; end_here is always last
+};
+
+// build 88: the countdown after a leg, before the next one starts (the deck's Next skips it)
+#ifdef NDEBUG
+inline constexpr double k_pickup_countdown_sec = 40.0;   // Medevac: loading the patient
+#else
+inline constexpr double k_pickup_countdown_sec = 10.0;   // a debug build: shorter
+#endif
+inline constexpr double k_leg_countdown_sec = 5.0;       // every other leg
+
+inline constexpr double k_farther_scale_step = 1.5;   // "Try farther": the ring grows this much each time
+inline constexpr double k_farther_scale_max  = 4.0;
 
 enum class generate_phase
 {
@@ -123,6 +162,9 @@ public:
   // Returns the file ("" + error).
   std::filesystem::path save_as_pack_cai(const std::filesystem::path& missions_folder, std::string& error) const;
   ~generated_session_cai();
+
+  // build 89: reads the runways, helipads and ramps around each target (db_airport_features_cai)
+  void set_features_cai(features_fn features) { m_service.set_features_cai(std::move(features)); }
 
   // The Medevac data (scenarios, scenes); nullptr = no scenarios (plain pick-ups).
   void set_scenario_data_cai(const scenario_data* data) { m_data = data; }
@@ -153,14 +195,26 @@ public:
   void                                         end_now_cai();
   [[nodiscard]] bool                           follows_cai(const engine::mission_runner_cai* runner) const { return runner != nullptr && runner == m_runner; }
 
+  // build 88: the review: "Build again from this leg": the legs from leg_index on are dropped and
+  // built again (a new draw; Overpass is asked again: failed answers are never cached).
+  // False while building, while flying, or for a leg that is not there.
+  bool                                         rebuild_from_cai(int leg_index);
+  [[nodiscard]] bool                           can_rebuild_cai() const { return m_phase == generate_phase::ready && !building_cai(); }
+  // build 88: in flight (dynamic plans): the deck's question about the next leg (nullopt = none)
+  [[nodiscard]] const std::optional<leg_choice_offer>& offer_cai() const { return m_offer; }
+  void                                         choose_cai(leg_choice choice);
+
 private:
   void                    request_step_cai(int step_index);
   void                    take_result_cai();
-  void                    add_leg_cai(leg_role role, const place& target);
+  void                    add_leg_cai(leg_role role, const place& target, int step_index, std::string note, const airport_features& features);
+  void                    offer_cai(int step_index, const leg_step& step, target_result result);   // build 88
+  void                    warn_note_cai(int leg_number, const leg_step& step, const std::string& note);   // build 88: the status bar
   void                    skip_step_cai(int step_index, const leg_step& step, const std::string& why);
   void                    finish_building_cai();
   [[nodiscard]] leg_step  step_for_cai(int step_index);
   [[nodiscard]] place     last_place_cai() const;
+  [[nodiscard]] engine::mission_runner_cai::countdown_ask countdown_after_cai(const std::string& leg_id) const;   // build 88
   [[nodiscard]] std::optional<db::plane_category> plane_category_cai() const;   // fix1: by the mission type
   void                    save_cai();
 
@@ -175,6 +229,17 @@ private:
   int                                m_building_step{ -1 };    // the recipe step being built (-1 = none)
   const scenario*                    m_building_scenario{ nullptr };
   std::string                        m_failure;
+  util::status_board_cai&            m_board;
+  // build 88: the review's rebuild (the mission before each leg was added; not while flying)
+  std::vector<mission::mission>      m_snapshots;
+  // build 88: the deck's question in flight, the step it is about, the place held meanwhile
+  std::optional<leg_choice_offer>    m_offer;
+  int                                m_offer_step{ -1 };
+  std::optional<place>               m_held_target;
+  airport_features                   m_held_features;   // build 89
+  std::string                        m_held_note;
+  double                             m_farther_scale{ 1.0 };   // "Try farther" for the step asked about
+  bool                               m_home_now{ false };      // "Back to base": the next step is the way home
 };
 
 } // namespace mx::generate

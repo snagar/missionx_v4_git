@@ -32,6 +32,7 @@ namespace mx::generate
 inline constexpr const char* k_text_overpass_servers  = "overpass_servers";    // one URL per line, tried in order
 inline constexpr const char* k_text_overpass_roads    = "overpass_roads";      // {bbox}: south,west,north,east; {limit}; {classes}: "primary|path" (build 84)
 inline constexpr const char* k_text_overpass_hospital = "overpass_hospitals";  // {bbox}, {limit}
+inline constexpr const char* k_text_overpass_test     = "overpass_test";       // build 88: Settings > Generate "Test" (a tiny query)
 // build 83: the local OSM database (v3's "OSM v2" files in {plugin}/db/osm, sql.xml's db2_ queries).
 // Binds: ?1 ?2 the point, ?3..?6 the box in degrees (south, north, west, east), ?7 ?8 min / max nm
 // (?7 < 0: no distance test), ?9 the seed (roads, trails) or the kinds "hospital,..." (places),

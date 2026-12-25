@@ -447,18 +447,41 @@ void designer_session_cai::ui_open_popup_cai()
   if (m_open_list.empty())
     ImGui::TextColored(theme::k_text_dim, "No missions found in this folder.");
   std::filesystem::path chosen;
+  bool                  deleted = false;   // build 89 fix1: the list is read again after the loop
   for (const auto& e : m_open_list)
   {
-    ImGui::PushID(e.name.c_str());
+    ImGui::PushID(mx::util::to_utf8_cai(e.file).c_str());
     const std::string label = e.readable ? fmt::format("{}   {}   ({} legs){}", e.name, e.title, e.legs, e.same_format ? "" : "   [other format]")
                                          : e.name + "   (cannot be read)";
-    if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick))
+    // build 89 fix1: a generated mission can be deleted here too (never a hand-made one)
+    const bool  generated = mx::designer::is_generated_entry_cai(e);
+    const float delete_w  = generated ? ImGui::CalcTextSize(ICON_FA_TRASH " Delete? click again").x + ImGui::GetStyle().FramePadding.x * 2.0f +
+                                         ImGui::GetStyle().ItemSpacing.x
+                                      : 0.0f;
+    if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(ImGui::GetContentRegionAvail().x - delete_w, 0.0f)))
       chosen = e.file;
+    if (generated)
+    {
+      ImGui::SameLine();
+      std::error_code   same_error;
+      const auto        pack     = mx::mission::io::pack_folder_cai(e.file);
+      const bool        open_now = !m_doc.file_cai().empty() && std::filesystem::equivalent(mx::mission::io::pack_folder_cai(m_doc.file_cai()), pack, same_error);
+      const bool        flown    = m_flight != nullptr && m_flight->flies_from_cai(pack);
+      const std::string why      = flown ? "It is being flown: stop it first" : open_now ? "It is open in the Designer: open another mission first" : std::string{};
+      if (ui_delete_button_cai(mx::util::to_utf8_cai(e.file), m_delete_armed, m_delete_armed_at, why))
+      {
+        const auto done = mx::designer::delete_generated_cai(e, missions_folder_cai());
+        set_status_cai(done.text, !done.ok);
+        deleted = true;
+      }
+    }
     if (!e.note.empty())   // build 32: a layout remark (old layout, name, several files)
       ImGui::TextColored(theme::k_warn_text, "    " ICON_FA_EXCLAMATION_TRIANGLE " %s", e.note.c_str());
     ImGui::PopID();
   }
   ImGui::EndChild();
+  if (deleted)
+    m_open_list = mx::designer::list_missions_cai(missions_folder_cai());
 
   // step 3: recent files and any other file
   if (!m_settings.recent_missions.empty() && ImGui::BeginCombo("Recent", "Pick a recent mission"))

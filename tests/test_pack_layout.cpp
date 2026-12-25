@@ -258,3 +258,80 @@ TEST_CASE("default marker: the marker object is added once, pointing at the rand
   mx::designer::ops::ensure_marker_object_cai(m);
   CHECK(m.objects.size() == 2);
 }
+
+// build 89 fix1: deleting generated missions; hand-made ones are never deleted
+TEST_CASE("missions: delete a generated mission, never a hand-made one")
+{
+  const auto root = fs::temp_directory_path() / "mx_test_delete_generated";
+  std::error_code error;
+  fs::remove_all(root, error);
+  auto lmbda_write = [](const fs::path& file, const std::string& id) {
+    fs::create_directories(file.parent_path());
+    std::ofstream(file) << R"({"format":1,"mission":{"id":")" << id << R"(","title":"T"},"flight_plan":{"legs":[]}})";
+  };
+  const auto missions = root / "missions";
+  lmbda_write(missions / "generated_medevac_1" / "mission" / "generated_medevac_1.json", "generated_medevac_1");
+  { std::ofstream(missions / "generated_medevac_1" / "notes.txt") << "x"; }
+  lmbda_write(missions / "my_rescue" / "mission" / "my_rescue.json", "my_rescue");
+  lmbda_write(missions / "random" / "mission" / "generated.json", "generated_ga_explore_2");
+  { std::ofstream(missions / "random" / "mission" / "generated.plan") << "{}"; }
+  { std::ofstream(missions / "random" / "mission" / "random.json") << "{}"; }
+  fs::create_directories(missions / "random" / "obj");
+
+  const auto list = mx::designer::list_missions_cai(missions);
+  auto       lmbda_entry = [&list](const std::string& id) {
+    for (const auto& entry : list)
+      if (entry.id == id)
+        return entry;
+    return mx::designer::mission_entry{};
+  };
+  // a hand-made mission: no delete
+  const auto hand_made = lmbda_entry("my_rescue");
+  CHECK_FALSE(mx::designer::is_generated_entry_cai(hand_made));
+  CHECK_FALSE(mx::designer::delete_generated_cai(hand_made, missions).ok);
+  CHECK(fs::exists(missions / "my_rescue" / "mission" / "my_rescue.json"));
+
+  // a generated pack: the whole folder
+  const auto pack = lmbda_entry("generated_medevac_1");
+  REQUIRE(mx::designer::is_generated_entry_cai(pack));
+  CHECK(mx::designer::delete_generated_cai(pack, missions).ok);
+  CHECK_FALSE(fs::exists(missions / "generated_medevac_1"));
+
+  // the slot: its file and plan only; the random pack stays
+  mx::designer::mission_entry slot;
+  slot.file     = missions / "random" / "mission" / "generated.json";
+  slot.id       = "generated_ga_explore_2";
+  slot.readable = true;
+  CHECK(mx::designer::delete_generated_cai(slot, missions).ok);
+  CHECK_FALSE(fs::exists(missions / "random" / "mission" / "generated.json"));
+  CHECK_FALSE(fs::exists(missions / "random" / "mission" / "generated.plan"));
+  CHECK(fs::exists(missions / "random" / "mission" / "random.json"));
+  CHECK(fs::exists(missions / "random" / "obj"));
+
+  // a file that claims to be generated but is not (read again): refused
+  mx::designer::mission_entry claims = hand_made;
+  claims.id                          = "generated_fake";
+  CHECK_FALSE(mx::designer::delete_generated_cai(claims, missions).ok);
+  CHECK(fs::exists(missions / "my_rescue"));
+
+  // a generated pack outside the missions folder: refused
+  lmbda_write(root / "elsewhere" / "generated_x" / "mission" / "generated_x.json", "generated_x");
+  mx::designer::mission_entry outside;
+  outside.file     = root / "elsewhere" / "generated_x" / "mission" / "generated_x.json";
+  outside.id       = "generated_x";
+  outside.readable = true;
+  CHECK_FALSE(mx::designer::delete_generated_cai(outside, missions).ok);
+  CHECK(fs::exists(root / "elsewhere" / "generated_x"));
+
+  // a checkpoint and its own copy; not one outside the saves folder
+  const auto saves = root / "saves";
+  fs::create_directories(saves / "generated_medevac_1_20261225" );
+  { std::ofstream(saves / "generated_medevac_1_20261225.json") << "{}"; }
+  { std::ofstream(saves / "generated_medevac_1_20261225" / "generated.json") << "{}"; }
+  CHECK(mx::designer::delete_checkpoint_cai(saves / "generated_medevac_1_20261225.json", saves).ok);
+  CHECK_FALSE(fs::exists(saves / "generated_medevac_1_20261225.json"));
+  CHECK_FALSE(fs::exists(saves / "generated_medevac_1_20261225"));
+  CHECK_FALSE(mx::designer::delete_checkpoint_cai(missions / "my_rescue" / "mission" / "my_rescue.json", saves).ok);
+  CHECK(fs::exists(missions / "my_rescue" / "mission" / "my_rescue.json"));
+  fs::remove_all(root, error);
+}

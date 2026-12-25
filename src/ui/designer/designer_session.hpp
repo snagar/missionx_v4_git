@@ -259,6 +259,8 @@ private:
   bool m_want_discard{ false };
 
   std::vector<mx::designer::mission_entry> m_open_list;     // filled when the Open popup opens
+  std::string                              m_delete_armed;  // build 89 fix1: the row asked to delete (two clicks)
+  double                                   m_delete_armed_at{ 0.0 };
   std::string                              m_open_path;     // the "other file" field
   std::string                              m_new_id{ "my_mission" };
   std::string                              m_new_title{ "My mission" };

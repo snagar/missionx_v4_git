@@ -18,6 +18,8 @@
 //   <missions folder>/<pack>/obj/ sound/ images/ text/ saves/ ...
 //   Every relative path in the mission file starts at the PACK folder, wherever the
 //   .json sits: "obj/police_car.obj", "../random/obj/land_hover01.obj".
+//   build 89: "{random}/obj/land_hover01.obj" = the random pack of the missions folder
+//   (set_random_folder_cai; else the folder next to the pack), wherever the pack is.
 //   The old layout <pack>/mission.json still opens (with a warning).
 //   pack_folder_cai(), pack_mission_file_cai(), find_pack_missions_cai(),
 //   layout_warning_cai() - the layout helpers.
@@ -73,6 +75,12 @@ struct resolved_file
   found_as              how{ found_as::not_found };
   std::filesystem::path file;   // only for physical_path
 };
+
+// build 89: "{random}/..." in an object path: the missions folder's random pack
+inline constexpr const char* k_random_folder_token = "{random}/";
+inline constexpr const char* k_random_folder_name  = "random";   // next to the packs (the fallback)
+void                  set_random_folder_cai(std::filesystem::path folder);   // <missions folder>/random
+std::filesystem::path random_folder_cai();
 
 // Works out the mission folder and root from the mission file's path.
 // A file in "<pack>/mission/<name>.json" gets <pack> as its folder (paths start there).

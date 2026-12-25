@@ -38,11 +38,17 @@ constexpr builtin_text k_builtin_texts[] = {
     "[out:json][timeout:25];"
     "(node[\"amenity\"=\"hospital\"]({bbox});way[\"amenity\"=\"hospital\"]({bbox});relation[\"amenity\"=\"hospital\"]({bbox}););"
     "out center tags {limit};" },
+  // build 88: the "Test" button: one node near 0,0 at most (answers fast, tiny)
+  { k_text_overpass_test, "[out:json][timeout:5];node(0,0,0.01,0.01);out 1;" },
 
   // build 84: the leg messages (v3's leg start and "2 nm" messages, reworded)
   { "leg_pickup_start", "{story} Fly to {name} ({detail}). Land as close to the scene as you safely can." },
   { "leg_pickup_near", "Two miles to the scene. Look for the vehicles and the people on the ground." },
   { "leg_pickup_done", "The patient is on board. Stand by for the hospital." },
+  // build 88: the pick-up fell back to an airport / heliport (no road was found)
+  { "leg_pickup_airport_start", "{story} The patient was brought to {name} ({detail}). Fly there and land next to the waiting ambulance." },
+  { "leg_pickup_airport_near", "{name} is two miles ahead. Look for the ambulance by the landing area." },
+  { "leg_pickup_airport_done", "The patient is on board. Stand by for the hospital." },
   { "leg_hospital_start", "Take the patient to {name}." },
   { "leg_hospital_near", "{name} is two miles ahead. Land on the helipad or close to the building." },
   { "leg_hospital_done", "The patient is with the hospital team. Well done." },

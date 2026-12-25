@@ -168,6 +168,10 @@ struct point
 // What a bearing or heading is measured from.
 enum class bearing_ref { north, plane_heading };
 
+// build 89: how long a leg's 3D object or marker stays: until the mission ends (the default;
+// the automatic land / hover rings and marker rings: while their leg runs) or while its leg runs
+enum class item_keep { mission, leg };
+
 // position_offset
 // Role: moves a position by a bearing and a distance. plus_wing_span adds wing spans
 //       of the user's plane to the distance (1 = one wing span, 0.5 = half).
@@ -289,8 +293,9 @@ using marker_kind_var = std::variant<marker_single, marker_ring>;
 // Role: a visual hint. The user can hide all markers with one button.
 struct marker
 {
-  marker_kind_var kind;
-  comment_list    comments;
+  marker_kind_var          kind;
+  std::optional<item_keep> keep;   // build 89: left out = a single marker stays, a ring goes with its leg
+  comment_list             comments;
 };
 
 // object_file
@@ -319,6 +324,7 @@ struct instance
   std::optional<double>      roll_deg;
   std::optional<double>      above_ground_ft;
   std::optional<double>      show_distance_m;   // shown within this; left out = the object's (FIXES E1)
+  std::optional<item_keep>   keep;              // build 89: a leg's object: left out = until the mission ends
   comment_list               comments;
 };
 

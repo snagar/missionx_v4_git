@@ -97,6 +97,9 @@ public:
   // there is not loaded
   std::optional<terrain_sample> terrain_at_cai(double lat, double lon) const override;
 
+  // build 87: sim/time/paused; pause_toggle when it is not as asked
+  void set_paused_cai(bool paused) override;
+
 private:
   struct impl;                     // dataref handles and the probe; keeps XPLM out of this header
   std::unique_ptr<impl> m_impl;

@@ -80,6 +80,8 @@
 #include "core/generate/generated_session.hpp"
 #include "core/generate/osm_db_source.hpp"
 #include "core/generate/overpass_source.hpp"
+#include "core/generate/overpass_servers.hpp"
+#include "core/generate/safe_spot.hpp"
 #include "core/generate/place_source.hpp"
 #include "core/generate/point_checks.hpp"
 #include "core/generate/scenario_data.hpp"
@@ -261,9 +263,19 @@ public:
       if (m_db_service)
         sources.push_back(std::make_shared<mx::generate::db_place_source_cai>(m_db_service->db_file_cai()));
       sources.push_back(std::make_shared<mx::generate::osm_db_source_cai>(m_plugin_dir / mx::db::k_db_folder / "osm"));
-      sources.push_back(std::make_shared<mx::generate::overpass_source_cai>(m_plugin_dir / "cache" / mx::generate::k_overpass_cache_folder));
+      auto overpass = std::make_shared<mx::generate::overpass_source_cai>(m_plugin_dir / "cache" / mx::generate::k_overpass_cache_folder);
+      sources.push_back(overpass);
+      // build 88: Settings > Generate: the servers and tries; v3's list offered once
+      m_overpass_tester = std::make_unique<mx::generate::overpass_server_tester_cai>(
+        [](const mx::util::http_request& request) { return mx::util::http_request_cai(request); });
+      char prefs_path[2048] = {};
+      XPLMGetPrefsPath(prefs_path);   // a file in <X-Plane>/Output/preferences
+      m_settings_panel->set_overpass_cai(overpass.get(), m_overpass_tester.get(),
+                                         mx::util::from_utf8_cai(prefs_path).parent_path() / mx::generate::k_v3_preferences_file);
       m_generate = std::make_unique<mx::generate::generated_session_cai>(sources, mx::util::status_board_instance_cai(),
                                                                          mx::generate::main_thread_terrain_cai(m_main_queue, *m_sim), m_plugin_dir / "saves");
+      if (m_db_service)   // build 89: the scenes keep off runways, helipads and ramps
+        m_generate->set_features_cai(mx::generate::db_airport_features_cai(m_db_service->db_file_cai()));
       load_generate_data_cai();
       m_user_panel->reload_generate_data = [this] { load_generate_data_cai(); };   // build 86 fix2: the page's sync button
     }
@@ -283,11 +295,12 @@ public:
     m_flight_window = std::make_unique<mx::ui::xp_window_cai>(*m_flight_panel, m_settings);   // the top right (first_place_cai)
     m_flight_window->hide_cai();   // shown when a mission starts
     m_flight_panel->show_main  = [this] { m_user_window->show_cai(); };
-    m_flight_panel->show_notes = [this] {
-      if (!mx::ui::notes_cai().is_open_in_cai("user"))
-        mx::ui::notes_cai().toggle_in_cai("user");
-      m_user_window->show_cai();
+    m_flight_panel->show_notes = [this] {   // build 87: a toggle
+      mx::ui::notes_cai().toggle_in_cai("user");
+      if (mx::ui::notes_cai().is_open_in_cai("user"))
+        m_user_window->show_cai();
     };
+    m_flight_panel->notes_open = [] { return mx::ui::notes_cai().is_open_in_cai("user"); };
     m_user_panel->draw_deck    = [this](bool big) { m_flight_panel->ui_deck_body_cai(big, true); };   // fix1: monitor and VR
     m_flight_panel->waiting_text = [this] { return m_generate ? m_generate->waiting_text_cai() : std::string{}; };   // build 85
     m_flight_panel->can_end_now = [this] { return m_generate && m_flight && m_generate->follows_cai(m_flight->runner_cai()); };   // build 86
@@ -295,8 +308,26 @@ public:
       if (m_generate)
         m_generate->end_now_cai();
     };
+    // build 88: the deck asks about the next leg (no good place); the answer goes back
+    m_flight_panel->question = [this]() -> std::optional<mx::ui::deck_question> {
+      if (!m_generate || !m_generate->offer_cai())
+        return std::nullopt;
+      mx::ui::deck_question asked;
+      asked.text = m_generate->offer_cai()->text;
+      for (const auto choice : m_generate->offer_cai()->options)
+        asked.options.emplace_back(mx::generate::leg_choice_label_cai(choice));
+      return asked;
+    };
+    m_flight_panel->answer = [this](int index) {
+      if (m_generate && m_generate->offer_cai() && index >= 0 && index < static_cast<int>(m_generate->offer_cai()->options.size()))
+        m_generate->choose_cai(m_generate->offer_cai()->options[static_cast<std::size_t>(index)]);
+    };
     m_user_panel->reset_window = [this] { m_user_window->reset_geometry_cai(); };
     m_settings_panel->reset_main_window = [this] { m_user_window->reset_geometry_cai(); };
+    m_settings_panel->on_deck_opacity_changed = [this] {   // 88 fix2: show the change at once
+      if (m_flight_panel)
+        m_flight_panel->preview_cai();
+    };
     m_designer->set_flight_cai(m_flight.get());
     m_inspector_panel  = std::make_unique<mx::ui::inspector_panel_cai>(*m_designer);
     m_inspector_window = std::make_unique<mx::ui::xp_window_cai>(*m_inspector_panel, m_settings);
@@ -347,6 +378,7 @@ public:
       m_user_panel->go_cai(mx::ui::user_panel_cai::nav::map);
     };
     m_user_panel->draw_map = [this] { m_map_panel->ui_flight_draw_cai(); };   // build 81
+    m_map_panel->set_mover_cai(m_sim.get());   // build 87: "move the plane" from the map
     m_designer->show_point_on_map = [this](double lat, double lon, const std::string& label) {   // build 42
       m_map_window->show_cai();
       m_map_panel->show_point_cai(lat, lon, label);
@@ -388,6 +420,8 @@ public:
     XPLMRegisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
     m_cmd_notes = XPLMCreateCommand("missionx_v4/toggle_notes", "Mission-X v4: show or hide the Notes card (in the window it was last in)");   // build 79
     XPLMRegisterCommandHandler(m_cmd_notes, command_cai, 1, this);
+    m_cmd_map_targets = XPLMCreateCommand("missionx_v4/toggle_map_targets", "Mission-X v4: show or hide the mission's targets on the Mission-X map");   // build 87
+    XPLMRegisterCommandHandler(m_cmd_map_targets, command_cai, 1, this);
     // build 80 fix1: window size and place back to the defaults
     m_cmd_reset_main = XPLMCreateCommand("missionx_v4/reset_main_window", "Mission-X v4: reset the Mission-X window's size and place");
     XPLMRegisterCommandHandler(m_cmd_reset_main, command_cai, 1, this);
@@ -458,6 +492,8 @@ public:
       XPLMUnregisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
     if (m_cmd_notes != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_notes, command_cai, 1, this);
+    if (m_cmd_map_targets != nullptr)
+      XPLMUnregisterCommandHandler(m_cmd_map_targets, command_cai, 1, this);
     for (XPLMCommandRef command : { m_cmd_reset_main, m_cmd_reset_deck, m_cmd_reset_all })   // build 80 fix1
       if (command != nullptr)
         XPLMUnregisterCommandHandler(command, command_cai, 1, this);
@@ -478,6 +514,9 @@ public:
     if (m_user_panel)
       m_user_panel->set_generate_cai(nullptr, nullptr);
     m_generate.reset();   // build 85: stops a leg being built and joins its worker
+    if (m_settings_panel)
+      m_settings_panel->set_overpass_cai(nullptr, nullptr, {});   // build 88
+    m_overpass_tester.reset();
     m_generate_data.reset();
     if (m_designer)
       m_designer->save_recovery_cai();   // unsaved changes are never lost
@@ -650,6 +689,10 @@ private:
         LOG_INFO("sim ready: reading the plane, the camera and datarefs from now on");
       }
       app->m_main_queue.run_pending_cai();
+      // 88 fix2: a plane move chosen on the map runs here, not inside a window's drawing (it hung
+      // X-Plane there); before the flight and Generate updates, so they see the new place
+      if (app->m_map_panel)
+        app->m_map_panel->run_pending_move_cai();
       // a sound setting changed: a new backend once no mission is flown
       if (app->m_sound_changed && app->m_flight && app->m_flight->runner_cai() == nullptr)
       {
@@ -732,6 +775,13 @@ private:
         app->toggle_map_cues_cai();
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_notes)
         app->toggle_notes_cai();
+      else if (phase == xplm_CommandBegin && cmd == app->m_cmd_map_targets)   // build 87
+      {
+        app->m_settings.map_targets_visible = !app->m_settings.map_targets_visible;
+        mx::util::status_board_instance_cai().info_cai(app->m_settings.map_flight_targets
+                                                         ? (app->m_settings.map_targets_visible ? "Map: the mission's targets are shown" : "Map: the mission's targets are hidden")
+                                                         : "Map: the mission's targets are off (Settings > Mission map)");
+      }
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_reset_main && app->m_user_window)
         app->m_user_window->reset_geometry_cai();
       else if (phase == xplm_CommandBegin && cmd == app->m_cmd_reset_deck && app->m_flight_window)
@@ -866,6 +916,7 @@ private:
   XPLMCommandRef                              m_cmd_missions{ nullptr };
   XPLMCommandRef                              m_cmd_map_cues{ nullptr };
   XPLMCommandRef                              m_cmd_notes{ nullptr };   // build 79
+  XPLMCommandRef                              m_cmd_map_targets{ nullptr };   // build 87
   XPLMCommandRef                              m_cmd_reset_main{ nullptr };   // build 80 fix1
   XPLMCommandRef                              m_cmd_reset_deck{ nullptr };
   XPLMCommandRef                              m_cmd_reset_all{ nullptr };
@@ -884,6 +935,7 @@ private:
   std::unique_ptr<mx::sound::sound_backend_cai> m_sound;
   std::unique_ptr<mx::engine::flight_session_cai> m_flight;
   std::unique_ptr<mx::generate::generated_session_cai> m_generate;        // build 85
+  std::unique_ptr<mx::generate::overpass_server_tester_cai> m_overpass_tester;   // build 88: Settings > Generate "Test"
   std::optional<mx::generate::scenario_data>          m_generate_data;   // build 85: assets/generate/medevac.json
   std::unique_ptr<mx::ui::flight_panel_cai>     m_flight_panel;
   std::unique_ptr<mx::ui::xp_window_cai>        m_flight_window;

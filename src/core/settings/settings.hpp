@@ -81,6 +81,8 @@ inline constexpr const char* k_default_log_level = "info";
 inline constexpr bool k_default_designer_preview_open = true;
 inline constexpr bool k_default_map_show_plane        = true;    // the world map shows the plane (build 36)
 inline constexpr bool k_default_map_follow_plane      = false;   // and keeps it in the centre
+inline constexpr int  k_default_move_approach_agl_ft_plane = 1000;   // build 87: "above it" / "2 nm before it": above the ground
+inline constexpr int  k_default_move_approach_agl_ft_helo  = 500;
 inline constexpr bool k_default_map_show_markers      = true;    // the world map shows the mission markers (build 37)
 inline constexpr bool k_default_map_show_labels       = true;    // and their labels
 inline constexpr bool k_default_map_show_airports     = true;    // build 38: the airport layer
@@ -112,6 +114,27 @@ inline constexpr int          k_map_cue_line_px_min     = 1;
 inline constexpr int          k_map_cue_line_px_max     = 4;
 inline constexpr map_cue_show k_default_map_cue_designer = { true, true, true, true, true, true, true, false, false, 2 };
 inline constexpr map_cue_show k_default_map_cue_pilot    = { true, true, false, true, false, false, false, false, false, 2 };
+
+inline constexpr int k_default_deck_opacity = 88;   // build 88: percent
+inline constexpr int k_min_deck_opacity     = 40;
+
+// build 88: one Overpass server (Settings > Generate)
+struct overpass_server
+{
+  std::string url;
+  bool        use{ true };
+  bool operator==(const overpass_server& other) const { return url == other.url && use == other.use; }
+};
+inline constexpr int k_default_overpass_tries              = 2;    // per server
+inline constexpr int k_default_overpass_retry_wait_sec     = 5;    // after "429 too many requests"
+inline constexpr int k_default_overpass_search_limit_sec   = 30;   // one search, every server and try
+// v3's servers, in v3's order
+inline std::vector<overpass_server> default_overpass_servers_cai()
+{
+  return { { "https://overpass.kumi.systems/api/interpreter", true },
+           { "https://overpass-api.de/api/interpreter", true },
+           { "https://overpass.private.coffee/api/interpreter", true } };
+}
 
 struct settings_data
 {
@@ -153,9 +176,26 @@ struct settings_data
   bool                                   metar_internet{ k_default_metar_internet };   // build 69   // build 65: the plate details shown (see k_default_plate_tags)
   std::string                            theme{ "slate" };
   std::string                            main_window_size{ "normal" };   // build 80 fix1: the Mission-X window's default size: normal, smaller   // build 80: colour theme: slate, banana, night, high_contrast
+  int                                    deck_opacity{ k_default_deck_opacity };   // build 88: the floating deck's background (percent)
   bool                                   deck_auto_hide{ true };   // build 80: the flight deck hides itself (comes back when something needs you)
   std::string                            tooltip_style{ "yellow_black" };
   bool                                   focus_follows_mouse{ false };
+  // build 87: the Mission-X map in a flight: the mission's targets (opt-in; the map button and
+  // missionx_v4/toggle_map_targets hide / show them); moving the plane from the map (opt-in)
+  bool                                   map_flight_targets{ false };
+  bool                                   map_targets_visible{ true };
+  bool                                   map_move_plane{ false };
+  int                                    move_approach_agl_ft_plane{ k_default_move_approach_agl_ft_plane };
+  int                                    move_approach_agl_ft_helo{ k_default_move_approach_agl_ft_helo };
+  // build 88: Generate's Overpass servers (v3 kept them in its preferences): tried in this order,
+  // unticked ones skipped; "only the first ticked" = v3's "lock to my pick". Tries, the wait after
+  // "too many requests" (429), the time limit of one search.
+  std::vector<overpass_server>           overpass_servers{ default_overpass_servers_cai() };
+  bool                                   overpass_only_first{ false };
+  int                                    overpass_tries{ k_default_overpass_tries };
+  int                                    overpass_retry_wait_sec{ k_default_overpass_retry_wait_sec };
+  int                                    overpass_search_limit_sec{ k_default_overpass_search_limit_sec };
+  bool                                   overpass_v3_import_asked{ false };   // the v3 list was offered once
   std::string                            notes_views;
   bool                                   notes_sync_scroll{ true };   // build 79 fix2: the editor and preview scroll together   // build 79: the Notes card view per host: "designer=both;map=preview"
   std::string                            tooltip_time{ "normal" };   // build 77: short / normal / longer / long (5 / 8 / 12 / 20 s)

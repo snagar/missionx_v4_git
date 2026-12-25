@@ -310,6 +310,10 @@ add_library(mx_core STATIC
     src/core/generate/osm_db_source.cpp
     src/core/generate/osm_db_source.hpp
     src/core/generate/overpass_source.cpp
+    src/core/generate/overpass_servers.cpp
+    src/core/generate/safe_spot.cpp
+    src/core/generate/safe_spot.hpp
+    src/core/generate/overpass_servers.hpp
     src/core/generate/overpass_source.hpp
     src/core/generate/point_checks.cpp
     src/core/generate/point_checks.hpp
@@ -340,6 +344,8 @@ add_library(mx_core STATIC
     src/core/sim/dataref.hpp
     src/core/util/main_queue.hpp
     src/core/engine/geo.cpp
+    src/core/engine/plane_move.cpp
+    src/core/engine/plane_move.hpp
     src/core/engine/geo.hpp
     src/core/engine/runner.cpp
     src/core/engine/runner.hpp
@@ -419,7 +425,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp tests/test_plane_move.cpp tests/test_safe_spot.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)

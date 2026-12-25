@@ -33,6 +33,7 @@ inline constexpr double k_default_hover_agl_low_ft = 0.0;
 inline constexpr double k_default_hover_agl_high_ft = 30.0;
 inline constexpr int    k_marker_ring_count_low    = 4;
 inline constexpr int    k_marker_ring_count_high   = 72;
+inline constexpr double      k_default_marker_agl_ft = 60.0;   // 88 fix3: a target marker with no height of its own floats this high (as v3); rings stay on the ground
 inline constexpr const char* k_default_marker_object = "marker";   // the target marker object id; the Designer adds it as ../random/obj/marker_five_parts_02.obj (build 47; else the first object)
 inline constexpr int    k_land_hover_ring_count    = 24;    // build 47: the landing ring (v3-like); 36 above k_land_ring_big_m
 inline constexpr int    k_land_ring_count_big      = 36;

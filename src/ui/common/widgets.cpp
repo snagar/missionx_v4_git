@@ -116,7 +116,7 @@ theme::palette slate_palette_cai()
     .bar_bg = rgb_cai(0x232838), .bar_text = rgb_cai(0xe8ebf3), .bar_dim = rgb_cai(0xc9d0e2), .bar_line = rgb_cai(0x2f6fd0), .bar_warn = rgb_cai(0xffcf8a),
     .card_bg = rgb_cai(0xeef0f6), .card_text = rgb_cai(0x1d2233), .banner_bg = rgb_cai(0x1f3f78), .banner_text = rgb_cai(0xffffff),
     .primary_tile = rgb_cai(0x23893d), .primary_tile_text = rgb_cai(0xffffff),
-    .deck_bg = rgb_cai(0x1b2030), .deck_panel = rgb_cai(0x262c40), .deck_text = rgb_cai(0xe8ebf3), .deck_dim = rgb_cai(0xb9c0d4),
+    .deck_bg = rgb_cai(0xeef4fb), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x14213a), .deck_dim = rgb_cai(0x3d4b63),   // build 88: light, sky
     .dark = false
   };
 }
@@ -136,7 +136,7 @@ theme::palette banana_palette_cai()
     .bar_bg = rgb_cai(0x3d3218), .bar_text = rgb_cai(0xfff6d8), .bar_dim = rgb_cai(0xf0e2b4), .bar_line = rgb_cai(0x2f78b8), .bar_warn = rgb_cai(0xffd27a),
     .card_bg = rgb_cai(0xfffaea), .card_text = rgb_cai(0x2e2612), .banner_bg = rgb_cai(0x2f78b8), .banner_text = rgb_cai(0xffffff),
     .primary_tile = rgb_cai(0xf2c230), .primary_tile_text = rgb_cai(0x2e2612),
-    .deck_bg = rgb_cai(0x3d3218), .deck_panel = rgb_cai(0x54451f), .deck_text = rgb_cai(0xfff6d8), .deck_dim = rgb_cai(0xe6d7a8),
+    .deck_bg = rgb_cai(0xfff8e4), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x2e2612), .deck_dim = rgb_cai(0x5a4e2e),   // build 88: light
     .dark = false
   };
 }
@@ -176,7 +176,7 @@ theme::palette high_contrast_palette_cai()
     .bar_bg = rgb_cai(0x000000), .bar_text = rgb_cai(0xffffff), .bar_dim = rgb_cai(0xe0e0e0), .bar_line = rgb_cai(0xffcc00), .bar_warn = rgb_cai(0xffcc00),
     .card_bg = rgb_cai(0xf4f4f4), .card_text = rgb_cai(0x000000), .banner_bg = rgb_cai(0x0040c0), .banner_text = rgb_cai(0xffffff),
     .primary_tile = rgb_cai(0x006b1f), .primary_tile_text = rgb_cai(0xffffff),
-    .deck_bg = rgb_cai(0x000000), .deck_panel = rgb_cai(0x1a1a1a), .deck_text = rgb_cai(0xffffff), .deck_dim = rgb_cai(0xe0e0e0),
+    .deck_bg = rgb_cai(0xffffff), .deck_panel = rgb_cai(0xf0f0f0), .deck_text = rgb_cai(0x000000), .deck_dim = rgb_cai(0x222222),   // build 88: light
     .dark = false
   };
 }
@@ -1185,6 +1185,28 @@ bool ui_begin_floating_child_cai(const char* id, ImVec2 at, ImVec2 size, ImGuiCh
   ImGui::PopID();
   ImGui::SetCursorScreenPos(at);
   return ImGui::BeginChild(id, size, child_flags, window_flags);
+}
+
+// build 89 fix1: see widgets.hpp
+bool ui_delete_button_cai(const std::string& key, std::string& armed_key, double& armed_at, const std::string& blocked_why)
+{
+  const bool  armed = armed_key == key && ui_clock_now_cai() - armed_at < k_delete_arm_sec;
+  const std::string label = (armed ? std::string(ICON_FA_TRASH " Delete? click again") : std::string(ICON_FA_TRASH)) + "##delete_" + key;
+  ImGui::BeginDisabled(!blocked_why.empty());
+  const bool clicked = ui_color_button_cai(label.c_str(), ImVec2(0, 0), armed ? theme::k_error : theme::k_button_off);
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(!blocked_why.empty() ? blocked_why.c_str() : armed ? "Click again to delete it" : "Delete this generated mission (click twice)");
+  if (!clicked || !blocked_why.empty())
+    return false;
+  if (armed)
+  {
+    armed_key.clear();
+    return true;
+  }
+  armed_key = key;
+  armed_at  = ui_clock_now_cai();
+  return false;
 }
 
 } // namespace mx::ui

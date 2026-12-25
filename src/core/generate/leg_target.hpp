@@ -23,6 +23,7 @@
 #include "core/generate/place_source.hpp"
 #include "core/generate/point_checks.hpp"
 #include "core/generate/recipe.hpp"
+#include "core/generate/safe_spot.hpp"
 
 namespace mx::generate
 {
@@ -53,7 +54,16 @@ struct target_result
   std::string              summary;    // "LLHA Haifa (heliport, 34 nm)" or why none
   bool                     cancelled{ false };
   double                   elapsed_ms{ 0.0 };
+  // build 88: for the review and the deck
+  std::vector<std::string> source_errors;   // "Overpass: Overpass did not answer (overpass-api.de: 504, ...)"
+  bool                     fell_back{ false };   // the place is not of the step's first kind
+  std::string              wanted;           // the step's first kind ("road / trail spot")
+  airport_features         features;         // build 89: runways, helipads, ramps around the target (the scene keeps off them)
 };
+
+// build 88: one line for the review when the place is not the one wanted or a source failed
+// ("Overpass did not answer (...); an airport was used instead."); "" = nothing to say
+std::string target_note_cai(const target_result& result);
 
 inline constexpr int k_max_spot_checks = 6;   // build 83: spots tried per answer when they fail the terrain check
 

@@ -52,7 +52,7 @@ mm::mission sample_cai()
   a.tasks.push_back(circle_task_cai("t1", 32.01, 35.01, 100.0));
   mm::marker_single ms;
   ms.object = "flag";
-  a.markers.push_back(mm::marker{ ms, {} });   // "at" empty = the leg's target
+  a.markers.push_back(mm::marker{ ms, std::nullopt, {} });   // "at" empty = the leg's target
   mm::instance in;
   in.id     = "tent";
   in.object = "tent";

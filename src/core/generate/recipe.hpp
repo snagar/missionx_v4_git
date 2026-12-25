@@ -34,6 +34,8 @@ namespace mx::generate
 inline constexpr double k_medevac_pickup_min_nm   = 5.0;
 inline constexpr double k_medevac_pickup_max_nm   = 25.0;
 inline constexpr double k_medevac_hospital_max_nm = 40.0;
+inline constexpr double k_medevac_call_lowest_nm  = 1.0;     // build 89: the "distance to the calls" range's ends
+inline constexpr double k_medevac_call_highest_nm = 80.0;
 inline constexpr int    k_medevac_default_legs    = 3;   // pick up, hospital, back to base
 // GA explore (v3's GA screen: "Flight area: 41 to 62", "up to 4 landing locations")
 inline constexpr int    k_ga_min_landings         = 1;
@@ -42,7 +44,10 @@ inline constexpr int    k_ga_default_landings     = 4;
 inline constexpr double k_ga_min_max_leg_nm       = 15.0;    // the "longest leg" slider
 inline constexpr double k_ga_max_max_leg_nm       = 150.0;
 inline constexpr double k_ga_default_max_leg_nm   = 62.0;
-inline constexpr double k_ga_shortest_leg_part    = 0.66;    // the shortest leg: this part of the longest (v3: 41 of 62)
+inline constexpr double k_ga_shortest_leg_part    = 0.66;
+inline constexpr double k_ga_default_min_leg_nm   = 41.0;    // build 89: "leg length" from (v3: 41 of 62)
+inline constexpr double k_ga_lowest_leg_nm        = 5.0;     // build 89: the range's ends
+inline constexpr double k_range_min_gap_nm        = 1.0;     // build 89: "to" stays at least this above "from"    // the shortest leg: this part of the longest (v3: 41 of 62)
 // a fallback "the same kind, further out"
 inline constexpr double k_wider_ring_scale = 2.0;
 
@@ -99,6 +104,8 @@ struct recipe
 recipe medevac_recipe_cai();
 recipe ga_explore_recipe_cai();
 // GA explore: the legs between the shortest (k_ga_shortest_leg_part of it) and the longest
+// build 89: the pilot's own range (from / to, kept in order and inside the limits)
+leg_step ga_leg_range_cai(leg_step step, double min_leg_nm, double max_leg_nm);
 leg_step ga_leg_ring_cai(leg_step step, double max_leg_nm);
 recipe recipe_for_cai(mission_type type);
 

@@ -13,6 +13,7 @@
 #include <map>
 #include <thread>
 
+#include "core/mission/defaults.hpp"
 #include "core/engine/geo.hpp"
 #include "core/engine/runner.hpp"
 #include "core/mission/io/mission_io.hpp"
@@ -332,7 +333,7 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   auto leg1 = make_leg_cai("leg_a", 32.01, 34.8);
   push_task_cai(leg1, location_task_cai("reach", 300, 0));
   mm::marker_ring ring{ "marker", std::nullopt, 100.0, 8, std::nullopt };
-  leg1.markers.push_back(mm::marker{ ring, {} });
+  leg1.markers.push_back(mm::marker{ ring, std::nullopt, {} });
   mm::instance box;
   box.id                  = "box1";
   box.object              = "box";
@@ -352,6 +353,11 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   mm::task_land_hover lhk;
   lh.kind     = lhk;
   push_task_cai(leg2, lh);
+  // 88 fix3: a target marker with no height floats 60 ft; one with its own height (0) keeps it
+  mm::marker_single floating{ "marker", {}, std::nullopt };
+  mm::marker_single grounded{ "marker", {}, 0.0 };
+  leg2.markers.push_back(mm::marker{ floating, std::nullopt, {} });
+  leg2.markers.push_back(mm::marker{ grounded, std::nullopt, {} });
   m.flight_plan.legs = { leg1, leg2 };
 
   mx::engine::flight_session_cai flight(sim, &objects, &sim);
@@ -382,7 +388,30 @@ TEST_CASE("scene: leg items come and go, rings, land_hover markers, hide markers
   fly_cai(sim, *flight.runner_cai(), 32.01, 34.8, 1);
   flight.update_cai();
   CHECK(flight.runner_cai()->active_leg_cai()->id == "leg_b");
-  CHECK(scene->shown_count_cai() == 29);   // build 47: center + 24 landing ring + 4 hover ring
+  // build 47: center + 24 landing ring + 4 hover ring; 88 fix3: + 2 single markers; build 89: leg_a's box stays
+  // (its ring went with leg_a)
+  CHECK(scene->shown_count_cai() == 32);
+  // 88 fix3: the land_hover centre and the marker with no height: 60 ft above the ground (100 m);
+  // the rings and the marker with 0 ft: on the ground
+  int floating_count = 0;
+  int ground_count   = 0;
+  for (const auto& [id, inst] : objects.m_instances)
+  {
+    if (inst.first != "lib/marker.obj")
+      continue;
+    if (std::abs(inst.second.elev_m - (100.0 + mm::k_default_marker_agl_ft * 0.3048)) < 0.01)
+      ++floating_count;
+    else if (std::abs(inst.second.elev_m - 100.0) < 0.01)
+      ++ground_count;
+  }
+  CHECK(floating_count == 2);
+  CHECK(ground_count == 29);
+
+  // build 89: leg_b ends (the mission ends early): its rings go; its markers and leg_a's box stay until
+  // the flight is closed
+  flight.runner_cai()->end_early_cai();
+  flight.update_cai();
+  CHECK(scene->shown_count_cai() == 4);   // box + land_hover centre + the two single markers
 
   flight.clear_cai();
   CHECK(objects.m_instances.empty());

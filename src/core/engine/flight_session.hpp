@@ -32,6 +32,7 @@
 #include "core/sim/dataref.hpp"
 #include "core/sound/sound_player.hpp"
 #include "core/log/log.hpp"
+#include "core/mission/io/paths.hpp"
 #include "core/util/utf8_path.hpp"
 
 namespace mx::engine
@@ -131,7 +132,10 @@ public:
     LOG_INFO("flight: restore '{}' from {}", m.info.id, c.saved_at);
     m_runner->restore_cai(c.runner);
     if (m_scene)
+    {
       m_scene->place_mission_items_cai();
+      m_scene->place_done_legs_cai();   // build 89: the legs done keep their objects and target markers
+    }
   }
 
 private:
@@ -188,6 +192,18 @@ public:
 
   mission_runner_cai* runner_cai() { return m_runner.get(); }
   bool                is_test_cai() const { return m_is_test; }
+
+  // build 89 fix1: the mission file being flown ("" = none, or not from a file)
+  const std::filesystem::path& mission_file_cai() const { return m_mission_file; }
+  // the mission flown now comes from this pack folder (delete refuses it)
+  bool flies_from_cai(const std::filesystem::path& folder) const
+  {
+    if (m_runner == nullptr || m_runner->is_finished_cai() || m_mission_file.empty())
+      return false;
+    std::error_code error;
+    return std::filesystem::equivalent(m_mission_file.parent_path(), folder, error) ||
+           std::filesystem::equivalent(mx::mission::io::pack_folder_cai(m_mission_file), folder, error);
+  }
 
   bool take_show_request_cai()
   {
