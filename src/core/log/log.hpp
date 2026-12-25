@@ -68,15 +68,16 @@ enum class trace_cat : unsigned
   ui            = 1u << 6,   // windows and panels
   database      = 1u << 7,   // the X-Plane data database: apt.dat / earth_nav.dat build, queries (DB1)
   weather       = 1u << 8,   // build 69 fix4: METAR (later TAF, winds); HTTP itself is "network"
+  generate      = 1u << 9,   // build 82: Generate: place search, picking, legs built in flight
 };
-inline constexpr unsigned k_trace_all = 0x1FFu;
+inline constexpr unsigned k_trace_all = 0x3FFu;
 
 // The name shown in the log and in Settings ("3D objects"), and the settings key ("objects").
 const char* trace_cat_name_cai(trace_cat cat);
 const char* trace_cat_key_cai(trace_cat cat);
 inline constexpr trace_cat k_trace_cats[] = { trace_cat::objects, trace_cat::mission_files, trace_cat::engine, trace_cat::sound,
                                               trace_cat::map_cues, trace_cat::network, trace_cat::ui, trace_cat::database,
-                                              trace_cat::weather };
+                                              trace_cat::weather, trace_cat::generate };
 
 // The ticked categories (bits of trace_cat).
 void     set_trace_categories_cai(unsigned mask);

@@ -418,6 +418,26 @@ bool ui_in_vr_cai()
   return g_ui_in_vr;
 }
 
+namespace
+{
+ui_mouse_outside_fn g_ui_mouse_outside;
+}
+
+void set_ui_mouse_outside_cai(ui_mouse_outside_fn source)
+{
+  g_ui_mouse_outside = std::move(source);
+}
+
+std::optional<ImVec2> ui_mouse_anywhere_cai()
+{
+  const ImVec2 mouse_pos = ImGui::GetIO().MousePos;
+  if (ImGui::IsMousePosValid(&mouse_pos))
+    return mouse_pos;
+  if (g_ui_mouse_outside)
+    return g_ui_mouse_outside();
+  return std::nullopt;
+}
+
 void set_sim_time_text_cai(std::string text)
 {
   g_sim_time_text = std::move(text);

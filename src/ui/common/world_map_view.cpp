@@ -249,16 +249,26 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   const bool clicked = ImGui::IsItemDeactivated() && hovered && !lmbda_blocked(io.MouseClickedPos[0]) &&
                        io.MouseDragMaxDistanceSqr[0] <= dead_zone * dead_zone &&
                        ImGui::GetTime() - m_press_at < static_cast<double>(k_map_long_press_s) * 0.8;
-  if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, dead_zone))
+  // build 82: the pan follows the mouse past the window's edge too (ui_mouse_anywhere_cai), until
+  // the button is released; the move is measured from our own last position, not io.MouseDelta
+  // (0 while ImgWindow has the mouse as "outside").
+  const std::optional<ImVec2> pan_mouse = active ? ui_mouse_anywhere_cai() : std::nullopt;
+  if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, dead_zone) && pan_mouse && m_pan_last)
   {
-    if (on_user_moved && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f))
-      on_user_moved();   // build 39: a pan by hand stops following the plane
-    const double   kx = kx_cai();
-    map_view_state s  = m_state;
-    s.center_lon -= static_cast<double>(io.MouseDelta.x) / kx;
-    s.center_lat += static_cast<double>(io.MouseDelta.y) / static_cast<double>(m_state.ppd);
-    set_state_cai(s);
+    const float move_x = pan_mouse->x - m_pan_last->x;
+    const float move_y = pan_mouse->y - m_pan_last->y;
+    if (move_x != 0.0f || move_y != 0.0f)
+    {
+      if (on_user_moved)
+        on_user_moved();   // build 39: a pan by hand stops following the plane
+      const double   kx    = kx_cai();
+      map_view_state moved = m_state;
+      moved.center_lon -= static_cast<double>(move_x) / kx;
+      moved.center_lat += static_cast<double>(move_y) / static_cast<double>(m_state.ppd);
+      set_state_cai(moved);
+    }
   }
+  m_pan_last = pan_mouse;
   if (hovered && io.MouseWheel != 0.0f)
     zoom_at_cai(io.MousePos, io.MouseWheel > 0.0f ? k_map_wheel_zoom : 1.0f / k_map_wheel_zoom);
   if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
@@ -266,8 +276,10 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   m_mouse.reset();
   if (hovered)
     m_mouse = to_lat_lon_cai(io.MousePos);
-  if (hovered || active)   // build 72 fix1: while panning too, even past the map's edge
+  if (hovered)
     m_last_mouse = to_lat_lon_cai(io.MousePos);
+  else if (active && pan_mouse)   // build 72 fix1: while panning too, even past the map's edge (build 82: and the window's)
+    m_last_mouse = to_lat_lon_cai(*pan_mouse);
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->PushClipRect(m_origin, ImVec2(m_origin.x + size.x, m_origin.y + size.y), true);

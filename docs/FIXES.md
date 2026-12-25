@@ -1068,3 +1068,16 @@ tested here (tests only with approval).
   - The map's status bar shows only what fits (the clocks go first, then the host's text); in the Mission-X window it never shows the clocks (the header has them).
   - Map focus (a button on the Map page's header): the rail folds to a thin edge and the header to one line; rest the mouse on the edge (0.3 s) or click it and the rail shows over the map, until the mouse leaves it or a page is picked.
 - fix2: plate cards: zooming out never makes them larger. Their normal size is at the fitted zoom, but never below zoom 8.5 (the Designer's map) or 10.3 (the Mission-X window's map): a fit made in a small map gave a tiny reference, so the cards stayed full size at every zoom and looked bigger and bigger next to the procedure. `plate_card_scale_cai`; UI test "plate cards: normal size near, smaller when zoomed out...".
+
+## Build 82: Generate core, part 1 (places, picking, the next-leg worker); the map pan past the window's edge
+- The map pan keeps going when the mouse leaves the window while dragging (X-Plane), until the button is released. ImgWindow clears the ImGui mouse position outside the window, so the move is now measured from the mouse's own last position, read in X-Plane past the window's edge (`set_ui_mouse_outside_cai`, `ui_mouse_anywhere_cai`).
+- Generate core (`src/core/generate/`, no X-Plane, no UI), following the design doc "Mission-X v4: Generate core design":
+  - `place`: the place kinds (airport, heliport, airport helipad, oil rig, hospital, OSM spot, back to start) and the place query (a ring of min..max nm, a direction to stay away from, places already used, the plane).
+  - `place_source`: one interface; the X-Plane database source (airports, heliports, helipads, oil rigs, by plane category) and a fixed-list source (tests, the test app). Each says what it asked and how long it took.
+  - `place_pick`: in the ring, not used before, not back the way the pilot came (dropped when it leaves nothing), then one at random from a seed (the same seed gives the same place).
+  - `recipe`: two recipes as the test bed: Medevac (pick up, hospital, ..., back to base; helicopters) and Cargo (airport to airport for the pilot's plane, a wider ring next, then back to start).
+  - `leg_target`: walks a leg's fallback order (hospital -> heliport -> helipad -> airport -> back to start) and logs every try: what was asked, what came back, how long.
+  - `next_leg_service`: builds the next leg on a worker: a status-bar job "Building leg N of M" with its stage, time and Cancel; Cancel, the service or the plugin stopping end it. `should_build_next_leg_cai`: 5 nm before the target (or half the leg) by default; opt-in "after the leg is done".
+  - `query_texts`: the texts sent out (Overpass servers and queries from v3) by name, with `{key}` values; overrides now in code, later from a config file; `log_sent_text_cai` writes a sent text in full.
+  - A "Generate" trace category (Settings > General).
+- Tests: `tests/test_generate.cpp` (8 cases): kinds and texts, picking, recipes, the database source, the fallback order, when to build, the worker (result, status bar, cancel, failed).

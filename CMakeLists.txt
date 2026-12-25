@@ -293,6 +293,20 @@ add_library(mx_core STATIC
     src/core/db/xp_db_service.hpp
     src/core/db/xp_queries.cpp
     src/core/db/xp_queries.hpp
+    src/core/generate/place.cpp
+    src/core/generate/place.hpp
+    src/core/generate/place_source.cpp
+    src/core/generate/place_source.hpp
+    src/core/generate/place_pick.cpp
+    src/core/generate/place_pick.hpp
+    src/core/generate/recipe.cpp
+    src/core/generate/recipe.hpp
+    src/core/generate/leg_target.cpp
+    src/core/generate/leg_target.hpp
+    src/core/generate/next_leg_service.cpp
+    src/core/generate/next_leg_service.hpp
+    src/core/generate/query_texts.cpp
+    src/core/generate/query_texts.hpp
     src/core/nav/cifp_reader.cpp
     src/core/nav/cifp_reader.hpp
     src/core/nav/nav_index.cpp
@@ -391,7 +405,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)

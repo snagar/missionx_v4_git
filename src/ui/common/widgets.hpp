@@ -10,6 +10,7 @@
 //   GLFW window) can use them.
 // =====================================================================================
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -44,6 +45,13 @@ using ui_clock_fn = double (*)();
 // build 79: is the window being drawn now in VR? (X-Plane windows set it each frame)
 void set_ui_in_vr_cai(bool in_vr);
 bool ui_in_vr_cai();
+// build 82: the mouse in the drawn window's ImGui space even when it is outside the window.
+// ImgWindow clears io.MousePos once the mouse leaves the window, so a drag (the map's pan)
+// stopped at the edge. X-Plane windows set a source each frame (the global mouse minus the
+// window's corner); without one (the test app) io.MousePos is used. nullopt = not known.
+using ui_mouse_outside_fn = std::function<std::optional<ImVec2>()>;
+void                  set_ui_mouse_outside_cai(ui_mouse_outside_fn source);
+std::optional<ImVec2> ui_mouse_anywhere_cai();
 // build 79: the computer's local time ("14:05") and the sim's ("Sim 09:30 local, 07:30Z") for the
 // status bars; the sim part comes from the host (set_sim_time_text_cai), "" when not known
 void set_sim_time_text_cai(std::string text);

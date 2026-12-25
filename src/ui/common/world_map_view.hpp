@@ -217,6 +217,7 @@ private:
   bool                            m_limited{ false };
   std::optional<std::pair<double, double>> m_mouse;
   std::optional<std::pair<double, double>> m_last_mouse;   // build 72 fix1: the last position over the map (or while panning)
+  std::optional<ImVec2>                    m_pan_last;     // build 82: the mouse last frame while panning (also outside the window)
   std::vector<map_overlay_item>            m_overlay;
   std::optional<plane_marker>              m_plane;
   void                                     draw_plane_cai(ImDrawList* dl);

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 
 #include <ImgFontAtlas.h>
 #include <IconsFontAwesome5.h>
@@ -221,6 +222,18 @@ void xp_window_cai::buildInterface()
   set_ui_clock_cai([]() -> double { return static_cast<double>(XPLMGetElapsedTime()); });   // build 78: X-Plane's clock
   follow_mouse_focus_cai();                                                                  // build 78
   set_ui_in_vr_cai(IsInVR());                                                                // build 79: the map's VR dead zone
+  // build 82: the mouse past this window's edge (a map pan keeps going until the button is up);
+  // inside the sim only: popped out and VR windows get no global position we can use
+  set_ui_mouse_outside_cai([this]() -> std::optional<ImVec2> {
+    if (!IsInsideSim())
+      return std::nullopt;
+    int mouse_x = 0;
+    int mouse_y = 0;
+    XPLMGetMouseLocationGlobal(&mouse_x, &mouse_y);
+    int left = 0, top = 0, right = 0, bottom = 0;
+    GetCurrentWindowGeometry(left, top, right, bottom);
+    return ImVec2(static_cast<float>(mouse_x - left), static_cast<float>(top - mouse_y));
+  });
 
   // step 1: keep the title in step with the panel
   const std::string title = m_panel.title_cai();
@@ -265,6 +278,7 @@ void xp_window_cai::buildInterface()
   // decoration. The test app's windows keep it.
 
   theme::pop_text_size_cai();
+  set_ui_mouse_outside_cai(nullptr);   // build 82: the source above belongs to this frame of this window only
   remember_geometry_cai();
 }
 
