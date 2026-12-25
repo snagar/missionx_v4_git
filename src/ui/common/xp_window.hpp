@@ -77,8 +77,6 @@ public:
   // build 80 fix1: back to the panel's default size and place (centred, or the top right),
   // restored from minimized. In VR: the default size; popped out: the default size in place.
   void reset_geometry_cai();
-  // fix3: the window is at least as large as its default size now (either side)
-  bool larger_than_default_cai() const;
 
 protected:
   // ImgWindow: no scroll bar on the window itself (panels scroll their own parts).

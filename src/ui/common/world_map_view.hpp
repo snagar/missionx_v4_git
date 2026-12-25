@@ -102,6 +102,7 @@ public:
 
   // build 36: extra buttons on the tool row (drawn after "World"); the host's own toggles.
   std::function<void()> ui_extra_tools;
+  bool show_clock{ true };   // build 81 fix1: off where the window shows the clock itself
   // build 53: the host's tools at the start of the tool row (before the zoom buttons).
   std::function<void()> ui_leading_tools;
 
@@ -183,6 +184,7 @@ public:
   // build 71: web-map style zoom level (0 = the whole world in 256 px)
   [[nodiscard]] double zoom_level_cai() const;
   [[nodiscard]] const map_view_state& state_cai() const { return m_state; }
+  [[nodiscard]] double px_per_lon_deg_cai() const { return kx_cai(); }   // build 81 fix1
   void                                set_state_cai(const map_view_state& state);
 
   // Last frame's facts (tests, trace).

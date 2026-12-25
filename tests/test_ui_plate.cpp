@@ -807,3 +807,29 @@ TEST_CASE("map: wind barbs: feathers by speed; calm, variable, strong (build 74 
   sc.ui->frames(2);
   CHECK(weather.barbs_cai() == 1);   // only the one with a direction and some wind
 }
+
+TEST_CASE("plate cards: normal size near, smaller when zoomed out, also after a fit in a small map (build 81 fix2)")
+{
+  const auto ppd_at = [](double zoom) { return static_cast<float>(std::exp2(zoom) * mx::ui::k_map_zoom_tile_px / 360.0); };
+  const double flight = mx::ui::k_plate_card_min_zoom_flight;
+  // the fit was done at zoom 11: normal size there and closer, smaller further out
+  CHECK(mx::ui::plate_card_scale_cai(ppd_at(12.0), ppd_at(11.0), flight, true) == doctest::Approx(1.0f));
+  CHECK(mx::ui::plate_card_scale_cai(ppd_at(11.0), ppd_at(11.0), flight, true) == doctest::Approx(1.0f));
+  CHECK(mx::ui::plate_card_scale_cai(ppd_at(10.0), ppd_at(11.0), flight, true) == doctest::Approx(0.5f).epsilon(0.01));
+  // a fit made in a small map (a tiny reference, zoom 6): the cards still shrink below zoom 10.3
+  CHECK(mx::ui::plate_card_scale_cai(ppd_at(10.3), ppd_at(6.0), flight, true) == doctest::Approx(1.0f).epsilon(0.01));
+  CHECK(mx::ui::plate_card_scale_cai(ppd_at(9.3), ppd_at(6.0), flight, true) == doctest::Approx(0.5f).epsilon(0.01));
+  CHECK(mx::ui::plate_card_scale_cai(ppd_at(8.3), ppd_at(6.0), flight, true) < 0.3f);
+  // zooming out never makes them bigger
+  float last = 2.0f;
+  for (double zoom = 13.0; zoom >= 6.0; zoom -= 0.5)
+  {
+    const float scale = mx::ui::plate_card_scale_cai(ppd_at(zoom), ppd_at(6.0), flight, true);
+    CHECK(scale <= last);
+    last = scale;
+  }
+  // the Designer's map: normal size down to zoom 8.5
+  CHECK(mx::ui::plate_card_scale_cai(ppd_at(8.5), ppd_at(6.0), mx::ui::k_plate_card_min_zoom, true) == doctest::Approx(1.0f).epsilon(0.01));
+  // the setting "cards keep their size"
+  CHECK(mx::ui::plate_card_scale_cai(ppd_at(6.0), ppd_at(11.0), flight, false) == doctest::Approx(1.0f));
+}

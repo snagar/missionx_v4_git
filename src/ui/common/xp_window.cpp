@@ -139,18 +139,6 @@ void xp_window_cai::reset_geometry_cai()
   LOG_INFO("ui: {}: reset to {} x {} at {}, {}", m_panel.id_cai(), width, height, left, top);
 }
 
-// fix3: see xp_window.hpp.
-bool xp_window_cai::larger_than_default_cai() const
-{
-  int screen_left = 0, screen_top = 0, screen_right = 0, screen_bottom = 0;
-  XPLMGetScreenBoundsGlobal(&screen_left, &screen_top, &screen_right, &screen_bottom);
-  const ImVec2 pixels = m_panel.default_pixels_cai(ImVec2(static_cast<float>(screen_right - screen_left), static_cast<float>(screen_top - screen_bottom)),
-                                                   theme::layout_scale_cai(m_text_size));
-  int left = 0, top = 0, right = 0, bottom = 0;
-  GetCurrentWindowGeometry(left, top, right, bottom);
-  return static_cast<float>(right - left) >= pixels.x - 1.0f || static_cast<float>(top - bottom) >= pixels.y - 1.0f;
-}
-
 // Shows the window. See xp_window.hpp.
 void xp_window_cai::show_cai()
 {

@@ -115,6 +115,8 @@ constexpr float k_rail_narrow_width_em = 2.9f;    // icons only
 constexpr float k_rail_narrow_below_em = 30.0f;   // a narrower window: icons only (fix1: was 36)
 constexpr float k_tile_height_em       = 6.2f;
 constexpr int   k_back_history_max     = 20;
+constexpr float k_rail_edge_em         = 0.9f;    // fix1: the folded rail (Map focus)
+constexpr double k_rail_peek_sec       = 0.3;     // fix1: rest at the edge this long: the rail shows
 
 struct rail_item
 {
@@ -129,6 +131,7 @@ const char* nav_title_cai(user_panel_cai::nav target)
   switch (target)
   {
     case nav::flight: return "Flight";
+    case nav::map: return "Map";
     case nav::home: return "Home";
     case nav::missions: return "Load a mission";
     case nav::generate: return "Generate a mission";
@@ -239,18 +242,58 @@ void user_panel_cai::ui_draw_cai()
   const std::string idle    = "Ready";
   const float       bar_h   = status_bar_height_cai(view, true);
   const float       body_h  = std::max(ImGui::GetFrameHeight() * 4.0f, ImGui::GetContentRegionAvail().y - bar_h - ImGui::GetStyle().ItemSpacing.y);
-  ui_rail_cai(body_h);
+  // build 81 fix1: Map focus: the rail folds to a thin edge (rest the mouse there or click: it
+  // shows over the map) and the header is one thin line
+  const bool  focus  = m_map_focus && m_nav == nav::map;
+  const float font   = ImGui::GetFontSize();
+  ImVec2      rail_at = ImGui::GetCursorScreenPos();
+  if (focus)
+  {
+    const auto& pal = theme::palette_cai();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.rail_bg);
+    ImGui::BeginChild("##rail_edge", ImVec2(font * k_rail_edge_em, body_h));
+    ImGui::InvisibleButton("##rail_edge_button", ImVec2(font * k_rail_edge_em, body_h));
+    const bool edge_hovered = ImGui::IsItemHovered();
+    const bool edge_clicked = ImGui::IsItemClicked();
+    const ImVec2 mid(ImGui::GetItemRectMin().x + font * 0.05f, ImGui::GetItemRectMin().y + body_h * 0.5f - font * 0.5f);
+    ImGui::GetWindowDrawList()->AddText(mid, ImGui::GetColorU32(pal.rail_text), ICON_FA_CHEVRON_RIGHT);
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    if (edge_hovered)
+    {
+      if (m_rail_peek_at < 0.0)
+        m_rail_peek_at = ImGui::GetTime();
+      if (ImGui::GetTime() - m_rail_peek_at > k_rail_peek_sec)
+        m_rail_peek = true;
+    }
+    else
+      m_rail_peek_at = -1.0;
+    if (edge_clicked)
+      m_rail_peek = !m_rail_peek;   // VR: a click
+  }
+  else
+  {
+    m_rail_peek = false;
+    ui_rail_cai(body_h);
+  }
   ImGui::SameLine();
   // fix3: the header is a toolbar that never scrolls; the page scrolls under it
   ImGui::BeginGroup();
   ui_page_header_cai();
-  ImGui::Separator();
+  if (!focus)
+    ImGui::Separator();
   const float page_h = std::max(ImGui::GetFrameHeight() * 2.0f, body_h - (ImGui::GetCursorPosY() - ImGui::GetStyle().WindowPadding.y));
   if (ImGui::BeginChild("##page", ImVec2(0.0f, page_h), ImGuiChildFlags_None))
   {
     switch (m_nav)
     {
       case nav::flight: ui_flight_page_cai(); break;
+      case nav::map:
+        if (draw_map)
+          draw_map();
+        else
+          ui_wrapped_text_cai("The map is not available here.");
+        break;
       case nav::home: ui_home_cai(); break;
       case nav::missions:
         if (m_page == page::briefing)
@@ -278,20 +321,31 @@ void user_panel_cai::ui_draw_cai()
   }
   ImGui::EndChild();
   ImGui::EndGroup();
+  // fix1: the rail over the map (Map focus); it folds again when the mouse leaves it
+  if (focus && m_rail_peek)
+  {
+    ui_rail_cai(body_h, rail_at);
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const float  width = font * k_rail_width_em;
+    if (mouse.x > rail_at.x + width + font || mouse.y < rail_at.y || mouse.y > rail_at.y + body_h)
+      m_rail_peek = false;
+  }
   ui_status_bar_cai(view, idle, board);
 }
 
-void user_panel_cai::ui_rail_cai(float height)
+void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at)
 {
   const auto&  pal    = theme::palette_cai();
   const float  font   = ImGui::GetFontSize();
-  const bool   narrow = ImGui::GetContentRegionAvail().x < font * k_rail_narrow_below_em;
+  const bool   narrow = !floating_at && ImGui::GetContentRegionAvail().x < font * k_rail_narrow_below_em;
   const float  width  = font * (narrow ? k_rail_narrow_width_em : k_rail_width_em);
   const bool   flying = m_flight.runner_cai() != nullptr;
   std::vector<rail_item> items;
   if (flying)
     items.push_back({ nav::flight, ICON_FA_PLANE, "Flight" });
   items.push_back({ nav::home, ICON_FA_HOME, "Home" });
+  if (draw_map)
+    items.push_back({ nav::map, ICON_FA_MAP_MARKED_ALT, "Map" });   // build 81: also during a flight
   items.push_back({ nav::missions, ICON_FA_IMAGES, "Missions" });
   items.push_back({ nav::generate, ICON_FA_MAGIC, "Generate" });
   items.push_back({ nav::flight_plan, ICON_FA_ROUTE, "Flight plan" });
@@ -301,7 +355,10 @@ void user_panel_cai::ui_rail_cai(float height)
   ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.rail_bg);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * 0.3f, font * 0.4f));
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, font * 0.25f));
-  if (ImGui::BeginChild("##rail", ImVec2(width, height), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar))
+  const bool shown = floating_at ? ui_begin_floating_child_cai("##rail_over", *floating_at, ImVec2(width, height), ImGuiChildFlags_AlwaysUseWindowPadding,
+                                                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove)
+                                 : ImGui::BeginChild("##rail", ImVec2(width, height), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+  if (shown)
   {
     const float item_w = ImGui::GetContentRegionAvail().x;
     const float item_h = narrow ? font * 2.3f : font * 3.3f;
@@ -344,7 +401,10 @@ void user_panel_cai::ui_rail_cai(float height)
     };
     for (const auto& item : items)
       if (lmbda_item(item.icon, item.label, m_nav == item.target, locked_cai(item.target), nullptr))
+      {
         go_cai(item.target);
+        m_rail_peek = false;
+      }
     // Notes: the card in this window (not a page)
     if (lmbda_item(ICON_FA_STICKY_NOTE, "Notes", notes_cai().is_open_in_cai(id_cai()), false,
                    notes_cai().is_open_in_cai(id_cai()) ? "Notes: open over this page (click: close them)" : "Notes: open your notes over this page"))
@@ -361,6 +421,25 @@ void user_panel_cai::ui_rail_cai(float height)
 
 void user_panel_cai::ui_page_header_cai()
 {
+  // fix1: the Map page: Map focus on / off
+  if (m_nav == nav::map)
+  {
+    if (ImGui::Button(m_map_focus ? ICON_FA_COMPRESS "##map_focus" : ICON_FA_EXPAND "##map_focus"))
+    {
+      m_map_focus = !m_map_focus;
+      LOG_DEBUG("ui: map focus {}", m_map_focus ? "on" : "off");
+    }
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(m_map_focus ? "Back to the normal page (the rail and the header)"
+                                 : "Map focus: the map gets almost the whole window; the rail folds to the left edge (rest the mouse there or click)");
+    ImGui::SameLine();
+    if (m_map_focus)
+    {
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextDisabled("Map");
+      return;   // one thin line
+    }
+  }
   if (m_nav != nav::home)
   {
     if (ui_button_cai(ICON_FA_ARROW_LEFT " Back"))
@@ -395,13 +474,17 @@ void user_panel_cai::ui_page_header_cai()
   if (reset_window)
   {
     ImGui::SameLine();
-    // fix3: the icon says what Reset will do: shrink a window larger than the default, grow a smaller one
-    const bool larger = window_larger_than_default && window_larger_than_default();
-    if (ImGui::Button(larger ? ICON_FA_COMPRESS_ARROWS_ALT "##reset_window" : ICON_FA_EXPAND_ARROWS_ALT "##reset_window", ImVec2(ImGui::GetFrameHeight(), 0.0f)))
+    // build 81: the button switches between the two sizes (Normal and Smaller, Settings >
+    // Appearance) and puts the window there, centred; the icon shows where it goes
+    const bool smaller = m_settings.main_window_size == "smaller";
+    if (ImGui::Button(smaller ? ICON_FA_EXPAND_ARROWS_ALT "##size_toggle" : ICON_FA_COMPRESS_ARROWS_ALT "##size_toggle", ImVec2(ImGui::GetFrameHeight(), 0.0f)))
+    {
+      m_settings.main_window_size = smaller ? "normal" : "smaller";
+      LOG_INFO("ui: Mission-X window size: {}", m_settings.main_window_size);
       reset_window();
+    }
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai(larger ? "Back to the default size (centred). The size is set in Settings > Appearance."
-                            : "Grow to the default size (centred). The size is set in Settings > Appearance.");
+      ui_tooltip_cai(smaller ? "Normal size (centred)" : "Smaller size: two thirds (centred)");
   }
   ImGui::Spacing();
 }

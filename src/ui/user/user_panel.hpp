@@ -83,10 +83,10 @@ public:
   std::function<void()> before_mission_use;
   // build 80: the flight deck drawn inside this window ("big": VR)
   std::function<void(bool big)> draw_deck;
+  // build 81: the map (the Map page, also during a flight)
+  std::function<void()> draw_map;
   // build 80 fix1: puts this window back to its default size and place
   std::function<void()> reset_window;
-  // fix3: the window is now at least its default size (Reset would shrink it)
-  std::function<bool()> window_larger_than_default;
 
   // The missions folder changed: list it again next frame.
   void reload_missions_cai() { m_listed = false; }
@@ -102,6 +102,7 @@ public:
   enum class nav
   {
     flight,
+    map,   // build 81
     home,
     missions,
     generate,
@@ -118,7 +119,7 @@ private:
   enum class page { missions, briefing, flying, end };
 
   // build 80: the shell
-  void  ui_rail_cai(float height);
+  void  ui_rail_cai(float height, std::optional<ImVec2> floating_at = std::nullopt);   // fix1: floating = over the map
   void  ui_page_header_cai();
   void  ui_home_cai();
   void  ui_flight_page_cai();
@@ -160,6 +161,9 @@ private:
   std::vector<nav>    m_back;                      // build 80: Back history (newest last)
   bool                m_was_running{ false };      // build 80: a mission ran last frame
   std::uint64_t       m_database_job{ 0 };         // build 80: the status bar's database job (0 = none)
+  bool                m_map_focus{ false };        // build 81 fix1: the Map page uses (almost) the whole window
+  double              m_rail_peek_at{ -1.0 };      // fix1: the mouse came to the folded rail's edge
+  bool                m_rail_peek{ false };        // fix1: the rail shows over the map
 };
 
 } // namespace mx::ui

@@ -91,6 +91,17 @@ inline constexpr float  k_proc_fix_hit_px         = 9.0f;    // build 63 fix3: a
 inline constexpr float  k_plate_card_margin_px    = 6.0f;    // build 63 fix3: cards stay this far inside the map area
 inline constexpr float  k_plate_wheel_lines       = 3.0f;    // build 64: Ctrl+wheel over a card scrolls this many lines a step
 
+// build 81 fix2: the cards have their normal size at the fitted zoom, but never below this zoom
+// level: zoomed out past it they shrink (and become outlines when too small), so a fit made in a
+// small map (a tiny reference) never leaves them full size at every zoom. The Designer's map
+// window uses the first, the Mission-X window's map (smaller) the second.
+inline constexpr double k_plate_card_min_zoom        = 8.5;
+inline constexpr double k_plate_card_min_zoom_flight = 10.3;
+
+// the cards' scale (0..1) at this zoom (ppd), for a fitted reference ppd and the lowest
+// normal-size zoom level; "scaled" off = always 1 (Settings: the cards keep their size)
+float plate_card_scale_cai(float ppd, float fitted_ppd, double min_zoom, bool scaled);
+
 class procedure_layer_cai
 {
 public:
@@ -138,6 +149,10 @@ public:
   [[nodiscard]] float window_inset_cai(const world_map_view_cai& view) const;
 
   [[nodiscard]] const std::vector<shown>& shown_cai() const { return m_shown; }
+  // build 81 fix1: the plate card shown now (its identity only; nullptr = none)
+  [[nodiscard]] const void* plate_identity_cai() const { return plate_shown_cai(); }
+  // build 81 fix2: the lowest zoom level at which the cards have their normal size
+  void set_card_min_zoom_cai(double zoom) { m_card_min_zoom = zoom; }
   [[nodiscard]] const std::optional<hit>& selected_cai() const { return m_selected; }
   [[nodiscard]] bool                      is_shown_cai(const std::string& icao, mx::nav::proc_kind kind, const std::string& ident) const;
   void                                    show_cai(const std::shared_ptr<const mx::nav::airport_procedures>& ap, const mx::nav::procedure& p);
@@ -331,6 +346,7 @@ private:
   bool                          m_in_sheet{ false };      // build 64: drawing the cards on the map (not the plate window)
   // build 63: cards that scale with the map, and fit their content
   float                         m_ref_ppd{ 0.0f };        // the zoom at which the cards have their normal size (the fit)
+  double                        m_card_min_zoom{ k_plate_card_min_zoom };   // fix2
   float                         m_card_scale{ 1.0f };     // this frame's
   float                         m_top_content{ 0.0f };    // content heights, in reference pixels (last frame)
   float                         m_side_content{ 0.0f };

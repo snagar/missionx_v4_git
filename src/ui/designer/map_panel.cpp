@@ -50,7 +50,7 @@ ImU32 cue_im_color_cai(const mx::map::cue_shape& s)
 void map_panel_cai::show_leg_cai(const std::string& leg_id)
 {
   m_focus_leg = leg_id;
-  if (m_session != nullptr && m_session->has_mission_cai())
+  if (designing_cai())
   {
     mx::designer::item_ref r;
     r.kind = mx::designer::item_kind::leg;
@@ -64,7 +64,7 @@ void map_panel_cai::update_overlay_cai()
 {
   namespace mm = mx::map;
   m_clock += static_cast<double>(ImGui::GetIO().DeltaTime);
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
   {
     m_view.set_overlay_cai({});
     return;
@@ -191,7 +191,8 @@ void map_panel_cai::ui_plane_tools_cai()
     ui_tooltip_cai(s.map_follow_plane ? "Stop following the plane" : "Follow the plane: keep it in the centre");
   ImGui::SameLine();
   ui_toolbar_separator_cai();
-  // build 45: focus on the node selected in the outline
+  // build 45: focus on the node selected in the outline (fix1: Designer only)
+  if (!m_flight_mode)
   {
     const auto pos = selected_position_cai();
     ImGui::BeginDisabled(!pos);
@@ -202,9 +203,10 @@ void map_panel_cai::ui_plane_tools_cai()
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       ui_tooltip_cai(pos ? "Focus on the node selected in the outline" : "Select a node with a position in the outline (start, leg, task, marker, ...)");
   }
-  // build 48: zoom to the whole flight plan, or to one leg
+  // build 48: zoom to the whole flight plan, or to one leg (fix1: Designer only)
+  if (!m_flight_mode)
   {
-    const bool has_mission = m_session->has_mission_cai();
+    const bool has_mission = designing_cai();
     ImGui::SameLine();
     ImGui::BeginDisabled(!has_mission);
     if (ui_icon_button_cai("##fit_plan", ICON_FA_EXPAND_ARROWS_ALT, theme::k_button))
@@ -271,7 +273,7 @@ void map_panel_cai::ui_plane_tools_cai()
   ui_ramp_warnings_cai();   // build 62
   // build 53: the airport search is at the start of the tool row (ui_leading_tools)
   // build 51: where the procedures come from
-  if (m_session != nullptr)
+  if (m_session != nullptr && !m_flight_mode)   // fix1: set in the map window / the Designer
   {
     ImGui::SameLine();
     ui_toolbar_separator_cai();
@@ -524,7 +526,7 @@ void map_panel_cai::setup_layers_cai()
 // suit the plane type. Checked again when they or the plane type change.
 void map_panel_cai::check_ramps_cai()
 {
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
   {
     m_ramp_issues.clear();
     if (m_session != nullptr)
@@ -667,6 +669,14 @@ void map_panel_cai::fix_ramp_cai(const ramp_issue& is)
   m_ramp_key.clear();
 }
 
+// build 81: the map in a flight (the Mission-X window's Map page): the same map, no Designer tools
+void map_panel_cai::ui_flight_draw_cai()
+{
+  m_flight_mode = true;
+  ui_draw_cai();
+  m_flight_mode = false;
+}
+
 void map_panel_cai::ui_draw_cai()
 {
   setup_layers_cai();
@@ -687,6 +697,10 @@ void map_panel_cai::ui_draw_cai()
     m_view.show_overlay = m_session->settings_cai().map_show_markers;
     m_view.show_labels  = m_session->settings_cai().map_show_labels;
   }
+  if (m_flight_mode)
+    m_view.show_overlay = false;   // build 81: no Designer mission in a flight (markers stay the pilot's choice)
+  m_view.show_clock = !m_flight_mode;   // fix1: the Mission-X window's header shows the clock
+  m_procs.set_card_min_zoom_cai(m_flight_mode ? k_plate_card_min_zoom_flight : k_plate_card_min_zoom);   // fix2
   // build 40: Esc ends picking or closes the airport panel
   if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape))
   {
@@ -812,7 +826,7 @@ mx::map::plane_type_choice map_panel_cai::plane_type_cai() const
   if (m_session != nullptr)
   {
     forced = m_session->settings_cai().forced_plane_type;
-    if (m_session->has_mission_cai())
+    if (designing_cai())
       mission_type = m_session->doc_cai().mission_cai().info.plane_type.value_or("");
   }
   const std::string guess = m_sim != nullptr ? m_sim->plane_type_guess_cai() : std::string{};
@@ -851,7 +865,7 @@ void map_panel_cai::ui_ramp_menu_cai()
     ImGui::TextUnformatted(name.c_str());
     ImGui::TextColored(theme::k_text_dim, "%.8f, %.8f  %03.0f\xC2\xB0", r.lat, r.lon, r.heading_deg);
     ImGui::Separator();
-    const bool can_edit = m_session != nullptr && m_session->has_mission_cai() && ap.has_value();
+    const bool can_edit = designing_cai() && ap.has_value();
     if (ap && is_start_airport_cai(*ap) && ImGui::MenuItem(ICON_FA_PLANE " Start here", nullptr, false, can_edit))
     {
       mx::map::start_choice c;
@@ -899,7 +913,7 @@ void map_panel_cai::open_airport_cai(const mx::db::airport_row& row, bool zoom)
 // build 42: the selected leg's target position (a fixed point only), for the flag on the map
 std::optional<airport_layer_cai::mark> map_panel_cai::target_mark_cai() const
 {
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
     return std::nullopt;
   const auto&       doc    = m_session->doc_cai();
   const std::string leg_id = doc.selected_cai().leg;
@@ -962,7 +976,7 @@ void map_panel_cai::read_metar_cai()
 // a "Start here" button; other airports first need "Set as start" at the top.
 bool map_panel_cai::is_start_airport_cai(const mx::db::airport_row& airport) const
 {
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
     return false;
   const auto& st = m_session->doc_cai().mission_cai().start;
   if (st.icao && !st.icao->empty())
@@ -981,7 +995,7 @@ bool map_panel_cai::is_start_airport_cai(const mx::db::airport_row& airport) con
 // build 43: what "use this position" does, for the node selected in the outline
 std::string map_panel_cai::use_label_cai() const
 {
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
     return "Open a mission first";
   const auto& sel = m_session->doc_cai().selected_cai();
   using mx::designer::item_kind;
@@ -999,7 +1013,7 @@ std::string map_panel_cai::use_label_cai() const
 
 void map_panel_cai::use_point_cai(const std::string& label, double lat, double lon, double heading_deg, const mx::db::airport_row& airport)
 {
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
     return;
   auto&       doc   = m_session->doc_cai();
   const auto  sel   = doc.selected_cai();
@@ -1042,7 +1056,7 @@ void map_panel_cai::use_point_cai(const std::string& label, double lat, double l
 // build 45: the position of the node selected in the outline (std::nullopt = none)
 std::optional<std::pair<double, double>> map_panel_cai::selected_position_cai() const
 {
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
     return std::nullopt;
   const auto& doc = m_session->doc_cai();
   return mx::designer::ops::item_position_cai(doc.mission_cai(), doc.selected_cai());
@@ -1140,7 +1154,7 @@ void map_panel_cai::ui_pick_banner_cai()
 
 void map_panel_cai::set_start_at_cai(const mx::db::airport_row& row, const mx::map::start_choice& choice)
 {
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
     return;
   m_session->doc_cai().apply_cai("start at " + row.icao, [&](mx::mission::mission& x) {
     x.start.lat         = std::round(choice.lat * 1e8) / 1e8;
@@ -1163,7 +1177,7 @@ void map_panel_cai::set_start_cai(const mx::map::start_choice& choice)
 // keeps no undo step), then applies and says exactly what was set.
 void map_panel_cai::apply_target_cai(const mx::db::airport_row& row, const mx::designer::ops::target_area& area, const std::string& what)
 {
-  if (m_session == nullptr || !m_session->has_mission_cai())
+  if (!designing_cai())
     return;
   auto&             doc     = m_session->doc_cai();
   const std::string leg     = doc.selected_cai().leg;
@@ -1193,7 +1207,7 @@ void map_panel_cai::set_target_land_cai()
 // build 48: land only (a waypoint is a task: add_waypoint_here_cai()).
 void map_panel_cai::add_leg_here_cai()
 {
-  if (m_session == nullptr || !m_session->has_mission_cai() || !m_details)
+  if (!designing_cai() || !m_details)
     return;
   auto&                doc = m_session->doc_cai();
   const auto&          row = m_details->row;
@@ -1227,7 +1241,7 @@ void map_panel_cai::add_leg_here_cai()
 // build 48: "Add waypoint": a task in the selected leg, not mandatory, any height.
 void map_panel_cai::add_waypoint_here_cai()
 {
-  if (m_session == nullptr || !m_session->has_mission_cai() || !m_details)
+  if (!designing_cai() || !m_details)
     return;
   auto&             doc = m_session->doc_cai();
   const auto&       row = m_details->row;
@@ -1248,7 +1262,7 @@ void map_panel_cai::add_waypoint_here_cai()
 // park at the selected ramp); selected in the Inspector afterwards
 void map_panel_cai::add_task_here_cai(task_here kind)
 {
-  if (m_session == nullptr || !m_session->has_mission_cai() || !m_details)
+  if (!designing_cai() || !m_details)
     return;
   auto&             doc = m_session->doc_cai();
   const auto&       row = m_details->row;
@@ -1333,6 +1347,96 @@ void map_panel_cai::set_target_park_cai(const mx::db::airport_row& row, std::opt
   apply_target_cai(row, area, what);
 }
 
+// build 81 fix1: the airport card steps aside for a plate card or a real pan, and pops back.
+//   tucks:   a new plate card is shown, or the map moved more than k_card_tuck_pan_px (or the zoom
+//            changed about a step) since the card came out; never while the mouse is inside it
+//   pops:    the mouse rests k_card_pop_sec on its tab, or a click on the tab (VR)
+//   again:   with a plate open, k_card_away_sec after the mouse left the card
+// Returns true when tucked (the tab was drawn instead of the card).
+bool map_panel_cai::update_card_tuck_cai(ImVec2 origin, ImVec2 size)
+{
+  const double now      = ImGui::GetTime();
+  const ImVec2 mouse    = ImGui::GetIO().MousePos;
+  const bool   mouse_in = !m_card_tucked && mouse.x >= m_card_rect.first.x && mouse.x <= m_card_rect.second.x && mouse.y >= m_card_rect.first.y &&
+                          mouse.y <= m_card_rect.second.y;
+  const auto&  state    = m_view.state_cai();
+  const void*  plate    = m_procs.plate_identity_cai();
+  if (m_details && m_details->row.id != m_card_airport)   // another airport: its card comes out
+  {
+    m_card_airport = m_details->row.id;
+    pop_card_cai();
+    m_card_plate = plate;
+  }
+  if (mouse_in)
+    m_card_mouse_left_at = -1.0;
+  else if (m_card_mouse_left_at < 0.0)
+    m_card_mouse_left_at = now;
+  if (!m_card_tucked && !mouse_in)
+  {
+    const double moved_px  = std::hypot((state.center_lon - m_card_anchor.center_lon) * m_view.px_per_lon_deg_cai(),
+                                        (state.center_lat - m_card_anchor.center_lat) * static_cast<double>(state.ppd));
+    const double zoom      = static_cast<double>(state.ppd) / std::max(1.0, static_cast<double>(m_card_anchor.ppd));
+    const bool   new_plate = plate != nullptr && plate != m_card_plate;
+    const bool   panned    = moved_px > k_card_tuck_pan_px || zoom > k_card_tuck_zoom || zoom < 1.0 / k_card_tuck_zoom;
+    const bool   idle      = plate != nullptr && m_card_mouse_left_at >= 0.0 && now - m_card_mouse_left_at > k_card_away_sec;
+    if (new_plate || panned || idle)
+    {
+      m_card_tucked = true;
+      LOG_TRACE(ui, "map: the airport card steps aside ({})", new_plate ? "a plate" : panned ? "the map moved" : "the mouse left it");
+    }
+  }
+  m_card_plate = plate;
+  if (!m_card_tucked)
+    return false;
+
+  // the tab at the right edge: an arrow and the ICAO, one letter a line
+  const float  font = ImGui::GetFontSize();
+  const ImVec2 tab(font * 2.2f, font * 7.0f);
+  const ImVec2 at(origin.x + size.x - tab.x - 2.0f, origin.y + font * 0.5f);
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::k_button);
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+  bool pop = false;
+  if (ui_begin_floating_child_cai("##airport_tab", at, tab, ImGuiChildFlags_None, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+  {
+    pop                = ImGui::InvisibleButton("##airport_tab_button", tab);
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered)
+    {
+      if (m_card_tab_hover_at < 0.0)
+        m_card_tab_hover_at = now;
+      pop = pop || now - m_card_tab_hover_at > k_card_pop_sec;
+    }
+    else
+      m_card_tab_hover_at = -1.0;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImU32 ink  = ImGui::GetColorU32(theme::k_text_on_color);
+    draw->AddText(ImVec2(at.x + font * 0.6f, at.y + font * 0.3f), ink, ICON_FA_CHEVRON_LEFT);
+    const std::string icao = m_details ? m_details->row.icao : std::string{};
+    float             y    = at.y + font * 1.6f;
+    for (std::size_t index = 0; index < icao.size() && index < 4; ++index)
+    {
+      const char letter[2] = { icao[index], 0 };
+      draw->AddText(ImVec2(at.x + font * 0.7f, y), ink, letter);
+      y += font * 1.1f;
+    }
+  }
+  ImGui::EndChild();
+  m_view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor();
+  if (pop)
+    pop_card_cai();
+  return !pop;
+}
+
+void map_panel_cai::pop_card_cai()
+{
+  m_card_tucked        = false;
+  m_card_anchor        = m_view.state_cai();
+  m_card_mouse_left_at = -1.0;
+  m_card_tab_hover_at  = -1.0;
+}
+
 void map_panel_cai::ui_airport_panel_cai()
 {
   if (!m_details)
@@ -1340,7 +1444,11 @@ void map_panel_cai::ui_airport_panel_cai()
   const auto&  d  = *m_details;
   const ImVec2 o  = m_view.origin_cai();
   const ImVec2 sz = m_view.size_cai();
-  const float  w  = std::min(ImGui::GetFontSize() * 20.0f, sz.x * 0.55f);
+  // fix1: about a third of the map (between 14 and 20 em), so a plate card fits beside it
+  const float  font = ImGui::GetFontSize();
+  const float  w    = std::min(sz.x * 0.55f, std::clamp(sz.x * k_card_map_part, font * k_card_min_em, font * k_card_max_em));
+  if (update_card_tuck_cai(o, sz))
+    return;   // tucked: only its tab shows
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.97f, 0.97f, 0.99f, 1.0f));   // build 67: opaque: nothing under it shows through
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
   // build 67 fix1: floating (drawn whole on its own layer, over the plate cards); the header
@@ -1473,7 +1581,7 @@ void map_panel_cai::ui_airport_panel_cai()
     //   Start selected          -> Set as start
     //   a leg (or inside one)   -> Set as target ▾ (of that leg), Add waypoint (to that leg)
     //   always                  -> New leg ▾
-    const bool can_edit = m_session != nullptr && m_session->has_mission_cai();
+    const bool can_edit = designing_cai();
     using mx::designer::item_kind;
     const auto        sel        = can_edit ? m_session->doc_cai().selected_cai() : mx::designer::item_ref{};
     const bool        start_sel  = can_edit && sel.kind == item_kind::start;
@@ -1771,6 +1879,7 @@ void map_panel_cai::ui_airport_panel_cai()
   }
   ImGui::EndChild();
   m_view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
+  m_card_rect = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };            // fix1: the mouse inside keeps it out
   ImGui::PopStyleVar();
   ImGui::PopStyleColor();
 }

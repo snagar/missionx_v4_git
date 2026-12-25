@@ -1057,3 +1057,14 @@ tested here (tests only with approval).
 - fix4:
   - The header's clock and size button were placed too far right (under the minimize button, the button out of sight): inside the page group, SameLine(x) counts from the group's start (after the rail). Now placed with SetCursorPosX from the window's right edge.
   - "Move the plane to the start": when the plane is 20 m or closer (`k_start_close_m`), it is not moved ("already at the start"). The move and the mission start post to the status bar and the log.
+
+## Build 81: the map in the Mission-X window (also in a flight); the size button switches
+- The size button in the Mission-X window's header switches between the two sizes (Normal and Smaller, as in Settings > Appearance) and centres the window; its icon shows where it goes (expand = to Normal, compress = to Smaller). Before, it always went back to the same default size.
+- A "Map" item on the rail (usable during a flight): the same map as the Designer's (weather, airports, navaids, ILS, procedures and plates, the plane) without the Designer's tools and without the Designer's mission on it (`map_panel_cai::ui_flight_draw_cai`, `designing_cai()`). The deck's Map button opens this page.
+- fix1: the map inside the Mission-X window:
+  - The airport card steps aside to a tab at the right edge (an arrow and the ICAO) when a plate card is shown, or when the map is really panned (over 150 px) or zoomed a step; never while the mouse is inside it. It pops back at once when the mouse rests on the tab (0.35 s) or the tab is clicked (VR). With a plate open it steps aside again 1 s after the mouse left it. Another airport: its card comes out.
+  - The airport card is about a third of the map wide (14 to 20 em), so a plate card fits beside it.
+  - The map toolbar in a flight: no Designer buttons (focus on the selection, zoom to the flight plan / leg, the procedures' source).
+  - The map's status bar shows only what fits (the clocks go first, then the host's text); in the Mission-X window it never shows the clocks (the header has them).
+  - Map focus (a button on the Map page's header): the rail folds to a thin edge and the header to one line; rest the mouse on the edge (0.3 s) or click it and the rail shows over the map, until the mouse leaves it or a page is picked.
+- fix2: plate cards: zooming out never makes them larger. Their normal size is at the fitted zoom, but never below zoom 8.5 (the Designer's map) or 10.3 (the Mission-X window's map): a fit made in a small map gave a tiny reference, so the cards stayed full size at every zoom and looked bigger and bigger next to the procedure. `plate_card_scale_cai`; UI test "plate cards: normal size near, smaller when zoomed out...".

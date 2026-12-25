@@ -55,6 +55,15 @@ inline constexpr double k_mark_airport_radius_m         = 5000.0;   // build 45:
 inline constexpr double k_reach_task_radius_nm = 1.0;    // build 77: "Reach this point" over an airport
 inline constexpr double k_park_task_radius_m    = 30.0;   // build 77: "Park at" a ramp
 
+// build 81 fix1: the airport card's size and stepping aside
+inline constexpr float  k_card_map_part    = 0.33f;   // a third of the map ...
+inline constexpr float  k_card_min_em      = 14.0f;   // ... between these (x the font size)
+inline constexpr float  k_card_max_em      = 20.0f;
+inline constexpr double k_card_tuck_pan_px = 150.0;   // a real pan (not a small nudge)
+inline constexpr double k_card_tuck_zoom   = 1.9;     // about one zoom step
+inline constexpr double k_card_pop_sec     = 0.35;    // rest on the tab
+inline constexpr double k_card_away_sec    = 1.0;     // with a plate open: after the mouse left the card
+
 class map_panel_cai : public panel_cai
 {
 public:
@@ -86,6 +95,7 @@ public:
   ImVec2      default_size_cai() const override { return ImVec2(760.0f, 480.0f); }
   ImVec2      min_size_cai() const override { return ImVec2(320.0f, 240.0f); }
   void        ui_draw_cai() override;
+  void        ui_flight_draw_cai();   // build 81: the same map for a flight (no Designer tools, no Designer mission on it)
 
   // Centre on this leg's target (selects the leg too).
   void show_leg_cai(const std::string& leg_id);
@@ -195,6 +205,19 @@ private:
   bool                               m_metar_force{ false };   // build 69: the next read skips the cache      // the "Random ramp" pick, waiting for Start / Park
   std::optional<airport_layer_cai::mark> m_selected_ramp; // marked on the map
   std::mt19937                       m_rng{ std::random_device{}() };
+  // build 81: a mission is being designed here (false in flight mode)
+  bool designing_cai() const { return !m_flight_mode && m_session != nullptr && m_session->has_mission_cai(); }
+  bool m_flight_mode{ false };
+  // build 81 fix1: the airport card steps aside (see update_card_tuck_cai)
+  bool                      update_card_tuck_cai(ImVec2 origin, ImVec2 size);
+  void                      pop_card_cai();
+  bool                      m_card_tucked{ false };
+  map_view_state            m_card_anchor;             // the map when the card came out
+  const void*               m_card_plate{ nullptr };   // the plate shown last frame
+  decltype(mx::db::airport_row::id) m_card_airport{};  // the airport whose card is out
+  double                    m_card_mouse_left_at{ -1.0 };
+  double                    m_card_tab_hover_at{ -1.0 };
+  std::pair<ImVec2, ImVec2> m_card_rect{ ImVec2(0, 0), ImVec2(0, 0) };
 };
 
 } // namespace mx::ui

@@ -382,13 +382,24 @@ void world_map_view_cai::ui_status_bar_cai(const std::string& host_text)
     // right: the host's text, the zoom, the world data's detail
     static constexpr const char* k_level_names[] = { "1:110m", "1:50m", "1:10m" };
     // build 79: the clocks first (PC time, sim time)
+    // build 81 fix1: only what fits: without the clocks first (and never when show_clock is off:
+    // the Mission-X window's header has them), then without the host's text
     std::string clocks = os_time_text_cai();
     if (!sim_time_text_cai().empty())
       clocks += "  \xC2\xB7  " + sim_time_text_cai();
-    const std::string right = fmt::format("{}  \xC2\xB7  {}{}zoom {:.1f}  \xC2\xB7  map {}{}", clocks, host_text, host_text.empty() ? "" : "  \xC2\xB7  ", zoom_level_cai(),
-                                          k_level_names[m_level], m_limited ? " (detail limited)" : "");
-    const float       right_w = ImGui::CalcTextSize(right.c_str()).x;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12.0f, size.x - right_w - ImGui::GetStyle().FramePadding.x));
+    const std::string zoom_text = fmt::format("zoom {:.1f}  \xC2\xB7  map {}{}", zoom_level_cai(), k_level_names[m_level], m_limited ? " (detail limited)" : "");
+    const std::string with_host = host_text.empty() ? zoom_text : host_text + "  \xC2\xB7  " + zoom_text;
+    ImGui::SameLine();
+    const float start = ImGui::GetCursorPosX() + 12.0f;
+    const float edge  = size.x - ImGui::GetStyle().FramePadding.x;
+    std::string right = zoom_text;
+    for (const std::string& choice : { show_clock ? clocks + "  \xC2\xB7  " + with_host : with_host, with_host, zoom_text })
+      if (start + ImGui::CalcTextSize(choice.c_str()).x <= edge)
+      {
+        right = choice;
+        break;
+      }
+    ImGui::SetCursorPosX(std::max(start, edge - ImGui::CalcTextSize(right.c_str()).x));
     ImGui::TextDisabled("%s", right.c_str());
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("PC: the computer's local time. Sim: X-Plane's local time at the plane (L) and UTC (Z).\n"

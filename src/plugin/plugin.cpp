@@ -268,7 +268,6 @@ public:
     };
     m_user_panel->draw_deck    = [this](bool big) { m_flight_panel->ui_deck_body_cai(big, true); };   // fix1: monitor and VR
     m_user_panel->reset_window = [this] { m_user_window->reset_geometry_cai(); };
-    m_user_panel->window_larger_than_default = [this] { return m_user_window->larger_than_default_cai(); };   // fix3
     m_settings_panel->reset_main_window = [this] { m_user_window->reset_geometry_cai(); };
     m_designer->set_flight_cai(m_flight.get());
     m_inspector_panel  = std::make_unique<mx::ui::inspector_panel_cai>(*m_designer);
@@ -315,7 +314,11 @@ public:
       m_map_panel->show_leg_cai(leg_id);
     };
     m_designer->open_map = [this] { m_map_window->show_cai(); };   // build 40: "Pick on map"
-    m_flight_panel->show_map = [this] { m_map_window->show_cai(); };   // build 80: the deck's Map
+    m_flight_panel->show_map = [this] {   // build 81: the Mission-X window's Map page (also in a flight)
+      m_user_window->show_cai();
+      m_user_panel->go_cai(mx::ui::user_panel_cai::nav::map);
+    };
+    m_user_panel->draw_map = [this] { m_map_panel->ui_flight_draw_cai(); };   // build 81
     m_designer->show_point_on_map = [this](double lat, double lon, const std::string& label) {   // build 42
       m_map_window->show_cai();
       m_map_panel->show_point_cai(lat, lon, label);

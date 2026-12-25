@@ -1675,6 +1675,15 @@ void procedure_layer_cai::card_wheel_cai(world_map_view_cai* view)
 // their outline, when the text would be too small to read), zoomed in bigger (up to
 // k_plate_scale_max). Their height fits their content (up to their maximum), so a short list
 // leaves no empty band. Settings > plate "Cards: scale with the map" off = build 60's fixed size.
+float plate_card_scale_cai(float ppd, float fitted_ppd, double min_zoom, bool scaled)
+{
+  if (!scaled)
+    return 1.0f;
+  const double floor_ppd = std::exp2(min_zoom) * static_cast<double>(k_map_zoom_tile_px) / 360.0;   // zoom_level_cai() inverted
+  const double reference = std::max(static_cast<double>(fitted_ppd), floor_ppd);
+  return static_cast<float>(std::clamp(static_cast<double>(ppd) / reference, 0.0, 1.0));
+}
+
 void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const shown& s, const nav::procedure& p)
 {
   struct in_sheet_guard   // build 64: m_in_sheet while the cards are drawn
@@ -1696,8 +1705,8 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     m_ref_ppd = ppd;
   const bool  scaled = cards_scale_cai();
   // build 63: the cards shrink as the map zooms out (normal size at the fitted zoom and closer)
-  const float ratio    = ppd / m_ref_ppd;
-  const float scale    = scaled ? std::min(ratio, 1.0f) : 1.0f;
+  // build 81 fix2: and never full size below m_card_min_zoom (a fit in a small map)
+  const float scale    = plate_card_scale_cai(ppd, m_ref_ppd, m_card_min_zoom, scaled);
   const float fs     = base * scale;   // the cards' text size
   const bool  tiny   = fs < k_plate_min_text_px;   // too small to read: only the cards' outlines
   m_card_scale       = scale;

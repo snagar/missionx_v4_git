@@ -476,7 +476,11 @@ int main(int argc, char** argv)
   // build 80: the deck (shows and hides itself) and the shell's buttons
   bool deck_visible        = false;
   flight_panel.show_main   = [&] { settings.window_cai(user.id_cai()).open = true; };
-  flight_panel.show_map    = [&] { settings.window_cai(map_panel.id_cai()).open = true; };
+  flight_panel.show_map    = [&] {   // build 81: the Mission-X window's Map page
+    settings.window_cai(user.id_cai()).open = true;
+    user.go_cai(mx::ui::user_panel_cai::nav::map);
+  };
+  user.draw_map = [&] { map_panel.ui_flight_draw_cai(); };   // build 81
   flight_panel.show_notes  = [&] {
     if (!mx::ui::notes_cai().is_open_in_cai(user.id_cai()))
       mx::ui::notes_cai().toggle_in_cai(user.id_cai());
@@ -484,11 +488,7 @@ int main(int argc, char** argv)
   };
   user.draw_deck    = [&](bool big) { flight_panel.ui_deck_body_cai(big, true); };   // fix1: monitor and VR
   user.reset_window = [&] { mx::ui::pending_reset_id_cai() = user.id_cai(); };
-  user.window_larger_than_default = [&] {   // fix3
-    const auto&  geometry = settings.window_cai(user.id_cai());
-    const ImVec2 pixels   = user.default_pixels_cai(ImGui::GetMainViewport()->Size, mx::ui::theme::layout_scale_cai(settings.text_size));
-    return static_cast<float>(geometry.width) >= pixels.x - 1.0f || static_cast<float>(geometry.height) >= pixels.y - 1.0f;
-  };
+
   settings_panel.reset_main_window = [&] { mx::ui::pending_reset_id_cai() = user.id_cai(); };
 
   // a panel is drawn only while it is open
