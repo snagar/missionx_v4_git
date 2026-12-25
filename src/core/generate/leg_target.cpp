@@ -7,6 +7,7 @@
 #include "core/generate/leg_target.hpp"
 
 #include <chrono>
+#include <cstdint>
 
 #include <fmt/format.h>
 
@@ -43,7 +44,7 @@ std::string place_short_cai(const place& found)
 } // namespace
 
 target_result find_leg_target_cai(const leg_step& step, const build_state& state, const place_sources& sources, std::mt19937& rng,
-                                  const progress_fn& progress, const cancel_check& cancel)
+                                  const progress_fn& progress, const cancel_check& cancel, const terrain_fn& terrain)
 {
   const auto    started = std::chrono::steady_clock::now();
   target_result result;
@@ -82,6 +83,9 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
     query.avoid_bearing_deg = avoid_bearing;
     query.plane             = state.plane;
     query.used_ids          = state.used_ids;
+    query.seed              = static_cast<std::uint32_t>(rng());   // build 83: a road's point, seeded
+    query.way_kind          = step.way_kind;                        // build 84: the scenario's roads / trails
+    query.way_classes       = step.way_classes;
 
     bool asked_any = false;
     for (const auto& source : sources)
@@ -106,12 +110,37 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
         result.tries.push_back(line);
         continue;
       }
-      const pick_result pick = pick_place_cai(answer.places, query, rng);
+      pick_result pick = pick_place_cai(answer.places, query, rng);
       const std::string line =
         fmt::format("{} via {}: asked [{}]: {} ({:.0f} ms)", place_kind_key_cai(attempt.kind), source->name_cai(), answer.asked,
                     describe_pick_cai(pick), answer.elapsed_ms);
       LOG_INFO("generate: {}", line);
       result.tries.push_back(line);
+
+      // build 83: a landing spot from OSM must be flat and dry; another one when it is not
+      const bool check_terrain = step.landing_spot && attempt.kind == place_kind::osm_spot && static_cast<bool>(terrain);
+      place_query recheck = query;
+      for (int spot_check = 1; check_terrain && pick.chosen && spot_check <= k_max_spot_checks; ++spot_check)
+      {
+        if (cancel && cancel())
+        {
+          result.cancelled = true;
+          return lmbda_finish("cancelled");
+        }
+        if (progress)
+          progress(fmt::format("{}: checking the terrain ({} of {})", place_kind_label_cai(attempt.kind), spot_check, k_max_spot_checks));
+        const point_check check = check_point_cai(pick.chosen->lat, pick.chosen->lon, terrain);
+        const bool        suits = point_suits_landing_cai(check);
+        const std::string check_line = fmt::format("{} \"{}\": {} -> {}", pick.chosen->id, pick.chosen->name, describe_point_check_cai(check), suits ? "ok" : "not a landing spot");
+        LOG_INFO("generate: terrain: {}", check_line);
+        result.tries.push_back("terrain: " + check_line);
+        if (suits)
+          break;
+        recheck.used_ids.push_back(pick.chosen->id);
+        pick = pick_place_cai(answer.places, recheck, rng);
+        if (spot_check == k_max_spot_checks)
+          pick.chosen.reset();   // too many tries on this answer: the next source or kind
+      }
       if (pick.chosen)
       {
         result.target = pick.chosen;

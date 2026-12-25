@@ -69,7 +69,8 @@ enum class next_leg_state
 class next_leg_service_cai
 {
 public:
-  next_leg_service_cai(place_sources sources, util::status_board_cai& board);
+  // terrain (build 83): the landing-spot checks (main_thread_terrain_cai in the plugin); empty = none
+  next_leg_service_cai(place_sources sources, util::status_board_cai& board, terrain_fn terrain = {});
   ~next_leg_service_cai();
   next_leg_service_cai(const next_leg_service_cai&)            = delete;
   next_leg_service_cai& operator=(const next_leg_service_cai&) = delete;
@@ -90,6 +91,7 @@ private:
   void join_cai();
 
   place_sources               m_sources;
+  terrain_fn                  m_terrain;
   util::status_board_cai&     m_board;
   mutable std::mutex          m_mutex;
   std::thread                 m_worker;

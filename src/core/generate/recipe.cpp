@@ -40,6 +40,18 @@ const char* leg_role_label_cai(leg_role role)
   return "Delivery";
 }
 
+const char* leg_role_key_cai(leg_role role)
+{
+  switch (role)
+  {
+    case leg_role::pickup:      return "pickup";
+    case leg_role::hospital:    return "hospital";
+    case leg_role::delivery:    return "delivery";
+    case leg_role::return_home: return "return_home";
+  }
+  return "delivery";
+}
+
 leg_step recipe::step_for_leg_cai(int leg_index, int leg_count) const
 {
   leg_step step;
@@ -55,11 +67,12 @@ leg_step recipe::step_for_leg_cai(int leg_index, int leg_count) const
     }
     if (leg_index % 2 == 0)
     {
-      // build 83 puts OSM spots (roads, trails, peaks, shore) first
+      // build 83: OSM spots (a point on a road or a trail) first, checked flat and dry
       step.role       = leg_role::pickup;
       step.min_nm     = k_medevac_pickup_min_nm;
       step.max_nm     = k_medevac_pickup_max_nm;
       step.avoid_back = true;
+      step.landing_spot = true;
       step.order      = { { place_kind::osm_spot },
                           { place_kind::helipad },
                           { place_kind::heliport },

@@ -24,4 +24,10 @@ std::string version_text_cai()
   return fmt::format("v{} build {}{} ({}, {})", k_version, k_build, fix, MX_GIT_SHA, MX_BUILD_TIME);
 }
 
+std::string short_version_text_cai()
+{
+  const std::string fix = k_fix > 0 ? fmt::format(" fix {}", k_fix) : std::string{};
+  return fmt::format("v{} build {}{}", k_version, k_build, fix);
+}
+
 } // namespace mx::info

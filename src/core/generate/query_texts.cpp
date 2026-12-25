@@ -23,17 +23,111 @@ struct builtin_text
   const char* text;
 };
 
-// v3 (mxconst.h): the Overpass servers in v3's order, and its road query ({{bbox}} there)
+// v3 (mxconst.h): the Overpass servers in v3's order; v3's road classes (its query was XML, {{bbox}} there)
 constexpr builtin_text k_builtin_texts[] = {
   { k_text_overpass_servers,
     "https://overpass.kumi.systems/api/interpreter\n"
     "https://overpass-api.de/api/interpreter\n"
     "https://overpass.private.coffee/api/interpreter" },
+  // v3's road query (classes from the search, k_default_road_classes when none); JSON with each way's points
   { k_text_overpass_roads,
-    "[timeout:25];way[\"highway\"~\"(primary|secondary|tertiary|residential|living_street|track)\"]({bbox});out geom;" },
+    "[out:json][timeout:25];"
+    "way[\"highway\"~\"^({classes})$\"]({bbox});"
+    "out geom {limit};" },
   { k_text_overpass_hospital,
-    "[out:json][timeout:25];(node[\"amenity\"=\"hospital\"]({bbox});way[\"amenity\"=\"hospital\"]({bbox});"
-    "node[\"aeroway\"=\"helipad\"]({bbox});way[\"aeroway\"=\"helipad\"]({bbox}););out center tags;" },
+    "[out:json][timeout:25];"
+    "(node[\"amenity\"=\"hospital\"]({bbox});way[\"amenity\"=\"hospital\"]({bbox});relation[\"amenity\"=\"hospital\"]({bbox}););"
+    "out center tags {limit};" },
+
+  // build 84: the leg messages (v3's leg start and "2 nm" messages, reworded)
+  { "leg_pickup_start", "{story} Fly to {name} ({detail}). Land as close to the scene as you safely can." },
+  { "leg_pickup_near", "Two miles to the scene. Look for the vehicles and the people on the ground." },
+  { "leg_pickup_done", "The patient is on board. Stand by for the hospital." },
+  { "leg_hospital_start", "Take the patient to {name}." },
+  { "leg_hospital_near", "{name} is two miles ahead. Land on the helipad or close to the building." },
+  { "leg_hospital_done", "The patient is with the hospital team. Well done." },
+  { "leg_delivery_start", "Fly the cargo to {name}." },
+  { "leg_delivery_near", "{name} is two miles ahead." },
+  { "leg_delivery_done", "Cargo delivered at {name}." },
+  { "leg_return_home_start", "Fly back to {name}." },
+  { "leg_return_home_near", "{name} is two miles ahead." },
+  { "leg_return_home_done", "Back at {name}. The mission is complete." },
+
+  // v3 sql.xml db2_get_structure
+  { k_text_osmdb_structure,
+    "select (select count(*) from sqlite_master\n"
+    "         where type = 'table'\n"
+    "           and name in ('meta', 'bounds', 'way_class', 'ways', 'ways_rtree', 'trails', 'trails_rtree', 'piste_type', 'piste_difficulty', 'places')) = 10\n"
+    "       and exists (select 1 from pragma_table_xinfo('ways')   where name = 'label')\n"
+    "       and exists (select 1 from pragma_table_xinfo('trails') where name = 'piste')\n"
+    "       and exists (select 1 from pragma_table_xinfo('places') where name = 'emergency_room') as is_valid\n"
+    "     , (select value from meta where key = 'schema_version') as schema_version" },
+  // v3 sql.xml db2_get_bounds (?1..?4 = south, north, west, east)
+  { k_text_osmdb_bounds,
+    "select count(*) as bounds_rows\n"
+    "     , ifnull(sum(case when b.max_lat >= ?1 and b.min_lat <= ?2 and b.max_lon >= ?3 and b.min_lon <= ?4 then 1 else 0 end), 0) as overlapping_rows\n"
+    "from bounds b" },
+  // v3 db2_get_road_random, returning several roads (a seeded order instead of random()) and a
+  // seeded point on each
+  { k_text_osmdb_roads,
+    "with picked as materialized (\n"
+    "  select w.id, w.label, w.name, c.name as class_name, w.surface\n"
+    "       , mx_way_pick_node(w.geom, w.nodes, ?1, ?2, ?7, ?8, ?9) as picked_node\n"
+    "  from ways_rtree r\n"
+    "  join ways w      on w.id = r.id\n"
+    "  join way_class c on c.id = w.class\n"
+    "  where r.max_lat >= cast(round(?3 * 1e7) as int) and r.min_lat <= cast(round(?4 * 1e7) as int)\n"
+    "    and r.max_lon >= cast(round(?5 * 1e7) as int) and r.min_lon <= cast(round(?6 * 1e7) as int)\n"
+    "    {designer_filter}\n"
+    "    and mx_way_node_in_range(w.geom, w.nodes, ?1, ?2, ?7, ?8) = 1\n"
+    "  order by ((w.id % 1000003) * ((?9 % 1000003) + 1)) % 1000003\n"
+    "  limit ?10\n"
+    ")\n"
+    "select p.id, p.picked_node\n"
+    "     , coalesce(nullif(p.label, ''), nullif(p.name, ''), '') as display_name\n"
+    "     , p.class_name || coalesce(' (' || nullif(p.surface, '') || ')', '') as display_desc\n"
+    "from picked p\n"
+    "where p.picked_node is not null" },
+  // v3 db2_get_trail_random, the same way
+  { k_text_osmdb_trails,
+    "with picked as materialized (\n"
+    "  select t.id, t.label, t.name, c.name as class_name, t.surface, t.sac_scale, t.piste, pt.name as piste_type_name\n"
+    "       , mx_way_pick_node(t.geom, t.nodes, ?1, ?2, ?7, ?8, ?9) as picked_node\n"
+    "  from trails_rtree r\n"
+    "  join trails t           on t.id = r.id\n"
+    "  join way_class c        on c.id = t.class\n"
+    "  left join piste_type pt on pt.id = t.piste_type\n"
+    "  where r.max_lat >= cast(round(?3 * 1e7) as int) and r.min_lat <= cast(round(?4 * 1e7) as int)\n"
+    "    and r.max_lon >= cast(round(?5 * 1e7) as int) and r.min_lon <= cast(round(?6 * 1e7) as int)\n"
+    "    {designer_filter}\n"
+    "    and mx_way_node_in_range(t.geom, t.nodes, ?1, ?2, ?7, ?8) = 1\n"
+    "  order by ((t.id % 1000003) * ((?9 % 1000003) + 1)) % 1000003\n"
+    "  limit ?10\n"
+    ")\n"
+    "select p.id, p.picked_node\n"
+    "     , coalesce(nullif(p.label, ''), nullif(p.name, ''), '') as display_name\n"
+    "     , case when p.piste then 'ski piste' || coalesce(' ' || nullif(p.piste_type_name, ''), '') else p.class_name end\n"
+    "       || coalesce(' (' || nullif(ltrim(coalesce(p.sac_scale, '') || coalesce(', ' || nullif(p.surface, ''), ''), ', '), '') || ')', '') as display_desc\n"
+    "from picked p\n"
+    "where p.picked_node is not null" },
+  // v3 db2_get_place_random, nearest first and several rows
+  { k_text_osmdb_places,
+    "select p.id, p.kind, p.lat, p.lon\n"
+    "     , coalesce(nullif(p.icao, ''), nullif(p.faa, ''), nullif(p.iata, '')) as display_id\n"
+    "     , coalesce(nullif(p.name, ''), nullif(p.name_en, ''), p.kind || ' ' || nullif(p.ref, ''), '') as display_name\n"
+    "     , p.kind || coalesce(', ' || nullif(p.address, ''), '')\n"
+    "       || case when p.emergency_room and p.helipad_near then ' (emergency room, helipad)'\n"
+    "               when p.emergency_room                    then ' (emergency room)'\n"
+    "               when p.helipad_near                      then ' (helipad)'\n"
+    "               else '' end as display_desc\n"
+    "from places p\n"
+    "where p.lat between ?3 and ?4\n"
+    "  and p.lon between ?5 and ?6\n"
+    "  and instr(',' || ?9 || ',', ',' || p.kind || ',') > 0\n"
+    "  and ( ?7 < 0 or mx_calc_distance(?1, ?2, p.lat, p.lon, 3440) between ?7 and ?8 )\n"
+    "  {designer_filter}\n"
+    "order by mx_calc_distance(?1, ?2, p.lat, p.lon, 3440)\n"
+    "limit ?10" },
 };
 
 std::mutex&                         overrides_mutex_cai()

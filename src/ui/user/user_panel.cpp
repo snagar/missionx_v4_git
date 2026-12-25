@@ -112,6 +112,7 @@ namespace
 {
 constexpr float k_rail_width_em        = 5.8f;    // the rail with labels (x the font size; fix3: was 5.2)
 constexpr float k_rail_narrow_width_em = 2.9f;    // icons only
+constexpr float k_rail_version_scale   = 0.7f;    // build 84: the build at the rail's foot (x the font size)
 constexpr float k_rail_narrow_below_em = 30.0f;   // a narrower window: icons only (fix1: was 36)
 constexpr float k_tile_height_em       = 6.2f;
 constexpr int   k_back_history_max     = 20;
@@ -239,7 +240,7 @@ void user_panel_cai::ui_draw_cai()
   // step 2: the status bar's height, then the rail and the page above it
   auto&             board   = mx::util::status_board_instance_cai();
   const auto        view    = board.view_cai();
-  const std::string idle    = "Ready";
+  const std::string idle    = fmt::format("Ready - Mission-X {}", mx::info::short_version_text_cai());   // build 84: the build is always visible
   const float       bar_h   = status_bar_height_cai(view, true);
   const float       body_h  = std::max(ImGui::GetFrameHeight() * 4.0f, ImGui::GetContentRegionAvail().y - bar_h - ImGui::GetStyle().ItemSpacing.y);
   // build 81 fix1: Map focus: the rail folds to a thin edge (rest the mouse there or click: it
@@ -413,6 +414,21 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
       go_cai(nav::settings);
     if (lmbda_item(ICON_FA_INFO_CIRCLE, "About", m_nav == nav::about, false, nullptr))
       go_cai(nav::about);
+
+    // build 84: the running build at the rail's foot (small; the full text in the tooltip)
+    {
+      const float  small_size = font * k_rail_version_scale;
+      const std::string lines = narrow ? fmt::format("b{}{}", mx::info::k_build, mx::info::k_fix > 0 ? fmt::format(".{}", mx::info::k_fix) : std::string{})
+                                       : fmt::format("v{}\nbuild {}{}", mx::info::k_version, mx::info::k_build,
+                                                     mx::info::k_fix > 0 ? fmt::format("\nfix {}", mx::info::k_fix) : std::string{});
+      const ImVec2 text_dim = ImGui::GetFont()->CalcTextSizeA(small_size, FLT_MAX, 0.0f, lines.c_str());
+      const float  bottom   = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - ImGui::GetStyle().WindowPadding.y;
+      const float  top      = std::max(ImGui::GetCursorScreenPos().y, bottom - text_dim.y);
+      const ImVec2 at(ImGui::GetWindowPos().x + std::max(0.0f, (ImGui::GetWindowSize().x - text_dim.x) * 0.5f), top);
+      draw->AddText(ImGui::GetFont(), small_size, at, ImGui::GetColorU32(pal.rail_off), lines.c_str());
+      if (ImGui::IsMouseHoveringRect(at, ImVec2(at.x + text_dim.x, at.y + text_dim.y)) && ImGui::IsWindowHovered())
+        ui_tooltip_cai(fmt::format("Mission-X {}", mx::info::version_text_cai()).c_str());
+    }
   }
   ImGui::EndChild();
   ImGui::PopStyleVar(2);

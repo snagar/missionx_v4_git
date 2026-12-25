@@ -7,6 +7,9 @@
 // =====================================================================================
 
 #include "core/db/sqlite_db.hpp"
+
+#include <algorithm>
+#include <cctype>
 #include "core/db/sql_functions.hpp"
 
 #include <cmath>
@@ -143,6 +146,26 @@ void statement::reset_cai()
 int statement::column_count_cai() const
 {
   return m_stmt ? sqlite3_column_count(m_stmt) : 0;
+}
+
+std::string statement::column_name_cai(int col) const
+{
+  const char* name = m_stmt ? sqlite3_column_name(m_stmt, col) : nullptr;
+  return name != nullptr ? std::string(name) : std::string{};
+}
+
+int statement::column_index_cai(std::string_view name) const
+{
+  const int count = column_count_cai();
+  for (int col = 0; col < count; ++col)
+  {
+    const std::string column = column_name_cai(col);
+    if (column.size() == name.size()
+        && std::equal(column.begin(), column.end(), name.begin(),
+                      [](char first, char second) { return std::tolower(static_cast<unsigned char>(first)) == std::tolower(static_cast<unsigned char>(second)); }))
+      return col;
+  }
+  return -1;
 }
 
 bool statement::column_is_null_cai(int col) const

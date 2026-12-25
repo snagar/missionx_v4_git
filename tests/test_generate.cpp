@@ -7,10 +7,14 @@
 // =====================================================================================
 
 #include <doctest/doctest.h>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <random>
 #include <string>
@@ -19,13 +23,24 @@
 
 #include "core/db/sqlite_db.hpp"
 #include "core/db/xp_data_writer.hpp"
+#include "core/engine/geo.hpp"
+#include "core/generate/leg_builder.hpp"
 #include "core/generate/leg_target.hpp"
 #include "core/generate/next_leg_service.hpp"
+#include "core/generate/osm_db_source.hpp"
+#include "core/generate/overpass_source.hpp"
 #include "core/generate/place.hpp"
 #include "core/generate/place_pick.hpp"
 #include "core/generate/place_source.hpp"
+#include "core/generate/point_checks.hpp"
 #include "core/generate/query_texts.hpp"
 #include "core/generate/recipe.hpp"
+#include "core/generate/scenario_data.hpp"
+#include "core/mission/io/checks.hpp"
+#include "core/mission/io/json_write.hpp"
+#include "core/mission/io/schema_check.hpp"
+#include "core/sim/fake/fake_sim.hpp"
+#include "core/util/main_queue.hpp"
 #include "core/util/status_board.hpp"
 
 using namespace mx::generate;
@@ -399,4 +414,611 @@ TEST_CASE("generate: the next-leg worker: result, status bar, cancel")
   request.step = medevac_recipe_cai().step_for_leg_cai(1, 3);
   request.state.used_ids.clear();
   REQUIRE(service.start_cai(request));
+}
+
+// ======================================================================================
+// build 83: OpenStreetMap sources (local database, Overpass), terrain checks
+// ======================================================================================
+
+namespace
+{
+
+// One OSM v2 geometry: zigzag LEB128 deltas of degrees * 1e7 (lat, lon) - as in test_db.cpp
+std::string encode_osm_way_cai(const std::vector<std::pair<double, double>>& points)
+{
+  std::string  out;
+  std::int64_t last_lat = 0;
+  std::int64_t last_lon = 0;
+  auto         lmbda_put = [&](std::int64_t value) {
+    std::uint64_t zigzag = (static_cast<std::uint64_t>(value) << 1) ^ static_cast<std::uint64_t>(value >> 63);
+    do
+    {
+      auto byte = static_cast<unsigned char>(zigzag & 0x7F);
+      zigzag >>= 7;
+      if (zigzag != 0)
+        byte |= 0x80;
+      out += static_cast<char>(byte);
+    } while (zigzag != 0);
+  };
+  for (const auto& [lat, lon] : points)
+  {
+    const auto lat_e7 = static_cast<std::int64_t>(std::llround(lat * 1e7));
+    const auto lon_e7 = static_cast<std::int64_t>(std::llround(lon * 1e7));
+    lmbda_put(lat_e7 - last_lat);
+    lmbda_put(lon_e7 - last_lon);
+    last_lat = lat_e7;
+    last_lon = lon_e7;
+  }
+  return out;
+}
+
+std::string hex_cai(const std::string& bytes)
+{
+  std::string text;
+  for (const char raw : bytes)
+    text += fmt::format("{:02x}", static_cast<unsigned char>(raw));
+  return text;
+}
+
+// a small OSM v2 file (v3's build_db.py schema, the columns the queries use)
+void make_osm_v2_file_cai(const std::filesystem::path& file)
+{
+  mx::db::database osm;
+  REQUIRE(osm.open_cai(file));
+  REQUIRE(osm.exec_cai(R"(
+    create table meta (key text primary key, value text);
+    insert into meta values ('schema_version', '11');
+    create table bounds (min_lat real, max_lat real, min_lon real, max_lon real);
+    insert into bounds values (31.5, 32.5, 34.5, 35.5);
+    create table way_class (id integer primary key, name text);
+    insert into way_class values (1, 'residential'), (2, 'path');
+    create table ways (id integer primary key, label text, name text, ref text, class integer, surface text, length_m real,
+                       nodes integer, geom blob, clat real, clon real);
+    create virtual table ways_rtree using rtree(id, min_lat, max_lat, min_lon, max_lon);
+    create table trails (id integer primary key, label text, name text, ref text, class integer, surface text, sac_scale text,
+                         mtb_scale text, bicycle text, foot text, length_m real, piste integer, piste_type integer,
+                         piste_difficulty integer, nodes integer, geom blob, clat real, clon real);
+    create virtual table trails_rtree using rtree(id, min_lat, max_lat, min_lon, max_lon);
+    create table piste_type (id integer primary key, name text);
+    create table piste_difficulty (id integer primary key, name text);
+    create table places (id integer primary key, kind text, name text, name_en text, icao text, faa text, iata text, ref text,
+                         address text, emergency_room integer, helipad_near integer, lat real, lon real);
+    insert into places values (1, 'hospital', 'North Hospital', '', '', '', '', '', 'Main St 5', 1, 1, 32.1, 35.0);
+    insert into places values (2, 'hospital', 'Far Hospital', '', '', '', '', '', '', 0, 0, 33.5, 35.0);
+    insert into places values (3, 'heliport', 'Not a hospital', '', '', '', '', '', '', 0, 0, 32.05, 35.0);
+  )"));
+  // a road east of 32.0,35.0 (about 6..9 nm) and a trail north (about 12 nm)
+  const std::string road = encode_osm_way_cai({ { 32.0, 35.12 }, { 32.0, 35.15 }, { 32.0, 35.18 } });
+  REQUIRE(osm.exec_cai(fmt::format("insert into ways values (10, 'Hill Road', 'Hill Road', '', 1, 'asphalt', 500, 3, x'{}', 32.0, 35.15)", hex_cai(road))));
+  REQUIRE(osm.exec_cai("insert into ways_rtree values (10, 320000000, 320000000, 351200000, 351800000)"));
+  const std::string trail = encode_osm_way_cai({ { 32.2, 35.0 }, { 32.21, 35.0 } });
+  REQUIRE(osm.exec_cai(fmt::format(
+    "insert into trails values (20, '', 'Ridge Trail', '', 2, 'gravel', 'hiking', '', '', '', 300, 0, null, null, 2, x'{}', 32.205, 35.0)", hex_cai(trail))));
+  REQUIRE(osm.exec_cai("insert into trails_rtree values (20, 322000000, 322100000, 350000000, 350000000)"));
+}
+
+std::filesystem::path fresh_folder_cai(const char* name)
+{
+  const auto folder = std::filesystem::temp_directory_path() / name;
+  std::error_code error;
+  std::filesystem::remove_all(folder, error);
+  std::filesystem::create_directories(folder);
+  return folder;
+}
+
+place_query query_at_cai(place_kind kind, double min_nm, double max_nm)
+{
+  place_query query;
+  query.kind     = kind;
+  query.from_lat = 32.0;
+  query.from_lon = 35.0;
+  query.min_nm   = min_nm;
+  query.max_nm   = max_nm;
+  query.seed     = 77;
+  return query;
+}
+
+const char* k_overpass_hospitals_json = R"({"version":0.6,"elements":[
+  {"type":"node","id":1,"lat":32.1,"lon":35.0,"tags":{"amenity":"hospital","name":"North Hospital","emergency":"yes","addr:street":"Main St","addr:housenumber":"5"}},
+  {"type":"way","id":2,"center":{"lat":32.0,"lon":35.1},"tags":{"amenity":"hospital"}},
+  {"type":"relation","id":3,"tags":{"amenity":"hospital","name":"No position"}}
+]})";
+
+const char* k_overpass_roads_json = R"({"elements":[
+  {"type":"way","id":10,"tags":{"highway":"residential","name":"Hill Road","surface":"asphalt"},
+   "geometry":[{"lat":32.0,"lon":35.12},{"lat":32.0,"lon":35.15},{"lat":32.0,"lon":35.18}]},
+  {"type":"way","id":11,"tags":{"highway":"track"},"geometry":[{"lat":33.0,"lon":35.0}]}
+]})";
+
+} // namespace
+
+TEST_CASE("generate: boxes, picked points, url encoding, text hash")
+{
+  const geo_box box = box_around_cai(32.0, 35.0, 30.0);
+  CHECK(box.south == doctest::Approx(31.5));
+  CHECK(box.north == doctest::Approx(32.5));
+  CHECK(box.east - box.west > 1.0);   // wider in longitude than latitude at 32 N
+  const geo_box grid = box_on_grid_cai({ 31.53, 31.97, 34.41, 35.02 }, 0.1);
+  CHECK(grid.south == doctest::Approx(31.5));
+  CHECK(grid.north == doctest::Approx(32.0));
+  CHECK(grid.west == doctest::Approx(34.4));
+  CHECK(grid.east == doctest::Approx(35.1));
+
+  double lat = 0.0;
+  double lon = 0.0;
+  REQUIRE(parse_picked_node_cai("32.10000000,34.10000000,180.00", lat, lon));
+  CHECK(lat == doctest::Approx(32.1));
+  CHECK(lon == doctest::Approx(34.1));
+  CHECK_FALSE(parse_picked_node_cai("x,y", lat, lon));
+  CHECK_FALSE(parse_picked_node_cai("95.0,10.0,0", lat, lon));
+
+  CHECK(url_encode_cai("a b=[c];\"d\"") == "a%20b%3D%5Bc%5D%3B%22d%22");
+  CHECK(text_hash_cai("overpass") == text_hash_cai("overpass"));
+  CHECK(text_hash_cai("overpass") != text_hash_cai("overpasS"));
+}
+
+TEST_CASE("generate: Overpass answers become places")
+{
+  std::string error;
+  auto        hospitals = parse_overpass_places_cai(k_overpass_hospitals_json, query_at_cai(place_kind::hospital, 0.0, 40.0), error);
+  CHECK(error.empty());
+  REQUIRE(hospitals.size() == 2);   // the relation has no position
+  CHECK(hospitals[0].id == "osm:node/1");
+  CHECK(hospitals[0].name == "North Hospital");
+  CHECK(hospitals[0].detail == "hospital, Main St 5 (emergency room)");
+  CHECK(hospitals[1].name == "Hospital");
+  CHECK(hospitals[1].lon == doctest::Approx(35.1));
+
+  const auto roads = parse_overpass_places_cai(k_overpass_roads_json, query_at_cai(place_kind::osm_spot, 5.0, 20.0), error);
+  REQUIRE(roads.size() == 1);   // the track is 60 nm away
+  CHECK(roads[0].id == "osm:way/10");
+  CHECK(roads[0].name == "Hill Road");
+  CHECK(roads[0].detail == "residential (asphalt)");
+  CHECK(roads[0].lat == doctest::Approx(32.0));
+  // the same seed: the same point of the road
+  CHECK(parse_overpass_places_cai(k_overpass_roads_json, query_at_cai(place_kind::osm_spot, 5.0, 20.0), error)[0].lon == doctest::Approx(roads[0].lon));
+
+  CHECK(parse_overpass_places_cai("<html>busy</html>", query_at_cai(place_kind::hospital, 0.0, 40.0), error).empty());
+  CHECK(error.find("not JSON") != std::string::npos);
+  parse_overpass_places_cai(R"({"remark":"runtime error: Query timed out"})", query_at_cai(place_kind::hospital, 0.0, 40.0), error);
+  CHECK(error == "runtime error: Query timed out");
+}
+
+TEST_CASE("generate: the Overpass source: next server, cache, cancel")
+{
+  clear_query_text_overrides_cai();
+  const auto cache = fresh_folder_cai("mx_test_overpass_cache");
+  std::vector<mx::util::http_request> sent;
+  overpass_source_cai source(cache, [&](const mx::util::http_request& request) {
+    sent.push_back(request);
+    mx::util::http_result answer;
+    if (sent.size() == 1)
+    {
+      answer.error = "Timeout was reached";   // the first server
+      return answer;
+    }
+    answer.ok     = true;
+    answer.status = 200;
+    answer.body   = k_overpass_hospitals_json;
+    return answer;
+  });
+  CHECK(source.serves_cai(place_kind::hospital));
+  CHECK_FALSE(source.serves_cai(place_kind::airport));
+
+  const auto query  = query_at_cai(place_kind::hospital, 0.0, 40.0);
+  auto       result = source.find_cai(query, {});
+  CHECK(result.error.empty());
+  CHECK(result.places.size() == 2);
+  REQUIRE(sent.size() == 2);
+  CHECK(sent[0].url != sent[1].url);
+  REQUIRE(sent[1].post_body.has_value());
+  CHECK(sent[1].post_body->rfind("data=", 0) == 0);
+  CHECK(sent[1].post_body->find("amenity") != std::string::npos);
+  CHECK(sent[1].headers.front() == k_overpass_post_header);
+  CHECK(sent[1].timeout_s == k_overpass_timeout_s);
+
+  // the same search again: from the cache, nothing sent
+  result = source.find_cai(query, {});
+  CHECK(result.places.size() == 2);
+  CHECK(sent.size() == 2);
+
+  // a different area: sent again; Cancel before the request
+  auto moved     = query;
+  moved.from_lat = 40.0;
+  result         = source.find_cai(moved, []() { return true; });
+  CHECK(result.cancelled);
+  CHECK(sent.size() == 2);
+
+  // every server fails: an error, no places
+  overpass_source_cai failing({}, [](const mx::util::http_request&) {
+    mx::util::http_result answer;
+    answer.ok     = true;
+    answer.status = 200;
+    answer.body   = "<html>too busy</html>";
+    return answer;
+  });
+  result = failing.find_cai(query, {});
+  CHECK(result.places.empty());
+  CHECK(result.error.find("not JSON") != std::string::npos);
+
+  std::error_code error;
+  std::filesystem::remove_all(cache, error);
+}
+
+TEST_CASE("generate: the local OSM database source")
+{
+  clear_query_text_overrides_cai();
+  const auto folder = fresh_folder_cai("mx_test_osm_db");
+  osm_db_source_cai empty_source(folder);
+  CHECK(empty_source.find_cai(query_at_cai(place_kind::hospital, 0.0, 40.0), {}).places.empty());   // no files: no error
+  CHECK(empty_source.find_cai(query_at_cai(place_kind::hospital, 0.0, 40.0), {}).error.empty());
+
+  make_osm_v2_file_cai(folder / "israel_north.db");
+  {
+    std::ofstream junk(folder / "readme.txt");
+    junk << "not a database";
+  }
+  osm_db_source_cai source(folder);
+  CHECK(source.osm_files_cai().size() == 2);
+
+  auto result = source.find_cai(query_at_cai(place_kind::hospital, 0.0, 40.0), {});
+  CHECK(result.error.empty());
+  REQUIRE(result.places.size() == 1);   // the far one is out of the ring, the heliport is not a hospital
+  CHECK(result.places[0].id == "osmdb:place/1");
+  CHECK(result.places[0].name == "North Hospital");
+  CHECK(result.places[0].detail == "hospital, Main St 5 (emergency room, helipad)");
+
+  result = source.find_cai(query_at_cai(place_kind::osm_spot, 5.0, 20.0), {});
+  CHECK(result.error.empty());
+  std::vector<std::string> ids;
+  for (const auto& found : result.places)
+    ids.push_back(found.id);
+  std::sort(ids.begin(), ids.end());
+  CHECK(ids == std::vector<std::string>{ "osmdb:road/10", "osmdb:trail/20" });
+  for (const auto& found : result.places)
+    if (found.id == "osmdb:road/10")
+    {
+      CHECK(found.name == "Hill Road");
+      CHECK(found.detail == "residential (asphalt)");
+    }
+    else
+    {
+      CHECK(found.name == "Ridge Trail");
+      CHECK(found.detail == "path (hiking, gravel)");
+    }
+
+  // outside the file's bounds: skipped
+  auto far_query     = query_at_cai(place_kind::hospital, 0.0, 10.0);
+  far_query.from_lat = 45.0;
+  CHECK(source.find_cai(far_query, {}).places.empty());
+  // cancel
+  CHECK(source.find_cai(query_at_cai(place_kind::hospital, 0.0, 40.0), []() { return true; }).cancelled);
+
+  std::error_code error;
+  std::filesystem::remove_all(folder, error);
+}
+
+TEST_CASE("generate: terrain checks: flat and dry, steep, water, not known")
+{
+  auto lmbda_flat = [](double, double) { return std::optional<mx::sim::terrain_sample>(mx::sim::terrain_sample{ 120.0, false }); };
+  point_check check = check_point_cai(32.0, 35.0, lmbda_flat);
+  CHECK(check.known);
+  CHECK(check.slope_deg == doctest::Approx(0.0));
+  CHECK(point_suits_landing_cai(check));
+
+  // 5 m up for every 0.0001 deg north: steep
+  auto lmbda_steep = [](double lat, double) {
+    return std::optional<mx::sim::terrain_sample>(mx::sim::terrain_sample{ (lat - 32.0) * 50000.0, false });
+  };
+  check = check_point_cai(32.0, 35.0, lmbda_steep);
+  CHECK(check.slope_deg > k_max_landing_slope_deg);
+  CHECK_FALSE(point_suits_landing_cai(check));
+
+  auto lmbda_wet = [](double, double) { return std::optional<mx::sim::terrain_sample>(mx::sim::terrain_sample{ 0.0, true }); };
+  CHECK_FALSE(point_suits_landing_cai(check_point_cai(32.0, 35.0, lmbda_wet)));
+  CHECK(describe_point_check_cai(check_point_cai(32.0, 35.0, lmbda_wet)).find("water") != std::string::npos);
+
+  auto lmbda_unknown = [](double, double) { return std::optional<mx::sim::terrain_sample>{}; };
+  check = check_point_cai(32.0, 35.0, lmbda_unknown);
+  CHECK_FALSE(check.known);
+  CHECK(point_suits_landing_cai(check));
+  CHECK_FALSE(check_point_cai(32.0, 35.0, {}).known);
+
+  // through the main queue: the worker waits, the "main thread" runs the probe
+  mx::util::main_queue_cai queue;
+  mx::sim::fake_sim_cai    sim;
+  sim.m_terrain             = mx::sim::terrain_sample{ 55.0, false };
+  const terrain_fn probe    = main_thread_terrain_cai(queue, sim);
+  std::optional<mx::sim::terrain_sample> answer;
+  std::thread worker([&]() { answer = probe(32.0, 35.0); });
+  for (int round = 0; round < 400 && !answer; ++round)
+  {
+    queue.run_pending_cai();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  worker.join();
+  REQUIRE(answer.has_value());
+  CHECK(answer->elev_m == doctest::Approx(55.0));
+}
+
+TEST_CASE("generate: a medevac pick up skips spots that are not landing spots")
+{
+  // three spots east; the terrain is water at the first two the pick may choose
+  auto spots = std::make_shared<fixed_place_source_cai>(
+    "spots", std::vector<place>{ make_place_cai(place_kind::osm_spot, "spot_a", 32.0, 35.15), make_place_cai(place_kind::osm_spot, "spot_b", 32.0, 35.16),
+                                 make_place_cai(place_kind::osm_spot, "spot_c", 32.0, 35.17) });
+  std::vector<double> wet_lons = { 35.15, 35.16 };
+  terrain_fn          terrain  = [&](double, double lon) {
+    for (const double wet_lon : wet_lons)
+      if (std::fabs(lon - wet_lon) < 0.001)
+        return std::optional<mx::sim::terrain_sample>(mx::sim::terrain_sample{ 0.0, true });
+    return std::optional<mx::sim::terrain_sample>(mx::sim::terrain_sample{ 300.0, false });
+  };
+  build_state state;
+  state.lat       = 32.0;
+  state.lon       = 35.0;
+  state.leg_count = 3;
+  const leg_step pickup = medevac_recipe_cai().step_for_leg_cai(0, 3);
+  CHECK(pickup.landing_spot);
+  std::mt19937  rng(3);
+  target_result found = find_leg_target_cai(pickup, state, { spots }, rng, {}, {}, terrain);
+  REQUIRE(found.target.has_value());
+  CHECK(found.target->id == "spot_c");
+
+  // all wet: no spot from this source; the next kinds have no source -> nothing
+  wet_lons.push_back(35.17);
+  found = find_leg_target_cai(pickup, state, { spots }, rng, {}, {}, terrain);
+  CHECK_FALSE(found.target.has_value());
+  // no terrain function: not checked, a spot is taken
+  found = find_leg_target_cai(pickup, state, { spots }, rng, {}, {});
+  CHECK(found.target.has_value());
+}
+
+// ======================================================================================
+// build 84: the Medevac data (v3's scenarios and scenes), the leg contents, one mission
+// ======================================================================================
+
+namespace
+{
+
+const mx::generate::scenario_data& medevac_data_cai()
+{
+  static const mx::generate::scenario_data data = [] {
+    std::string error;
+    auto        loaded = load_scenario_data_cai(std::filesystem::path(MX_SOURCE_DIR) / "assets" / k_medevac_data_file, error);
+    REQUIRE_MESSAGE(loaded.has_value(), error);
+    return *loaded;
+  }();
+  return data;
+}
+
+} // namespace
+
+TEST_CASE("generate: the Medevac data from v3: scenarios, filters, scenes, pools")
+{
+  const auto& data = medevac_data_cai();
+  REQUIRE(data.scenarios.size() == 6);
+  CHECK(data.filters.at("main_road") == std::vector<std::string>{ "motorway", "trunk", "primary", "secondary" });
+  CHECK(data.filters.at("trail") == std::vector<std::string>{ "path", "footway", "bridleway" });
+  for (const auto& candidate : data.scenarios)
+  {
+    CHECK_FALSE(candidate.story.empty());
+    CHECK(data.filters.count(candidate.pickup.filter) == 1);
+    for (const auto& scene : candidate.pickup.scenes)
+      CHECK_MESSAGE(data.scenes.count(scene) == 1, scene);
+  }
+  // every object of every scene draws from a pool that has files
+  for (const auto& [name, variants] : data.scenes)
+    for (const auto& variant : variants)
+      for (const auto& object : variant)
+      {
+        const std::string where = name + "/" + object.name;
+        CHECK_MESSAGE(!data.pools.at(object.pool).empty(), where);
+      }
+  REQUIRE_FALSE(data.hospital_scene.empty());
+
+  std::string error;
+  CHECK_FALSE(parse_scenario_data_cai("{\"format\": 99}", error).has_value());
+  CHECK(error.find("format 99") != std::string::npos);
+  CHECK_FALSE(parse_scenario_data_cai("[", error).has_value());
+}
+
+TEST_CASE("generate: a scenario by id or by weight; its roads; its scene lined up with the road")
+{
+  const auto&  data = medevac_data_cai();
+  std::mt19937 rng(11);
+  const auto*  trail = pick_scenario_cai(data, "mountain_rescue", "helos", rng);
+  REQUIRE(trail != nullptr);
+  CHECK(trail->pickup.way == "trail");
+  CHECK(pick_scenario_cai(data, "no_such", "helos", rng) != nullptr);     // by weight instead
+  CHECK(pick_scenario_cai(data, k_scenario_any, "jets", rng) == nullptr); // all are for helicopters
+
+  // "any" follows the weights: main_road (30) comes more often than school_bus (10)
+  int main_road = 0;
+  int school_bus = 0;
+  for (int round = 0; round < 2000; ++round)
+  {
+    const auto* chosen = pick_scenario_cai(data, k_scenario_any, "helos", rng);
+    REQUIRE(chosen != nullptr);
+    main_road += chosen->id == "main_road" ? 1 : 0;
+    school_bus += chosen->id == "school_bus" ? 1 : 0;
+  }
+  CHECK(main_road > school_bus * 2);
+
+  leg_step pickup = medevac_recipe_cai().step_for_leg_cai(0, 3);
+  apply_scenario_cai(pickup, *trail, data);
+  CHECK(pickup.way_kind == "trail");
+  CHECK(pickup.way_classes == data.filters.at("trail"));
+  leg_step hospital = medevac_recipe_cai().step_for_leg_cai(1, 3);
+  apply_scenario_cai(hospital, *trail, data);
+  CHECK(hospital.way_classes.empty());   // only pick-ups
+
+  // the head-on scene on a road running east: the first wreck 30 m east of the spot
+  const auto& head_on = data.scenes.at("acc_head_on");
+  std::mt19937 scene_rng(5);
+  const auto   placed = place_scene_cai(head_on, data, 32.0, 35.0, 90.0, scene_rng);
+  REQUIRE_FALSE(placed.empty());
+  const auto wreck = std::find_if(placed.begin(), placed.end(), [](const placed_object& object) { return object.name == "wreck_a"; });
+  REQUIRE(wreck != placed.end());
+  CHECK(wreck->lat == doctest::Approx(32.0).epsilon(1e-6));
+  CHECK(wreck->lon > 35.0);
+  CHECK(mx::engine::distance_m_cai({ 32.0, 35.0 }, { wreck->lat, wreck->lon }) == doctest::Approx(30.0).epsilon(0.01));
+  CHECK(wreck->heading_deg == doctest::Approx(90.0).epsilon(0.15));   // +- 10 degrees
+  // optional objects ("60%") come and go, the fixed ones always
+  std::size_t smallest = placed.size();
+  std::size_t largest  = placed.size();
+  for (std::uint32_t seed = 1; seed < 40; ++seed)
+  {
+    std::mt19937 other(seed);
+    const auto   count = place_scene_cai(head_on, data, 32.0, 35.0, 90.0, other).size();
+    smallest           = std::min(smallest, count);
+    largest            = std::max(largest, count);
+  }
+  CHECK(smallest < largest);
+  CHECK(largest <= head_on.front().size());
+}
+
+TEST_CASE("generate: the scenario's classes reach the OSM sources")
+{
+  clear_query_text_overrides_cai();
+  // the local database: only primary..: the residential "Hill Road" is left out; trail only: the trail
+  const auto folder = fresh_folder_cai("mx_test_osm_db_classes");
+  make_osm_v2_file_cai(folder / "area.db");
+  osm_db_source_cai source(folder);
+  auto query        = query_at_cai(place_kind::osm_spot, 5.0, 20.0);
+  query.way_kind    = "road";
+  query.way_classes = { "motorway", "trunk", "primary", "secondary" };
+  CHECK(source.find_cai(query, {}).places.empty());
+  query.way_classes = { "residential" };
+  auto result       = source.find_cai(query, {});
+  REQUIRE(result.places.size() == 1);
+  CHECK(result.places[0].id == "osmdb:road/10");
+  REQUIRE(result.places[0].way_bearing_deg.has_value());   // mx_way_pick_node's bearing: the road runs east-west
+  CHECK(std::fabs(std::fmod(*result.places[0].way_bearing_deg + 360.0, 180.0) - 90.0) < 1.0);
+  query.way_kind = "trail";
+  query.way_classes.clear();
+  result = source.find_cai(query, {});
+  REQUIRE(result.places.size() == 1);
+  CHECK(result.places[0].id == "osmdb:trail/20");
+  query.way_classes = { "bad'name", "path" };   // only safe names reach the SQL
+  CHECK(source.find_cai(query, {}).places.size() == 1);
+
+  // Overpass: the classes go into the query; the road's bearing comes from its points
+  std::string sent_query;
+  overpass_source_cai web({}, [&](const mx::util::http_request& request) {
+    sent_query = *request.post_body;
+    mx::util::http_result answer;
+    answer.ok   = true;
+    answer.body = k_overpass_roads_json;
+    return answer;
+  });
+  auto web_query        = query_at_cai(place_kind::osm_spot, 5.0, 20.0);
+  web_query.way_classes = { "residential", "track" };
+  const auto web_result = web.find_cai(web_query, {});
+  CHECK(sent_query.find(url_encode_cai("^(residential|track)$")) != std::string::npos);
+  REQUIRE(web_result.places.size() == 1);
+  REQUIRE(web_result.places[0].way_bearing_deg.has_value());
+  CHECK(std::fabs(std::fmod(*web_result.places[0].way_bearing_deg + 360.0, 180.0) - 90.0) < 1.0);
+  web_query.way_classes.clear();
+  web_query.way_kind = "trail";
+  web.find_cai(web_query, {});
+  CHECK(sent_query.find(url_encode_cai("^(path|footway|bridleway)$")) != std::string::npos);
+
+  std::error_code error;
+  std::filesystem::remove_all(folder, error);
+}
+
+TEST_CASE("generate: legs built from their places make a mission that passes the checks")
+{
+  clear_query_text_overrides_cai();
+  const auto&  data = medevac_data_cai();
+  std::mt19937 rng(21);
+  const auto*  chosen = pick_scenario_cai(data, "main_road", "helos", rng);
+  REQUIRE(chosen != nullptr);
+
+  place start = make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0);
+  start.icao  = "AAA1";
+  start.name  = "Home Field";
+  mx::mission::mission generated = new_generated_mission_cai(medevac_recipe_cai(), start, chosen->story);
+
+  // leg 1: a pick-up on a road (with the scene), leg 2: the hospital, leg 3: back to base
+  place spot           = make_place_cai(place_kind::osm_spot, "osm:way/10", 32.0, 35.15);
+  spot.name            = "Hill Road";
+  spot.detail          = "primary (asphalt)";
+  spot.way_bearing_deg = 90.0;
+  leg_build_input input;
+  input.role          = leg_role::pickup;
+  input.target        = spot;
+  input.leg_index     = 0;
+  input.scenario_used = chosen;
+  input.data          = &data;
+  input.seed          = 99;
+  built_leg pickup    = build_leg_cai(input);
+  CHECK(pickup.leg.id == "leg_01");
+  CHECK(pickup.leg.target.task == "leg_01_arrive");
+  REQUIRE(pickup.messages.size() == 3);
+  CHECK(pickup.messages[0].text.lines[0].rfind(chosen->story, 0) == 0);   // the story first
+  CHECK(pickup.messages[0].text.lines[0].find("Hill Road (primary (asphalt))") != std::string::npos);
+  CHECK_FALSE(pickup.leg.instances.empty());
+  CHECK_FALSE(pickup.objects.empty());
+  REQUIRE(pickup.triggers.size() == 1);
+  const auto& land = std::get<mx::mission::task_land_hover>(pickup.leg.tasks[0].kind);
+  CHECK(land.land->radius_m == doctest::Approx(k_pickup_land_radius_m));
+  add_built_leg_cai(generated, pickup);
+
+  place hospital = make_place_cai(place_kind::hospital, "osm:node/1", 32.1, 35.0);
+  hospital.name  = "North Hospital";
+  input          = leg_build_input{};
+  input.role     = leg_role::hospital;
+  input.target   = hospital;
+  input.leg_index = 1;
+  input.data     = &data;
+  input.seed     = 7;
+  built_leg to_hospital = build_leg_cai(input);
+  CHECK(to_hospital.messages[0].text.lines[0] == "Take the patient to North Hospital.");
+  CHECK(to_hospital.leg.instances.size() == 1);   // the ambulance
+  add_built_leg_cai(generated, to_hospital);
+
+  place home = start;
+  home.kind  = place_kind::start_point;
+  input      = leg_build_input{};
+  input.role = leg_role::return_home;
+  input.target    = home;
+  input.leg_index = 2;
+  add_built_leg_cai(generated, build_leg_cai(input));
+
+  // a plane's leg: on the ground at the airport
+  input            = leg_build_input{};
+  input.role       = leg_role::delivery;
+  input.target     = start;
+  input.leg_index  = 3;
+  input.helicopter = false;
+  const built_leg delivery = build_leg_cai(input);
+  const auto&     on_ground = std::get<mx::mission::task_location>(delivery.leg.tasks[0].kind);
+  CHECK(on_ground.on_ground == true);
+  CHECK(delivery.leg.target.icao == "AAA1");
+
+  // the reworded text from the config wins
+  set_query_text_override_cai("leg_hospital_start", "Hospital: {name}!");
+  input            = leg_build_input{};
+  input.role       = leg_role::hospital;
+  input.target     = hospital;
+  input.leg_index  = 1;
+  CHECK(build_leg_cai(input).messages[0].text.lines[0] == "Hospital: North Hospital!");
+  clear_query_text_overrides_cai();
+
+  // the whole mission: the schema and checks 3-7 (no files: the file check is skipped)
+  REQUIRE(generated.flight_plan.legs.size() == 3);
+  const auto doc = mx::mission::io::write_mission_cai(generated);
+  mx::mission::io::schema_checker_cai checker;
+  mx::mission::io::load_report        schema_report;
+  REQUIRE(checker.load_cai(std::filesystem::path(MX_SOURCE_DIR) / "schema" / "mission.schema.json", schema_report));
+  mx::mission::io::load_report report;
+  CHECK(checker.validate_cai(doc, report));
+  mx::mission::io::check_options options;
+  mx::mission::io::run_checks_cai(generated, options, report);
+  for (const auto& found : report.results)
+    if (found.level == mx::mission::io::severity::error)
+      FAIL_CHECK(found.path << ": " << found.text);
+  CHECK_FALSE(report.has_errors());
 }

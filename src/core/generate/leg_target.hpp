@@ -21,6 +21,7 @@
 
 #include "core/generate/place.hpp"
 #include "core/generate/place_source.hpp"
+#include "core/generate/point_checks.hpp"
 #include "core/generate/recipe.hpp"
 
 namespace mx::generate
@@ -54,7 +55,11 @@ struct target_result
   double                   elapsed_ms{ 0.0 };
 };
 
+inline constexpr int k_max_spot_checks = 6;   // build 83: spots tried per answer when they fail the terrain check
+
+// terrain (build 83): when set, a landing step's OSM spots are checked (flat, dry); a spot that
+// fails is dropped and another is picked from the same answer.
 target_result find_leg_target_cai(const leg_step& step, const build_state& state, const place_sources& sources, std::mt19937& rng,
-                                  const progress_fn& progress, const cancel_check& cancel);
+                                  const progress_fn& progress, const cancel_check& cancel, const terrain_fn& terrain = {});
 
 } // namespace mx::generate

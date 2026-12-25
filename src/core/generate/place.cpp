@@ -6,7 +6,13 @@
 
 #include "core/generate/place.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include <fmt/format.h>
+#include <fmt/ranges.h>
+
+#include "core/util/number_parse.hpp"
 
 namespace mx::generate
 {
@@ -64,7 +70,78 @@ std::string describe_query_cai(const place_query& query)
     text += fmt::format(", {}", db::plane_category_text_cai(*query.plane));
   if (!query.used_ids.empty())
     text += fmt::format(", {} used", query.used_ids.size());
+  if (!query.way_kind.empty())
+    text += fmt::format(", {}", query.way_kind);
+  if (!query.way_classes.empty())
+    text += fmt::format(" ({})", fmt::join(query.way_classes, ","));
   return text;
+}
+
+geo_box box_around_cai(double lat, double lon, double radius_nm)
+{
+  constexpr double k_nm_per_deg_lat = 60.0;
+  constexpr double k_min_cos_lat    = 0.01;   // near the poles: keep the box finite
+  constexpr double k_pi             = 3.14159265358979323846;
+  const double     lat_span         = radius_nm / k_nm_per_deg_lat;
+  const double     lon_span         = radius_nm / (k_nm_per_deg_lat * std::max(k_min_cos_lat, std::cos(lat * k_pi / 180.0)));
+  geo_box          box;
+  box.south = std::max(-90.0, lat - lat_span);
+  box.north = std::min(90.0, lat + lat_span);
+  box.west  = std::max(-180.0, lon - lon_span);
+  box.east  = std::min(180.0, lon + lon_span);
+  return box;
+}
+
+geo_box box_on_grid_cai(const geo_box& box, double step_deg)
+{
+  if (step_deg <= 0.0)
+    return box;
+  geo_box grid;
+  grid.south = std::max(-90.0, std::floor(box.south / step_deg) * step_deg);
+  grid.north = std::min(90.0, std::ceil(box.north / step_deg) * step_deg);
+  grid.west  = std::max(-180.0, std::floor(box.west / step_deg) * step_deg);
+  grid.east  = std::min(180.0, std::ceil(box.east / step_deg) * step_deg);
+  return grid;
+}
+
+bool parse_picked_node_cai(std::string_view text, double& lat, double& lon, std::optional<double>* bearing_deg)
+{
+  // locale free (number_parse), "." decimals as mx_way_pick_node writes them
+  const char* cursor = text.data();
+  const char* end    = text.data() + text.size();
+  if (!util::parse_double_cai(cursor, end, lat) || cursor >= end || *cursor != ',')
+    return false;
+  ++cursor;
+  if (!util::parse_double_cai(cursor, end, lon))
+    return false;
+  if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0)
+    return false;
+  if (bearing_deg != nullptr)
+  {
+    bearing_deg->reset();
+    double bearing = 0.0;
+    if (cursor < end && *cursor == ',')
+    {
+      ++cursor;
+      if (util::parse_double_cai(cursor, end, bearing))
+        *bearing_deg = bearing;
+    }
+  }
+  return true;
+}
+
+std::vector<std::string> safe_class_names_cai(const std::vector<std::string>& names)
+{
+  std::vector<std::string> safe;
+  for (const auto& name : names)
+  {
+    const bool ok = !name.empty() && std::all_of(name.begin(), name.end(), [](char letter) {
+      return (letter >= 'a' && letter <= 'z') || (letter >= '0' && letter <= '9') || letter == '_';
+    });
+    if (ok)
+      safe.push_back(name);
+  }
+  return safe;
 }
 
 } // namespace mx::generate

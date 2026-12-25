@@ -71,6 +71,9 @@ public:
 
   // Reading (index from 0).
   [[nodiscard]] int          column_count_cai() const;
+  // build 83: a column's name (its alias), and the index of a name (-1 = none; case is ignored)
+  [[nodiscard]] std::string  column_name_cai(int col) const;
+  [[nodiscard]] int          column_index_cai(std::string_view name) const;
   [[nodiscard]] bool         column_is_null_cai(int col) const;
   [[nodiscard]] std::int64_t column_int_cai(int col) const;
   [[nodiscard]] double       column_double_cai(int col) const;

@@ -61,6 +61,10 @@ public:
   std::optional<double> magnetic_variation_cai(double /*lat*/, double /*lon*/) const override { return m_mag_var_deg; }
   std::optional<double> m_mag_var_deg{ 0.0 };
 
+  // build 83: the terrain everywhere (tests, the test app); nullopt = not known
+  std::optional<terrain_sample> terrain_at_cai(double /*lat*/, double /*lon*/) const override { return m_terrain; }
+  std::optional<terrain_sample> m_terrain;
+
   // True for a path in m_virtual_paths.
   bool find_virtual_cai(const std::string& virtual_path) const override
   {

@@ -34,20 +34,31 @@ std::once_flag    g_curl_init;
 std::atomic<bool> g_stopping{ false };   // build 75
 
 // build 75: curl asks this while a request runs: non-zero ends it ("aborted by callback")
-int progress_cb_cai(void* /*user*/, curl_off_t /*dl_total*/, curl_off_t /*dl_now*/, curl_off_t /*ul_total*/, curl_off_t /*ul_now*/)
+// build 83: also the request's own cancel
+int progress_cb_cai(void* user, curl_off_t /*dl_total*/, curl_off_t /*dl_now*/, curl_off_t /*ul_total*/, curl_off_t /*ul_now*/)
 {
-  return g_stopping.load() ? 1 : 0;
+  if (g_stopping.load())
+    return 1;
+  const auto* request = static_cast<const http_request*>(user);
+  return request != nullptr && request->cancel && request->cancel() ? 1 : 0;
 }
+
+// build 83: where the answer goes, and how much of it may come
+struct body_sink
+{
+  std::string* body{ nullptr };
+  std::size_t  max_body{ k_http_max_body };
+};
 std::mutex     g_ca_mutex;
 std::string    g_ca_file;   // build 69 fix1: UTF-8; empty = the system's certificates
 
 std::size_t write_cb_cai(char* data, std::size_t size, std::size_t count, void* user)
 {
-  auto*             body  = static_cast<std::string*>(user);
+  auto*             sink  = static_cast<body_sink*>(user);
   const std::size_t bytes = size * count;
-  if (body->size() + bytes > k_http_max_body)
+  if (sink->body->size() + bytes > sink->max_body)
     return 0;   // too large: curl stops with CURLE_WRITE_ERROR
-  body->append(data, bytes);
+  sink->body->append(data, bytes);
   return bytes;
 }
 
@@ -111,9 +122,11 @@ CURLcode perform_once_cai(const http_request& request, const std::string& ca_fil
   curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);   // worker threads
   curl_easy_setopt(curl, CURLOPT_USERAGENT, agent.c_str());
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb_cai);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out.body);
+  body_sink sink{ &out.body, request.max_body };
+  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
   curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error_text.data());
   curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress_cb_cai);   // build 75: ends at once when stopping
+  curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<http_request*>(&request));   // build 83: its cancel
   curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
 #if defined(_WIN32)
   // Schannel: revocation "best effort" (an unreachable revocation list does not fail the request)
@@ -276,6 +289,12 @@ http_result http_request_cai(const http_request& request)
           LOG_TRACE(network, "http: answer starts: {}", out.body.substr(0, k_http_log_answer_chars));
         done = true;
         continue;
+      }
+      if (code == CURLE_ABORTED_BY_CALLBACK)   // build 83: Cancel or stopping: no warning, no other try
+      {
+        out.error = g_stopping.load() ? "Mission-X is stopping" : "cancelled";
+        LOG_INFO("http: {} {} {} after {} ms", method, target, out.error, elapsed_ms);
+        return out;
       }
       out.error = code == CURLE_WRITE_ERROR ? std::string("the answer was too large") : std::string(curl_easy_strerror(code));
       if (code != CURLE_WRITE_ERROR && !detail.empty())

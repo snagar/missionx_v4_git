@@ -59,6 +59,7 @@ enum class leg_role
 };
 
 const char* leg_role_label_cai(leg_role role);
+const char* leg_role_key_cai(leg_role role);   // build 84: "pickup", "hospital", "delivery", "return_home"
 
 // one try of the fallback order: a kind, maybe in a wider ring
 struct place_try
@@ -74,6 +75,9 @@ struct leg_step
   double                 min_nm{ 0.0 };
   double                 max_nm{ 50.0 };
   bool                   avoid_back{ false };   // not back toward where the leg started from
+  bool                   landing_spot{ false }; // build 83: an OSM spot must be flat and dry (terrain checks)
+  std::string              way_kind;              // build 84: OSM spots: "road", "trail", "" (both)
+  std::vector<std::string> way_classes;           // build 84: OSM spots: the classes to keep (a scenario's filter)
 };
 
 struct recipe

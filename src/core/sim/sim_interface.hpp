@@ -60,6 +60,13 @@ struct camera_state
   double heading_deg{ 0.0 };
 };
 
+// build 83: a terrain probe's answer (Generate: is a spot flat and dry enough to land?)
+struct terrain_sample
+{
+  double elev_m{ 0.0 };     // meters above sea level
+  bool   is_wet{ false };   // water
+};
+
 // sim_interface_cai
 // Role: what any sim must give to Mission-X.
 class sim_interface_cai
@@ -118,6 +125,10 @@ public:
   // variation). std::nullopt = not known (then the caller uses k_default_mag_var_deg).
   // X-Plane: main thread only.
   virtual std::optional<double> magnetic_variation_cai(double /*lat*/, double /*lon*/) const { return std::nullopt; }
+
+  // build 83: the terrain at a place: its height and whether it is water. std::nullopt = not
+  // known (the scenery there is not loaded, or no sim). X-Plane: main thread only.
+  virtual std::optional<terrain_sample> terrain_at_cai(double /*lat*/, double /*lon*/) const { return std::nullopt; }
 };
 
 } // namespace mx::sim

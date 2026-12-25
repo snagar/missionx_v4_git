@@ -18,7 +18,9 @@
 //   http_get_cai() - GET a URL; the body, the HTTP status, or an error in plain words.
 // =====================================================================================
 
+#include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -65,6 +67,9 @@ struct http_request
   int                        tries{ 1 };          // more: retried after a network error or a 5xx answer
   http_log                   log_mode{ http_log::full };
   bool                       verify_tls{ true };  // off only on purpose: every such request logs a warning
+  // build 83: the caller's Cancel (checked several times a second, like stopping); empty = none
+  std::function<bool()>      cancel;
+  std::size_t                max_body{ k_http_max_body };   // build 83: larger answers are cut (Overpass needs more)
 };
 
 http_result http_request_cai(const http_request& request);

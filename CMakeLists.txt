@@ -307,6 +307,16 @@ add_library(mx_core STATIC
     src/core/generate/next_leg_service.hpp
     src/core/generate/query_texts.cpp
     src/core/generate/query_texts.hpp
+    src/core/generate/osm_db_source.cpp
+    src/core/generate/osm_db_source.hpp
+    src/core/generate/overpass_source.cpp
+    src/core/generate/overpass_source.hpp
+    src/core/generate/point_checks.cpp
+    src/core/generate/point_checks.hpp
+    src/core/generate/scenario_data.cpp
+    src/core/generate/scenario_data.hpp
+    src/core/generate/leg_builder.cpp
+    src/core/generate/leg_builder.hpp
     src/core/nav/cifp_reader.cpp
     src/core/nav/cifp_reader.hpp
     src/core/nav/nav_index.cpp
@@ -722,6 +732,27 @@ if(MX_BUILD_PLUGIN)
     else()
         set(MX_RANDOM_PACK_ZIP "")
         message(STATUS "random pack: no assets/random_pack.zip (markers will be missing)")
+    endif()
+
+    # --- assets/generate/*.json next to the plugin (build 84) -----------------------------
+    # Generate's data (the Medevac scenarios, scenes and object pools, made from the v3
+    # template by tools/convert_v3_medevac.py).
+    file(GLOB MX_GENERATE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/generate/*.json")
+    set(_mx_generate_outs "")
+    foreach(_gen_file IN LISTS MX_GENERATE_FILES)
+        get_filename_component(_gen_name "${_gen_file}" NAME)
+        set(_gen_out "${MX_OUT_DIR}/${PROJECT_NAME}/assets/generate/${_gen_name}")
+        add_custom_command(OUTPUT "${_gen_out}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_gen_file}" "${_gen_out}"
+            DEPENDS "${_gen_file}"
+            COMMENT "Copying generate/${_gen_name} next to the plugin"
+            VERBATIM)
+        list(APPEND _mx_generate_outs "${_gen_out}")
+    endforeach()
+    if(_mx_generate_outs)
+        add_custom_target(${PROJECT_NAME}_generate_data ALL DEPENDS ${_mx_generate_outs})
+        add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_generate_data)
+        install(FILES ${MX_GENERATE_FILES} DESTINATION "${PROJECT_NAME}/assets/generate")
     endif()
 
     # --- assets/certs/cacert.pem next to the plugin (build 69 fix1) ----------------------

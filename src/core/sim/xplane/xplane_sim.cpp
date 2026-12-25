@@ -194,6 +194,24 @@ bool xplane_sim_cai::place_plane_cai(double lat, double lon, std::optional<doubl
   return true;
 }
 
+std::optional<terrain_sample> xplane_sim_cai::terrain_at_cai(double lat, double lon) const
+{
+  if (!m_ready || m_impl->probe == nullptr)
+    return std::nullopt;
+  double x = 0.0, y = 0.0, z = 0.0;
+  XPLMWorldToLocal(lat, lon, k_probe_start_m, &x, &y, &z);   // from above (FIXES E1)
+  XPLMProbeInfo_t info{};
+  info.structSize = sizeof(info);
+  if (XPLMProbeTerrainXYZ(m_impl->probe, static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), &info) != xplm_ProbeHitTerrain)
+    return std::nullopt;
+  double         out_lat = 0.0, out_lon = 0.0, elev = 0.0;
+  XPLMLocalToWorld(info.locationX, info.locationY, info.locationZ, &out_lat, &out_lon, &elev);
+  terrain_sample sample;
+  sample.elev_m = elev;
+  sample.is_wet = info.is_wet != 0;
+  return sample;
+}
+
 bool xplane_sim_cai::place_at_airport_cai(const std::string& icao)
 {
   if (!m_ready)

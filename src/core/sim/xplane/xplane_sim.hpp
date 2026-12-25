@@ -93,6 +93,10 @@ public:
   // build 50: XPLMGetMagneticVariation (XPLM300, main thread).
   std::optional<double> magnetic_variation_cai(double lat, double lon) const override;
 
+  // build 83: XPLMProbeTerrainXYZ from above the place (main thread); nullopt when the scenery
+  // there is not loaded
+  std::optional<terrain_sample> terrain_at_cai(double lat, double lon) const override;
+
 private:
   struct impl;                     // dataref handles and the probe; keeps XPLM out of this header
   std::unique_ptr<impl> m_impl;
