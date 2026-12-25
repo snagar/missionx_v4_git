@@ -381,9 +381,15 @@ void scene_cai::clear_cai()
 
 void scene_cai::refresh_visible_cai()
 {
+  // build 91: every shown object probes again (the ones not shown probe when they are)
+  int marked = 0;
   for (auto& it : m_items)
     if (it.instance != 0)
+    {
       it.refresh = true;
+      ++marked;
+    }
+  LOG_DEBUG("objects: the scenery loaded: {} shown objects probe their ground again", marked);
 }
 
 void scene_cai::set_markers_visible_cai(bool visible)

@@ -1508,7 +1508,15 @@ void procedure_layer_cai::fit_sheet_cai(world_map_view_cai& view)
   m_column             = ppd_col >= ppd_row;
   const double ppd     = std::max(1.0, m_column ? ppd_col : ppd_row);
   m_ref_ppd            = static_cast<float>(ppd);   // build 63: the cards' normal size at this zoom
-  if (m_column)
+  if (m_flight_focus)
+  {
+    // build 91: in flight: the plane at the centre, the zoom at k_plate_flight_zoom (the plate
+    // lies where it is; fitting it all could zoom far out)
+    const double flight_ppd = static_cast<double>(view.state_cai().ppd) * std::pow(2.0, k_plate_flight_zoom - view.zoom_level_cai());
+    view.center_on_cai(m_flight_focus->first, m_flight_focus->second, static_cast<float>(flight_ppd));
+    LOG_TRACE(ui, "plate: in flight: zoom {:.1f} on the plane", k_plate_flight_zoom);
+  }
+  else if (m_column)
     // the column goes on the right: the route's middle moves left by half its width
     view.center_on_cai(c_lat, c_lon + (col_w * 0.5) / (ppd * kx), static_cast<float>(ppd));
   else

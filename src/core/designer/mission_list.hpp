@@ -28,6 +28,7 @@
 // =====================================================================================
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,20 @@ namespace mx::designer
 
 // mission_entry
 // Role: one mission file found in the missions folder.
+// build 90: one point of a mission's route sketch (the start, then each leg's target)
+struct route_point
+{
+  double      lat{ 0.0 };
+  double      lon{ 0.0 };
+  bool        known{ false };   // false: hidden (revealed when the leg starts), or no point in the file
+  std::string label;            // the leg's target name, or the start's ICAO
+};
+
+// build 90: the mission's category: the colour of its row edge, filter chip and route square
+enum class mission_category { helicopter, ga, jet, any, other };
+mission_category category_for_cai(const std::string& plane_type, const std::string& id);
+const char*      category_label_cai(mission_category category);
+
 struct mission_entry
 {
   std::filesystem::path file;
@@ -46,10 +61,23 @@ struct mission_entry
   bool                  readable{ false };   // false: not valid JSON, or not a mission
   bool                  same_format{ false }; // true: "format" is the one this plugin reads
   std::string           note;                 // a layout remark shown under the row ("" = none)
+  // build 90: what the mission screens show without loading the mission (D1-D3)
+  std::string              written_by, plane_type, difficulty, estimate_time;
+  std::string              weather_notes, scenery_notes;
+  std::string              start_icao, start_name;
+  std::optional<bool>      cold_and_dark;
+  std::filesystem::path    image;          // the picture (pack/images/...), "" = none
+  std::vector<route_point> route;          // the start first
+  int                      legs_to_come{ 0 };   // a generated mission made leg by leg: legs not made yet
+  mission_category         category{ mission_category::any };
+  bool                     has_save{ false };   // set by the screen: a checkpoint of it is in the saves folder
 };
 
 // <X-Plane>/Custom Scenery/missionx_v4 for an X-Plane root folder.
 std::filesystem::path default_missions_folder_cai(const std::filesystem::path& xplane_root);
+
+// build 90: one mission file read like a row of the list (any folder: the recent files too).
+mission_entry read_mission_entry_cai(const std::filesystem::path& file);
 
 // The missions in "folder", sorted by name. A missing folder gives an empty list.
 std::vector<mission_entry> list_missions_cai(const std::filesystem::path& folder);
@@ -65,6 +93,7 @@ std::vector<std::string> list_folders_cai(const std::filesystem::path& folder);
 std::string folder_name_problem_cai(const std::string& name);
 
 // build 89 fix1: deleting generated missions (never a hand-made one)
+inline constexpr const char* k_images_folder                = "images";       // build 90: a pack's pictures
 inline constexpr const char* k_generated_id_prefix          = "generated_";   // every Generate mission's id starts so
 inline constexpr const char* k_generated_plan_extension_text = ".plan";        // the slot's plan next to it (generate: k_generate_plan_extension)
 

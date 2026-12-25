@@ -550,9 +550,18 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/designer/object_browser_panel.hpp
         src/ui/flight/flight_panel.cpp
         src/ui/flight/flight_panel.hpp
+        src/ui/user/mission_cards.cpp
+        src/ui/user/mission_cards.hpp
         src/ui/user/user_panel.cpp
         src/ui/user/user_panel.hpp)
-    target_link_libraries(mx_ui PUBLIC mx_ui_map mx_core mx_imgui mx_fonts OpenGL::GL)   # gl_texture: OpenGL 1.1 calls
+    # build 90: the mission pictures (stb_image, public domain; CODING_STANDARD's library list)
+    add_library(mx_stb STATIC "${MX_LIBS_DIR}/stb/stb_image.cpp")
+    target_include_directories(mx_stb SYSTEM PUBLIC "${MX_LIBS_DIR}/stb")
+    set_target_properties(mx_stb PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if(MSVC)
+        target_compile_definitions(mx_stb PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+    target_link_libraries(mx_ui PUBLIC mx_ui_map mx_core mx_imgui mx_fonts mx_stb OpenGL::GL)   # gl_texture: OpenGL 1.1 calls
     mx_set_warnings(mx_ui)
 
     # The fonts shipped next to the plugin (Noto Sans; Font Awesome is built in).

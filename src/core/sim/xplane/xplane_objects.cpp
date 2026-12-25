@@ -175,16 +175,11 @@ std::optional<double> xplane_objects_cai::ground_elev_m_cai(double lat, double l
 {
   if (m_impl->probe == nullptr)
     return std::nullopt;
-  // Start high above the point: a probe that starts under the terrain (sea level, under
-  // high ground such as Amman at ~770 m) can miss (FIXES E1).
-  double x = 0.0, y = 0.0, z = 0.0;
-  XPLMWorldToLocal(lat, lon, k_probe_start_m, &x, &y, &z);
-  XPLMProbeInfo_t info{};
-  info.structSize = sizeof(info);
-  if (XPLMProbeTerrainXYZ(m_impl->probe, static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), &info) != xplm_ProbeHitTerrain)
+  // Start high above the point (a probe from under the terrain misses, FIXES E1), then again
+  // from just above the ground found (build 91: the first one can land beside the point)
+  double elev = 0.0;
+  if (!probe_ground_two_step_cai(m_impl->probe, lat, lon, elev))
     return std::nullopt;
-  double out_lat = 0.0, out_lon = 0.0, elev = 0.0;
-  XPLMLocalToWorld(info.locationX, info.locationY, info.locationZ, &out_lat, &out_lon, &elev);
   return elev;
 }
 

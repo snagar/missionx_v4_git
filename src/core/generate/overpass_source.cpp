@@ -7,6 +7,7 @@
 #include "core/generate/overpass_source.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <fstream>
 #include <random>
@@ -261,6 +262,25 @@ bool overpass_source_cai::serves_cai(place_kind kind) const
   return kind == place_kind::hospital || kind == place_kind::osm_spot;
 }
 
+// build 91: a short reason for the review and the status bar ("no connection", "time-out"); the
+// full text from curl goes to the log
+std::string short_reason_cai(const std::string& error)
+{
+  std::string lower = error;
+  std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+  if (lower.find("timed out") != std::string::npos || lower.find("timeout") != std::string::npos || lower.find("time-out") != std::string::npos)
+    return "time-out";
+  if (lower.find("connect") != std::string::npos)
+    return "no connection";
+  if (lower.find("resolve") != std::string::npos)
+    return "name not found";
+  if (lower.find("ssl") != std::string::npos || lower.find("certificate") != std::string::npos)
+    return "secure connection failed";
+  if (lower.find("cancel") != std::string::npos)
+    return "cancelled";
+  return error.size() > k_short_reason_max ? error.substr(0, k_short_reason_max) + "..." : (error.empty() ? std::string("no answer") : error);
+}
+
 source_result overpass_source_cai::find_cai(const place_query& query, const cancel_check& cancel)
 {
   const std::lock_guard<std::mutex> lock(m_mutex);
@@ -316,7 +336,18 @@ source_result overpass_source_cai::find_cai(const place_query& query, const canc
       result.elapsed_ms = ms_since_cai(started);
       return result;
     }
-    std::vector<std::string> failures;   // "overpass-api.de: 502", for the review and the status bar
+    // build 91: one short entry per server ("overpass-api.de: 502", "localhost:8080: no connection"),
+    // the last reason of its tries; the full error is in the log only
+    std::vector<std::pair<std::string, std::string>> failures;
+    auto lmbda_fail = [&failures](const std::string& host, const std::string& why) {
+      for (auto& [known, reason] : failures)
+        if (known == host)
+        {
+          reason = why;
+          return;
+        }
+      failures.emplace_back(host, why);
+    };
     auto lmbda_over_time = [&]() { return ms_since_cai(started) > options.search_limit_sec * 1000.0; };
     for (std::size_t server_index = 0; server_index < options.servers.size() && body.empty() && !lmbda_over_time(); ++server_index)
     {
@@ -351,7 +382,7 @@ source_result overpass_source_cai::find_cai(const place_query& query, const canc
         if (!answer.ok)
         {
           const std::string why = answer.status != 0 ? std::to_string(answer.status) : (answer.error.empty() ? std::string("no answer") : answer.error);
-          failures.push_back(fmt::format("{}: {}", host, why));
+          lmbda_fail(host, answer.status != 0 ? std::to_string(answer.status) : short_reason_cai(answer.error));
           LOG_WARN("generate: overpass: {} failed after {:.0f} ms (try {} of {}): {}", host, took_ms, try_number, options.tries, answer.error);
           // "too many requests": wait before the next try (Cancel still works)
           if (answer.status == 429 && options.retry_wait_sec > 0.0 && try_number < options.tries)
@@ -363,7 +394,7 @@ source_result overpass_source_cai::find_cai(const place_query& query, const canc
         parse_overpass_places_cai(answer.body, query, check_error);
         if (!check_error.empty())
         {
-          failures.push_back(fmt::format("{}: {}", host, check_error));
+          lmbda_fail(host, "not JSON");
           LOG_WARN("generate: overpass: {} answered {} bytes in {:.0f} ms that could not be read: {}", host, answer.body.size(), took_ms, check_error);
           parse_error = check_error;
           continue;
@@ -377,9 +408,11 @@ source_result overpass_source_cai::find_cai(const place_query& query, const canc
     if (body.empty())
     {
       if (lmbda_over_time())
-        failures.push_back(fmt::format("time limit {:.0f} s", options.search_limit_sec));
-      result.error = !parse_error.empty() && failures.size() == 1 ? parse_error
-                                                                  : fmt::format("did not answer ({})", fmt::join(failures, ", "));
+        failures.emplace_back("time limit", fmt::format("{:.0f} s", options.search_limit_sec));
+      std::vector<std::string> lines;
+      for (const auto& [host, reason] : failures)
+        lines.push_back(fmt::format("{}: {}", host, reason));
+      result.error = !parse_error.empty() && failures.size() == 1 ? parse_error : fmt::format("did not answer ({})", fmt::join(lines, ", "));
       result.elapsed_ms = ms_since_cai(started);
       return result;
     }

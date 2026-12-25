@@ -366,24 +366,45 @@ void map_panel_cai::update_plane_cai()
     m_view.center_on_cai(p.lat, p.lon);
 }
 
+// build 91: "Flight" (the start colour) at the start of the tool row, while a mission runs
+void map_panel_cai::ui_back_to_flight_cai()
+{
+  if (!m_flight_mode || !back_to_flight || m_session == nullptr)
+    return;
+  auto* flight = m_session->flight_cai();
+  if (flight == nullptr || flight->runner_cai() == nullptr)
+    return;
+  const auto& colours = theme::palette_cai();
+  ImGui::PushStyleColor(ImGuiCol_Text, colours.primary_tile_text);
+  const bool clicked = ui_color_button_cai(ICON_FA_PLANE " Flight##back_to_flight", ImVec2(0.0f, 0.0f), colours.primary_tile);
+  ImGui::PopStyleColor();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Back to the flight (the Flight page)");
+  if (clicked)
+    back_to_flight();
+  ImGui::SameLine();
+  ui_toolbar_separator_cai();
+}
+
 void map_panel_cai::ui_plane_tools_cai()
 {
   if (m_session == nullptr)
     return;
   auto& s = m_session->settings_cai();
-  if (ui_icon_button_cai("##show_plane", ICON_FA_PLANE, theme::k_button, s.map_show_plane))
+  // build 91: colour roles: view toggles light green when on; actions are orange
+  if (ui_icon_button_cai("##show_plane", ICON_FA_PLANE, theme::k_saved, s.map_show_plane))
     s.map_show_plane = !s.map_show_plane;
   if (ImGui::IsItemHovered())
     ui_tooltip_cai(s.map_show_plane ? "Hide the plane" : "Show the plane (to scale when zoomed in close)");
   ImGui::SameLine();
-  if (ui_icon_button_cai("##follow_plane", ICON_FA_CROSSHAIRS, theme::k_button, s.map_follow_plane, s.map_show_plane))
+  if (ui_icon_button_cai("##follow_plane", ICON_FA_CROSSHAIRS, theme::k_saved, s.map_follow_plane, s.map_show_plane))
     s.map_follow_plane = !s.map_follow_plane;
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(s.map_follow_plane ? "Stop following the plane" : "Follow the plane: keep it in the centre");
   // build 87: centre on the plane (and zoom in to level 11 when further out)
   ImGui::SameLine();
   ImGui::BeginDisabled(m_sim == nullptr || !m_sim->is_ready_cai());
-  if (ui_icon_button_cai("##zoom_plane", ICON_FA_SEARCH_LOCATION, theme::k_button))
+  if (ui_color_button_cai(ICON_FA_SEARCH_LOCATION "##zoom_plane", ImVec2(0.0f, 0.0f), theme::k_changed))   // an action
     zoom_to_plane_cai();
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -392,7 +413,7 @@ void map_panel_cai::ui_plane_tools_cai()
   if (m_flight_mode && s.map_flight_targets)
   {
     ImGui::SameLine();
-    if (ui_icon_button_cai("##flight_targets", ICON_FA_MAP_MARKER_ALT, theme::k_button, s.map_targets_visible))
+    if (ui_icon_button_cai("##flight_targets", ICON_FA_MAP_MARKER_ALT, theme::k_saved, s.map_targets_visible))
       s.map_targets_visible = !s.map_targets_visible;
     if (ImGui::IsItemHovered())
       ui_tooltip_cai(s.map_targets_visible ? "Hide the mission's targets" : "Show the mission's targets");
@@ -404,7 +425,7 @@ void map_panel_cai::ui_plane_tools_cai()
   {
     const auto pos = selected_position_cai();
     ImGui::BeginDisabled(!pos);
-    if (ui_icon_button_cai("##focus_sel", ICON_FA_BULLSEYE, theme::k_button) && pos)
+    if (ui_icon_button_cai("##focus_sel", ICON_FA_BULLSEYE, theme::k_changed) && pos)
       show_point_cai(pos->first, pos->second, m_session->doc_cai().selected_cai().id.empty() ? m_session->doc_cai().selected_cai().leg
                                                                                              : m_session->doc_cai().selected_cai().id);
     ImGui::EndDisabled();
@@ -449,7 +470,7 @@ void map_panel_cai::ui_plane_tools_cai()
   ImGui::SameLine();
   ui_toolbar_separator_cai();
   // build 37: the labels (every layer's)
-  if (ui_icon_button_cai("##show_labels", ICON_FA_TAG, theme::k_button, s.map_show_labels))
+  if (ui_icon_button_cai("##show_labels", ICON_FA_TAG, theme::k_saved, s.map_show_labels))
     s.map_show_labels = !s.map_show_labels;
   if (ImGui::IsItemHovered())
     ui_tooltip_cai(s.map_show_labels ? "Hide the labels (every layer)" : "Show the labels (every layer)");
@@ -909,6 +930,14 @@ void map_panel_cai::ui_draw_cai()
     m_view.show_overlay = m_session != nullptr && m_session->settings_cai().map_flight_targets && m_session->settings_cai().map_targets_visible;
   m_view.show_clock = !m_flight_mode;   // fix1: the Mission-X window's header shows the clock
   m_procs.set_card_min_zoom_cai(m_flight_mode ? k_plate_card_min_zoom_flight : k_plate_card_min_zoom);   // fix2
+  // build 91: in flight a plate opens on the plane (zoom 9), not fitted
+  {
+    std::optional<std::pair<double, double>> plane;
+    if (m_flight_mode && m_sim != nullptr && m_sim->is_ready_cai() && m_session != nullptr && m_session->flight_cai() != nullptr &&
+        m_session->flight_cai()->runner_cai() != nullptr)
+      plane = std::make_pair(m_sim->plane_cai().lat, m_sim->plane_cai().lon);
+    m_procs.set_flight_focus_cai(plane);
+  }
   // build 40: Esc ends picking or closes the airport panel
   if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape))
   {
@@ -1108,6 +1137,10 @@ void map_panel_cai::ui_ramp_menu_cai()
 
 void map_panel_cai::open_airport_cai(const mx::db::airport_row& row, bool zoom)
 {
+  // 90 fix2: a click on the airport whose card stepped aside brings the card back (before,
+  // only its tab or another airport did)
+  if (m_card_tucked && m_details && m_details->row.id == row.id)
+    m_card_pop_pending = true;   // popped in the next update, after any zoom below
   m_details = m_airports.details_cai(row);
   m_starts.clear();
   if (!m_details)
@@ -1583,6 +1616,11 @@ bool map_panel_cai::update_card_tuck_cai(ImVec2 origin, ImVec2 size)
                           mouse.y <= m_card_rect.second.y;
   const auto&  state    = m_view.state_cai();
   const void*  plate    = m_procs.plate_identity_cai();
+  if (m_card_pop_pending)   // 90 fix2: its airport was clicked again
+  {
+    m_card_pop_pending = false;
+    pop_card_cai();
+  }
   if (m_details && m_details->row.id != m_card_airport)   // another airport: its card comes out
   {
     m_card_airport = m_details->row.id;

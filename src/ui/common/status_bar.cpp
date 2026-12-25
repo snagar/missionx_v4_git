@@ -39,23 +39,33 @@ void ui_history_popup_cai(mx::util::status_board_cai& board)
 {
   if (!ImGui::BeginPopup("##status_history"))
     return;
-  ImGui::TextUnformatted("Last messages");
+  // build 91: a fixed warm dark panel with warm bright text (the same in every theme)
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, k_history_bg);
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, ImGui::GetFontSize() * 0.4f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetFontSize() * 0.7f, ImGui::GetFontSize() * 0.5f));
+  ImGui::BeginChild("##history_list", ImVec2(ImGui::GetFontSize() * 34.0f, ImGui::GetFontSize() * 16.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
+  ImGui::TextColored(k_history_info, "Last messages");
+  ImGui::PushStyleColor(ImGuiCol_Separator, k_history_time);
   ImGui::Separator();
-  const auto history = board.history_cai();
-  const double now   = board.now_sec_cai();
-  ImGui::BeginChild("##history_list", ImVec2(ImGui::GetFontSize() * 34.0f, ImGui::GetFontSize() * 16.0f));
+  ImGui::PopStyleColor();
+  const auto   history = board.history_cai();
+  const double now     = board.now_sec_cai();
   if (history.empty())
-    ImGui::TextColored(theme::k_text_dim, "No messages yet.");
+    ImGui::TextColored(k_history_time, "No messages yet.");
   for (auto entry = history.rbegin(); entry != history.rend(); ++entry)
   {
-    const ImVec4& color = entry->kind == mx::util::status_kind::info ? theme::k_text : entry->kind == mx::util::status_kind::warning ? theme::k_warn_text : theme::k_error_text;
-    ImGui::TextColored(theme::k_text_dim, "%s ago", elapsed_text_cai(now - entry->at_sec).c_str());
+    const ImVec4& color = entry->kind == mx::util::status_kind::warning ? k_history_warn
+                          : entry->kind == mx::util::status_kind::error  ? k_history_error
+                                                                         : k_history_info;
+    ImGui::TextColored(k_history_time, "%s ago", elapsed_text_cai(now - entry->at_sec).c_str());
     ImGui::SameLine();
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(color, "%s", entry->text.c_str());
     ImGui::PopTextWrapPos();
   }
   ImGui::EndChild();
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor();
   ImGui::EndPopup();
 }
 } // namespace

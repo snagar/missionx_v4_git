@@ -162,6 +162,111 @@ void flight_panel_cai::ui_draw_cai()
   m_content_height = std::ceil(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y);
 }
 
+// build 90: "Fly to KSFO San Francisco Intl": the leg's target name, else its title, else its id
+std::string flight_panel_cai::now_text_cai(const mx::mission::leg* definition, const std::string& leg_id)
+{
+  if (definition == nullptr)
+    return leg_id;
+  if (definition->target.name && !definition->target.name->empty())
+  {
+    std::string where = *definition->target.name;
+    if (definition->target.icao && !definition->target.icao->empty() && where.find(*definition->target.icao) == std::string::npos)
+      where = *definition->target.icao + " " + where;
+    return "Fly to " + where;
+  }
+  if (definition->title && !definition->title->empty())
+    return *definition->title;
+  return leg_id;
+}
+
+// build 90: one segment per leg: done (green), failed (red), now (the button colour), to come
+void flight_panel_cai::ui_leg_strip_cai(const mx::engine::mission_runner_cai& runner)
+{
+  const auto&  legs  = runner.legs_cai();
+  if (legs.empty())
+    return;
+  const auto&  colours = theme::palette_cai();
+  const float  font  = ImGui::GetFontSize();
+  const float  gap   = font * 0.25f;
+  const float  width = ImGui::GetContentRegionAvail().x;
+  const float  piece = (width - gap * static_cast<float>(legs.size() - 1)) / static_cast<float>(legs.size());
+  const ImVec2 at    = ImGui::GetCursorScreenPos();
+  ImDrawList*  draw  = ImGui::GetWindowDrawList();
+  for (std::size_t index = 0; index < legs.size(); ++index)
+  {
+    const auto   state  = legs[index].state;
+    const ImVec4 colour = state == mx::engine::leg_state::success ? theme::k_saved
+                          : state == mx::engine::leg_state::fail  ? theme::k_error
+                          : state == mx::engine::leg_state::active ? theme::k_button
+                                                                   : colours.soft_button;
+    const float  left   = at.x + (piece + gap) * static_cast<float>(index);
+    draw->AddRectFilled(ImVec2(left, at.y), ImVec2(left + piece, at.y + font * 0.4f), ImGui::GetColorU32(colour), font * 0.2f);
+  }
+  ImGui::Dummy(ImVec2(width, font * 0.4f));
+}
+
+// build 90: distance, bearing, ETA and time left as tiles, with a small sketch (the plane at
+// the middle, nose up; the target where it is from here)
+void flight_panel_cai::ui_readouts_cai(const mx::engine::mission_runner_cai& runner, const std::string& leg_id)
+{
+  const auto target = runner.leg_target_cai(leg_id);
+  const auto plane  = runner.sim_cai().plane_cai();
+  const auto& colours = theme::palette_cai();
+  const float font    = ImGui::GetFontSize();
+  std::vector<std::pair<const char*, std::string>> tiles;
+  double distance_nm = 0.0;
+  double bearing     = 0.0;
+  if (target)
+  {
+    distance_nm = mx::engine::distance_m_cai({ plane.lat, plane.lon }, *target) / k_metres_per_nm;
+    bearing     = mx::engine::bearing_deg_cai({ plane.lat, plane.lon }, *target);
+    tiles.emplace_back("Distance", distance_nm < 10.0 ? fmt::format("{:.1f} nm", distance_nm) : fmt::format("{:.0f} nm", distance_nm));
+    tiles.emplace_back("Bearing", fmt::format("{:03.0f}\u00b0", bearing));
+    if (plane.ground_speed_mps > k_eta_min_speed_mps)
+      tiles.emplace_back("ETA", clock_text_cai(distance_nm * k_metres_per_nm / plane.ground_speed_mps));
+    else
+      tiles.emplace_back("ETA", "-");
+  }
+  if (const auto left = runner.leg_time_left_sec_cai())
+    tiles.emplace_back("Time left", clock_text_cai(*left));
+  if (tiles.empty())
+    return;
+  const float sketch = font * 5.2f;
+  const float avail  = ImGui::GetContentRegionAvail().x - (target ? sketch + ImGui::GetStyle().ItemSpacing.x : 0.0f);
+  const float gap    = ImGui::GetStyle().ItemSpacing.x;
+  const float tile_w = std::max(font * 4.0f, (avail - gap * static_cast<float>(tiles.size() - 1)) / static_cast<float>(tiles.size()));
+  const float tile_h = font * 2.7f;
+  ImDrawList* draw   = ImGui::GetWindowDrawList();
+  const ImVec2 start = ImGui::GetCursorScreenPos();
+  ImFont*     bold   = fonts::font_or_regular_cai(fonts::bold);
+  for (std::size_t index = 0; index < tiles.size(); ++index)
+  {
+    const ImVec2 min(start.x + (tile_w + gap) * static_cast<float>(index), start.y);
+    const ImVec2 max(min.x + tile_w, min.y + tile_h);
+    draw->AddRectFilled(min, max, ImGui::GetColorU32(colours.tile_bg), font * 0.4f);
+    draw->AddRect(min, max, ImGui::GetColorU32(theme::k_list_row_line), font * 0.4f);
+    draw->AddText(ImGui::GetFont(), font * 0.78f, ImVec2(min.x + font * 0.5f, min.y + font * 0.3f), ImGui::GetColorU32(colours.tile_label), tiles[index].first);
+    draw->AddText(bold, font * 1.15f, ImVec2(min.x + font * 0.5f, min.y + font * 1.2f), ImGui::GetColorU32(colours.card_text), tiles[index].second.c_str());
+  }
+  if (target)
+  {
+    // the small sketch: a ring, the plane nose up, the target's direction from the nose
+    const ImVec2 min(start.x + (tile_w + gap) * static_cast<float>(tiles.size()), start.y - (sketch - tile_h) * 0.5f);
+    const ImVec2 centre(min.x + sketch * 0.5f, min.y + sketch * 0.5f);
+    const float  radius = sketch * 0.46f;
+    draw->AddCircleFilled(centre, radius, ImGui::GetColorU32(colours.tile_bg), 32);
+    draw->AddCircle(centre, radius, ImGui::GetColorU32(theme::k_list_row_line), 32, 1.5f);
+    const double relative = (bearing - plane.heading_deg) * 3.14159265358979323846 / 180.0;
+    const float  reach    = static_cast<float>(std::min(1.0, distance_nm / k_sketch_range_nm)) * (radius - font * 0.4f);
+    const ImVec2 dot(centre.x + static_cast<float>(std::sin(relative)) * reach, centre.y - static_cast<float>(std::cos(relative)) * reach);
+    draw->AddLine(centre, dot, ImGui::GetColorU32(theme::k_button), 2.0f);
+    draw->AddCircleFilled(dot, font * 0.3f, ImGui::GetColorU32(theme::k_changed));
+    draw->AddTriangleFilled(ImVec2(centre.x, centre.y - font * 0.45f), ImVec2(centre.x - font * 0.3f, centre.y + font * 0.3f),
+                            ImVec2(centre.x + font * 0.3f, centre.y + font * 0.3f), ImGui::GetColorU32(colours.card_text));
+  }
+  ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, std::max(tile_h, target ? sketch - (sketch - tile_h) * 0.5f : tile_h)));
+}
+
 void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
 {
   const auto& pal    = theme::palette_cai();
@@ -206,8 +311,8 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
         LOG_INFO("ui: deck: auto-hide {}", m_settings.deck_auto_hide ? "on" : "off");
       }
       if (ImGui::IsItemHovered())
-        ui_tooltip_cai(pinned ? "Pinned: the deck stays open (click: hide it when nothing is new)"
-                              : "The deck hides itself and comes back when something needs you (click: keep it open)");
+        ui_tooltip_cai(pinned ? "Pinned open: the deck stays (click: let it hide when nothing is new)"
+                              : "The deck hides when nothing is new and comes back when something needs you (click: keep it open)");
       ImGui::SameLine();
       if (ImGui::Button(ICON_FA_EXPAND_ALT "##deck_main", ImVec2(ImGui::GetFrameHeight(), 0.0f)) && show_main)
         show_main();
@@ -215,6 +320,10 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
         ui_tooltip_cai("Open the Mission-X window");
     }
   }
+
+  // build 90: the Mission-X window's Flight page: a strip of the legs (done, now, to come)
+  if (in_main && !runner->is_finished_cai())
+    ui_leg_strip_cai(*runner);
 
   // step 2: the end, a message, or what to do now
   if (runner->is_finished_cai())
@@ -310,8 +419,10 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
         definition = &item;
     ImGui::TextDisabled("NOW");
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 10.0f : 3.0f));
-    ImGui::TextWrapped("%s", definition != nullptr && definition->title ? definition->title->c_str() : leg->id.c_str());
+    ImGui::TextWrapped("%s", now_text_cai(definition, leg->id).c_str());   // build 90: the target's name, not the leg's id
     ImGui::PopFont();
+    if (in_main)
+      ui_readouts_cai(*runner, leg->id);   // build 90: distance, bearing, ETA, time left, the small sketch
     if (const auto left = runner->leg_time_left_sec_cai())
       ImGui::TextColored(*left < 60 ? theme::k_error_text : text_colour, ICON_FA_HOURGLASS_HALF " %s left", clock_text_cai(*left).c_str());
   }
@@ -334,9 +445,12 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       ImGui::NewLine();
   };
   // 88 fix2: the Mission-X window, with a label (the header's small icon was easy to miss)
+  // build 91: the floating deck is slim: icons only (the tooltip says what each does); labels
+  // where there is room (the Mission-X window's Flight page, VR)
+  const bool labels = in_main || big;
   if (show_main && !in_main)
   {
-    if (ui_button_cai(ICON_FA_EXPAND_ALT " Mission-X", button))
+    if (ui_button_cai(labels ? ICON_FA_EXPAND_ALT " Mission-X" : ICON_FA_EXPAND_ALT "##deck_open_main", button))
       show_main();
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("Open the Mission-X window (the deck is its Flight page while it is open)");
@@ -344,17 +458,21 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   }
   if (show_map)
   {
-    lmbda_wrap(ICON_FA_MAP " Map");
-    if (ui_button_cai(ICON_FA_MAP " Map", button))
+    const char* map_label = labels ? ICON_FA_MAP " Map" : ICON_FA_MAP "##deck_map";
+    lmbda_wrap(map_label);
+    if (ui_button_cai(map_label, button))
       show_map();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Open the map");
     ImGui::SameLine();
   }
   if (show_notes)
   {
     // build 87: a toggle, lit (green, as on the rail) while the notes are open
     const bool open = notes_open && notes_open();
-    lmbda_wrap(ICON_FA_STICKY_NOTE " Notes");
-    if (open ? ui_color_button_cai(ICON_FA_STICKY_NOTE " Notes", button, theme::k_saved) : ui_button_cai(ICON_FA_STICKY_NOTE " Notes", button))
+    const char* notes_label = labels ? ICON_FA_STICKY_NOTE " Notes" : ICON_FA_STICKY_NOTE "##deck_notes";
+    lmbda_wrap(notes_label);
+    if (open ? ui_color_button_cai(notes_label, button, theme::k_saved) : ui_button_cai(notes_label, button))
       show_notes();
     if (ImGui::IsItemHovered())
       ui_tooltip_cai(open ? "Close the notes" : "Open your notes (in the Mission-X window)");
@@ -363,7 +481,13 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   if (auto* scene = m_flight.scene_ptr_cai())
   {
     bool markers = scene->markers_visible_cai();
-    if (ui_icon_toggle_cai("##deck_markers", ICON_FA_MAP_MARKER_ALT, markers))
+    if (in_main)   // build 90: labels where there is room
+    {
+      if (markers ? ui_color_button_cai(ICON_FA_MAP_MARKER_ALT " Markers##deck_markers", button, theme::k_saved)
+                  : ui_button_cai(ICON_FA_MAP_MARKER_ALT " Markers##deck_markers", button))
+        scene->set_markers_visible_cai(!markers);
+    }
+    else if (ui_icon_toggle_cai("##deck_markers", ICON_FA_MAP_MARKER_ALT, markers))
       scene->set_markers_visible_cai(markers);
     if (ImGui::IsItemHovered())
       ui_tooltip_cai(markers ? "Markers are shown (click: hide them, for the challenge)" : "Markers are hidden (click: show them)");
@@ -371,7 +495,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   }
   if (!m_saves_folder.empty() && !m_flight.is_test_cai())
   {
-    if (ui_button_cai(ICON_FA_SAVE "##deck_save", button))
+    if (ui_button_cai(in_main ? ICON_FA_SAVE " Save##deck_save" : ICON_FA_SAVE "##deck_save", button))
     {
       std::string error;
       const auto  file = m_flight.save_checkpoint_cai(m_saves_folder, m_datarefs, error);
@@ -382,7 +506,12 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       ui_tooltip_cai("Save a checkpoint (load it later from Load a mission)");
     ImGui::SameLine();
   }
-  if (ui_icon_toggle_cai("##deck_details", ICON_FA_LIST, m_details))
+  if (in_main)   // build 90: labels where there is room
+  {
+    if (m_details ? ui_color_button_cai(ICON_FA_LIST " Details##deck_details", button, theme::k_saved) : ui_button_cai(ICON_FA_LIST " Details##deck_details", button))
+      m_details = !m_details;
+  }
+  else if (ui_icon_toggle_cai("##deck_details", ICON_FA_LIST, m_details))
     LOG_DEBUG("ui: deck: details {}", m_details ? "open" : "closed");
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Details: tasks, 3D objects, what happened");
@@ -391,9 +520,11 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   if (can_end_now && end_now && can_end_now())
   {
     const bool  end_armed = ui_clock_now_cai() - m_end_armed_at < k_deck_stop_arm_sec;
-    const char* end_label = end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now";
+    const char* end_label = labels ? (end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now")
+                                   : ICON_FA_FLAG_CHECKERED "##deck_end_now";
     lmbda_wrap(end_label);
-    if (ui_color_button_cai(end_label, button, theme::k_changed))
+    // armed (the first click): bright, and the tooltip says "click again"
+    if (ui_color_button_cai(end_label, button, end_armed ? theme::k_warn_yellow : theme::k_changed))
     {
       if (end_armed)
       {
@@ -404,13 +535,13 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
         m_end_armed_at = ui_clock_now_cai();
     }
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai("End the mission here: no more legs; the result is \"ended early\" (click twice)");
+      ui_tooltip_cai(end_armed ? "Click again to end the mission now" : "End the mission here: no more legs; the result is \"ended early\" (click twice)");
     ImGui::SameLine();
   }
   const bool  armed      = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;
-  const char* stop_label = armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP "##deck_stop";
+  const char* stop_label = labels ? (armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP " Stop##deck_stop") : ICON_FA_STOP "##deck_stop";
   lmbda_wrap(stop_label);
-  if (ui_color_button_cai(stop_label, button, theme::k_error))
+  if (ui_color_button_cai(stop_label, button, armed ? theme::k_warn_yellow : theme::k_error))
   {
     if (armed)
     {
@@ -421,16 +552,10 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       m_stop_armed_at = ui_clock_now_cai();
   }
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Stop the mission (click twice)");
+    ui_tooltip_cai(armed ? "Click again to stop the mission" : "Stop the mission (click twice)");
 
-  // step 4: the footer
-  if (!big && !in_main)
-  {
-    if (!m_saved_note.empty())
-      ImGui::TextDisabled("%s", m_saved_note.c_str());
-    else
-      ImGui::TextDisabled("%s", m_settings.deck_auto_hide ? "Hides when nothing is new · comes back when something needs you" : "Pinned open");
-  }
+  // step 4: build 91: no footer line (the pin's tooltip says how the deck hides itself; a saved
+  // checkpoint shows on the status bar)
   if (m_details)
     ui_details_cai();
 }

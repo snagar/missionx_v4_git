@@ -37,6 +37,15 @@ namespace mx::sim
 // Terrain probes start this high (meters above sea level) and look down: higher than any
 // terrain, so the probe never starts under the ground (FIXES E1).
 inline constexpr double k_probe_start_m = 10000.0;
+// build 91: the second probe starts this far above the ground the first one found. The local
+// frame's "down" leans away from the vertical far from its centre (about 1 m sideways per 1 km
+// of height at 64 km out); from 10 km up the first probe can land tens of metres beside the
+// point, so its height is only a first guess (objects floated about a metre on a road).
+inline constexpr double k_probe_near_m  = 50.0;
+
+// build 91: the ground under (lat, lon) in two probes (from high up, then from just above
+// the ground there). False = no terrain there (the scenery is not loaded).
+bool probe_ground_two_step_cai(void* probe, double lat, double lon, double& elev_m, bool* is_wet = nullptr);
 
 
 // xplane_sim_cai

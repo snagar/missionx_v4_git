@@ -359,6 +359,11 @@ void settings_panel_cai::ui_appearance_cai()
                        "(not while a mouse button is held). Off: click a window to bring it to the front.");
     // build 88: the floating deck lets the sky show through
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+    // build 91: the end of a mission: the Mission-X window opens on its result; this pauses too
+    ImGui::Checkbox("Pause X-Plane when a mission ends", &m_settings.pause_at_mission_end);
+    ImGui::SameLine();
+    ui_help_marker_cai("When a mission ends, the Mission-X window opens on the Flight page with the result. "
+                       "This also pauses X-Plane, so you can read it in peace. Never in VR.");
     if (ImGui::SliderInt("Deck opacity (%)", &m_settings.deck_opacity, ms::k_min_deck_opacity, 100) && on_deck_opacity_changed)
       on_deck_opacity_changed();   // 88 fix2: the deck shows for a moment, so the change is seen
     ImGui::SameLine();
@@ -379,6 +384,7 @@ void settings_panel_cai::set_overpass_cai(mx::generate::overpass_source_cai* sou
 
 void settings_panel_cai::apply_overpass_cai()
 {
+  mx::generate::drop_repeated_servers_cai(m_settings.overpass_servers);   // build 91: no repeats (an older import)
   if (m_overpass != nullptr)
     m_overpass->set_options_cai(mx::generate::options_from_settings_cai(m_settings));
 }
@@ -491,7 +497,9 @@ void settings_panel_cai::ui_generate_cai()
   ImGui::InputTextWithHint("##new_server", "https://.../api/interpreter", &m_new_server);
   ImGui::SameLine();
   const bool url_ok = m_new_server.rfind("http://", 0) == 0 || m_new_server.rfind("https://", 0) == 0;
-  const bool known  = std::any_of(servers.begin(), servers.end(), [this](const auto& server) { return server.url == m_new_server; });
+  // build 91: the same address written another way counts as known too
+  const bool known  = std::any_of(servers.begin(), servers.end(),
+                                  [this](const auto& server) { return gen::same_server_key_cai(server.url) == gen::same_server_key_cai(m_new_server); });
   ImGui::BeginDisabled(!url_ok || known);
   if (ui_button_cai(ICON_FA_PLUS " Add"))
   {
@@ -502,6 +510,8 @@ void settings_panel_cai::ui_generate_cai()
   ImGui::EndDisabled();
   if (!m_new_server.empty() && !url_ok)
     ImGui::TextDisabled("Start the address with http:// or https://");
+  else if (url_ok && known)
+    ImGui::TextDisabled("This server is in the list already.");
 
   if (std::none_of(servers.begin(), servers.end(), [](const auto& server) { return server.use; }))
     ImGui::TextColored(k_bad_colour, ICON_FA_EXCLAMATION_TRIANGLE " No server is ticked: Generate will not ask Overpass.");

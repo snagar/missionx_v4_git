@@ -295,6 +295,7 @@ public:
     m_flight_window = std::make_unique<mx::ui::xp_window_cai>(*m_flight_panel, m_settings);   // the top right (first_place_cai)
     m_flight_window->hide_cai();   // shown when a mission starts
     m_flight_panel->show_main  = [this] { m_user_window->show_cai(); };
+    m_user_panel->hide_window  = [this] { m_user_window->hide_cai(); };   // build 90: Esc
     m_flight_panel->show_notes = [this] {   // build 87: a toggle
       mx::ui::notes_cai().toggle_in_cai("user");
       if (mx::ui::notes_cai().is_open_in_cai("user"))
@@ -378,6 +379,7 @@ public:
       m_user_panel->go_cai(mx::ui::user_panel_cai::nav::map);
     };
     m_user_panel->draw_map = [this] { m_map_panel->ui_flight_draw_cai(); };   // build 81
+    m_map_panel->back_to_flight = [this] { m_user_panel->go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
     m_map_panel->set_mover_cai(m_sim.get());   // build 87: "move the plane" from the map
     m_designer->show_point_on_map = [this](double lat, double lon, const std::string& label) {   // build 42
       m_map_window->show_cai();
@@ -449,6 +451,9 @@ public:
       XPLMAppendMenuItemWithCommand(m_windows_menu, "Reset all windows", m_cmd_reset_all);
     }
 
+    // build 91: Esc hides the Mission-X window (as v3: a key sniffer sees keys before the windows)
+    XPLMRegisterKeySniffer(key_sniffer_cai, 1, this);
+
     // step 5: the flight loop: once a second (log lines from other threads)
     XPLMRegisterFlightLoopCallback(flight_loop_cai, 1.0f, this);
     XPLMRegisterFlightLoopCallback(frame_loop_cai, -1.0f, this);
@@ -481,6 +486,7 @@ public:
     // time each slow step takes is logged (trace "ui": every step; info: the total)
     mx::util::set_http_stopping_cai(true);
     stop_timer timer("disable");
+    XPLMUnregisterKeySniffer(key_sniffer_cai, 1, this);   // build 91
     XPLMUnregisterFlightLoopCallback(flight_loop_cai, this);
     if (m_cmd_ui_check != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
@@ -641,8 +647,9 @@ public:
     LOG_INFO("plane loaded: datarefs found again; plane type: {}", m_sim ? (m_sim->plane_type_guess_cai().empty() ? std::string("not known") : m_sim->plane_type_guess_cai()) : std::string("-"));
   }
 
-  // The local coordinates moved: the visible objects probe their ground again and move,
-  // 30 per frame (FIXES E1).
+  // The local coordinates moved: every shown 3D object probes its ground again and moves,
+  // 30 per frame (FIXES E1); the others probe when they are shown (within their show
+  // distance, 10 nm by default). build 91: the probe is in two steps (xplane_sim).
   void scenery_loaded_cai()
   {
     if (m_sim)
@@ -675,6 +682,42 @@ private:
   }
 
   // Every frame: main-thread jobs, the mission being flown, the Mission window.
+  // build 91: a mission just ended: the Mission-X window opens on the Flight page (its result);
+  // X-Plane pauses when the pilot opted in (never in VR)
+  void follow_mission_end_cai()
+  {
+    const auto* runner   = m_flight ? m_flight->runner_cai() : nullptr;
+    const bool  finished = runner != nullptr && runner->is_finished_cai();
+    if (finished && !m_mission_ended)
+    {
+      const bool in_vr = vr_enabled_cai();
+      LOG_INFO("mission: ended ({}): the Mission-X window shows the result{}", mx::engine::run_state_name_cai(runner->state_cai()),
+               m_settings.pause_at_mission_end && !in_vr ? "; X-Plane is paused" : "");
+      if (m_user_panel)
+        m_user_panel->show_end_cai();
+      if (m_user_window)
+        m_user_window->show_cai();
+      if (m_settings.pause_at_mission_end && !in_vr && m_sim)
+        m_sim->set_paused_cai(true);
+    }
+    m_mission_ended = finished;
+  }
+
+  // build 91: Esc (going down) hides the Mission-X window while it is shown, not in VR, and no
+  // text field or popup of it wants the key; returns 0 to keep the key (1 = pass it on)
+  static int key_sniffer_cai(char /*key_char*/, XPLMKeyFlags flags, char virtual_key, void* ref)
+  {
+    auto* app = static_cast<plugin_app_cai*>(ref);
+    if (app == nullptr || static_cast<unsigned char>(virtual_key) != XPLM_VK_ESCAPE || (flags & xplm_DownFlag) == 0)
+      return 1;
+    if (!app->m_user_window || !app->m_user_window->GetVisible() || app->m_user_window->IsInVR() || !app->m_user_panel ||
+        app->m_user_panel->keyboard_busy_cai())
+      return 1;
+    LOG_INFO("ui: Esc: the Mission-X window is hidden");
+    app->m_user_window->hide_cai();
+    return 0;
+  }
+
   static float frame_loop_cai(float /*since_last*/, float /*since_loop*/, int /*counter*/, void* ref)
   {
     auto* app = static_cast<plugin_app_cai*>(ref);
@@ -704,6 +747,7 @@ private:
         app->m_flight->update_cai();
         if (app->m_generate)   // build 85: the next leg of a generated mission
           app->m_generate->update_cai(app->m_flight->runner_cai());
+        app->follow_mission_end_cai();   // build 91
         // build 80: the deck shows itself for something new and hides itself when nothing is;
         // in VR it lives in the Mission-X window instead
         const bool in_vr = vr_enabled_cai();
@@ -935,7 +979,8 @@ private:
   std::unique_ptr<mx::sound::sound_backend_cai> m_sound;
   std::unique_ptr<mx::engine::flight_session_cai> m_flight;
   std::unique_ptr<mx::generate::generated_session_cai> m_generate;        // build 85
-  std::unique_ptr<mx::generate::overpass_server_tester_cai> m_overpass_tester;   // build 88: Settings > Generate "Test"
+  std::unique_ptr<mx::generate::overpass_server_tester_cai> m_overpass_tester;
+  bool m_mission_ended{ false };   // build 91: the mission was over last frame   // build 88: Settings > Generate "Test"
   std::optional<mx::generate::scenario_data>          m_generate_data;   // build 85: assets/generate/medevac.json
   std::unique_ptr<mx::ui::flight_panel_cai>     m_flight_panel;
   std::unique_ptr<mx::ui::xp_window_cai>        m_flight_window;

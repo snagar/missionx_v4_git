@@ -484,13 +484,16 @@ int main(int argc, char** argv)
   };
 
   // build 80: the deck (shows and hides itself) and the shell's buttons
+  bool mission_ended = false;   // build 91
   bool deck_visible        = false;
   flight_panel.show_main   = [&] { settings.window_cai(user.id_cai()).open = true; };
+  user.hide_window         = [&] { settings.window_cai(user.id_cai()).open = false; };   // build 90: Esc
   flight_panel.show_map    = [&] {   // build 81: the Mission-X window's Map page
     settings.window_cai(user.id_cai()).open = true;
     user.go_cai(mx::ui::user_panel_cai::nav::map);
   };
   user.draw_map = [&] { map_panel.ui_flight_draw_cai(); };   // build 81
+  map_panel.back_to_flight = [&] { user.go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
   flight_panel.show_notes  = [&] {   // build 87: a toggle
     mx::ui::notes_cai().toggle_in_cai(user.id_cai());
     if (mx::ui::notes_cai().is_open_in_cai(user.id_cai()))
@@ -629,6 +632,19 @@ int main(int argc, char** argv)
     lmbda_host(user);
     if (flight.take_show_request_cai())
       deck_visible = true;
+    // build 91: a mission just ended: the Mission-X window opens on its result (and the fake
+    // sim pauses when the pilot opted in)
+    {
+      const bool finished = flight.runner_cai() != nullptr && flight.runner_cai()->is_finished_cai();
+      if (finished && !mission_ended)
+      {
+        user.show_end_cai();
+        settings.window_cai(user.id_cai()).open = true;
+        if (settings.pause_at_mission_end)
+          sim.set_paused_cai(true);
+      }
+      mission_ended = finished;
+    }
     flight_panel.set_main_open_cai(settings.window_cai(user.id_cai()).open && !settings.window_cai(user.id_cai()).minimized);
     if (const auto want = flight_panel.visibility_request_cai(deck_visible))
       deck_visible = *want;

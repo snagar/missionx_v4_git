@@ -335,3 +335,64 @@ TEST_CASE("missions: delete a generated mission, never a hand-made one")
   CHECK(fs::exists(missions / "my_rescue" / "mission" / "my_rescue.json"));
   fs::remove_all(root, error);
 }
+
+// build 90: what the mission screens show without loading the mission: details, the route
+// (a hidden leg is a "?"), the legs still to come (a generated mission made leg by leg), the
+// category, the picture
+TEST_CASE("missions: a row's details, route sketch and category")
+{
+  const auto root = fs::temp_directory_path() / "mx_test_mission_summary";
+  std::error_code error;
+  fs::remove_all(root, error);
+  const auto pack = root / "rescue";
+  fs::create_directories(pack / "mission");
+  fs::create_directories(pack / "images");
+  { std::ofstream(pack / "images" / "ridge.jpg") << "x"; }
+  {
+    std::ofstream out(pack / "mission" / "rescue.json");
+    out << R"({"format":1,
+      "mission":{"id":"rescue","title":"Accident on the ridge","written_by":"Snagar.Dev","plane_type":"helos","difficulty":"medium",
+                 "weather_notes":"Low clouds","image":"ridge.jpg"},
+      "start":{"icao":"KCHA","name":"Lovell Field","lat":35.03,"lon":-85.2,"cold_and_dark":true},
+      "flight_plan":{"legs":[
+        {"id":"site","title":"Accident site","target":{"task":"reach","name":"Ridge"},
+         "tasks":[{"id":"reach","type":"land_hover","at":{"lat":35.1,"lon":-85.1}}]},
+        {"id":"hospital","hidden":true,"target":{"task":"pad","name":"Erlanger"},
+         "tasks":[{"id":"pad","type":"location","area":{"shape":"circle","center":{"lat":35.04,"lon":-85.29},"radius_m":15}}]}]}})";
+  }
+  const auto entry = mx::designer::read_mission_entry_cai(pack / "mission" / "rescue.json");
+  REQUIRE(entry.readable);
+  CHECK(entry.written_by == "Snagar.Dev");
+  CHECK(entry.difficulty == "medium");
+  CHECK(entry.start_icao == "KCHA");
+  CHECK(entry.cold_and_dark == true);
+  CHECK(entry.image == pack / "images" / "ridge.jpg");
+  CHECK(entry.category == mx::designer::mission_category::helicopter);
+  REQUIRE(entry.route.size() == 3);   // the start, two legs
+  CHECK(entry.route[0].known);
+  CHECK(entry.route[0].label == "KCHA");
+  CHECK(entry.route[1].known);
+  CHECK(entry.route[1].label == "Ridge");
+  CHECK_FALSE(entry.route[2].known);   // hidden: a "?"
+  CHECK(entry.route[2].label.empty());
+  CHECK(entry.legs_to_come == 0);
+
+  // a generated mission made leg by leg: its plan says 3 legs, 1 is made
+  const auto slot = root / "random" / "mission";
+  fs::create_directories(slot);
+  {
+    std::ofstream(slot / "generated.json")
+      << R"({"format":1,"mission":{"id":"generated_ga_explore_1","title":"GA"},"start":{"lat":1,"lon":2},"flight_plan":{"legs":[{"id":"leg_01"}]}})";
+    std::ofstream(slot / "generated.plan") << R"({"leg_count":3})";
+  }
+  const auto generated = mx::designer::read_mission_entry_cai(slot / "generated.json");
+  CHECK(generated.legs_to_come == 2);
+  CHECK(generated.category == mx::designer::mission_category::ga);
+  CHECK(generated.route.size() == 2);
+  CHECK_FALSE(generated.route[1].known);   // no target point in the file: a "?"
+
+  CHECK(mx::designer::category_for_cai("jets", "x") == mx::designer::mission_category::jet);
+  CHECK(mx::designer::category_for_cai("", "x") == mx::designer::mission_category::any);
+  CHECK(mx::designer::category_for_cai("", "generated_medevac_3") == mx::designer::mission_category::helicopter);
+  fs::remove_all(root, error);
+}

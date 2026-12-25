@@ -12,10 +12,21 @@
 
 #include <string>
 
+#include <imgui.h>
+
 #include "core/util/status_board.hpp"
 
 namespace mx::ui
 {
+
+// build 91: "Last messages" has its own warm dark panel and bright warm text in every theme
+// (the theme's colours on the bar's dark background were hard to read); each text colour is at
+// least 7:1 on the background (tests/test_ui_shell.cpp)
+inline const ImVec4 k_history_bg    = ImVec4(0x26 / 255.0f, 0x27 / 255.0f, 0x2b / 255.0f, 1.0f);   // warm charcoal
+inline const ImVec4 k_history_time  = ImVec4(0xb9 / 255.0f, 0xb2 / 255.0f, 0xa3 / 255.0f, 1.0f);   // muted sand
+inline const ImVec4 k_history_info  = ImVec4(0xf3 / 255.0f, 0xea / 255.0f, 0xd8 / 255.0f, 1.0f);   // warm off-white
+inline const ImVec4 k_history_warn  = ImVec4(0xff / 255.0f, 0xcf / 255.0f, 0x6a / 255.0f, 1.0f);   // amber
+inline const ImVec4 k_history_error = ImVec4(0xff / 255.0f, 0xa0 / 255.0f, 0x8e / 255.0f, 1.0f);   // coral
 
 inline constexpr int k_status_bar_max_lines = 3;
 

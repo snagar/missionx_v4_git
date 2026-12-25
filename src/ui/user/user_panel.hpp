@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "core/designer/mission_list.hpp"
+#include "ui/user/mission_cards.hpp"
 #include "core/engine/flight_session.hpp"
 #include "core/generate/generated_session.hpp"
 #include "core/generate/start_finder.hpp"
@@ -49,6 +50,13 @@ namespace mx::ui
 
 // build 80 fix1: the Mission-X window's default size ("normal": a part of the screen within
 // these limits, x the text scale; "smaller": two thirds of it)
+inline constexpr int   k_filter_all         = -1;      // build 90: the list's filter chips
+inline constexpr int   k_filter_saved       = -2;
+inline constexpr float k_two_pane_min_em    = 44.0f;   // build 90: list and details side by side from this width (x the font size)
+inline constexpr float k_list_pane_min_em   = 17.0f;
+inline constexpr float k_list_pane_max_em   = 21.0f;
+inline constexpr float k_start_button_em    = 2.8f;    // build 90: the big buttons' height
+inline constexpr const char* k_briefing_placeholder = "Write the briefing here.";   // the Designer's new briefing: shown as none
 inline constexpr float k_main_screen_part_x = 0.75f;
 inline constexpr float k_main_screen_part_y = 0.80f;
 inline constexpr float k_main_min_width     = 900.0f;
@@ -85,6 +93,13 @@ public:
   void set_database_cai(const mx::db::xp_db_service_cai* service) { m_database = service; }
   // build 33: called before a mission is flown (the host makes sure the random pack is there)
   std::function<void()> before_mission_use;
+  // build 90: Esc hides this window (the host hides it; the command or the menu brings it back)
+  std::function<void()> hide_window;
+  // build 91: the plugin's key sniffer asks before it hides the window on Esc: a text field is
+  // being edited or a popup is open (Esc closes those first)
+  bool keyboard_busy_cai() const { return m_keyboard_busy; }
+  // build 91: a mission ended: the Flight page (its result)
+  void show_end_cai() { m_nav = nav::flight; m_page = page::end; }
   // build 80: the flight deck drawn inside this window ("big": VR)
   std::function<void(bool big)> draw_deck;
   // build 81: the map (the Map page, also during a flight)
@@ -149,8 +164,10 @@ private:
   void ui_generate_review_cai();      // build 85: leg 1 is ready: review, then fly
   void ui_generated_saves_cai();      // build 85: checkpoints of generated missions
   void fly_generated_cai();           // build 85
-  void ui_missions_cai();
-  void ui_briefing_cai();
+  void ui_missions_cai();             // build 90: list and details side by side, or one page at a time
+  void ui_mission_list_cai();         // build 90: search, chips, rows
+  void ui_briefing_cai();             // build 90: the details (D1): header, tiles, briefing, buttons
+  void ui_details_header_cai(const mx::designer::mission_entry& entry);
   void ui_flying_cai();
   void ui_end_cai();
 
@@ -171,6 +188,16 @@ private:
   std::string                               m_delete_armed;        // build 89 fix1: the row asked to delete (two clicks)
   double                                    m_delete_armed_at{ 0.0 };
   std::vector<mx::designer::mission_entry>  m_list;
+  // build 90: the D1-D3 look
+  std::optional<mx::designer::mission_entry> m_entry;             // the open mission as a list row (route, picture)
+  mx::ui::picture_cache_cai                 m_pictures;
+  std::string                               m_search;
+  int                                       m_filter{ k_filter_all };   // k_filter_all, k_filter_saved, or a mission_category
+  std::string                               m_open_tile;          // the tile read in full ("" = none)
+  bool                                      m_show_route{ false };   // the header: the route, not the picture
+  bool                                      m_two_pane{ false };     // the list and the details side by side now
+  bool                                      m_esc_seen_active{ false };
+  bool                                      m_keyboard_busy{ false };   // build 91: see keyboard_busy_cai()   // an item had the keyboard last frame (Esc leaves it first)
   std::filesystem::path                     m_file;
   std::optional<mx::mission::io::load_result> m_loaded;
   std::string                               m_note;          // the result of "Move the plane"

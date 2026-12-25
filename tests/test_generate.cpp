@@ -757,6 +757,45 @@ TEST_CASE("generate: the Overpass settings: servers, tries, 429, v3 import")
   std::filesystem::remove_all(folder, error);
 }
 
+// build 91: one short reason per server; a server written twice is asked once
+TEST_CASE("generate: Overpass: short reasons, no repeated servers")
+{
+  clear_query_text_overrides_cai();
+  CHECK(short_reason_cai("Could not connect to server (Failed to connect to localhost port 8080 after 0 ms: Could not connect to server)") == "no connection");
+  CHECK(short_reason_cai("Operation timed out after 10001 milliseconds") == "time-out");
+  CHECK(short_reason_cai("Could not resolve host: nowhere.example") == "name not found");
+  CHECK(short_reason_cai("") == "no answer");
+  CHECK(same_server_key_cai("HTTP://LocalHost:8080/api/interpreter/") == same_server_key_cai("http://localhost:8080/api/interpreter"));
+  CHECK(same_server_key_cai("https://a.example/API") != same_server_key_cai("https://a.example/api"));   // the path keeps its case
+
+  std::vector<mx::settings::overpass_server> servers = { { "http://localhost:8080/api/interpreter", true },
+                                                         { "https://overpass-api.de/api/interpreter", true },
+                                                         { "HTTP://localhost:8080/api/interpreter/", false } };
+  drop_repeated_servers_cai(servers);
+  REQUIRE(servers.size() == 2);
+  CHECK(servers[0].url == "http://localhost:8080/api/interpreter");
+
+  // two tries of one server that cannot be reached, and another that answers 504: one entry each
+  overpass_source_cai failing({}, [](const mx::util::http_request& request) {
+    mx::util::http_result answer;
+    if (request.url.find("localhost") != std::string::npos)
+      answer.error = "Could not connect to server (Failed to connect to localhost port 8080 after 0 ms: Could not connect to server)";
+    else
+    {
+      answer.status = 504;
+      answer.error  = "HTTP 504";
+    }
+    return answer;
+  });
+  overpass_options options;
+  options.from_settings = true;
+  options.servers       = { "http://localhost:8080/api/interpreter", "https://overpass-api.de/api/interpreter" };
+  options.tries         = 2;
+  failing.set_options_cai(options);
+  const auto result = failing.find_cai(query_at_cai(place_kind::hospital, 30.0, 40.0), {});
+  CHECK(result.error == "did not answer (localhost:8080: no connection, overpass-api.de: 504)");
+}
+
 TEST_CASE("generate: the local OSM database source")
 {
   clear_query_text_overrides_cai();

@@ -76,7 +76,10 @@ public:
     : m_view(loader), m_session(session), m_sim(sim), m_cues(m_cue_settings)
   {
     m_view.ui_extra_tools   = [this] { ui_plane_tools_cai(); };
-    m_view.ui_leading_tools = [this] { ui_airport_search_cai(); };   // build 53: the ICAO search first   // build 36: plane / follow toggles (build 37: markers, labels)
+    m_view.ui_leading_tools = [this] {
+      ui_back_to_flight_cai();   // build 91: during a flight, the way back first
+      ui_airport_search_cai();
+    };   // build 53: the ICAO search first   // build 36: plane / follow toggles (build 37: markers, labels)
     m_view.copy_text      = [](const std::string& text) { return copy_cai(text); };   // build 37: long press
     m_view.on_user_moved  = [this] {   // build 39
       if (m_session != nullptr)
@@ -135,6 +138,9 @@ public:
   world_map_view_cai& view_cai() { return m_view; }
   // build 87: the sim that moves the plane (the map reads through a const sim); nullptr = no moves
   void set_mover_cai(mx::sim::sim_interface_cai* mover) { m_mover = mover; }
+  // build 91: the Mission-X window's Map page during a flight: "Flight" goes back to the Flight page
+  std::function<void()> back_to_flight;
+  void                  ui_back_to_flight_cai();
   // 88 fix2: a move chosen on the map runs here, called by the host's frame loop (outside any
   // window drawing: X-Plane loads the scenery there at once, which hung when done in a draw)
   void run_pending_move_cai();
@@ -249,6 +255,7 @@ private:
   bool                      update_card_tuck_cai(ImVec2 origin, ImVec2 size);
   void                      pop_card_cai();
   bool                      m_card_tucked{ false };
+  bool                      m_card_pop_pending{ false };   // 90 fix2: its airport was clicked again: the card comes back
   map_view_state            m_card_anchor;             // the map when the card came out
   const void*               m_card_plate{ nullptr };   // the plate shown last frame
   decltype(mx::db::airport_row::id) m_card_airport{};  // the airport whose card is out

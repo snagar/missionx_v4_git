@@ -48,6 +48,9 @@ inline constexpr std::size_t k_overpass_max_body     = 16u * 1024u * 1024u;
 inline constexpr const char* k_overpass_post_header  = "Content-Type: application/x-www-form-urlencoded";   // v3: with every call
 inline constexpr const char* k_overpass_cache_folder = "overpass";          // under the plugin's cache folder
 
+inline constexpr std::size_t k_short_reason_max = 40;   // build 91: a reason longer than this is cut
+std::string short_reason_cai(const std::string& error);   // build 91: "no connection", "time-out", ...
+
 // build 88: the pilot's Overpass settings (Settings > Generate)
 struct overpass_options
 {

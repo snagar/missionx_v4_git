@@ -177,7 +177,8 @@ struct settings_data
   std::string                            theme{ "slate" };
   std::string                            main_window_size{ "normal" };   // build 80 fix1: the Mission-X window's default size: normal, smaller   // build 80: colour theme: slate, banana, night, high_contrast
   int                                    deck_opacity{ k_default_deck_opacity };   // build 88: the floating deck's background (percent)
-  bool                                   deck_auto_hide{ true };   // build 80: the flight deck hides itself (comes back when something needs you)
+  bool                                   deck_auto_hide{ true };
+  bool                                   pause_at_mission_end{ false };   // build 91: pause X-Plane when a mission ends (never in VR)   // build 80: the flight deck hides itself (comes back when something needs you)
   std::string                            tooltip_style{ "yellow_black" };
   bool                                   focus_follows_mouse{ false };
   // build 87: the Mission-X map in a flight: the mission's targets (opt-in; the map button and

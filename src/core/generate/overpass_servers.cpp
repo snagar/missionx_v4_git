@@ -7,6 +7,7 @@
 #include "core/generate/overpass_servers.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <fstream>
 #include <regex>
@@ -47,14 +48,49 @@ std::string status_words_cai(long status)
 
 } // namespace
 
+std::string same_server_key_cai(const std::string& url)
+{
+  std::string key = trim_cai(url);
+  // the scheme and the host are not case-sensitive; the path is kept as written
+  const auto host_end = key.find('/', key.find("://") == std::string::npos ? 0 : key.find("://") + 3);
+  std::transform(key.begin(), host_end == std::string::npos ? key.end() : key.begin() + static_cast<std::ptrdiff_t>(host_end), key.begin(),
+                 [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+  while (key.size() > 1 && key.back() == '/')
+    key.pop_back();
+  return key;
+}
+
+void drop_repeated_servers_cai(std::vector<mx::settings::overpass_server>& servers)
+{
+  std::vector<std::string>                   seen;
+  std::vector<mx::settings::overpass_server> kept;
+  for (const auto& server : servers)
+  {
+    const std::string key = same_server_key_cai(server.url);
+    if (key.empty() || std::find(seen.begin(), seen.end(), key) != seen.end())
+    {
+      LOG_INFO("generate: overpass: {} is in the list already: dropped", server.url);
+      continue;
+    }
+    seen.push_back(key);
+    kept.push_back(server);
+  }
+  servers = std::move(kept);
+}
+
 overpass_options options_from_settings_cai(const mx::settings::settings_data& settings)
 {
   overpass_options options;
   options.from_settings = true;
+  std::vector<std::string> seen;   // build 91: a server written twice is asked once
   for (const auto& server : settings.overpass_servers)
   {
     if (!server.use || trim_cai(server.url).empty())
       continue;
+    const std::string key = same_server_key_cai(server.url);
+    if (std::find(seen.begin(), seen.end(), key) != seen.end())
+      continue;
+    seen.push_back(key);
     options.servers.push_back(trim_cai(server.url));
     if (settings.overpass_only_first)
       break;
@@ -105,6 +141,7 @@ v3_overpass_import read_v3_overpass_servers_cai(const std::filesystem::path& fil
   for (const auto& url : urls)
     if (!url.empty())
       result.servers.push_back({ url, true });
+  drop_repeated_servers_cai(result.servers);   // build 91
   result.found = !result.servers.empty();
   LOG_INFO("generate: overpass: {} has {} server(s){}", util::to_utf8_cai(file.filename()), result.servers.size(),
            result.only_first ? " (locked to its first)" : "");

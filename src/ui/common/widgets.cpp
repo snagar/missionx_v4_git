@@ -115,28 +115,59 @@ theme::palette slate_palette_cai()
     .rail_active_text = rgb_cai(0xffffff), .rail_off = rgb_cai(0x6b7188),
     .bar_bg = rgb_cai(0x232838), .bar_text = rgb_cai(0xe8ebf3), .bar_dim = rgb_cai(0xc9d0e2), .bar_line = rgb_cai(0x2f6fd0), .bar_warn = rgb_cai(0xffcf8a),
     .card_bg = rgb_cai(0xeef0f6), .card_text = rgb_cai(0x1d2233), .banner_bg = rgb_cai(0x1f3f78), .banner_text = rgb_cai(0xffffff),
-    .primary_tile = rgb_cai(0x23893d), .primary_tile_text = rgb_cai(0xffffff),
+    .primary_tile = rgb_cai(0x1f7d38), .primary_tile_text = rgb_cai(0xffffff),   // build 90: a little darker (4.5:1)
     .deck_bg = rgb_cai(0xeef4fb), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x14213a), .deck_dim = rgb_cai(0x3d4b63),   // build 88: light, sky
+    .cat_helicopter = rgb_cai(0xc08a3e), .cat_ga = rgb_cai(0x5f9a52), .cat_jet = rgb_cai(0x3a9fb0), .cat_any = rgb_cai(0x7b7fc0), .cat_other = rgb_cai(0xc0706a),
+    .row_chosen = rgb_cai(0x2f6fd0), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0xd5d8e4), .soft_button_text = rgb_cai(0x1d2233),
+    .tile_bg = rgb_cai(0xf6f7fb), .tile_label = rgb_cai(0x454b60),
     .dark = false
   };
 }
 
 theme::palette banana_palette_cai()
 {
+  // build 90: warmer: a brown-mustard rail, cream panels, amber-brown buttons
   return theme::palette{
-    .panel_bg = rgb_cai(0xefe4c2), .panel_bg_dark = rgb_cai(0xe0d1a0), .popup_bg = rgb_cai(0xf7efd6), .popup_window_bg = rgb_cai(0xe6d6a4),
-    .input_bg = rgb_cai(0xfffaea), .list_row_line = rgb_cai(0xeadfbf), .text = rgb_cai(0x2e2612), .status_bar_bg = rgb_cai(0xfffaea, 0.94f),
+    .panel_bg = rgb_cai(0xf1e6cc), .panel_bg_dark = rgb_cai(0xe2d2a8), .popup_bg = rgb_cai(0xf8f0dc), .popup_window_bg = rgb_cai(0xe8d8ad),
+    .input_bg = rgb_cai(0xfffaf0), .list_row_line = rgb_cai(0xeadcb8), .text = rgb_cai(0x2e2612), .status_bar_bg = rgb_cai(0xfffaf0, 0.94f),
     .text_dim = rgb_cai(0x5e5232), .text_on_warn = rgb_cai(0x1a1400), .text_on_color = rgb_cai(0xffffff), .help_text = rgb_cai(0x2e2612),
-    .button = rgb_cai(0x2f78b8), .button_hover = rgb_cai(0x4a90cc), .button_active = rgb_cai(0x23639c), .button_off = rgb_cai(0xb8a876),
+    .button = rgb_cai(0x9a5f24), .button_hover = rgb_cai(0xb07232), .button_active = rgb_cai(0x804c1a), .button_off = rgb_cai(0xc2b086),
     .changed = rgb_cai(0xd9730d), .changed_text = rgb_cai(0x8a4b00), .saved = rgb_cai(0x2f8a45), .hint_text = rgb_cai(0x8c8160),
-    .chosen = rgb_cai(0xbfe0b0), .saved_text = rgb_cai(0x1f6a32), .error = rgb_cai(0xb3261e), .error_text = rgb_cai(0x8f1d17),
+    .chosen = rgb_cai(0xd8e6b8), .saved_text = rgb_cai(0x1f6a32), .error = rgb_cai(0xb3261e), .error_text = rgb_cai(0x8f1d17),
     .warn_yellow = rgb_cai(0xf2c230), .warn_text = rgb_cai(0x7a5600),
-    .title_bar = rgb_cai(0x6b5420), .rail_bg = rgb_cai(0xf3d36b), .rail_text = rgb_cai(0x3d3218), .rail_active = rgb_cai(0x2f78b8),
-    .rail_active_text = rgb_cai(0xffffff), .rail_off = rgb_cai(0x9a8448),
-    .bar_bg = rgb_cai(0x3d3218), .bar_text = rgb_cai(0xfff6d8), .bar_dim = rgb_cai(0xf0e2b4), .bar_line = rgb_cai(0x2f78b8), .bar_warn = rgb_cai(0xffd27a),
-    .card_bg = rgb_cai(0xfffaea), .card_text = rgb_cai(0x2e2612), .banner_bg = rgb_cai(0x2f78b8), .banner_text = rgb_cai(0xffffff),
+    .title_bar = rgb_cai(0x5a4520), .rail_bg = rgb_cai(0x8a6a2f), .rail_text = rgb_cai(0xfff4dc), .rail_active = rgb_cai(0xd9a441),
+    .rail_active_text = rgb_cai(0x2e2612), .rail_off = rgb_cai(0xd9c79c),
+    .bar_bg = rgb_cai(0x3d3218), .bar_text = rgb_cai(0xfff6d8), .bar_dim = rgb_cai(0xf0e2b4), .bar_line = rgb_cai(0xd9a441), .bar_warn = rgb_cai(0xffd27a),
+    .card_bg = rgb_cai(0xfffaf0), .card_text = rgb_cai(0x2e2612), .banner_bg = rgb_cai(0x9a5f24), .banner_text = rgb_cai(0xffffff),
     .primary_tile = rgb_cai(0xf2c230), .primary_tile_text = rgb_cai(0x2e2612),
-    .deck_bg = rgb_cai(0xfff8e4), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x2e2612), .deck_dim = rgb_cai(0x5a4e2e),   // build 88: light
+    .deck_bg = rgb_cai(0xfdf5e2), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x2e2612), .deck_dim = rgb_cai(0x5a4e2e),
+    .cat_helicopter = rgb_cai(0xb98a4a), .cat_ga = rgb_cai(0x7d9a5e), .cat_jet = rgb_cai(0x4fa3a0), .cat_any = rgb_cai(0x8a7fb5), .cat_other = rgb_cai(0xc07a62),
+    .row_chosen = rgb_cai(0x9a5f24), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0xe8dcbc), .soft_button_text = rgb_cai(0x2e2612),
+    .tile_bg = rgb_cai(0xfffaf0), .tile_label = rgb_cai(0x5e5232),
+    .dark = false
+  };
+}
+
+// build 90: D1-D3's colours: warm paper, white cards, deep teal, sand
+theme::palette teal_sand_palette_cai()
+{
+  return theme::palette{
+    .panel_bg = rgb_cai(0xf3f1ec), .panel_bg_dark = rgb_cai(0xe3dfd6), .popup_bg = rgb_cai(0xfaf8f4), .popup_window_bg = rgb_cai(0xece8df),
+    .input_bg = rgb_cai(0xffffff), .list_row_line = rgb_cai(0xe3dfd6), .text = rgb_cai(0x1b1b1b), .status_bar_bg = rgb_cai(0xffffff, 0.94f),
+    .text_dim = rgb_cai(0x4a4a4a), .text_on_warn = rgb_cai(0x1a1400), .text_on_color = rgb_cai(0xffffff), .help_text = rgb_cai(0x1b1b1b),
+    .button = rgb_cai(0x0b7a75), .button_hover = rgb_cai(0x13918b), .button_active = rgb_cai(0x08625e), .button_off = rgb_cai(0xb9b2a3),
+    .changed = rgb_cai(0xd9730d), .changed_text = rgb_cai(0x8a4b00), .saved = rgb_cai(0x2f8a45), .hint_text = rgb_cai(0x8c8476),
+    .chosen = rgb_cai(0xbfe3df), .saved_text = rgb_cai(0x1f6a32), .error = rgb_cai(0xb3261e), .error_text = rgb_cai(0x8f1d17),
+    .warn_yellow = rgb_cai(0xf2c230), .warn_text = rgb_cai(0x7a5600),
+    .title_bar = rgb_cai(0x2b2d33), .rail_bg = rgb_cai(0x3b3a35), .rail_text = rgb_cai(0xefeae0), .rail_active = rgb_cai(0x0b7a75),
+    .rail_active_text = rgb_cai(0xffffff), .rail_off = rgb_cai(0x8a857a),
+    .bar_bg = rgb_cai(0x2b2d33), .bar_text = rgb_cai(0xf3f1ec), .bar_dim = rgb_cai(0xd6d0c4), .bar_line = rgb_cai(0x0b7a75), .bar_warn = rgb_cai(0xffcf8a),
+    .card_bg = rgb_cai(0xffffff), .card_text = rgb_cai(0x1b1b1b), .banner_bg = rgb_cai(0x0b7a75), .banner_text = rgb_cai(0xffffff),
+    .primary_tile = rgb_cai(0x0b7a75), .primary_tile_text = rgb_cai(0xffffff),
+    .deck_bg = rgb_cai(0xf6f3ec), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x1b1b1b), .deck_dim = rgb_cai(0x4a4a4a),
+    .cat_helicopter = rgb_cai(0xc9a46b), .cat_ga = rgb_cai(0x8fb07a), .cat_jet = rgb_cai(0x7fd1cb), .cat_any = rgb_cai(0x8a8fbf), .cat_other = rgb_cai(0xc98a80),
+    .row_chosen = rgb_cai(0x0b7a75), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0xe3dfd6), .soft_button_text = rgb_cai(0x1b1b1b),
+    .tile_bg = rgb_cai(0xffffff), .tile_label = rgb_cai(0x5a5a5a),
     .dark = false
   };
 }
@@ -157,6 +188,9 @@ theme::palette night_palette_cai()
     .card_bg = rgb_cai(0x20263a), .card_text = rgb_cai(0xe3e7f0), .banner_bg = rgb_cai(0x3a2f17), .banner_text = rgb_cai(0xfff3df),
     .primary_tile = rgb_cai(0x2f7d45), .primary_tile_text = rgb_cai(0xffffff),
     .deck_bg = rgb_cai(0x0f121b), .deck_panel = rgb_cai(0x1b2030), .deck_text = rgb_cai(0xe3e7f0), .deck_dim = rgb_cai(0xa6adc2),
+    .cat_helicopter = rgb_cai(0xd6a45a), .cat_ga = rgb_cai(0x8cc47a), .cat_jet = rgb_cai(0x6cc6d6), .cat_any = rgb_cai(0xa0a5e0), .cat_other = rgb_cai(0xe0907f),
+    .row_chosen = rgb_cai(0x3a5fa8), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0x2a3045), .soft_button_text = rgb_cai(0xe3e7f0),
+    .tile_bg = rgb_cai(0x1b2030), .tile_label = rgb_cai(0xa6adc2),
     .dark = true
   };
 }
@@ -177,6 +211,9 @@ theme::palette high_contrast_palette_cai()
     .card_bg = rgb_cai(0xf4f4f4), .card_text = rgb_cai(0x000000), .banner_bg = rgb_cai(0x0040c0), .banner_text = rgb_cai(0xffffff),
     .primary_tile = rgb_cai(0x006b1f), .primary_tile_text = rgb_cai(0xffffff),
     .deck_bg = rgb_cai(0xffffff), .deck_panel = rgb_cai(0xf0f0f0), .deck_text = rgb_cai(0x000000), .deck_dim = rgb_cai(0x222222),   // build 88: light
+    .cat_helicopter = rgb_cai(0x8a5a00), .cat_ga = rgb_cai(0x1f6a1f), .cat_jet = rgb_cai(0x00607a), .cat_any = rgb_cai(0x3a3aa0), .cat_other = rgb_cai(0xa03020),
+    .row_chosen = rgb_cai(0x0040c0), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0xe0e0e0), .soft_button_text = rgb_cai(0x000000),
+    .tile_bg = rgb_cai(0xf4f4f4), .tile_label = rgb_cai(0x222222),
     .dark = false
   };
 }
@@ -197,6 +234,8 @@ bool theme::set_theme_cai(const std::string& key)
   bool    known = true;
   if (key == "banana")
     next = banana_palette_cai();
+  else if (key == "teal_sand")   // build 90
+    next = teal_sand_palette_cai();
   else if (key == "night")
     next = night_palette_cai();
   else if (key == "high_contrast")
@@ -1165,12 +1204,13 @@ namespace mx::ui
 
 void ui_toolbar_separator_cai()
 {
+  // build 91: easier to see: 2 px in the dim text colour, a little more room either side
   const float  h  = ImGui::GetFrameHeight();
   const ImVec2 p  = ImGui::GetCursorScreenPos();
   const float  sp = ImGui::GetStyle().ItemSpacing.x;
-  ImGui::Dummy(ImVec2(1.0f + sp * 0.5f, h));
-  ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + sp * 0.25f, p.y + 3.0f), ImVec2(p.x + sp * 0.25f, p.y + h - 3.0f),
-                                      ImGui::GetColorU32(ImGuiCol_Separator), 1.5f);
+  ImGui::Dummy(ImVec2(2.0f + sp, h));
+  ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + sp * 0.5f + 1.0f, p.y + 2.0f), ImVec2(p.x + sp * 0.5f + 1.0f, p.y + h - 2.0f),
+                                      ImGui::GetColorU32(theme::k_text_dim), 2.0f);
   ImGui::SameLine();
 }
 

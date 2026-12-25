@@ -45,7 +45,10 @@ inline constexpr double k_deck_stop_arm_sec    = 4.0;    // "Stop" needs a secon
 inline constexpr float  k_deck_width           = 380.0f; // the deck window (x the text scale)
 inline constexpr float  k_deck_height          = 200.0f;   // build 88: the first size; the deck then fits its content
 
-inline constexpr double k_deck_preview_sec = 4.0;   // 88 fix2: shown this long after the opacity changed
+inline constexpr double k_deck_preview_sec = 4.0;
+inline constexpr double k_metres_per_nm     = 1852.0;   // build 90: the Flight page's readouts
+inline constexpr double k_eta_min_speed_mps = 10.0;     // slower: no ETA
+inline constexpr double k_sketch_range_nm   = 20.0;     // the small sketch's edge   // 88 fix2: shown this long after the opacity changed
 
 // build 88: a question the deck asks (a generated leg with no good place): its text and answers
 struct deck_question
@@ -76,6 +79,10 @@ public:
 
   void ui_draw_cai() override;
   void ui_deck_body_cai(bool big, bool in_main = false);   // in_main: the Mission-X window's Flight page (no pin, no "open")
+  // build 90: the Mission-X window's Flight page
+  static std::string now_text_cai(const mx::mission::leg* definition, const std::string& leg_id);
+  void               ui_leg_strip_cai(const mx::engine::mission_runner_cai& runner);
+  void               ui_readouts_cai(const mx::engine::mission_runner_cai& runner, const std::string& leg_id);
 
   // each frame (also while hidden): true = show the deck, false = hide it, nothing = leave it.
   // In VR it always asks to stay hidden (the deck is in the Mission-X window).

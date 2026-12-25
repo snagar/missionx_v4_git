@@ -24,6 +24,9 @@
 namespace mx::plugin
 {
 
+inline constexpr float k_label_near_px = 24.0f;   // build 91: labels closer than this share a place
+inline constexpr float k_label_line_px = 16.0f;   // build 91: a second label there moves down this much
+
 // The layer's name in X-Plane's map.
 inline constexpr const char* k_map_layer_name = "Mission-X v4";   // not to be mixed up with v3 (FIXES M2)
 

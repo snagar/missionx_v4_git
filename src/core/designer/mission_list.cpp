@@ -11,6 +11,7 @@
 #include "core/mission/io/paths.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <utility>
 #include <fstream>
 #include <sstream>
@@ -27,6 +28,121 @@ namespace mx::designer
 {
 namespace
 {
+
+std::string text_or_empty_cai(const nlohmann::json& object, const char* key)
+{
+  const auto it = object.find(key);
+  return it != object.end() && it->is_string() ? it->get<std::string>() : std::string{};
+}
+
+// a point from {"lat":..,"lon":..}
+std::optional<route_point> point_of_cai(const nlohmann::json& where)
+{
+  if (!where.is_object() || !where.contains("lat") || !where.contains("lon") || !where["lat"].is_number() || !where["lon"].is_number())
+    return std::nullopt;
+  route_point point;
+  point.lat   = where["lat"].get<double>();
+  point.lon   = where["lon"].get<double>();
+  point.known = true;
+  return point;
+}
+
+// build 90: a leg's target point: its target task's "at" (land / hover) or its area's centre
+std::optional<route_point> leg_target_point_cai(const nlohmann::json& leg)
+{
+  std::string target_task;
+  if (const auto target = leg.find("target"); target != leg.end() && target->is_object())
+    target_task = text_or_empty_cai(*target, "task");
+  const auto tasks = leg.find("tasks");
+  if (tasks == leg.end() || !tasks->is_array())
+    return std::nullopt;
+  for (const auto& task : *tasks)
+  {
+    if (!task.is_object() || (!target_task.empty() && text_or_empty_cai(task, "id") != target_task))
+      continue;
+    if (const auto at = task.find("at"); at != task.end())
+      if (auto point = point_of_cai(*at))
+        return point;
+    if (const auto area = task.find("area"); area != task.end() && area->is_object())
+      if (const auto centre = area->find("center"); centre != area->end())
+        if (auto point = point_of_cai(*centre))
+          return point;
+    if (!target_task.empty())
+      break;
+  }
+  return std::nullopt;
+}
+
+// build 90: the details the mission screens show, and the route sketch
+void read_summary_cai(const nlohmann::json& doc, mission_entry& e)
+{
+  if (const auto info = doc.find("mission"); info != doc.end() && info->is_object())
+  {
+    e.written_by    = text_or_empty_cai(*info, "written_by");
+    e.plane_type    = text_or_empty_cai(*info, "plane_type");
+    e.difficulty    = text_or_empty_cai(*info, "difficulty");
+    e.estimate_time = text_or_empty_cai(*info, "estimate_time");
+    e.weather_notes = text_or_empty_cai(*info, "weather_notes");
+    e.scenery_notes = text_or_empty_cai(*info, "scenery_notes");
+    if (const std::string image = text_or_empty_cai(*info, "image"); !image.empty())
+    {
+      const auto      file = mx::mission::io::pack_folder_cai(e.file) / k_images_folder / mx::util::from_utf8_cai(image);
+      std::error_code error;
+      if (std::filesystem::is_regular_file(file, error))
+        e.image = file;
+    }
+  }
+  if (const auto start = doc.find("start"); start != doc.end() && start->is_object())
+  {
+    e.start_icao = text_or_empty_cai(*start, "icao");
+    e.start_name = text_or_empty_cai(*start, "name");
+    if (const auto cold = start->find("cold_and_dark"); cold != start->end() && cold->is_boolean())
+      e.cold_and_dark = cold->get<bool>();
+    if (auto point = point_of_cai(*start))
+    {
+      point->label = e.start_icao.empty() ? e.start_name : e.start_icao;
+      e.route.push_back(*point);
+    }
+  }
+  if (const auto plan = doc.find("flight_plan"); plan != doc.end() && plan->is_object())
+    if (const auto legs = plan->find("legs"); legs != plan->end() && legs->is_array())
+      for (const auto& leg : *legs)
+      {
+        if (!leg.is_object())
+          continue;
+        route_point point;
+        const bool  hidden = leg.contains("hidden") && leg["hidden"].is_boolean() && leg["hidden"].get<bool>();
+        if (!hidden)   // a hidden leg stays a "?" (it is revealed when it starts)
+          if (auto found = leg_target_point_cai(leg))
+            point = *found;
+        if (point.known)
+          if (const auto target = leg.find("target"); target != leg.end() && target->is_object())
+            point.label = text_or_empty_cai(*target, "name");
+        if (point.known && point.label.empty())
+          point.label = text_or_empty_cai(leg, "title");
+        e.route.push_back(point);
+      }
+  // a generated mission made leg by leg: its plan says how many legs there will be
+  const auto plan_file = std::filesystem::path(e.file).replace_extension(k_generated_plan_extension_text);
+  std::error_code plan_error;
+  if (e.id.rfind(k_generated_id_prefix, 0) == 0 && std::filesystem::is_regular_file(plan_file, plan_error))
+  {
+    try
+    {
+      std::ifstream      in(plan_file, std::ios::binary);
+      std::ostringstream text;
+      text << in.rdbuf();
+      const auto plan = nlohmann::json::parse(text.str(), nullptr, false);
+      if (plan.is_object() && plan.contains("leg_count") && plan["leg_count"].is_number_integer())
+        e.legs_to_come = std::max(0, plan["leg_count"].get<int>() - static_cast<int>(e.legs));
+    }
+    catch (...)
+    {
+      e.legs_to_come = 0;
+    }
+  }
+  e.category = category_for_cai(e.plane_type, e.id);
+}
 
 // Reads the id, title and leg count of one mission file.
 mission_entry read_entry_cai(const std::filesystem::path& file, const std::string& name)
@@ -52,6 +168,7 @@ mission_entry read_entry_cai(const std::filesystem::path& file, const std::strin
     }
     if (const auto fp = j.find("flight_plan"); fp->is_object() && fp->contains("legs") && (*fp)["legs"].is_array())
       e.legs = (*fp)["legs"].size();
+    read_summary_cai(j, e);   // build 90
   }
   catch (...)
   {
@@ -164,6 +281,42 @@ std::vector<mission_entry> recent_missions_cai(const std::vector<std::string>& f
     out.push_back(read_entry_cai(file, mx::util::to_utf8_cai(in_pack ? mx::mission::io::pack_folder_cai(file).filename() : file.filename())));
   }
   return out;
+}
+
+mission_entry read_mission_entry_cai(const std::filesystem::path& file)
+{
+  const auto pack = mx::mission::io::pack_folder_cai(file);
+  return read_entry_cai(file, mx::util::to_utf8_cai(pack.filename()));
+}
+
+// ---- build 90: the mission's category ------------------------------------------------------
+
+mission_category category_for_cai(const std::string& plane_type, const std::string& id)
+{
+  std::string text = plane_type;
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+  if (text.find("helo") != std::string::npos || text.find("heli") != std::string::npos || id.rfind("generated_medevac", 0) == 0)
+    return mission_category::helicopter;
+  if (text.find("jet") != std::string::npos || text.find("airliner") != std::string::npos || text.find("heavy") != std::string::npos)
+    return mission_category::jet;
+  if (text.find("prop") != std::string::npos || text.find("ga") != std::string::npos || id.rfind("generated_ga", 0) == 0)
+    return mission_category::ga;
+  if (text.empty() || text.find("any") != std::string::npos)
+    return mission_category::any;
+  return mission_category::other;
+}
+
+const char* category_label_cai(mission_category category)
+{
+  switch (category)
+  {
+    case mission_category::helicopter: return "Helicopter";
+    case mission_category::ga:         return "GA";
+    case mission_category::jet:        return "Jet";
+    case mission_category::any:        return "Any plane";
+    case mission_category::other:      return "Other";
+  }
+  return "Other";
 }
 
 // ---- build 89 fix1: deleting generated missions ------------------------------------------

@@ -17,6 +17,8 @@
 #include <XPLMScenery.h>
 #if defined(XPLM400)
 #include <XPLMWeather.h>
+
+#include "core/log/log.hpp"
 #endif
 
 namespace mx::sim
@@ -171,6 +173,34 @@ std::optional<sim_interface_cai::time_of_day> xplane_sim_cai::time_of_day_cai() 
   return time_of_day{ get_float_cai(m_impl->local_time), get_float_cai(m_impl->zulu_time) };
 }
 
+// build 91: see xplane_sim.hpp
+bool probe_ground_two_step_cai(void* probe, double lat, double lon, double& elev_m, bool* is_wet)
+{
+  if (probe == nullptr)
+    return false;
+  auto lmbda_probe_from = [probe, lat, lon](double start_m, XPLMProbeInfo_t& info) {
+    double x = 0.0, y = 0.0, z = 0.0;
+    XPLMWorldToLocal(lat, lon, start_m, &x, &y, &z);
+    info            = XPLMProbeInfo_t{};
+    info.structSize = sizeof(info);
+    return XPLMProbeTerrainXYZ(static_cast<XPLMProbeRef>(probe), static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), &info) ==
+           xplm_ProbeHitTerrain;
+  };
+  XPLMProbeInfo_t info{};
+  if (!lmbda_probe_from(k_probe_start_m, info))   // step 1: from above any terrain (FIXES E1)
+    return false;
+  double out_lat = 0.0, out_lon = 0.0, first = 0.0;
+  XPLMLocalToWorld(info.locationX, info.locationY, info.locationZ, &out_lat, &out_lon, &first);
+  double second = first;
+  if (lmbda_probe_from(first + k_probe_near_m, info))   // step 2: from just above that ground, at the point itself
+    XPLMLocalToWorld(info.locationX, info.locationY, info.locationZ, &out_lat, &out_lon, &second);
+  LOG_TRACE(objects, "probe {:.6f}, {:.6f}: {:.2f} m (the first probe {:.2f} m)", lat, lon, second, first);
+  elev_m = second;
+  if (is_wet != nullptr)
+    *is_wet = info.is_wet != 0;
+  return true;
+}
+
 bool xplane_sim_cai::place_plane_cai(double lat, double lon, std::optional<double> elev_m, double heading_deg, double speed_mps)
 {
   if (!m_ready)
@@ -180,15 +210,8 @@ bool xplane_sim_cai::place_plane_cai(double lat, double lon, std::optional<doubl
     elev = *elev_m;
   else
   {
-    double x = 0.0, y = 0.0, z = 0.0;
-    XPLMWorldToLocal(lat, lon, k_probe_start_m, &x, &y, &z);   // from above (FIXES E1)
-    XPLMProbeInfo_t info{};
-    info.structSize = sizeof(info);
-    if (m_impl->probe == nullptr
-        || XPLMProbeTerrainXYZ(m_impl->probe, static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), &info) != xplm_ProbeHitTerrain)
+    if (!probe_ground_two_step_cai(m_impl->probe, lat, lon, elev))   // build 91: two steps
       return false;   // the scenery there is not loaded: the caller offers the airport or the elevation
-    double out_lat = 0.0, out_lon = 0.0;
-    XPLMLocalToWorld(info.locationX, info.locationY, info.locationZ, &out_lat, &out_lon, &elev);
     elev += 0.5;
   }
   XPLMPlaceUserAtLocation(lat, lon, static_cast<float>(elev), static_cast<float>(heading_deg), static_cast<float>(elev_m ? speed_mps : 0.0));
@@ -199,17 +222,9 @@ std::optional<terrain_sample> xplane_sim_cai::terrain_at_cai(double lat, double 
 {
   if (!m_ready || m_impl->probe == nullptr)
     return std::nullopt;
-  double x = 0.0, y = 0.0, z = 0.0;
-  XPLMWorldToLocal(lat, lon, k_probe_start_m, &x, &y, &z);   // from above (FIXES E1)
-  XPLMProbeInfo_t info{};
-  info.structSize = sizeof(info);
-  if (XPLMProbeTerrainXYZ(m_impl->probe, static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), &info) != xplm_ProbeHitTerrain)
+  terrain_sample sample;   // build 91: two steps
+  if (!probe_ground_two_step_cai(m_impl->probe, lat, lon, sample.elev_m, &sample.is_wet))
     return std::nullopt;
-  double         out_lat = 0.0, out_lon = 0.0, elev = 0.0;
-  XPLMLocalToWorld(info.locationX, info.locationY, info.locationZ, &out_lat, &out_lon, &elev);
-  terrain_sample sample;
-  sample.elev_m = elev;
-  sample.is_wet = info.is_wet != 0;
   return sample;
 }
 

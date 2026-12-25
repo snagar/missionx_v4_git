@@ -97,6 +97,7 @@ inline constexpr float  k_plate_wheel_lines       = 3.0f;    // build 64: Ctrl+w
 // window uses the first, the Mission-X window's map (smaller) the second.
 inline constexpr double k_plate_card_min_zoom        = 8.5;
 inline constexpr double k_plate_card_min_zoom_flight = 10.3;
+inline constexpr double k_plate_flight_zoom          = 9.0;    // build 91: a plate opened in flight: this zoom, on the plane
 
 // the cards' scale (0..1) at this zoom (ppd), for a fitted reference ppd and the lowest
 // normal-size zoom level; "scaled" off = always 1 (Settings: the cards keep their size)
@@ -153,6 +154,9 @@ public:
   [[nodiscard]] const void* plate_identity_cai() const { return plate_shown_cai(); }
   // build 81 fix2: the lowest zoom level at which the cards have their normal size
   void set_card_min_zoom_cai(double zoom) { m_card_min_zoom = zoom; }
+  // build 91: during a flight a plate opens at k_plate_flight_zoom centred on the plane
+  // (nullopt = fit the whole plate, as before)
+  void set_flight_focus_cai(std::optional<std::pair<double, double>> plane) { m_flight_focus = plane; }
   [[nodiscard]] const std::optional<hit>& selected_cai() const { return m_selected; }
   [[nodiscard]] bool                      is_shown_cai(const std::string& icao, mx::nav::proc_kind kind, const std::string& ident) const;
   void                                    show_cai(const std::shared_ptr<const mx::nav::airport_procedures>& ap, const mx::nav::procedure& p);
@@ -347,6 +351,7 @@ private:
   // build 63: cards that scale with the map, and fit their content
   float                         m_ref_ppd{ 0.0f };        // the zoom at which the cards have their normal size (the fit)
   double                        m_card_min_zoom{ k_plate_card_min_zoom };   // fix2
+  std::optional<std::pair<double, double>> m_flight_focus;   // build 91: the plane (lat, lon) during a flight
   float                         m_card_scale{ 1.0f };     // this frame's
   float                         m_top_content{ 0.0f };    // content heights, in reference pixels (last frame)
   float                         m_side_content{ 0.0f };

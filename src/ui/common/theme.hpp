@@ -26,7 +26,7 @@ namespace mx::ui::theme
 {
 
 // build 80: the colours come from a palette that can change while the plugin runs (the
-// "theme" setting: slate, banana, night, high_contrast). The names below stay as they were:
+// "theme" setting: slate, banana, teal_sand (build 90), night, high_contrast). The names below stay as they were:
 // each is a reference into the current palette, so code that reads theme::k_button gets the
 // chosen theme's colour. Windows re-apply their ImGui style when theme_revision_cai() changes.
 struct palette
@@ -43,11 +43,15 @@ struct palette
   ImVec4 bar_bg, bar_text, bar_dim, bar_line, bar_warn;
   ImVec4 card_bg, card_text, banner_bg, banner_text, primary_tile, primary_tile_text;
   ImVec4 deck_bg, deck_panel, deck_text, deck_dim;
+  // build 90: the mission screens (D1-D3): the category colours (row edges, filter dots, the
+  // route squares; never text), the chosen row, the quiet button ("Move the plane"), the tiles
+  ImVec4 cat_helicopter, cat_ga, cat_jet, cat_any, cat_other;
+  ImVec4 row_chosen, row_chosen_text, soft_button, soft_button_text, tile_bg, tile_label;
   bool   dark{ false };   // ImGui's dark base style (scroll bars, sliders, ...)
 };
 
-inline constexpr const char* k_theme_keys[]   = { "slate", "banana", "night", "high_contrast" };
-inline constexpr const char* k_theme_labels[] = { "Slate (grey blue)", "Banana (yellow, beige, light blue)", "Night", "High contrast" };
+inline constexpr const char* k_theme_keys[]   = { "slate", "banana", "teal_sand", "night", "high_contrast" };
+inline constexpr const char* k_theme_labels[] = { "Slate (grey blue)", "Banana (honey, cream, brown)", "Teal and Sand", "Night", "High contrast" };
 inline constexpr const char* k_default_theme  = "slate";
 
 palette&    palette_cai();                          // the current palette

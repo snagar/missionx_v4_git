@@ -34,6 +34,11 @@ inline constexpr long        k_overpass_test_timeout_s = 8;
 
 overpass_options options_from_settings_cai(const mx::settings::settings_data& settings);
 
+// build 91: one address however it is written ("HTTP://LocalHost:8080/api/interpreter/" =
+// "http://localhost:8080/api/interpreter"), and a list without repeats (the first one stays)
+std::string same_server_key_cai(const std::string& url);
+void        drop_repeated_servers_cai(std::vector<mx::settings::overpass_server>& servers);
+
 struct v3_overpass_import
 {
   bool                                       found{ false };   // the file was read and had servers

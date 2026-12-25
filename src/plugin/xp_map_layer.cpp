@@ -9,6 +9,7 @@
 #include "plugin/xp_map_layer.hpp"
 
 #include <cstring>
+#include <cmath>
 #include <vector>
 
 #include <XPLMGraphics.h>
@@ -150,21 +151,43 @@ void xp_map_layer_cai::draw_cai(void* /*layer*/, const float* /*bounds*/, float 
   glLineWidth(1.0f);
 }
 
-void xp_map_layer_cai::labels_cai(void* layer, const float* /*bounds*/, float /*zoom*/, float /*ui_units*/, int /*style*/, void* projection, void* refcon)
+void xp_map_layer_cai::labels_cai(void* layer, const float* /*bounds*/, float /*zoom*/, float ui_units, int /*style*/, void* projection, void* refcon)
 {
   const auto* self = static_cast<xp_map_layer_cai*>(refcon);
   if (self == nullptr)
     return;
-  for (const auto& s : self->m_source.shapes_cai())
+  // build 91: one label per place: the targets' names first; a task's label at a place that
+  // already has one is left out (it was the task's id over the target's name), another label
+  // there moves down a line. X-Plane draws the text itself (its colour cannot be chosen).
+  struct placed_label
   {
-    if (!mx::map::cue_has_label_cai(s))
-      continue;   // targets and tasks only; dimmed legs stay quiet (FIXES M2)
-    const auto at = mx::map::cue_label_at_cai(s);
-    float      x  = 0.0f;
-    float      y  = 0.0f;
-    XPLMMapProject(projection, at.lat, at.lon, &x, &y);
-    XPLMDrawMapLabel(layer, s.label.c_str(), x, y, xplm_MapOrientation_UI, 0.0f);
-  }
+    float x{ 0.0f };
+    float y{ 0.0f };
+  };
+  std::vector<placed_label> placed;
+  const float               near_units = k_label_near_px * std::max(ui_units, 0.0001f);
+  const float               line_units = k_label_line_px * std::max(ui_units, 0.0001f);
+  for (const int pass : { 0, 1 })   // 0: the targets; 1: the tasks' areas and rings
+    for (const auto& shape : self->m_source.shapes_cai())
+    {
+      if (!mx::map::cue_has_label_cai(shape))
+        continue;   // targets and tasks only; dimmed legs stay quiet (FIXES M2)
+      const bool is_target = shape.kind == mx::map::cue_kind::target;
+      if ((pass == 0) != is_target)
+        continue;
+      const auto at = mx::map::cue_label_at_cai(shape);
+      float      x  = 0.0f;
+      float      y  = 0.0f;
+      XPLMMapProject(projection, at.lat, at.lon, &x, &y);
+      int  crowd = 0;
+      for (const auto& other : placed)
+        if (std::fabs(other.x - x) < near_units && std::fabs(other.y - y) < near_units)
+          ++crowd;
+      if (crowd > 0 && !is_target)
+        continue;   // a task at a place that has its target's name already
+      placed.push_back({ x, y });
+      XPLMDrawMapLabel(layer, shape.label.c_str(), x, y - line_units * static_cast<float>(crowd), xplm_MapOrientation_UI, 0.0f);
+    }
 }
 
 } // namespace mx::plugin
