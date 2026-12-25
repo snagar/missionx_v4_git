@@ -7,13 +7,14 @@
 //   build 82: a recipe = the rules Generate follows for one mission type: what each leg
 //   looks for, in which order of fallback, and how far. Two recipes for now (the test bed):
 //     medevac - helicopters: pick up at a spot, fly to a hospital, ... , back to base
-//     cargo   - the pilot's plane: airport to airport, the plane decides which airports suit
+//     ga_explore - build 86 fix1 (was cargo): "GA: explore nearby airports" as v3's GA screen: small
+//                  planes, airport to airport, for the fun of finding new places (cargo comes later)
 //   Recipes are C++ data now; later they can be read from JSON files.
 //   The leg contents (tasks, messages, inventory, objects) come in build 84.
 //
 // Functions:
 //   recipe::step_for_leg_cai()     - what leg N looks for
-//   medevac_recipe_cai(), cargo_recipe_cai(), recipe_for_cai()
+//   medevac_recipe_cai(), ga_explore_recipe_cai(), recipe_for_cai()
 //   mission_type_key_cai() / mission_type_from_key_cai()
 //   leg_role_label_cai()           - "Pick up", "Hospital" ...
 // =====================================================================================
@@ -34,17 +35,21 @@ inline constexpr double k_medevac_pickup_min_nm   = 5.0;
 inline constexpr double k_medevac_pickup_max_nm   = 25.0;
 inline constexpr double k_medevac_hospital_max_nm = 40.0;
 inline constexpr int    k_medevac_default_legs    = 3;   // pick up, hospital, back to base
-// cargo
-inline constexpr double k_cargo_min_nm       = 30.0;
-inline constexpr double k_cargo_max_nm       = 150.0;
-inline constexpr int    k_cargo_default_legs = 3;
+// GA explore (v3's GA screen: "Flight area: 41 to 62", "up to 4 landing locations")
+inline constexpr int    k_ga_min_landings         = 1;
+inline constexpr int    k_ga_max_landings         = 4;
+inline constexpr int    k_ga_default_landings     = 4;
+inline constexpr double k_ga_min_max_leg_nm       = 15.0;    // the "longest leg" slider
+inline constexpr double k_ga_max_max_leg_nm       = 150.0;
+inline constexpr double k_ga_default_max_leg_nm   = 62.0;
+inline constexpr double k_ga_shortest_leg_part    = 0.66;    // the shortest leg: this part of the longest (v3: 41 of 62)
 // a fallback "the same kind, further out"
 inline constexpr double k_wider_ring_scale = 2.0;
 
 enum class mission_type
 {
   medevac,
-  cargo,
+  ga_explore,   // build 86 fix1: was cargo (its key "cargo" is still read)
 };
 
 const char*                 mission_type_key_cai(mission_type type);
@@ -54,12 +59,12 @@ enum class leg_role
 {
   pickup,        // medevac: the patient
   hospital,      // medevac: unload the patient
-  delivery,      // cargo: the next airport
+  landing,       // build 86 fix1 (was delivery): GA explore: land at the next airport
   return_home,   // back to where the mission started
 };
 
 const char* leg_role_label_cai(leg_role role);
-const char* leg_role_key_cai(leg_role role);   // build 84: "pickup", "hospital", "delivery", "return_home"
+const char* leg_role_key_cai(leg_role role);   // build 84: "pickup", "hospital", "landing", "return_home"
 
 // one try of the fallback order: a kind, maybe in a wider ring
 struct place_try
@@ -70,7 +75,7 @@ struct place_try
 
 struct leg_step
 {
-  leg_role               role{ leg_role::delivery };
+  leg_role               role{ leg_role::landing };
   std::vector<place_try> order;           // tried first to last; start_point always works
   double                 min_nm{ 0.0 };
   double                 max_nm{ 50.0 };
@@ -82,7 +87,7 @@ struct leg_step
 
 struct recipe
 {
-  mission_type                      type{ mission_type::cargo };
+  mission_type                      type{ mission_type::ga_explore };
   std::string                       title;          // "Medevac"
   std::optional<db::plane_category> plane;          // fixed for the recipe (medevac: helos); none = the pilot's plane
   int                               default_legs{ 3 };
@@ -92,7 +97,9 @@ struct recipe
 };
 
 recipe medevac_recipe_cai();
-recipe cargo_recipe_cai();
+recipe ga_explore_recipe_cai();
+// GA explore: the legs between the shortest (k_ga_shortest_leg_part of it) and the longest
+leg_step ga_leg_ring_cai(leg_step step, double max_leg_nm);
 recipe recipe_for_cai(mission_type type);
 
 } // namespace mx::generate

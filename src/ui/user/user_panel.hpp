@@ -38,6 +38,7 @@
 #include "core/designer/mission_list.hpp"
 #include "core/engine/flight_session.hpp"
 #include "core/generate/generated_session.hpp"
+#include "core/generate/start_finder.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/settings/settings.hpp"
 #include "ui/common/panel.hpp"
@@ -88,6 +89,9 @@ public:
   std::function<void(bool big)> draw_deck;
   // build 81: the map (the Map page, also during a flight)
   std::function<void()> draw_map;
+  // build 86 fix2: read the Generate data again (custom_medevac.json first); the host calls
+  // set_generate_cai() again with the new data
+  std::function<void()> reload_generate_data;
   // build 80 fix1: puts this window back to its default size and place
   std::function<void()> reset_window;
 
@@ -139,7 +143,9 @@ private:
   bool  locked_cai(nav target) const;   // locked while a mission runs
 
   void ui_generate_cai();             // build 85
-  void ui_generate_choices_cai();     // build 85: step 1, the choices
+  void ui_generate_types_cai();       // build 86 fix1: step 1, what to fly
+  void ui_generate_choices_cai();     // build 85: the choices (fix1: step 2)
+  void start_generate_cai();          // build 86 fix1: the bar's Generate
   void ui_generate_review_cai();      // build 85: leg 1 is ready: review, then fly
   void ui_generated_saves_cai();      // build 85: checkpoints of generated missions
   void fly_generated_cai();           // build 85
@@ -183,6 +189,12 @@ private:
   const mx::generate::scenario_data*         m_generate_data{ nullptr };
   mx::generate::generate_choices             m_gen_choices;
   std::string                                m_gen_note;
+  mx::generate::start_kind                   m_gen_start_kind{ mx::generate::start_kind::plane_position };   // build 86
+  std::string                                m_gen_icao;            // build 86: "a chosen airport"
+  std::string                                m_gen_start_text;      // build 86: the review's "Starts at"
+  bool                                       m_gen_air{ false };    // build 86: an air start
+  bool                                       m_gen_type_chosen{ false };   // fix1: step 1 done (what to fly)
+  std::string                                m_gen_pack_note;              // fix4: "Saved as ..." (Keep it as its own mission pack)
   std::vector<mx::engine::checkpoint_entry>  m_gen_saves;
   bool                                       m_gen_saves_listed{ false };
 };

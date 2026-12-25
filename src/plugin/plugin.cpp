@@ -264,10 +264,8 @@ public:
       sources.push_back(std::make_shared<mx::generate::overpass_source_cai>(m_plugin_dir / "cache" / mx::generate::k_overpass_cache_folder));
       m_generate = std::make_unique<mx::generate::generated_session_cai>(sources, mx::util::status_board_instance_cai(),
                                                                          mx::generate::main_thread_terrain_cai(m_main_queue, *m_sim), m_plugin_dir / "saves");
-      std::string data_error;
-      m_generate_data = mx::generate::load_scenario_data_cai(mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_medevac_data_file), data_error);
-      m_generate->set_scenario_data_cai(m_generate_data ? &*m_generate_data : nullptr);
-      m_user_panel->set_generate_cai(m_generate.get(), m_generate_data ? &*m_generate_data : nullptr);
+      load_generate_data_cai();
+      m_user_panel->reload_generate_data = [this] { load_generate_data_cai(); };   // build 86 fix2: the page's sync button
     }
     // build 26: a page inside the Missions window and the Designer's outline (no window)
     m_user_panel->set_settings_page_cai(m_settings_panel.get());
@@ -292,9 +290,10 @@ public:
     };
     m_user_panel->draw_deck    = [this](bool big) { m_flight_panel->ui_deck_body_cai(big, true); };   // fix1: monitor and VR
     m_flight_panel->waiting_text = [this] { return m_generate ? m_generate->waiting_text_cai() : std::string{}; };   // build 85
-    m_flight_panel->cancel_waiting = [this] {
+    m_flight_panel->can_end_now = [this] { return m_generate && m_flight && m_generate->follows_cai(m_flight->runner_cai()); };   // build 86
+    m_flight_panel->end_now     = [this] {
       if (m_generate)
-        m_generate->cancel_cai();
+        m_generate->end_now_cai();
     };
     m_user_panel->reset_window = [this] { m_user_window->reset_geometry_cai(); };
     m_settings_panel->reset_main_window = [this] { m_user_window->reset_geometry_cai(); };
@@ -421,6 +420,24 @@ public:
     XPLMRegisterFlightLoopCallback(frame_loop_cai, -1.0f, this);
     LOG_INFO("enable: done");
     return true;
+  }
+
+  // build 86 fix2: the Generate data: assets/generate/custom_medevac.json when there is one (the
+  // user's own copy, never overwritten by a deploy), else medevac.json
+  void load_generate_data_cai()
+  {
+    if (!m_generate)
+      return;
+    std::string data_error;
+    const auto  file = mx::generate::scenario_data_file_cai(mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_medevac_data_file));
+    m_generate_data  = mx::generate::load_scenario_data_cai(file, data_error);
+    m_generate->set_scenario_data_cai(m_generate_data ? &*m_generate_data : nullptr);
+    if (m_user_panel)
+      m_user_panel->set_generate_cai(m_generate.get(), m_generate_data ? &*m_generate_data : nullptr);
+    mx::util::status_board_instance_cai().post_cai(m_generate_data ? mx::util::status_kind::info : mx::util::status_kind::warning,
+                                                    m_generate_data ? fmt::format("Generate: {} read ({} scenarios)", m_generate_data->source_name,
+                                                                                  m_generate_data->scenarios.size())
+                                                                    : fmt::format("Generate: {}", data_error));
   }
 
   // XPluginDisable: the reverse of enable_cai(), and saves the settings.

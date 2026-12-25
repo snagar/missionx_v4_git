@@ -151,11 +151,20 @@ std::optional<scenario_data> load_scenario_data_cai(const std::filesystem::path&
   text << input.rdbuf();
   auto data = parse_scenario_data_cai(text.str(), error);
   if (data)
+    data->source_name = util::to_utf8_cai(file.filename());
+  if (data)
     LOG_INFO("generate: {}: {} scenarios, {} scenes, {} object pools", util::to_utf8_cai(file.filename()), data->scenarios.size(), data->scenes.size(),
              data->pools.size());
   else
     LOG_WARN("generate: {}: {}", util::to_utf8_cai(file), error);
   return data;
+}
+
+std::filesystem::path scenario_data_file_cai(const std::filesystem::path& file)
+{
+  const auto      custom = file.parent_path() / util::from_utf8_cai(std::string(k_custom_data_prefix) + util::to_utf8_cai(file.filename()));
+  std::error_code error;
+  return std::filesystem::is_regular_file(custom, error) ? custom : file;
 }
 
 const scenario* pick_scenario_cai(const scenario_data& data, std::string_view wanted_id, std::string_view plane_type, std::mt19937& rng)

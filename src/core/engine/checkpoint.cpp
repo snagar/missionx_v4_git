@@ -206,7 +206,7 @@ bool load_checkpoint_cai(const std::filesystem::path& file, checkpoint_file& c, 
   auto&       r  = c.runner;
   int         st = 1;
   get_cai(rj, "state", st);
-  r.state = static_cast<run_state>(std::clamp(st, 0, 4));
+  r.state = static_cast<run_state>(std::clamp(st, 0, static_cast<int>(run_state::ended_early)));   // build 86: ended_early
   get_cai(rj, "elapsed_sec", r.elapsed_sec);
   get_cai(rj, "active_leg", r.active_leg);
   if (rj.contains("plane_at_start"))

@@ -61,6 +61,7 @@ struct place
   int         elev_ft{ 0 };
   std::string detail;        // build 83: "residential (asphalt)", "hospital, Main St 5 (emergency room, helipad)"
   std::string source;        // the source that found it ("X-Plane database")
+  std::optional<double> heading_deg;       // build 86: a ramp start: the plane's heading there
   std::optional<double> way_bearing_deg;   // build 84: a road / trail spot: the way's direction there (the 3D scene lines up with it)
   double      distance_nm{ 0.0 };   // from the query's point (place_pick fills it)
   double      bearing_deg{ 0.0 };

@@ -70,6 +70,7 @@ const char* run_state_name_cai(run_state s)
     case run_state::success:     return "success";
     case run_state::fail:        return "failed";
     case run_state::stopped:     return "stopped";
+    case run_state::ended_early: return "ended early";
   }
   return "";
 }
@@ -825,6 +826,15 @@ void mission_runner_cai::restore_cai(const runner_checkpoint& c)
 }
 
 // ---- legs added in flight (build 85) ---------------------------------------------------
+
+void mission_runner_cai::end_early_cai()
+{
+  if (m_state != run_state::running)
+    return;
+  m_more_legs_coming = false;
+  m_waiting_for_leg  = false;
+  finish_cai(run_state::ended_early, "the pilot ended it early");   // the active leg: skipped
+}
 
 void mission_runner_cai::set_more_legs_coming_cai(bool coming)
 {

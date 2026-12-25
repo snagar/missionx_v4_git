@@ -44,7 +44,7 @@ inline constexpr double k_near_message_nm        = 2.0;      // v3: the "2 nm" m
 
 struct leg_build_input
 {
-  leg_role                role{ leg_role::delivery };
+  leg_role                role{ leg_role::landing };
   place                   target;
   int                     leg_index{ 0 };   // 0 = the first
   bool                    helicopter{ true };

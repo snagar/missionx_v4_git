@@ -6,6 +6,8 @@
 
 #include "core/generate/recipe.hpp"
 
+#include <algorithm>
+
 namespace mx::generate
 {
 
@@ -14,17 +16,17 @@ const char* mission_type_key_cai(mission_type type)
   switch (type)
   {
     case mission_type::medevac: return "medevac";
-    case mission_type::cargo:   return "cargo";
+    case mission_type::ga_explore: return "ga_explore";
   }
-  return "cargo";
+  return "ga_explore";
 }
 
 std::optional<mission_type> mission_type_from_key_cai(std::string_view key)
 {
   if (key == "medevac")
     return mission_type::medevac;
-  if (key == "cargo")
-    return mission_type::cargo;
+  if (key == "ga_explore" || key == "cargo")   // build 86 fix1: "cargo" from builds 82-86
+    return mission_type::ga_explore;
   return std::nullopt;
 }
 
@@ -34,10 +36,10 @@ const char* leg_role_label_cai(leg_role role)
   {
     case leg_role::pickup:      return "Pick up";
     case leg_role::hospital:    return "Hospital";
-    case leg_role::delivery:    return "Delivery";
+    case leg_role::landing:     return "Land at";
     case leg_role::return_home: return "Back to base";
   }
-  return "Delivery";
+  return "Land at";
 }
 
 const char* leg_role_key_cai(leg_role role)
@@ -46,10 +48,10 @@ const char* leg_role_key_cai(leg_role role)
   {
     case leg_role::pickup:      return "pickup";
     case leg_role::hospital:    return "hospital";
-    case leg_role::delivery:    return "delivery";
+    case leg_role::landing:     return "landing";
     case leg_role::return_home: return "return_home";
   }
-  return "delivery";
+  return "landing";
 }
 
 leg_step recipe::step_for_leg_cai(int leg_index, int leg_count) const
@@ -90,10 +92,9 @@ leg_step recipe::step_for_leg_cai(int leg_index, int leg_count) const
     return step;
   }
 
-  // cargo: airport to airport; the plane decides which airports suit
-  step.role       = leg_role::delivery;
-  step.min_nm     = k_cargo_min_nm;
-  step.max_nm     = k_cargo_max_nm;
+  // GA explore: airport to airport, airports that suit the plane
+  step            = ga_leg_ring_cai(step, k_ga_default_max_leg_nm);
+  step.role       = leg_role::landing;
   step.avoid_back = true;
   step.order      = { { place_kind::airport }, { place_kind::airport, k_wider_ring_scale }, { place_kind::start_point } };
   return step;
@@ -109,18 +110,27 @@ recipe medevac_recipe_cai()
   return made;
 }
 
-recipe cargo_recipe_cai()
+recipe ga_explore_recipe_cai()
 {
   recipe made;
-  made.type         = mission_type::cargo;
-  made.title        = "Cargo";
-  made.default_legs = k_cargo_default_legs;
+  made.type         = mission_type::ga_explore;
+  made.title        = "GA: explore nearby airports";
+  made.plane        = db::plane_category::props;   // by the mission type, not the plane flown (an opt-in on the page)
+  made.default_legs = k_ga_default_landings;
   return made;
+}
+
+leg_step ga_leg_ring_cai(leg_step step, double max_leg_nm)
+{
+  const double longest = std::clamp(max_leg_nm, k_ga_min_max_leg_nm, k_ga_max_max_leg_nm);
+  step.min_nm          = longest * k_ga_shortest_leg_part;
+  step.max_nm          = longest;
+  return step;
 }
 
 recipe recipe_for_cai(mission_type type)
 {
-  return type == mission_type::medevac ? medevac_recipe_cai() : cargo_recipe_cai();
+  return type == mission_type::medevac ? medevac_recipe_cai() : ga_explore_recipe_cai();
 }
 
 } // namespace mx::generate

@@ -48,7 +48,7 @@ inline constexpr const char* k_text_osmdb_places    = "osmdb_places";
 inline constexpr const char* k_default_road_classes  = "primary|secondary|tertiary|residential|living_street|track|unclassified";
 inline constexpr const char* k_default_trail_classes = "path|footway|bridleway";
 
-// build 84: the leg messages: "leg_<role>_<when>" (role: pickup, hospital, delivery, return_home;
+// build 84: the leg messages: "leg_<role>_<when>" (role: pickup, hospital, landing, return_home;
 // when: start, near, done). Values: {name}, {detail}, {icao}, {story}, {scenario}.
 inline constexpr const char* k_text_leg_prefix = "leg_";
 

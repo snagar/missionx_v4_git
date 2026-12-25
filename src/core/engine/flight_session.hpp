@@ -37,6 +37,10 @@
 namespace mx::engine
 {
 
+// build 86 fix4: a generated mission's plan is next to it: <mission file name>.plan
+// (core/generate: k_generate_plan_extension; not ".json", so the Missions list skips it)
+inline constexpr const char* k_generated_plan_extension = ".plan";
+
 // flight_session_cai
 // Role: the mission being flown (see the file comment).
 class flight_session_cai
@@ -88,6 +92,25 @@ public:
         if (auto* d = datarefs->get_cai(name); d != nullptr && d->is_found_cai())
           c.datarefs[name] = d->numbers_cai();
     const auto file = saves_folder / checkpoint_name_cai(c.mission_id);
+    // build 86 fix4: a generated mission (its plan "generate.json" next to it) is one slot that
+    // the next Generate replaces: the checkpoint keeps its own copy of both, in a folder named
+    // after the checkpoint (unique), and points at that copy
+    if (const auto plan = std::filesystem::path(m_mission_file).replace_extension(k_generated_plan_extension); std::filesystem::is_regular_file(plan))
+    {
+      std::error_code copy_error;
+      const auto      copy_folder = saves_folder / file.stem();
+      std::filesystem::create_directories(copy_folder, copy_error);
+      std::filesystem::copy_file(m_mission_file, copy_folder / m_mission_file.filename(), std::filesystem::copy_options::overwrite_existing, copy_error);
+      if (!copy_error)
+        std::filesystem::copy_file(plan, copy_folder / plan.filename(), std::filesystem::copy_options::overwrite_existing, copy_error);
+      if (copy_error)
+      {
+        error = "could not copy the generated mission: " + copy_error.message();
+        return {};
+      }
+      c.mission_file = mx::util::to_utf8_cai(copy_folder / m_mission_file.filename());
+      LOG_INFO("flight: the generated mission is copied with the checkpoint: {}", mx::util::to_utf8_cai(copy_folder));
+    }
     if (!mx::engine::save_checkpoint_cai(file, c, error))
       return {};
     LOG_INFO("flight: checkpoint saved: {}", mx::util::to_utf8_cai(file));

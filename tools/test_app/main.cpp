@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #if defined(_WIN32)
 #include <windows.h>
 #elif defined(__APPLE__)
@@ -62,6 +63,12 @@
 #include "core/objects/object_browser.hpp"
 #include "ui/designer/outline_panel.hpp"
 #include "ui/flight/flight_panel.hpp"
+#include "core/generate/generated_session.hpp"
+#include "core/generate/osm_db_source.hpp"
+#include "core/generate/overpass_source.hpp"
+#include "core/generate/place_source.hpp"
+#include "core/generate/scenario_data.hpp"
+#include "core/util/status_board.hpp"
 #include "ui/user/user_panel.hpp"
 #include "core/db/xp_db_service.hpp"
 #include "core/db/xp_sources.hpp"
@@ -487,6 +494,31 @@ int main(int argc, char** argv)
     settings.window_cai(user.id_cai()).open = true;
   };
   user.draw_deck    = [&](bool big) { flight_panel.ui_deck_body_cai(big, true); };   // fix1: monitor and VR
+
+  // build 86 fix1: Generate, as in the plugin: the X-Plane database, the local OSM files and
+  // Overpass from the test app's plugin folder; the Medevac data from assets/generate (no
+  // terrain checks: the fake sim has no scenery)
+  mx::generate::place_sources gen_sources = {
+    std::make_shared<mx::generate::db_place_source_cai>(plugin_dir / mx::db::k_db_folder / mx::db::k_db_file_name),
+    std::make_shared<mx::generate::osm_db_source_cai>(plugin_dir / mx::db::k_db_folder / "osm"),
+    std::make_shared<mx::generate::overpass_source_cai>(plugin_dir / "cache" / mx::generate::k_overpass_cache_folder),
+  };
+  mx::generate::generated_session_cai generate(gen_sources, mx::util::status_board_instance_cai(), {}, "missionx_test_saves");
+  std::optional<mx::generate::scenario_data> gen_data;
+  // fix2: custom_medevac.json first; the page's sync button reads it again
+  auto lmbda_load_generate_data = [&] {
+    std::string gen_error;
+    const auto  file = mx::generate::scenario_data_file_cai(
+      lmbda_asset(mx::generate::k_medevac_data_file, std::string(MX_SOURCE_DIR) + "/assets/" + mx::generate::k_medevac_data_file));
+    gen_data = mx::generate::load_scenario_data_cai(file, gen_error);
+    generate.set_scenario_data_cai(gen_data ? &*gen_data : nullptr);
+    user.set_generate_cai(&generate, gen_data ? &*gen_data : nullptr);
+  };
+  lmbda_load_generate_data();
+  user.reload_generate_data = lmbda_load_generate_data;
+  flight_panel.waiting_text = [&generate] { return generate.waiting_text_cai(); };
+  flight_panel.can_end_now  = [&generate, &flight] { return generate.follows_cai(flight.runner_cai()); };
+  flight_panel.end_now      = [&generate] { generate.end_now_cai(); };
   user.reset_window = [&] { mx::ui::pending_reset_id_cai() = user.id_cai(); };
 
   settings_panel.reset_main_window = [&] { mx::ui::pending_reset_id_cai() = user.id_cai(); };
@@ -552,6 +584,7 @@ int main(int argc, char** argv)
     // the fake sim's clock follows real time; the mission engine runs every frame
     sim.m_time_sec += ImGui::GetIO().DeltaTime;
     flight.update_cai();
+    generate.update_cai(flight.runner_cai());   // build 86 fix1: the next leg of a generated mission
     {
       mx::map::cue_inputs in;
       in.now_sec        = ImGui::GetTime();

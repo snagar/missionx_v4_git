@@ -92,7 +92,14 @@ void ui_status_bar_cai(const mx::util::status_view& view, const std::string& idl
       ImGui::AlignTextToFramePadding();
       static constexpr const char* k_spinner[] = { "|", "/", "-", "\\" };
       const auto frame = static_cast<std::size_t>(ImGui::GetTime() * 8.0) % std::size(k_spinner);
-      ImGui::TextColored(pal.bar_line, "%s", k_spinner[frame]);
+      // build 86 fix3: the spinner turns in a box of fixed width ("|" is narrower than "-"), so
+      // the text after it never moves
+      const float  slot  = ImGui::CalcTextSize("W").x;
+      const ImVec2 at    = ImGui::GetCursorScreenPos();
+      const float  glyph = ImGui::CalcTextSize(k_spinner[frame]).x;
+      ImGui::GetWindowDrawList()->AddText(ImVec2(at.x + (slot - glyph) * 0.5f, at.y + ImGui::GetStyle().FramePadding.y), ImGui::GetColorU32(pal.bar_line),
+                                          k_spinner[frame]);
+      ImGui::Dummy(ImVec2(slot, ImGui::GetFrameHeight()));
       ImGui::SameLine();
       ImGui::TextUnformatted(view.job->task.c_str());
       if (!view.job->stage.empty())

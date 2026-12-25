@@ -77,10 +77,11 @@ public:
   std::function<void()> show_main;    // the Mission-X window
   std::function<void()> show_map;     // the map
   std::function<void()> show_notes;   // the notes (in the Mission-X window)
-  // build 85: a generated mission waiting for its next leg: the line to show ("" = none), and
-  // its Cancel (no more legs: the mission ends)
+  // build 85: a generated mission waiting for its next leg: the line to show ("" = none)
   std::function<std::string()> waiting_text;
-  std::function<void()>        cancel_waiting;
+  // build 86: "End now" (a generated mission): shown when can_end_now(); the result is "ended early"
+  std::function<bool()> can_end_now;
+  std::function<void()> end_now;
 
 private:
   std::size_t activity_signature_cai() const;
@@ -99,6 +100,7 @@ private:
   double                          m_activity_at{ 0.0 };   // the last new thing (ui clock)
   double                          m_hover_at{ 0.0 };      // the mouse was over the deck
   double                          m_stop_armed_at{ -100.0 };
+  double                          m_end_armed_at{ -100.0 };   // build 86
 };
 
 } // namespace mx::ui

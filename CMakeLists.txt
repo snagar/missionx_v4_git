@@ -319,6 +319,8 @@ add_library(mx_core STATIC
     src/core/generate/leg_builder.hpp
     src/core/generate/generated_session.cpp
     src/core/generate/generated_session.hpp
+    src/core/generate/start_finder.cpp
+    src/core/generate/start_finder.hpp
     src/core/nav/cifp_reader.cpp
     src/core/nav/cifp_reader.hpp
     src/core/nav/nav_index.cpp
@@ -736,25 +738,17 @@ if(MX_BUILD_PLUGIN)
         message(STATUS "random pack: no assets/random_pack.zip (markers will be missing)")
     endif()
 
-    # --- assets/generate/*.json next to the plugin (build 84) -----------------------------
+    # --- assets/generate/ next to the plugin (build 84; fix1 of 86: always copied) -------
     # Generate's data (the Medevac scenarios, scenes and object pools, made from the v3
-    # template by tools/convert_v3_medevac.py).
-    file(GLOB MX_GENERATE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/generate/*.json")
-    set(_mx_generate_outs "")
-    foreach(_gen_file IN LISTS MX_GENERATE_FILES)
-        get_filename_component(_gen_name "${_gen_file}" NAME)
-        set(_gen_out "${MX_OUT_DIR}/${PROJECT_NAME}/assets/generate/${_gen_name}")
-        add_custom_command(OUTPUT "${_gen_out}"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_gen_file}" "${_gen_out}"
-            DEPENDS "${_gen_file}"
-            COMMENT "Copying generate/${_gen_name} next to the plugin"
+    # template by tools/convert_v3_medevac.py). Copied after every build of the plugin (a
+    # file(GLOB) at configure time missed files added later).
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/generate")
+        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${MX_OUT_DIR}/${PROJECT_NAME}/assets/generate"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/generate" "${MX_OUT_DIR}/${PROJECT_NAME}/assets/generate"
+            COMMENT "Copying assets/generate next to the plugin"
             VERBATIM)
-        list(APPEND _mx_generate_outs "${_gen_out}")
-    endforeach()
-    if(_mx_generate_outs)
-        add_custom_target(${PROJECT_NAME}_generate_data ALL DEPENDS ${_mx_generate_outs})
-        add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_generate_data)
-        install(FILES ${MX_GENERATE_FILES} DESTINATION "${PROJECT_NAME}/assets/generate")
+        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/generate/" DESTINATION "${PROJECT_NAME}/assets/generate")
     endif()
 
     # --- assets/certs/cacert.pem next to the plugin (build 69 fix1) ----------------------
@@ -778,7 +772,7 @@ if(MX_BUILD_PLUGIN)
     endif()
 
     # --- Deploy into local X-Plane installations (after every build) ----------------
-    # Copies the plugin and assets/ (schema, fonts, world.bin, random_pack.zip) to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
+    # Copies the plugin and assets/ (schema, fonts, world.bin, random_pack.zip, certs, generate/*.json) to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
     # MX_DEPLOY_XP_ROOTS that exists. -DMX_DEPLOY=OFF to disable.
     option(MX_DEPLOY "Copy the plugin into local X-Plane installations after each build" ON)
     if(WIN32)
@@ -825,6 +819,13 @@ foreach(_root IN LISTS XP_ROOTS)
         if(CA_FILE AND EXISTS "${CA_FILE}")   # build 69 fix1: the HTTPS CA bundle
             configure_file("${CA_FILE}" "${_plugins}/${PLUGIN_NAME}/assets/certs/cacert.pem" COPYONLY)
         endif()
+        if(GENERATE_DIR AND IS_DIRECTORY "${GENERATE_DIR}")   # build 86 fix2: Generate's data (custom_*.json there are never touched)
+            file(GLOB _generate_files "${GENERATE_DIR}/*.json")
+            foreach(_generate_file IN LISTS _generate_files)
+                get_filename_component(_generate_name "${_generate_file}" NAME)
+                configure_file("${_generate_file}" "${_plugins}/${PLUGIN_NAME}/assets/generate/${_generate_name}" COPYONLY)
+            endforeach()
+        endif()
         message(STATUS "${PLUGIN_NAME}: deployed to ${_dest}")
     endif()
 endforeach()
@@ -842,6 +843,7 @@ endforeach()
                 "-DWORLD_FILE=${MX_WORLD_FILE}"
                 "-DRANDOM_PACK_ZIP=${MX_RANDOM_PACK_ZIP}"
                 "-DCA_FILE=${MX_CA_FILE}"
+                "-DGENERATE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/assets/generate"
                 -P "${_mx_deploy_script}"
             COMMENT "Deploying ${PROJECT_NAME} to local X-Plane installations"
             VERBATIM)

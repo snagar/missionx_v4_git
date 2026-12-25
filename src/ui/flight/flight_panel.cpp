@@ -45,6 +45,7 @@ ImVec4 state_color_cai(run_state s)
     case run_state::running: return theme::k_button;
     case run_state::success: return theme::k_saved;
     case run_state::fail:    return theme::k_error;
+    case run_state::ended_early: return theme::k_changed;   // build 86
     default:                 return theme::k_button_off;
   }
 }
@@ -192,9 +193,12 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   // step 2: the end, a message, or what to do now
   if (runner->is_finished_cai())
   {
-    const bool ok = runner->state_cai() == run_state::success;
-    ui_status_strip_cai(ok ? ICON_FA_CHECK "  Mission complete" : ICON_FA_TIMES "  Mission ended: " + std::string(run_state_name_cai(runner->state_cai())),
-                        ok ? theme::k_saved : theme::k_error, theme::k_text_on_color);
+    const bool ok    = runner->state_cai() == run_state::success;
+    const bool early = runner->state_cai() == run_state::ended_early;   // build 86
+    ui_status_strip_cai(ok      ? std::string(ICON_FA_CHECK "  Mission complete")
+                        : early ? std::string(ICON_FA_FLAG_CHECKERED "  Mission ended early")
+                                : ICON_FA_TIMES "  Mission ended: " + std::string(run_state_name_cai(runner->state_cai())),
+                        ok ? theme::k_saved : early ? theme::k_changed : theme::k_error, early ? theme::k_text_on_warn : theme::k_text_on_color);
     ImGui::Text(ICON_FA_CLOCK " %s", clock_text_cai(runner->elapsed_sec_cai()).c_str());
     if (runner->score_cai().used)
     {
@@ -249,8 +253,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 6.0f : 2.0f));
     ImGui::TextWrapped(ICON_FA_SPINNER " %s", waiting.c_str());
     ImGui::PopFont();
-    if (cancel_waiting && ui_button_cai(ICON_FA_TIMES " Cancel (end the mission here)", button))
-      cancel_waiting();
+    ImGui::TextDisabled("\"End now\" ends the mission here (ended early).");
   }
   ImGui::PopStyleColor();
 
@@ -295,6 +298,24 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Details: tasks, 3D objects, what happened");
   ImGui::SameLine();
+  // build 86: "End now" (a generated mission): the mission ends here as "ended early" (click twice)
+  if (can_end_now && end_now && can_end_now())
+  {
+    const bool end_armed = ui_clock_now_cai() - m_end_armed_at < k_deck_stop_arm_sec;
+    if (ui_color_button_cai(end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now", button, theme::k_changed))
+    {
+      if (end_armed)
+      {
+        end_now();
+        m_end_armed_at = -100.0;
+      }
+      else
+        m_end_armed_at = ui_clock_now_cai();
+    }
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("End the mission here: no more legs; the result is \"ended early\" (click twice)");
+    ImGui::SameLine();
+  }
   const bool armed = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;
   if (ui_color_button_cai(armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP "##deck_stop", button, theme::k_error))
   {

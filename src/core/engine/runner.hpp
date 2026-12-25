@@ -49,7 +49,7 @@
 namespace mx::engine
 {
 
-enum class run_state { not_started, running, success, fail, stopped };
+enum class run_state { not_started, running, success, fail, stopped, ended_early };   // build 86: ended_early (the pilot's "End now")
 enum class leg_state { waiting, active, success, fail, skipped };
 enum class task_state { waiting, active, holding, done };
 
@@ -193,6 +193,8 @@ public:
   // coming", the last leg's success does not end the mission: the runner waits (no active
   // leg) until append_leg_cai() adds the next one, which then starts at once.
   void set_more_legs_coming_cai(bool coming);
+  // build 86: the pilot's "End now" before the end: the mission ends as "ended early"
+  void end_early_cai();
   [[nodiscard]] bool more_legs_coming_cai() const { return m_more_legs_coming; }
   [[nodiscard]] bool waiting_for_leg_cai() const { return m_waiting_for_leg; }
   // Adds a leg (and its messages, triggers and object files; object files already there are

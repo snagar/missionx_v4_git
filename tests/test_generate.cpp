@@ -27,6 +27,10 @@
 #include "core/generate/generated_session.hpp"
 #include "core/generate/leg_builder.hpp"
 #include "core/engine/runner.hpp"
+#include "core/engine/flight_session.hpp"
+#include "core/engine/checkpoint.hpp"
+#include "core/mission/io/paths.hpp"
+#include "core/util/utf8_path.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/generate/leg_target.hpp"
 #include "core/generate/next_leg_service.hpp"
@@ -39,6 +43,7 @@
 #include "core/generate/query_texts.hpp"
 #include "core/generate/recipe.hpp"
 #include "core/generate/scenario_data.hpp"
+#include "core/generate/start_finder.hpp"
 #include "core/mission/io/checks.hpp"
 #include "core/mission/io/json_write.hpp"
 #include "core/mission/io/schema_check.hpp"
@@ -212,7 +217,7 @@ TEST_CASE("generate: pick a place: ring, used, direction (soft), same seed same 
   CHECK(pick.reason == "none in 50..60 nm");
 }
 
-TEST_CASE("generate: recipes: medevac and cargo legs")
+TEST_CASE("generate: recipes: medevac and GA explore legs")
 {
   const recipe medevac = medevac_recipe_cai();
   CHECK(medevac.plane == mx::db::plane_category::helos);
@@ -225,16 +230,20 @@ TEST_CASE("generate: recipes: medevac and cargo legs")
   CHECK(medevac.step_for_leg_cai(2, 4).role == leg_role::pickup);
   CHECK(medevac.step_for_leg_cai(3, 4).role == leg_role::hospital);   // an even count ends at the hospital
 
-  const recipe cargo = cargo_recipe_cai();
-  CHECK_FALSE(cargo.plane.has_value());
-  const leg_step delivery = cargo.step_for_leg_cai(0, 3);
-  CHECK(delivery.role == leg_role::delivery);
+  const recipe ga = ga_explore_recipe_cai();
+  CHECK(ga.plane == mx::db::plane_category::props);   // by the mission type
+  const leg_step delivery = ga.step_for_leg_cai(0, 3);
+  CHECK(delivery.role == leg_role::landing);
+  CHECK(delivery.max_nm == doctest::Approx(k_ga_default_max_leg_nm));
+  CHECK(delivery.min_nm == doctest::Approx(k_ga_default_max_leg_nm * k_ga_shortest_leg_part));
+  CHECK(ga_leg_ring_cai(delivery, 1000.0).max_nm == doctest::Approx(k_ga_max_max_leg_nm));
   REQUIRE(delivery.order.size() == 3);
   CHECK(delivery.order[1].ring_scale == doctest::Approx(k_wider_ring_scale));
   CHECK(delivery.order.back().kind == place_kind::start_point);
 
   CHECK(mission_type_from_key_cai(mission_type_key_cai(mission_type::medevac)) == mission_type::medevac);
-  CHECK(recipe_for_cai(mission_type::cargo).title == "Cargo");
+  CHECK(recipe_for_cai(mission_type::ga_explore).title == "GA: explore nearby airports");
+  CHECK(mission_type_from_key_cai("cargo") == mission_type::ga_explore);   // saved by builds 82-86
 }
 
 TEST_CASE("generate: the X-Plane database as a place source")
@@ -317,10 +326,10 @@ TEST_CASE("generate: the leg's target follows the fallback order")
   CHECK_FALSE(found.target.has_value());
   CHECK(found.summary.find("nothing found") != std::string::npos);
 
-  // the wider ring: cargo finds the far airport on its second try
+  // the wider ring: GA explore finds the far airport (100 nm; the ring is 41..62) on its second try
   auto airports = std::make_shared<fixed_place_source_cai>(
-    "airports", std::vector<place>{ make_place_cai(place_kind::airport, "far_field", 32.0 + 200.0 / 60.0, 35.0) });
-  const leg_step delivery = cargo_recipe_cai().step_for_leg_cai(0, 3);
+    "airports", std::vector<place>{ make_place_cai(place_kind::airport, "far_field", 32.0 + 100.0 / 60.0, 35.0) });
+  const leg_step delivery = ga_explore_recipe_cai().step_for_leg_cai(0, 3);
   state.used_ids.clear();
   found = find_leg_target_cai(delivery, state, { airports }, rng, {}, {});
   REQUIRE(found.target.has_value());
@@ -992,7 +1001,7 @@ TEST_CASE("generate: legs built from their places make a mission that passes the
 
   // a plane's leg: on the ground at the airport
   input            = leg_build_input{};
-  input.role       = leg_role::delivery;
+  input.role       = leg_role::landing;
   input.target     = start;
   input.leg_index  = 3;
   input.helicopter = false;
@@ -1089,7 +1098,7 @@ TEST_CASE("engine: legs added while the mission is flown")
   flown.info.id    = "dyn";
   flown.info.title = "Dynamic";
   leg_build_input input;
-  input.role       = leg_role::delivery;
+  input.role       = leg_role::landing;
   input.target     = make_place_cai(place_kind::airport, "a", 32.1, 35.0);
   input.leg_index  = 0;
   input.helicopter = false;
@@ -1132,10 +1141,14 @@ TEST_CASE("engine: legs added while the mission is flown")
 TEST_CASE("generate: the plan file keeps the choices, the start and the legs built")
 {
   generate_plan plan;
-  plan.choices.type          = mission_type::cargo;
-  plan.choices.cargo_legs    = 4;
-  plan.choices.mode          = next_leg_mode::after_done;
-  plan.choices.show_next_leg = false;
+  plan.choices.type          = mission_type::ga_explore;
+  plan.choices.ga_landings   = 4;
+  plan.choices.ga_max_leg_nm = 80.0;
+  plan.choices.legs          = legs_plan::after_each;
+  plan.choices.reveal_one_at_a_time = true;
+  plan.air_start             = true;
+  plan.next_step             = 2;
+  plan.skipped               = { "Leg 2 (Delivery) skipped: none" };
   plan.choices.seed          = 1234;
   plan.choices.plane_type    = "props";
   plan.start                 = make_place_cai(place_kind::start_point, "start", 32.0, 35.0);
@@ -1145,14 +1158,18 @@ TEST_CASE("generate: the plan file keeps the choices, the start and the legs bui
   plan.targets               = { road };
   plan.used_ids              = { "osm:way/1" };
   plan.scenario_ids          = { "main_road" };
-  plan.mission_id            = "generated_cargo_x";
+  plan.mission_id            = "generated_ga_explore_x";
   std::string error;
   const auto  back = plan_from_json_cai(plan_to_json_cai(plan), error);
   REQUIRE_MESSAGE(back.has_value(), error);
-  CHECK(back->choices.type == mission_type::cargo);
-  CHECK(back->choices.cargo_legs == 4);
-  CHECK(back->choices.mode == next_leg_mode::after_done);
-  CHECK_FALSE(back->choices.show_next_leg);
+  CHECK(back->choices.type == mission_type::ga_explore);
+  CHECK(back->choices.ga_landings == 4);
+  CHECK(back->choices.ga_max_leg_nm == doctest::Approx(80.0));
+  CHECK(back->choices.legs == legs_plan::after_each);
+  CHECK(back->choices.reveal_one_at_a_time);
+  CHECK(back->air_start);
+  CHECK(back->next_step == 2);
+  CHECK(back->skipped == plan.skipped);
   CHECK(back->choices.seed == 1234);
   CHECK(back->start.lat == doctest::Approx(32.0));
   REQUIRE(back->targets.size() == 1);
@@ -1175,7 +1192,7 @@ TEST_CASE("generate: a Medevac mission from Generate to its last leg, legs built
   choices.type        = mission_type::medevac;
   choices.scenario_id = "main_road";   // one call: pick-up, hospital, back to base
   choices.plane_type  = "helos";
-  choices.mode        = next_leg_mode::after_done;
+  choices.legs        = legs_plan::after_each;
   choices.seed        = 42;
   place start         = make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0);
   start.name          = "Home Field";
@@ -1190,7 +1207,8 @@ TEST_CASE("generate: a Medevac mission from Generate to its last leg, legs built
   CHECK(session.mission_cai()->flight_plan.legs[0].title->rfind("Pick up", 0) == 0);
   CHECK_FALSE(session.mission_cai()->flight_plan.legs[0].instances.empty());   // the accident scene
   CHECK(std::filesystem::exists(session.mission_file_cai()));
-  CHECK(std::filesystem::exists(session.mission_file_cai().parent_path() / k_generate_plan_file));
+  CHECK(std::filesystem::exists(std::filesystem::path(session.mission_file_cai()).replace_extension(k_generate_plan_extension)));
+  CHECK(session.mission_file_cai().filename() == k_generated_mission_file);
   CHECK(session.mission_cai()->briefer->text.lines[0].rfind("Main road crash", 0) == 0);
 
   // fly it
@@ -1243,7 +1261,7 @@ TEST_CASE("generate: in flight, the next leg is built before the target; a check
   generate_choices choices;
   choices.scenario_id   = "main_road";
   choices.plane_type    = "helos";
-  choices.show_next_leg = false;
+  choices.legs          = legs_plan::on_the_way;
   choices.seed          = 7;
   const place start     = make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0);
   REQUIRE(session.begin_cai(choices, start));
@@ -1263,7 +1281,7 @@ TEST_CASE("generate: in flight, the next leg is built before the target; a check
   fly_generated_cai(sim, runner, &session, first.lat, first.lon - 0.055, 1, false);
   REQUIRE(settle_cai(session, &runner));
   REQUIRE(runner.mission_cai().flight_plan.legs.size() == 2);
-  CHECK(runner.mission_cai().flight_plan.legs[1].hidden == true);
+  CHECK_FALSE(runner.mission_cai().flight_plan.legs[1].hidden.value_or(false));   // dynamic: shown once built
   CHECK(runner.active_leg_cai()->id == "leg_01");   // still flying leg 1
 
   // a checkpoint now; a new runner from the saved file goes on building after a resume
@@ -1289,4 +1307,302 @@ TEST_CASE("generate: in flight, the next leg is built before the target; a check
 
   std::error_code error;
   std::filesystem::remove_all(saves, error);
+}
+
+// ======================================================================================
+// build 86: the full flight plan, skipped legs, the air start, "End now", the start
+// ======================================================================================
+
+TEST_CASE("generate: the full flight plan: every leg at Generate, revealed one at a time")
+{
+  clear_query_text_overrides_cai();
+  const auto                 saves = fresh_folder_cai("mx_test_generated_full");
+  mx::util::status_board_cai board;
+  generated_session_cai      session({ medevac_places_cai() }, board, {}, saves);
+  session.set_scenario_data_cai(&medevac_data_cai());
+  generate_choices choices;   // legs: full (the default)
+  choices.scenario_id          = "main_road";
+  choices.plane_type           = "helos";
+  choices.reveal_one_at_a_time = true;
+  choices.seed                 = 5;
+  CHECK(choices.legs == legs_plan::full);
+  place start = make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0);
+  REQUIRE(session.begin_cai(choices, start));
+  CHECK(session.building_text_cai().find("Building leg 1 of about 3") != std::string::npos);
+  REQUIRE(settle_cai(session, nullptr));
+  // settle_cai stops after one leg: the full plan goes on to the next ones
+  for (int round = 0; round < 10 && session.phase_cai() == generate_phase::building_first; ++round)
+    REQUIRE(settle_cai(session, nullptr));
+  REQUIRE(session.phase_cai() == generate_phase::ready);
+  const auto& legs = session.mission_cai()->flight_plan.legs;
+  REQUIRE(legs.size() == 3);
+  CHECK_FALSE(legs[0].hidden.value_or(false));
+  CHECK(legs[1].hidden == true);
+  CHECK(legs[2].hidden == true);
+  CHECK(session.plan_cai().skipped.empty());
+
+  // flown: nothing is built in flight; the runner ends at the last leg
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 35.0, 100, 300, 90, 50, false };
+  mx::engine::mission_runner_cai runner(*session.mission_cai(), sim);
+  session.flight_started_cai(runner);
+  CHECK_FALSE(runner.more_legs_coming_cai());
+  runner.start_cai();
+  for (const auto& target : session.plan_cai().targets)
+    fly_generated_cai(sim, runner, &session, target.lat, target.lon, 12, true);
+  CHECK_FALSE(session.building_cai());
+  CHECK(runner.state_cai() == mx::engine::run_state::success);
+
+  std::error_code error;
+  std::filesystem::remove_all(saves, error);
+}
+
+TEST_CASE("generate: a call with no pick-up place is skipped whole and listed")
+{
+  clear_query_text_overrides_cai();
+  const auto                 saves = fresh_folder_cai("mx_test_generated_skip");
+  mx::util::status_board_cai board;
+  // one spot only: the second call of a busy shift finds no pick-up
+  auto places = std::make_shared<fixed_place_source_cai>(
+    "one spot", std::vector<place>{ make_place_cai(place_kind::osm_spot, "spot_1", 32.0, 35.15), make_place_cai(place_kind::hospital, "hosp_1", 32.1, 35.0) });
+  generated_session_cai session({ places }, board, {}, saves);
+  session.set_scenario_data_cai(&medevac_data_cai());
+  generate_choices choices;
+  choices.scenario_id = "busy_shift";   // 2 or 3 calls
+  choices.plane_type  = "helos";
+  choices.seed        = 3;
+  REQUIRE(session.begin_cai(choices, make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0)));
+  for (int round = 0; round < 12 && session.phase_cai() == generate_phase::building_first; ++round)
+    REQUIRE(settle_cai(session, nullptr));
+  REQUIRE(session.phase_cai() == generate_phase::ready);
+  const auto& plan = session.plan_cai();
+  CHECK(plan.calls >= 2);
+  REQUIRE(plan.targets.size() == 3);   // pick-up, hospital, back to base
+  CHECK(plan.targets[2].kind == place_kind::start_point);
+  CHECK(static_cast<int>(plan.skipped.size()) == plan.calls - 1);
+  CHECK(plan.skipped.front().find("Call 2 skipped") != std::string::npos);
+
+  // nothing at all: Generate fails with the reason
+  generated_session_cai empty_session({ std::make_shared<fixed_place_source_cai>("none", std::vector<place>{}) }, board, {}, saves);
+  empty_session.set_scenario_data_cai(&medevac_data_cai());
+  REQUIRE(empty_session.begin_cai(choices, make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0)));
+  for (int round = 0; round < 12 && empty_session.phase_cai() == generate_phase::building_first; ++round)
+    REQUIRE(settle_cai(empty_session, nullptr));
+  CHECK(empty_session.phase_cai() == generate_phase::failed);
+  CHECK_FALSE(empty_session.failure_cai().empty());
+
+  std::error_code error;
+  std::filesystem::remove_all(saves, error);
+}
+
+TEST_CASE("generate: an air start goes home to a heliport near the start, or ends there")
+{
+  clear_query_text_overrides_cai();
+  const auto                 saves = fresh_folder_cai("mx_test_generated_air");
+  mx::util::status_board_cai board;
+  auto places = medevac_places_cai();
+  auto heliport = std::make_shared<fixed_place_source_cai>("heliports", std::vector<place>{ make_place_cai(place_kind::heliport, "hel_home", 31.95, 35.0) });
+  generated_session_cai session({ places, heliport }, board, {}, saves);
+  session.set_scenario_data_cai(&medevac_data_cai());
+  generate_choices choices;
+  choices.scenario_id = "main_road";
+  choices.plane_type  = "helos";
+  choices.seed        = 9;
+  place in_air        = make_place_cai(place_kind::start_point, "start", 32.0, 35.0);
+  REQUIRE(session.begin_cai(choices, in_air, true));
+  for (int round = 0; round < 10 && session.phase_cai() == generate_phase::building_first; ++round)
+    REQUIRE(settle_cai(session, nullptr));
+  REQUIRE(session.phase_cai() == generate_phase::ready);
+  REQUIRE(session.plan_cai().targets.size() == 3);
+  CHECK(session.plan_cai().targets[2].id == "hel_home");   // not "back to start"
+  CHECK(session.mission_cai()->briefer->text.lines[0].find("You start in the air") != std::string::npos);
+
+  // no heliport or airport near: the flight ends at the hospital, and the review says why
+  generated_session_cai ends_session({ places }, board, {}, saves);
+  ends_session.set_scenario_data_cai(&medevac_data_cai());
+  REQUIRE(ends_session.begin_cai(choices, in_air, true));
+  for (int round = 0; round < 10 && ends_session.phase_cai() == generate_phase::building_first; ++round)
+    REQUIRE(settle_cai(ends_session, nullptr));
+  REQUIRE(ends_session.phase_cai() == generate_phase::ready);
+  CHECK(ends_session.plan_cai().targets.size() == 2);
+  REQUIRE(ends_session.plan_cai().skipped.size() == 1);
+  CHECK(ends_session.plan_cai().skipped[0].find("The flight ends at the last leg") != std::string::npos);
+
+  std::error_code error;
+  std::filesystem::remove_all(saves, error);
+}
+
+TEST_CASE("generate: End now ends the mission as \"ended early\"")
+{
+  clear_query_text_overrides_cai();
+  const auto                 saves = fresh_folder_cai("mx_test_generated_end_now");
+  mx::util::status_board_cai board;
+  generated_session_cai      session({ medevac_places_cai() }, board, {}, saves);
+  session.set_scenario_data_cai(&medevac_data_cai());
+  generate_choices choices;
+  choices.scenario_id = "main_road";
+  choices.plane_type  = "helos";
+  choices.legs        = legs_plan::after_each;
+  choices.seed        = 4;
+  REQUIRE(session.begin_cai(choices, make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0)));
+  REQUIRE(settle_cai(session, nullptr));
+  REQUIRE(session.phase_cai() == generate_phase::ready);
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 35.0, 100, 300, 90, 50, false };
+  mx::engine::mission_runner_cai runner(*session.mission_cai(), sim);
+  session.flight_started_cai(runner);
+  runner.start_cai();
+  CHECK(session.follows_cai(&runner));
+  session.end_now_cai();
+  CHECK(runner.state_cai() == mx::engine::run_state::ended_early);
+  CHECK(std::string(mx::engine::run_state_name_cai(runner.state_cai())) == "ended early");
+  CHECK(runner.legs_cai()[0].state == mx::engine::leg_state::skipped);
+  // a checkpoint keeps the result
+  const auto saved = runner.checkpoint_cai();
+  mx::engine::mission_runner_cai again(runner.mission_cai(), sim);
+  again.restore_cai(saved);
+  CHECK(again.state_cai() == mx::engine::run_state::ended_early);
+
+  std::error_code error;
+  std::filesystem::remove_all(saves, error);
+}
+
+TEST_CASE("generate: the start: where the plane is, a ramp here, a chosen airport")
+{
+  mx::db::database db;
+  build_generate_db_cai(db);
+  mx::db::xp_queries_cai queries(&db);
+  std::mt19937           rng(1);
+  mx::sim::plane_state   plane{};
+  plane.lat       = 32.0;
+  plane.lon       = 35.0;
+  plane.on_ground = true;
+
+  // at AAA1 on the ground: named after it
+  auto result = find_start_cai(queries, start_kind::plane_position, plane, mx::db::plane_category::helos, "", rng);
+  REQUIRE(result.start.has_value());
+  CHECK_FALSE(result.air);
+  CHECK(result.start->icao == "AAA1");
+  CHECK(result.text == "AAA1 Home Field");
+  CHECK_FALSE(plane_needs_move_cai(plane, *result.start, result.air));   // where the plane is: never moved
+  // in the air: an air start, "your position"
+  plane.on_ground = false;
+  result          = find_start_cai(queries, start_kind::plane_position, plane, std::nullopt, "", rng);
+  CHECK(result.air);
+  CHECK(result.text == "your position (in the air)");
+  plane.on_ground = true;
+
+  // a ramp here: AAA1's helipad for a helicopter, with a heading
+  result = find_start_cai(queries, start_kind::ramp_here, plane, mx::db::plane_category::helos, "", rng);
+  REQUIRE(result.start.has_value());
+  CHECK(result.start->icao == "AAA1");
+  CHECK(result.start->heading_deg.has_value());
+  // a chosen airport far away: the plane must be moved there
+  result = find_start_cai(queries, start_kind::chosen_airport, plane, mx::db::plane_category::props, "aaa2", rng);
+  REQUIRE(result.start.has_value());
+  CHECK(result.start->icao == "AAA2");
+  CHECK(result.text.rfind("AAA2 Far Field", 0) == 0);
+  if (result.start->heading_deg)
+    CHECK(plane_needs_move_cai(plane, *result.start, false));
+  CHECK_FALSE(find_start_cai(queries, start_kind::chosen_airport, plane, std::nullopt, "ZZZZ", rng).start.has_value());
+  CHECK_FALSE(find_start_cai(queries, start_kind::chosen_airport, plane, std::nullopt, "", rng).error.empty());
+
+  // no database: only "where the plane is"
+  mx::db::xp_queries_cai none;
+  CHECK(find_start_cai(none, start_kind::plane_position, plane, std::nullopt, "", rng).text == "your position");
+  CHECK_FALSE(find_start_cai(none, start_kind::ramp_here, plane, std::nullopt, "", rng).error.empty());
+  CHECK(start_kind_from_key_cai(start_kind_key_cai(start_kind::chosen_airport)) == start_kind::chosen_airport);
+}
+
+TEST_CASE("generate: custom_medevac.json wins over medevac.json (build 86 fix2)")
+{
+  const auto folder = fresh_folder_cai("mx_test_custom_data");
+  const auto plain  = folder / "medevac.json";
+  std::filesystem::copy_file(std::filesystem::path(MX_SOURCE_DIR) / "assets" / k_medevac_data_file, plain);
+  CHECK(scenario_data_file_cai(plain) == plain);
+  std::string error;
+  auto        data = load_scenario_data_cai(scenario_data_file_cai(plain), error);
+  REQUIRE(data.has_value());
+  CHECK(data->source_name == "medevac.json");
+
+  // the user's own copy, with one scenario only
+  {
+    std::ofstream custom(folder / "custom_medevac.json");
+    custom << R"({"format": 1, "scenarios": [{"id": "my_own", "title": "My own call", "weight": 5, "story": "Mine.",
+                 "pickup": {"way": "road", "filter": "", "scenes": []}}]})";
+  }
+  CHECK(scenario_data_file_cai(plain) == folder / "custom_medevac.json");
+  data = load_scenario_data_cai(scenario_data_file_cai(plain), error);
+  REQUIRE(data.has_value());
+  CHECK(data->source_name == "custom_medevac.json");
+  REQUIRE(data->scenarios.size() == 1);
+  CHECK(data->scenarios[0].id == "my_own");
+
+  std::error_code remove_error;
+  std::filesystem::remove_all(folder, remove_error);
+}
+
+TEST_CASE("generate: one slot, a checkpoint keeps its own copy, a mission pack copy (build 86 fix4)")
+{
+  clear_query_text_overrides_cai();
+  const auto                 missions = fresh_folder_cai("mx_test_generated_slot");
+  const auto                 saves    = missions / "saves";
+  mx::util::status_board_cai board;
+  generated_session_cai      session({ medevac_places_cai() }, board, {}, missions / "unused");
+  session.set_scenario_data_cai(&medevac_data_cai());
+  session.set_output_folder_cai(missions / k_generated_folder);
+  generate_choices choices;
+  choices.scenario_id = "main_road";
+  choices.legs        = legs_plan::after_each;
+  choices.seed        = 12;
+  REQUIRE(session.begin_cai(choices, make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0)));
+  REQUIRE(settle_cai(session, nullptr));
+  REQUIRE(session.phase_cai() == generate_phase::ready);
+  const auto slot = missions / "random" / "mission" / "generated.json";
+  CHECK(session.mission_file_cai() == slot);
+  CHECK(std::filesystem::exists(slot));
+  CHECK(std::filesystem::exists(missions / "random" / "mission" / "generated.plan"));
+
+  // flown and saved: the checkpoint points at its own copy (mission + plan)
+  mx::sim::fake_sim_cai          sim;
+  mx::engine::flight_session_cai flight(sim);
+  flight.start_cai(*session.mission_cai(), mx::mission::io::pack_folder_cai(slot), false, slot);
+  REQUIRE(flight.runner_cai() != nullptr);
+  session.flight_started_cai(*flight.runner_cai());
+  std::filesystem::create_directories(saves);
+  std::string error;
+  const auto  checkpoint_path = flight.save_checkpoint_cai(saves, nullptr, error);
+  REQUIRE_MESSAGE(!checkpoint_path.empty(), error);
+  mx::engine::checkpoint_file checkpoint;
+  REQUIRE(mx::engine::load_checkpoint_cai(checkpoint_path, checkpoint, error));
+  const auto copied = mx::util::from_utf8_cai(checkpoint.mission_file);
+  CHECK(copied.parent_path() == saves / checkpoint_path.stem());
+  CHECK(std::filesystem::exists(copied));
+  CHECK(std::filesystem::exists(std::filesystem::path(copied).replace_extension(".plan")));
+
+  // the next Generate replaces the slot; the checkpoint's copy still resumes
+  session.update_cai(nullptr);
+  REQUIRE(session.begin_cai(choices, make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0)));
+  REQUIRE(settle_cai(session, nullptr));
+  mx::mission::io::schema_checker_cai checker;
+  mx::mission::io::load_report        schema_report;
+  REQUIRE(checker.load_cai(std::filesystem::path(MX_SOURCE_DIR) / "schema" / "mission.schema.json", schema_report));
+  const auto loaded = mx::mission::io::load_mission_cai(copied, checker);
+  REQUIRE(loaded.parsed);
+  mx::engine::mission_runner_cai restored(loaded.data, sim);
+  restored.restore_cai(checkpoint.runner);
+  generated_session_cai resumed({ medevac_places_cai() }, board, {}, missions / "unused");
+  CHECK(resumed.resume_cai(copied, restored));
+
+  // kept as its own mission pack: a new folder each time, in the v4 pack layout
+  const auto first_pack = session.save_as_pack_cai(missions, error);
+  REQUIRE_MESSAGE(!first_pack.empty(), error);
+  CHECK(first_pack == mx::mission::io::pack_mission_file_cai(first_pack.parent_path().parent_path()));
+  const auto second_pack = session.save_as_pack_cai(missions, error);
+  REQUIRE(!second_pack.empty());
+  CHECK(second_pack != first_pack);
+  CHECK(mx::util::to_utf8_cai(second_pack.parent_path().parent_path().filename()).find("_2") != std::string::npos);
+
+  std::error_code remove_error;
+  std::filesystem::remove_all(missions, remove_error);
 }

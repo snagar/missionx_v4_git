@@ -12,6 +12,7 @@
 //
 // Functions:
 //   parse_scenario_data_cai() / load_scenario_data_cai()
+//   scenario_data_file_cai()     - fix2 of 86: custom_<name>.json first (the user's own copy)
 //   pick_scenario_cai()          - by id, or "any" by weight (only those for the plane)
 //   apply_scenario_cai()         - a pick-up leg step takes the scenario's roads / trails
 //   place_scene_cai()            - a scene variant -> objects at world positions
@@ -33,6 +34,7 @@ namespace mx::generate
 inline constexpr int         k_scenario_data_format = 1;
 inline constexpr const char* k_scenario_any         = "any";
 inline constexpr const char* k_medevac_data_file    = "generate/medevac.json";   // under the plugin's assets
+inline constexpr const char* k_custom_data_prefix   = "custom_";                  // fix2: "custom_medevac.json" next to it wins
 
 // one object of a scene, placed from the spot along the road's direction ({vec})
 struct scene_object
@@ -74,10 +76,14 @@ struct scenario_data
   std::map<std::string, std::vector<scene_variant>>   scenes;
   std::map<std::string, std::vector<std::string>>     pools;     // name -> object files
   std::vector<scene_variant>                          hospital_scene;
+  std::string                                         source_name;   // fix2: the file read ("custom_medevac.json")
 };
 
 std::optional<scenario_data> parse_scenario_data_cai(std::string_view json_text, std::string& error);
 std::optional<scenario_data> load_scenario_data_cai(const std::filesystem::path& file, std::string& error);
+// build 86 fix2: the file to read: "custom_<name>" next to it when there is one (the user's own,
+// never overwritten by a deploy), else the file itself
+std::filesystem::path        scenario_data_file_cai(const std::filesystem::path& file);
 
 // wanted_id: a scenario's id, or k_scenario_any (by weight). plane_type: "helos" ... ("" = any).
 const scenario* pick_scenario_cai(const scenario_data& data, std::string_view wanted_id, std::string_view plane_type, std::mt19937& rng);
