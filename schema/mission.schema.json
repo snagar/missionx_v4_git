@@ -704,6 +704,23 @@
         },
         "icao": {
           "type": "string"
+        },
+        "park": {
+          "description": "build 92: the ramp to park at (Generate writes it for a leg at an airport). The last leg's ramp gives the ways to finish: park there, or End now.",
+          "type": "object",
+          "required": [ "lat", "lon" ],
+          "properties": {
+            "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+            "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+            "heading_deg": { "type": "number" },
+            "name": { "type": "string" }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "patternProperties": {

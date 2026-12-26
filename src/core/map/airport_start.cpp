@@ -10,6 +10,8 @@
 #include <cmath>
 #include <cstdlib>
 
+#include <fmt/format.h>
+
 #include "core/db/sqlite_db.hpp"
 
 namespace mx::map
@@ -134,8 +136,8 @@ std::vector<mx::db::plane_category> ramp_search_order_cai(mx::db::plane_category
   switch (category)
   {
     case pc::props:
-    case pc::prop_floats:    return { pc::props, pc::turboprops, pc::jets, pc::airliner, pc::heavy_airliner };
-    case pc::turboprops:     return { pc::turboprops, pc::jets, pc::airliner, pc::heavy_airliner };
+    case pc::prop_floats:    return { pc::props, pc::turboprops, pc::jets };   // build 92: GA never above jets
+    case pc::turboprops:     return { pc::turboprops, pc::jets };
     case pc::jets:           return { pc::jets, pc::airliner, pc::heavy_airliner };
     case pc::airliner:       return { pc::airliner, pc::heavy_airliner, pc::jets };
     case pc::heavy_airliner: return { pc::heavy_airliner, pc::airliner, pc::jets };
@@ -168,48 +170,129 @@ double meters_cai(double lat1, double lon1, double lat2, double lon2)
 
 } // namespace
 
+const char* ramp_use_text_cai(ramp_use use)
+{
+  switch (use)
+  {
+    case ramp_use::any:     return "any";
+    case ramp_use::cargo:   return "cargo";
+    case ramp_use::airline: return "airline";
+  }
+  return "any";
+}
+
+ramp_use default_ramp_use_cai(std::optional<mx::db::plane_category> category)
+{
+  using pc = mx::db::plane_category;
+  return category && (*category == pc::airliner || *category == pc::heavy_airliner) ? ramp_use::airline : ramp_use::any;
+}
+
+namespace
+{
+// build 92: GA never above jets: a ramp only for heavies (or ICAO code E / F) is too big
+bool too_big_for_ga_cai(const mx::db::ramp_row& ramp)
+{
+  const std::string planes = lower_cai(ramp.for_planes);
+  if (has_cai(planes, "jet") || has_cai(planes, "prop"))
+    return false;   // the ramp also takes jets or props
+  return has_cai(planes, "heavy") || ramp.width_code == "E" || ramp.width_code == "F";
+}
+} // namespace
+
+bool ramp_is_for_use_cai(const mx::db::ramp_row& ramp, ramp_use use, const std::string& airline)
+{
+  if (ramp.is_helipad)
+    return use == ramp_use::any;
+  const std::string operation = lower_cai(ramp.operation_type);
+  switch (use)
+  {
+    case ramp_use::any:   return true;
+    case ramp_use::cargo: return operation == "cargo";
+    case ramp_use::airline:
+    {
+      const bool gate = lower_cai(ramp.location_type) == "gate" || operation == "airline" || has_cai(lower_cai(ramp.name), "term");
+      if (!gate || operation == "cargo" || operation == "military")
+        return false;
+      // the airline's own gates (when the airline is known and the gate lists airlines)
+      if (!airline.empty() && !ramp.airlines.empty())
+        return has_cai(" " + lower_cai(ramp.airlines) + " ", (" " + lower_cai(airline) + " ").c_str());
+      return true;
+    }
+  }
+  return false;
+}
+
+ramp_pick pick_ramp_for_cai(const std::vector<mx::db::ramp_row>& ramps, const ramp_wish& wish, std::mt19937& rng)
+{
+  using pc = mx::db::plane_category;
+  ramp_pick                pick;
+  std::vector<std::size_t> list;
+  const pc                 category = wish.category.value_or(pc::props);   // build 42: not known = props first, then bigger
+  if (category == pc::helos)
+  {
+    // helipads first
+    for (std::size_t index = 0; index < ramps.size(); ++index)
+      if (ramps[index].is_helipad || ramp_fits_cai(ramps[index], pc::helos))
+        list.push_back(index);
+    if (!list.empty())
+    {
+      pick.index = random_of_cai(list, rng);
+      pick.why   = ramps[*pick.index].is_helipad ? "a helipad" : "a ramp for helicopters";
+      return pick;
+    }
+    // then prop and turboprop ramps (never bigger) that are not near a jet's gate
+    std::vector<std::size_t> gates;
+    for (std::size_t index = 0; index < ramps.size(); ++index)
+      if (!ramps[index].is_helipad && (ramp_fits_cai(ramps[index], pc::jets) || ramp_fits_cai(ramps[index], pc::airliner) || ramp_fits_cai(ramps[index], pc::heavy_airliner)))
+        gates.push_back(index);
+    for (std::size_t index = 0; index < ramps.size(); ++index)
+    {
+      if (ramps[index].is_helipad || !(ramp_fits_cai(ramps[index], pc::props) || ramp_fits_cai(ramps[index], pc::turboprops)))
+        continue;
+      const bool near_gate = std::any_of(gates.begin(), gates.end(), [&](std::size_t gate) {
+        return gate != index && meters_cai(ramps[index].lat, ramps[index].lon, ramps[gate].lat, ramps[gate].lon) < k_helo_gate_clearance_m;
+      });
+      if (!near_gate)
+        list.push_back(index);
+    }
+    pick.index = random_of_cai(list, rng);
+    pick.why   = pick.index ? "no helipad: a prop / turboprop ramp away from the gates" : "no helipad and no small ramp";
+    return pick;
+  }
+  // the sizes in order; with a use: that use first (in every size), then any ramp
+  std::vector<ramp_use> uses;
+  if (wish.use != ramp_use::any)
+    uses.push_back(wish.use);
+  uses.push_back(ramp_use::any);
+  const bool small_plane = category == pc::props || category == pc::prop_floats || category == pc::turboprops;
+  for (const ramp_use use : uses)
+    for (const auto size : ramp_search_order_cai(category))
+    {
+      list.clear();
+      for (std::size_t index = 0; index < ramps.size(); ++index)
+        if (!ramps[index].is_helipad && ramp_fits_cai(ramps[index], size) && ramp_is_for_use_cai(ramps[index], use, wish.airline) &&
+            !(small_plane && too_big_for_ga_cai(ramps[index])))
+          list.push_back(index);
+      if (list.empty())
+        continue;
+      pick.index = random_of_cai(list, rng);
+      pick.why   = fmt::format("{} ramp{}", mx::db::plane_category_text_cai(size),
+                               use == ramp_use::cargo     ? ", a cargo ramp"
+                               : use == ramp_use::airline ? (wish.airline.empty() ? ", an airline gate" : ", the airline's gate")
+                               : wish.use != ramp_use::any ? fmt::format(" (no {} ramp)", ramp_use_text_cai(wish.use))
+                                                           : std::string{});
+      return pick;
+    }
+  pick.why = fmt::format("no ramp for {}", mx::db::plane_category_text_cai(category));
+  return pick;
+}
+
 std::optional<std::size_t> pick_ramp_cai(const std::vector<mx::db::ramp_row>& ramps, std::optional<mx::db::plane_category> category,
                                          std::mt19937& rng)
 {
-  using pc = mx::db::plane_category;
-  std::vector<std::size_t> list;
-  if (!category)
-    category = pc::props;   // build 42: not known = props first, then bigger
-  if (*category == pc::helos)
-  {
-    // helipads first
-    for (std::size_t i = 0; i < ramps.size(); ++i)
-      if (ramps[i].is_helipad || ramp_fits_cai(ramps[i], pc::helos))
-        list.push_back(i);
-    if (!list.empty())
-      return random_of_cai(list, rng);
-    // then GA / turboprop ramps that are not near an airline gate
-    std::vector<std::size_t> gates;
-    for (std::size_t i = 0; i < ramps.size(); ++i)
-      if (!ramps[i].is_helipad && (ramp_fits_cai(ramps[i], pc::jets) || ramp_fits_cai(ramps[i], pc::airliner) || ramp_fits_cai(ramps[i], pc::heavy_airliner)))
-        gates.push_back(i);
-    for (std::size_t i = 0; i < ramps.size(); ++i)
-    {
-      if (ramps[i].is_helipad || !(ramp_fits_cai(ramps[i], pc::props) || ramp_fits_cai(ramps[i], pc::turboprops)))
-        continue;
-      const bool near_gate = std::any_of(gates.begin(), gates.end(), [&](std::size_t g) {
-        return g != i && meters_cai(ramps[i].lat, ramps[i].lon, ramps[g].lat, ramps[g].lon) < k_helo_gate_clearance_m;
-      });
-      if (!near_gate)
-        list.push_back(i);
-    }
-    return random_of_cai(list, rng);
-  }
-  for (const auto size : ramp_search_order_cai(*category))
-  {
-    list.clear();
-    for (std::size_t i = 0; i < ramps.size(); ++i)
-      if (!ramps[i].is_helipad && ramp_fits_cai(ramps[i], size))
-        list.push_back(i);
-    if (!list.empty())
-      return random_of_cai(list, rng);
-  }
-  return std::nullopt;
+  ramp_wish wish;
+  wish.category = category;
+  return pick_ramp_for_cai(ramps, wish, rng).index;
 }
 
 std::vector<lat_lon> parse_boundary_cai(const std::string& text)
@@ -295,6 +378,29 @@ std::vector<lat_lon> land_area_cai(const std::string& boundary, const std::vecto
   for (const auto& p : hull)
     out.emplace_back(lat0 + p.y / k_m_deg, lon0 + p.x / kx);
   return out;
+}
+
+bool plane_at_airport_cai(double plane_lat, double plane_lon, double airport_lat, double airport_lon, const std::vector<mx::db::runway_row>& runways,
+                          const std::vector<mx::db::ramp_row>& ramps)
+{
+  for (const auto& ramp : ramps)
+    if (meters_cai(plane_lat, plane_lon, ramp.lat, ramp.lon) <= k_at_airport_ramp_m)
+      return true;
+  if (const auto area = land_area_cai("", runways, k_at_airport_grace_m); area.size() >= 3)
+  {
+    // ray casting on lat / lon (an airport is small)
+    bool inside = false;
+    for (std::size_t index = 0, before = area.size() - 1; index < area.size(); before = index++)
+    {
+      const auto& [lat_a, lon_a] = area[index];
+      const auto& [lat_b, lon_b] = area[before];
+      if ((lat_a > plane_lat) != (lat_b > plane_lat) && plane_lon < (lon_b - lon_a) * (plane_lat - lat_a) / (lat_b - lat_a) + lon_a)
+        inside = !inside;
+    }
+    if (inside)
+      return true;
+  }
+  return runways.empty() && ramps.empty() && meters_cai(plane_lat, plane_lon, airport_lat, airport_lon) <= k_at_airport_datum_m;
 }
 
 } // namespace mx::map

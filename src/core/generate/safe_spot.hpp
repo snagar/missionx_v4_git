@@ -29,6 +29,7 @@
 #include <string>
 #include <vector>
 
+#include "core/db/xp_queries.hpp"
 #include "core/engine/geo.hpp"
 #include "core/generate/scenario_data.hpp"
 
@@ -72,6 +73,7 @@ struct airport_features
   std::vector<runway_strip> runways;
   std::vector<helipad_area> helipads;
   std::vector<ramp_place>   ramps;
+  std::vector<db::ramp_row> ramp_rows;   // build 92: the ramps and helipads as read (for the planned ramp)
   [[nodiscard]] bool empty() const { return runways.empty() && helipads.empty() && ramps.empty(); }
 };
 

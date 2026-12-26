@@ -109,6 +109,10 @@ struct ramp_row
   std::string width_code;
   bool        is_helipad{ false };
   double      size_m{ 0.0 };   // build 89: a helipad's length or width, the larger (0 = not known)
+  // build 92: apt.dat 1300 / 1301 (empty when the file has none; helipads: "", "general_aviation", "")
+  std::string location_type;    // gate, hangar, tie_down, misc
+  std::string operation_type;   // none, general_aviation, airline, cargo, military
+  std::string airlines;         // airline codes, as in the file ("baw aal")
 };
 
 // build 40: an airport frequency (apt.dat 1050..1056)

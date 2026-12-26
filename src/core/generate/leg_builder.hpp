@@ -33,6 +33,7 @@
 #include <string>
 #include <vector>
 
+#include "core/map/airport_start.hpp"
 #include "core/generate/place.hpp"
 #include "core/generate/recipe.hpp"
 #include "core/generate/safe_spot.hpp"
@@ -63,7 +64,22 @@ struct leg_build_input
   const scenario_data*    data{ nullptr };
   std::uint32_t           seed{ 0 };        // the scene's draw
   const airport_features* features{ nullptr };   // build 89: the scene keeps off these
+  // build 92: a leg at an airport (or a heliport, or back to a ramp start) gets a ramp to park
+  // at, picked for this wish (none = no ramp)
+  std::optional<map::ramp_wish> park_wish;
 };
+
+// build 92: a mission made by Generate (its id starts with "generated_", or it is based on a
+// mission type: a template). Only these get "End this leg here" and "End now" (a success after
+// the last leg) for now; a designer's own mission will need its designer's yes (not decided).
+inline constexpr const char* k_generated_mission_prefix = "generated_";
+bool mission_is_generated_cai(const mission::mission& made);
+
+// build 92: the ramp for a leg at "target" (nullopt: not an airport, or no ramp suits); "why"
+// says which ramp and why (for the log). A start at a ramp parks back at that ramp.
+inline constexpr double k_park_search_m = 3000.0;   // the target airport's ramps: this near the target
+std::optional<mission::park_spot> park_for_target_cai(const place& target, const airport_features& features, const map::ramp_wish& wish,
+                                                      std::uint32_t seed, std::string& why);
 
 struct built_leg
 {

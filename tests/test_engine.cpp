@@ -538,3 +538,120 @@ TEST_CASE("checkpoint: save in flight, load, go on where it was")
   CHECK(r->legs_cai()[0].state == leg_state::success);
   CHECK(r->active_leg_cai()->id == "leg_b");
 }
+
+// build 92: the ways to finish: park at the last leg's ramp, End now (a success), End this leg here
+TEST_CASE("engine: the last leg's ramp, End now, End this leg here (build 92)")
+{
+  auto lmbda_mission = [] {
+    mm::mission m;
+    m.info.id = "generated_ga_explore";
+    auto leg1 = make_leg_cai("leg_01", 32.1, 34.8);
+    push_task_cai(leg1, location_task_cai("arrive_1", 500, 0));
+    auto leg2 = make_leg_cai("leg_02", 32.2, 34.8);
+    push_task_cai(leg2, location_task_cai("arrive_2", 500, 0));
+    mm::park_spot park;
+    park.lat         = 32.201;
+    park.lon         = 34.8;
+    park.name        = "A3";
+    leg2.target.park = park;
+    m.flight_plan.legs = { leg1, leg2 };
+    return m;
+  };
+
+  SUBCASE("parked at the ramp")
+  {
+    mx::sim::fake_sim_cai sim;
+    sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+    mission_runner_cai    r(lmbda_mission(), sim);
+    r.start_cai();
+    fly_cai(sim, r, 32.1, 34.8, 2, true);
+    fly_cai(sim, r, 32.2, 34.8, 2, true);
+    CHECK(r.state_cai() == run_state::running);   // the last leg is done: waiting at the ramp
+    CHECK(r.choosing_finish_cai());
+    REQUIRE(r.park_progress_cai().has_value());
+    CHECK(r.park_progress_cai()->name == "A3");
+    CHECK(r.park_progress_cai()->distance_m > 100.0);
+    // at the ramp, still rolling: no
+    sim.m_plane.lat              = 32.201;
+    sim.m_plane.ground_speed_mps = 3.0;
+    for (int step = 0; step < 20; ++step)
+    {
+      sim.m_time_sec += 0.5;
+      r.update_cai();
+    }
+    CHECK(r.state_cai() == run_state::running);
+    // stopped (no parking brake needed) for 5 s: a success, "parked at the planned ramp"
+    fly_cai(sim, r, 32.201, 34.8, 6, true);
+    CHECK(r.state_cai() == run_state::success);
+    CHECK(r.how_finished_cai() == finish_how::planned_ramp);
+  }
+
+  SUBCASE("End now after the last leg is a success, before it ended early")
+  {
+    mx::sim::fake_sim_cai sim;
+    sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+    mission_runner_cai    early(lmbda_mission(), sim);
+    early.start_cai();
+    early.end_now_cai();
+    CHECK(early.state_cai() == run_state::ended_early);
+    CHECK(early.how_finished_cai() == finish_how::ended_early);
+
+    mission_runner_cai late(lmbda_mission(), sim);
+    late.start_cai();
+    fly_cai(sim, late, 32.1, 34.8, 2, true);
+    fly_cai(sim, late, 32.2, 34.8, 2, true);
+    REQUIRE(late.choosing_finish_cai());
+    late.end_now_cai();
+    CHECK(late.state_cai() == run_state::success);
+    CHECK(late.how_finished_cai() == finish_how::end_now);
+  }
+
+  SUBCASE("End this leg here: the next leg starts; on the last leg a success")
+  {
+    mx::sim::fake_sim_cai sim;
+    sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+    mission_runner_cai    r(lmbda_mission(), sim);
+    r.start_cai();
+    CHECK(r.end_leg_here_cai("LLHA Haifa"));
+    REQUIRE(r.active_leg_cai() != nullptr);
+    CHECK(r.active_leg_cai()->id == "leg_02");
+    CHECK(r.end_leg_here_cai("LLIB Rosh Pina"));
+    CHECK(r.state_cai() == run_state::success);
+    CHECK(r.how_finished_cai() == finish_how::ended_here);
+    CHECK(r.legs_ended_here_cai() == 2);
+    CHECK_FALSE(r.end_leg_here_cai("again"));
+  }
+
+  SUBCASE("a checkpoint while waiting at the ramp keeps waiting")
+  {
+    mx::sim::fake_sim_cai sim;
+    sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+    mission_runner_cai    r(lmbda_mission(), sim);
+    r.start_cai();
+    r.end_leg_here_cai("LLHA");
+    fly_cai(sim, r, 32.2, 34.8, 2, true);
+    REQUIRE(r.choosing_finish_cai());
+    const auto saved = r.checkpoint_cai();
+    CHECK(saved.legs_ended_here == 1);
+    mission_runner_cai again(lmbda_mission(), sim);
+    again.restore_cai(saved);
+    CHECK(again.choosing_finish_cai());
+    CHECK(again.legs_ended_here_cai() == 1);
+    fly_cai(sim, again, 32.201, 34.8, 6, true);
+    CHECK(again.how_finished_cai() == finish_how::planned_ramp);
+  }
+
+  SUBCASE("no ramp: the last leg ends the mission as before")
+  {
+    mx::sim::fake_sim_cai sim;
+    sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+    auto m = lmbda_mission();
+    m.flight_plan.legs.back().target.park.reset();
+    mission_runner_cai r(m, sim);
+    r.start_cai();
+    fly_cai(sim, r, 32.1, 34.8, 2, true);
+    fly_cai(sim, r, 32.2, 34.8, 2, true);
+    CHECK(r.state_cai() == run_state::success);
+    CHECK(r.how_finished_cai() == finish_how::last_leg);
+  }
+}

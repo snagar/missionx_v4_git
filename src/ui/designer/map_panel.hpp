@@ -44,6 +44,8 @@
 namespace mx::ui
 {
 
+inline constexpr double k_end_here_arm_sec = 4.0;   // build 92: "End this leg here" needs a second click within this
+
 inline constexpr float  k_map_focus_ppd = 400.0f;
 inline constexpr double k_ramp_target_max_m = 60.0;    // build 62: a leg target this small is "park at a ramp"
 inline constexpr double k_ramp_match_m      = 35.0;    // build 62: the ramp at a position: within this
@@ -217,6 +219,8 @@ private:
   std::string                       m_searched;         // the text the results are for
   std::vector<mx::db::airport_row>  m_found;
   bool                              m_show_found{ false };
+  double                            m_end_here_armed_at{ -100.0 };   // build 92: "End this leg here" armed (ImGui time)
+  void                              ui_end_leg_here_cai(const airport_details& details, const mx::sim::plane_state& plane);
   std::optional<airport_details>    m_details;          // build 40: the airport panel (none = closed)
   std::vector<mx::map::start_choice> m_starts;          // its start positions, suggested first
   std::optional<mx::db::ramp_row>    m_ramp_menu;       // build 41: the ramp clicked on the map

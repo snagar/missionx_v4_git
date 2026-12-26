@@ -759,6 +759,63 @@ TEST_CASE("airport targets: random ramp ladder and the land area (build 41)")
   CHECK_FALSE(mx::map::pick_ramp_cai(ga_only, plane_category::heavy_airliner, rng).has_value());
   CHECK(mx::map::ramp_search_order_cai(plane_category::heavy_airliner).back() == plane_category::jets);
 
+  // build 92: GA never above jets; a jet climbs to the largest; heavies stop at jets
+  CHECK(mx::map::ramp_search_order_cai(plane_category::props).back() == plane_category::jets);
+  CHECK(mx::map::ramp_search_order_cai(plane_category::turboprops).back() == plane_category::jets);
+  CHECK(mx::map::ramp_search_order_cai(plane_category::jets).back() == plane_category::heavy_airliner);
+  {
+    ramp_row heavy_gate;
+    heavy_gate.name       = "Heavy 1";
+    heavy_gate.for_planes = "|heavy|";
+    heavy_gate.width_code = "E";
+    CHECK_FALSE(mx::map::pick_ramp_cai({ heavy_gate }, plane_category::props, rng).has_value());
+    CHECK(mx::map::pick_ramp_cai({ heavy_gate }, plane_category::jets, rng).has_value());
+
+    // cargo and airline ramps first (any size of the order); none: any ramp of the order
+    ramp_row cargo = heavy_gate;
+    cargo.name           = "Cargo 7";
+    cargo.for_planes     = "|jets|heavy|";
+    cargo.operation_type = "cargo";
+    ramp_row gate = cargo;
+    gate.name           = "Gate 12";
+    gate.operation_type = "airline";
+    gate.location_type  = "gate";
+    gate.airlines       = "elal arkia";
+    ramp_row other_gate = gate;
+    other_gate.name     = "Gate 14";
+    other_gate.airlines = "baw";
+    ramp_row tie_down;
+    tie_down.name           = "Tie down 3";
+    tie_down.for_planes     = "|jets|";
+    tie_down.location_type  = "tie_down";
+    tie_down.operation_type = "general_aviation";
+    const std::vector<ramp_row> mixed = { tie_down, cargo, gate };
+    mx::map::ramp_wish wish;
+    wish.category = plane_category::jets;
+    wish.use      = mx::map::ramp_use::cargo;
+    for (int draw = 0; draw < 5; ++draw)
+      CHECK(mixed[*mx::map::pick_ramp_for_cai(mixed, wish, rng).index].name == "Cargo 7");
+    wish.category = plane_category::airliner;
+    wish.use      = mx::map::default_ramp_use_cai(wish.category);
+    CHECK(wish.use == mx::map::ramp_use::airline);
+    for (int draw = 0; draw < 5; ++draw)
+      CHECK(mixed[*mx::map::pick_ramp_for_cai(mixed, wish, rng).index].name == "Gate 12");
+    const std::vector<ramp_row> two_gates = { other_gate, gate };
+    wish.airline = "ARKIA";   // the placeholder: the airline's own gate first
+    for (int draw = 0; draw < 5; ++draw)
+      CHECK(two_gates[*mx::map::pick_ramp_for_cai(two_gates, wish, rng).index].name == "Gate 12");
+    wish.use = mx::map::ramp_use::cargo;   // no cargo ramp here: any ramp, said in the reason
+    const auto any_pick = mx::map::pick_ramp_for_cai({ tie_down }, wish, rng);
+    CHECK(any_pick.index.has_value());
+    CHECK(any_pick.why.find("no cargo ramp") != std::string::npos);
+    CHECK(mx::map::default_ramp_use_cai(plane_category::props) == mx::map::ramp_use::any);
+  }
+
+  // build 92: "End this leg here": the plane is at the airport
+  CHECK(mx::map::plane_at_airport_cai(ramps.front().lat, ramps.front().lon, ap->lat, ap->lon, runways, ramps));
+  CHECK_FALSE(mx::map::plane_at_airport_cai(ap->lat + 0.2, ap->lon, ap->lat, ap->lon, runways, ramps));
+  CHECK(mx::map::plane_at_airport_cai(32.0, 34.0, 32.001, 34.0, {}, {}));   // nothing known: near the datum
+
   // build 42: no type = props first (was: any ramp); where the type comes from
   CHECK(lmbda_name(mx::map::pick_ramp_cai(ramps, std::nullopt, rng)) == "GA Parking");
   CHECK(mx::map::effective_plane_type_cai("jets", "props", "helos").source == "Mission info");

@@ -28,7 +28,13 @@ start_result ramp_start_cai(db::xp_queries_cai& queries, const db::airport_row& 
 {
   start_result result;
   const auto   ramps = queries.ramps_cai(row.id);
-  const auto   index = map::pick_ramp_cai(ramps, category, rng);
+  // build 92: the plane's size and use (airliners: an airline gate first)
+  map::ramp_wish wish;
+  wish.category      = category;
+  wish.use           = map::default_ramp_use_cai(category);
+  const auto   pick  = map::pick_ramp_for_cai(ramps, wish, rng);
+  const auto   index = pick.index;
+  LOG_INFO("generate: the start at {}: {} ({} ramps)", row.icao, pick.why, ramps.size());
   place        start;
   start.kind = place_kind::start_point;
   start.id   = place_id_for_icao_cai(row.icao);

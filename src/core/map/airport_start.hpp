@@ -72,14 +72,53 @@ inline constexpr double k_default_park_radius_m      = 30.0;    // "park at a ra
 inline constexpr double k_default_runway_park_radius_m = 60.0;  // no ramp: the runway's centre, this close
 inline constexpr double k_helo_gate_clearance_m      = 150.0;   // a helicopter uses a GA ramp this far from airline gates
 
-// The sizes tried, in order. props: props, turboprops, jets, airliner, heavy;
-// heavy: heavy, airliner, jets. Helicopters are handled apart (empty here).
+// The sizes tried, in order (build 92: GA never above jets):
+//   props, floats: props, turboprops, jets      turboprops: turboprops, jets
+//   jets: jets, airliner, heavy                  airliner: airliner, heavy, jets
+//   heavy: heavy, airliner, jets
+// Helicopters are handled apart (empty here): helipads, then prop and turboprop ramps.
 std::vector<mx::db::plane_category> ramp_search_order_cai(mx::db::plane_category category);
 
 // A random ramp for the plane type (index into ramps), std::nullopt when none suits.
 // No type: as props (build 42; was any ramp).
 std::optional<std::size_t> pick_ramp_cai(const std::vector<mx::db::ramp_row>& ramps, std::optional<mx::db::plane_category> category,
                                          std::mt19937& rng);
+
+// build 92: what a ramp is for, besides the plane's size --------------------------------
+// any: no wish; cargo: the ramps marked "cargo" first; airline: the gates (location "gate" or
+// operation "airline", or a name with "term") first, the airline's own gates before them.
+enum class ramp_use
+{
+  any,
+  cargo,
+  airline,
+};
+const char* ramp_use_text_cai(ramp_use use);
+
+struct ramp_wish
+{
+  std::optional<mx::db::plane_category> category;   // none: as props
+  ramp_use                              use{ ramp_use::any };
+  // placeholder (build 92): where the airline comes from (the flight plan, the plane's livery)
+  // is not decided yet: empty = any airline's gates
+  std::string airline;
+};
+
+// Airliners and heavies fly for an airline (their gates first); others: any ramp.
+ramp_use default_ramp_use_cai(std::optional<mx::db::plane_category> category);
+
+// True when the ramp is marked for that use (any: always).
+bool ramp_is_for_use_cai(const mx::db::ramp_row& ramp, ramp_use use, const std::string& airline = {});
+
+struct ramp_pick
+{
+  std::optional<std::size_t> index;   // into the ramps (none: no ramp suits the plane)
+  std::string                why;     // for the log: "jets ramp, an airline gate"
+};
+
+// A random ramp for the wish: the plane's size order (above); with a use, a ramp for that use
+// in any size of the order first, then any ramp of the order.
+ramp_pick pick_ramp_for_cai(const std::vector<mx::db::ramp_row>& ramps, const ramp_wish& wish, std::mt19937& rng);
 
 using lat_lon = std::pair<double, double>;
 
@@ -90,5 +129,14 @@ std::vector<lat_lon> parse_boundary_cai(const std::string& text);
 // rectangle grown by grace_m on each side and end. Empty when neither exists.
 std::vector<lat_lon> land_area_cai(const std::string& boundary, const std::vector<mx::db::runway_row>& runways,
                                    double grace_m = k_default_runway_grace_m);
+
+// build 92: "End this leg here": the plane is at the airport when it is inside its runways'
+// area (grown by k_at_airport_grace_m), or this near one of its ramps or helipads, or (no
+// runways and no ramps) this near its datum.
+inline constexpr double k_at_airport_grace_m  = 150.0;
+inline constexpr double k_at_airport_ramp_m   = 300.0;
+inline constexpr double k_at_airport_datum_m  = 1852.0;
+bool plane_at_airport_cai(double plane_lat, double plane_lon, double airport_lat, double airport_lon, const std::vector<mx::db::runway_row>& runways,
+                          const std::vector<mx::db::ramp_row>& ramps);
 
 } // namespace mx::map

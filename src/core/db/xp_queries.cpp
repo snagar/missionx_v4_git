@@ -400,9 +400,10 @@ std::vector<ramp_row> xp_queries_cai::ramps_in_box_cai(double min_lat, double ma
     return out;
   const std::string lon_cond = min_lon <= max_lon ? "r.max_lon >= ?3 and r.min_lon <= ?4" : "(r.max_lon >= ?3 or r.min_lon <= ?4)";
   const std::string ids      = "(select r.id from xp_airports_rtree r where r.max_lat >= ?1 and r.min_lat <= ?2 and " + lon_cond + ")";
-  statement st = m_db->prepare_cai("select icao_id, name, lat, lon, heading_deg, ifnull(for_planes, ''), ifnull(width_code, ''), 1, 0.0 from xp_ramps where icao_id in " + ids +
-                                   " union all select icao_id, name, lat, lon, heading_deg, '|helos|', 'B', 2, max(ifnull(length_m, 0), ifnull(width_m, 0)) from xp_helipads where icao_id in " + ids +
-                                   " limit ?5");
+  statement st = m_db->prepare_cai("select icao_id, name, lat, lon, heading_deg, ifnull(for_planes, ''), ifnull(width_code, ''), 1, 0.0,"
+                                   " ifnull(location_type, ''), ifnull(operation_type, ''), ifnull(airlines, '') from xp_ramps where icao_id in " + ids +
+                                   " union all select icao_id, name, lat, lon, heading_deg, '|helos|', 'B', 2, max(ifnull(length_m, 0), ifnull(width_m, 0)),"
+                                   " '', 'general_aviation', '' from xp_helipads where icao_id in " + ids + " limit ?5");
   st.bind_double_cai(1, min_lat).bind_double_cai(2, max_lat).bind_double_cai(3, min_lon).bind_double_cai(4, max_lon).bind_int_cai(5, limit);
   while (st.step_cai() == step_result::row)
   {
@@ -416,6 +417,9 @@ std::vector<ramp_row> xp_queries_cai::ramps_in_box_cai(double min_lat, double ma
     r.width_code  = st.column_text_cai(6);
     r.is_helipad  = st.column_int_cai(7) == 2;
     r.size_m      = st.column_double_cai(8);   // build 89
+    r.location_type  = st.column_text_cai(9);   // build 92
+    r.operation_type = st.column_text_cai(10);
+    r.airlines       = st.column_text_cai(11);
     out.push_back(std::move(r));
   }
   return out;
@@ -483,7 +487,12 @@ std::vector<ramp_row> xp_queries_cai::ramps_cai(std::int64_t airport_id, std::op
       case plane_category::heavy_airliner: cond = " and which_table = 1 and (heavy = 1 or width_code in ('E', 'F'))"; break;
     }
   }
-  statement st = m_db->prepare_cai("select name, lat, lon, heading_deg, for_planes, width_code, which_table from ramps_vu where icao_id = ?1" + cond);
+  // build 92: ramps_vu has the operation type; the location type and the airlines come from
+  // xp_ramps (the view is in databases built before; it is not changed)
+  statement st = m_db->prepare_cai("select v.name, v.lat, v.lon, v.heading_deg, v.for_planes, v.width_code, v.which_table, ifnull(v.operation_type, ''),"
+                                   " ifnull((select x.location_type from xp_ramps x where x.icao_id = v.icao_id and x.lat = v.lat and x.lon = v.lon limit 1), ''),"
+                                   " ifnull((select x.airlines from xp_ramps x where x.icao_id = v.icao_id and x.lat = v.lat and x.lon = v.lon limit 1), '')"
+                                   " from ramps_vu v where v.icao_id = ?1" + cond);
   st.bind_int_cai(1, airport_id);
   while (st.step_cai() == step_result::row)
   {
@@ -496,6 +505,12 @@ std::vector<ramp_row> xp_queries_cai::ramps_cai(std::int64_t airport_id, std::op
     r.for_planes  = st.column_text_cai(4);
     r.width_code  = st.column_text_cai(5);
     r.is_helipad  = st.column_int_cai(6) == 2;
+    r.operation_type = st.column_text_cai(7);   // build 92
+    if (!r.is_helipad)
+    {
+      r.location_type = st.column_text_cai(8);
+      r.airlines      = st.column_text_cai(9);
+    }
     out.push_back(std::move(r));
   }
   return out;

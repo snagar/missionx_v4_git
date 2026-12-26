@@ -530,8 +530,8 @@ int main(int argc, char** argv)
   lmbda_load_generate_data();
   user.reload_generate_data = lmbda_load_generate_data;
   flight_panel.waiting_text = [&generate] { return generate.waiting_text_cai(); };
-  flight_panel.can_end_now  = [&generate, &flight] { return generate.follows_cai(flight.runner_cai()); };
-  flight_panel.end_now      = [&generate] { generate.end_now_cai(); };
+  flight_panel.can_end_now  = [&generate, &flight] { return mx::generate::can_end_now_cai(&generate, flight.runner_cai()); };   // build 92
+  flight_panel.end_now      = [&generate, &flight] { mx::generate::end_now_cai(&generate, flight.runner_cai()); };
   // build 88: the deck asks about the next leg (no good place); the answer goes back
   flight_panel.question = [&generate]() -> std::optional<mx::ui::deck_question> {
     if (!generate.offer_cai())

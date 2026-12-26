@@ -257,11 +257,25 @@ struct area
 // Role: where a leg goes: the position of one of its tasks (FIXES D30). "task" empty = a
 //       leg without a place (for example, tasks from a script outcome): no GPS waypoint,
 //       and nothing may use its "own target".
+// park_spot
+// Role: build 92: the ramp a leg parks at (Generate writes it for a leg at an airport). The last
+//       leg's park spot gives the mission its ways to finish: park there (within 15 m, slower
+//       than 1 kt, for 5 s), or "End now" (a success). Not in the Designer yet.
+struct park_spot
+{
+  double                     lat{ 0.0 };
+  double                     lon{ 0.0 };
+  std::optional<double>      heading_deg;
+  std::optional<std::string> name;    // "A3"
+  comment_list               comments;
+};
+
 struct target_info
 {
   std::string                task;    // the target task's id ("" = none)
   std::optional<std::string> name;    // shown to the pilot
   std::optional<std::string> icao;    // an airport target: shown, and used for the GPS
+  std::optional<park_spot>   park;    // build 92: the ramp to park at ("park": { lat, lon, heading_deg, name })
   comment_list               comments;
 
   bool has_task() const { return !task.empty(); }

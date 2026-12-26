@@ -145,6 +145,7 @@ features_fn db_airport_features_cai(std::filesystem::path db_file)
       features.runways.push_back({ { runway.lat1, runway.lon1 }, { runway.lat2, runway.lon2 }, runway.width_m, runway.end1 + "/" + runway.end2 });
     for (const auto& ramp : queries.ramps_in_box_cai(lat - dlat, lat + dlat, lon - dlon, lon + dlon))
     {
+      features.ramp_rows.push_back(ramp);   // build 92
       if (ramp.is_helipad)
         features.helipads.push_back({ { ramp.lat, ramp.lon }, ramp.size_m, ramp.name });
       else

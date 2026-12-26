@@ -407,6 +407,11 @@ void generated_session_cai::add_leg_cai(leg_role role, const place& target, int 
   input.data          = m_data;
   input.seed          = m_plan.choices.seed + static_cast<std::uint32_t>(leg_index) * k_leg_seed_step + 2u;
   input.features      = &features;   // build 89
+  // build 92: a ramp to park at (the last leg's ramp is where the mission finishes)
+  map::ramp_wish wish;
+  wish.category       = plane;
+  wish.use            = map::default_ramp_use_cai(plane);
+  input.park_wish     = wish;
   built_leg built     = build_leg_cai(input);
   // build 89: the scene moved aside or left out: in the leg's note (the review) and on the status bar
   if (!built.scene_note.empty())
@@ -655,8 +660,9 @@ void generated_session_cai::end_now_cai()
   m_plan.next_step = m_plan.leg_count;
   if (m_runner != nullptr)
   {
-    LOG_INFO("generate: {}: the pilot ended it now", m_plan.mission_id);
-    m_runner->end_early_cai();
+    // build 92: after the last leg (choosing the finish) "End now" is a success
+    LOG_INFO("generate: {}: the pilot ended it now{}", m_plan.mission_id, m_runner->choosing_finish_cai() ? " (after the last leg: a success)" : "");
+    m_runner->end_now_cai();
   }
   save_cai();
 }
@@ -854,6 +860,26 @@ void generated_session_cai::save_cai()
     LOG_WARN("generate: the plan could not be saved next to {}", util::to_utf8_cai(m_mission_file));
   LOG_TRACE(generate, "generate: saved {} ({} legs, step {} of {})", util::to_utf8_cai(m_mission_file), m_plan.targets.size(), m_plan.next_step,
             m_plan.leg_count);
+}
+
+// build 92 ---------------------------------------------------------------------------------
+
+bool can_end_now_cai(const generated_session_cai* session, const engine::mission_runner_cai* runner)
+{
+  if (runner == nullptr || runner->state_cai() != engine::run_state::running)
+    return false;
+  return (session != nullptr && session->follows_cai(runner)) || mission_is_generated_cai(runner->mission_cai());
+}
+
+void end_now_cai(generated_session_cai* session, engine::mission_runner_cai* runner)
+{
+  if (session != nullptr && session->follows_cai(runner))
+    session->end_now_cai();
+  else if (runner != nullptr)
+  {
+    LOG_INFO("generate: {}: the pilot ended it now{}", runner->mission_cai().info.id, runner->choosing_finish_cai() ? " (after the last leg: a success)" : "");
+    runner->end_now_cai();
+  }
 }
 
 } // namespace mx::generate

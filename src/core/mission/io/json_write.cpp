@@ -291,6 +291,15 @@ json target_cai(const target_info& t)
     w.put_cai("task", t.task);
   put_opt_cai(w, "name", t.name);
   put_opt_cai(w, "icao", t.icao);
+  if (t.park)   // build 92
+  {
+    object_writer_cai park;
+    park.put_cai("lat", num_cai(t.park->lat));
+    park.put_cai("lon", num_cai(t.park->lon));
+    put_opt_cai(park, "heading_deg", t.park->heading_deg);
+    put_opt_cai(park, "name", t.park->name);
+    w.put_cai("park", park.finish_cai(t.park->comments));
+  }
   return w.finish_cai(t.comments);
 }
 

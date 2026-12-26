@@ -242,4 +242,9 @@ private:
   bool                               m_home_now{ false };      // "Back to base": the next step is the way home
 };
 
+// build 92: "End now" on the deck: for a generated mission (also one flown from its own pack, or
+// made from a template), while it runs. After the last leg it is a success, before it "ended early".
+bool can_end_now_cai(const generated_session_cai* session, const engine::mission_runner_cai* runner);
+void end_now_cai(generated_session_cai* session, engine::mission_runner_cai* runner);
+
 } // namespace mx::generate

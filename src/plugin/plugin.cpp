@@ -304,10 +304,11 @@ public:
     m_flight_panel->notes_open = [] { return mx::ui::notes_cai().is_open_in_cai("user"); };
     m_user_panel->draw_deck    = [this](bool big) { m_flight_panel->ui_deck_body_cai(big, true); };   // fix1: monitor and VR
     m_flight_panel->waiting_text = [this] { return m_generate ? m_generate->waiting_text_cai() : std::string{}; };   // build 85
-    m_flight_panel->can_end_now = [this] { return m_generate && m_flight && m_generate->follows_cai(m_flight->runner_cai()); };   // build 86
+    // build 86; build 92: also a generated mission flown from its pack (no session follows it)
+    m_flight_panel->can_end_now = [this] { return m_flight && mx::generate::can_end_now_cai(m_generate.get(), m_flight->runner_cai()); };
     m_flight_panel->end_now     = [this] {
-      if (m_generate)
-        m_generate->end_now_cai();
+      if (m_flight)
+        mx::generate::end_now_cai(m_generate.get(), m_flight->runner_cai());
     };
     // build 88: the deck asks about the next leg (no good place); the answer goes back
     m_flight_panel->question = [this]() -> std::optional<mx::ui::deck_question> {

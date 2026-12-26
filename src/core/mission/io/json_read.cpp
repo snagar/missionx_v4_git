@@ -477,6 +477,21 @@ target_info read_target_cai(const json& j, const std::string& path, load_report&
   t.task     = opt_string_cai(j, "task", path, rep).value_or("");
   t.name     = opt_string_cai(j, "name", path, rep);
   t.icao     = icao_upper_cai(opt_string_cai(j, "icao", path, rep));   // FIXES D61
+  // build 92: the ramp to park at
+  if (const auto it = j.find("park"); it != j.end())
+  {
+    const std::string park_path = child_path_cai(path, "park");
+    if (expect_object_cai(*it, park_path, rep))
+    {
+      park_spot park;
+      park.lat         = req_number_cai(*it, "lat", park_path, rep);
+      park.lon         = req_number_cai(*it, "lon", park_path, rep);
+      park.heading_deg = opt_number_cai(*it, "heading_deg", park_path, rep);
+      park.name        = opt_string_cai(*it, "name", park_path, rep);
+      park.comments    = read_comments_cai(*it);
+      t.park           = park;
+    }
+  }
   t.comments = read_comments_cai(j);
   return t;
 }

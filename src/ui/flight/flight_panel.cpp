@@ -80,6 +80,7 @@ std::size_t flight_panel_cai::activity_signature_cai() const
     if (const auto asked = question())
       lmbda_mix(std::hash<std::string>{}(asked->text));
   lmbda_mix(runner->countdown_cai() ? 7u : 0u);
+  lmbda_mix(runner->choosing_finish_cai() ? 11u : 0u);   // build 92: the last stop: the deck comes back
   return signature;
 }
 
@@ -334,6 +335,13 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
                         : early ? std::string(ICON_FA_FLAG_CHECKERED "  Mission ended early")
                                 : ICON_FA_TIMES "  Mission ended: " + std::string(run_state_name_cai(runner->state_cai())),
                         ok ? theme::k_saved : early ? theme::k_changed : theme::k_error, early ? theme::k_text_on_warn : theme::k_text_on_color);
+    // build 92: how it finished
+    ImGui::TextDisabled("%s", mx::engine::finish_how_text_cai(runner->how_finished_cai()));
+    if (runner->legs_ended_here_cai() > 0)
+    {
+      ImGui::SameLine();
+      ImGui::TextDisabled("\xC2\xB7 %d %s ended with \"End this leg here\"", runner->legs_ended_here_cai(), runner->legs_ended_here_cai() == 1 ? "leg" : "legs");
+    }
     ImGui::Text(ICON_FA_CLOCK " %s", clock_text_cai(runner->elapsed_sec_cai()).c_str());
     if (runner->score_cai().used)
     {
@@ -425,6 +433,27 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       ui_readouts_cai(*runner, leg->id);   // build 90: distance, bearing, ETA, time left, the small sketch
     if (const auto left = runner->leg_time_left_sec_cai())
       ImGui::TextColored(*left < 60 ? theme::k_error_text : text_colour, ICON_FA_HOURGLASS_HALF " %s left", clock_text_cai(*left).c_str());
+  }
+  else if (const auto park = runner->park_progress_cai())
+  {
+    // build 92: the last leg is done: park at the ramp (or End now: a success)
+    ImGui::TextDisabled("LAST STOP");
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 8.0f : 2.0f));
+    const std::string ramp = park->name.empty() ? std::string("the ramp") : "ramp " + park->name;
+    if (park->distance_m <= mx::engine::k_park_radius_m)
+      ImGui::TextWrapped(ICON_FA_PARKING " At %s: stop here", ramp.c_str());
+    else if (park->distance_m < 1000.0)
+      ImGui::TextWrapped(ICON_FA_PARKING " Park at %s: %.0f m", ramp.c_str(), park->distance_m);
+    else
+      ImGui::TextWrapped(ICON_FA_PARKING " Park at %s: %.1f nm", ramp.c_str(), park->distance_m / k_metres_per_nm);
+    ImGui::PopFont();
+    if (park->held_sec > 0.0)
+      ImGui::ProgressBar(static_cast<float>(std::min(1.0, park->held_sec / mx::engine::k_park_hold_sec)), ImVec2(-1.0f, ImGui::GetTextLineHeight() * 0.5f), "");
+    ImGui::TextDisabled("Stop within %.0f m (slower than 1 kt) for %.0f s, or press \"End now\" (a success).", mx::engine::k_park_radius_m,
+                        mx::engine::k_park_hold_sec);
+    // placeholder: OpenSAM gates (their datarefs are not wired yet)
+    if (!runner->opensam_parked)
+      ImGui::TextDisabled(ICON_FA_INFO_CIRCLE " An OpenSAM gate will count too (coming later).");
   }
   else if (const std::string waiting = waiting_text ? waiting_text() : std::string{}; !waiting.empty())
   {
@@ -535,7 +564,9 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
         m_end_armed_at = ui_clock_now_cai();
     }
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai(end_armed ? "Click again to end the mission now" : "End the mission here: no more legs; the result is \"ended early\" (click twice)");
+      ui_tooltip_cai(end_armed                      ? "Click again to end the mission now"
+                     : runner->choosing_finish_cai() ? "End the mission now: the last leg is done, so it is a success (click twice)"
+                                                    : "End the mission here: no more legs; the result is \"ended early\" (click twice)");
     ImGui::SameLine();
   }
   const bool  armed      = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;

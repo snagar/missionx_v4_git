@@ -76,6 +76,24 @@ const char* run_state_name_cai(run_state s)
   return "";
 }
 
+const char* finish_how_text_cai(finish_how how)
+{
+  switch (how)
+  {
+    case finish_how::not_yet:      return "not yet";
+    case finish_how::last_leg:     return "the last leg done";
+    case finish_how::planned_ramp: return "parked at the planned ramp";
+    case finish_how::opensam_ramp: return "parked at an OpenSAM gate";
+    case finish_how::end_now:      return "ended with End now";
+    case finish_how::ended_here:   return "the last leg ended here";
+    case finish_how::ended_early:  return "ended early";
+    case finish_how::by_action:    return "ended by the mission";
+    case finish_how::failed:       return "failed";
+    case finish_how::stopped:      return "stopped";
+  }
+  return "";
+}
+
 const char* leg_state_name_cai(leg_state s)
 {
   switch (s)
@@ -159,10 +177,18 @@ void mission_runner_cai::event_cai(std::string text)
     on_event(m_events.back());
 }
 
-void mission_runner_cai::finish_cai(run_state result, const std::string& why)
+void mission_runner_cai::finish_cai(run_state result, const std::string& why, finish_how how)
 {
   if (m_state != run_state::running)
     return;
+  if (how == finish_how::not_yet)
+    how = result == run_state::success ? finish_how::last_leg
+        : result == run_state::fail    ? finish_how::failed
+        : result == run_state::stopped ? finish_how::stopped
+                                       : finish_how::ended_early;
+  m_how             = how;   // build 92
+  m_choosing_finish = false;
+  m_park_since.reset();
   m_state    = result;
   m_end_time = now_cai();
   for (auto& ls : m_legs)
@@ -176,7 +202,111 @@ void mission_runner_cai::finish_cai(run_state result, const std::string& why)
   m_active_leg.clear();
   m_countdown_until = 0.0;   // build 88
   m_countdown_next.clear();
-  event_cai(fmt::format("mission {} ({})", run_state_name_cai(result), why));
+  event_cai(fmt::format("mission {} ({}; {})", run_state_name_cai(result), why, finish_how_text_cai(how)));
+  if (m_legs_ended_here > 0)
+    event_cai(fmt::format("legs ended with \"End this leg here\": {}", m_legs_ended_here));
+}
+
+// ---- build 92: the ways to finish ------------------------------------------------------
+
+const mm::park_spot* mission_runner_cai::finish_park_cai() const
+{
+  const auto& legs = m_mission.flight_plan.legs;
+  if (legs.empty() || !legs.back().target.park)
+    return nullptr;
+  return &*legs.back().target.park;
+}
+
+void mission_runner_cai::last_leg_done_cai()
+{
+  if (m_state != run_state::running)
+    return;
+  const auto* park = finish_park_cai();
+  if (park == nullptr)
+  {
+    finish_cai(run_state::success, "last leg done");
+    return;
+  }
+  m_choosing_finish = true;
+  m_park_since.reset();
+  event_cai(fmt::format("the last leg is done: park at {} ({:.6f}, {:.6f}), or End now", park->name ? "ramp " + *park->name : std::string("the ramp"),
+                        park->lat, park->lon));
+}
+
+std::optional<mission_runner_cai::park_progress> mission_runner_cai::park_progress_cai() const
+{
+  const auto* park = finish_park_cai();
+  if (!m_choosing_finish || park == nullptr || m_state != run_state::running)
+    return std::nullopt;
+  const auto    plane = m_sim.plane_cai();
+  park_progress out;
+  out.name       = park->name.value_or("");
+  out.distance_m = distance_m_cai({ plane.lat, plane.lon }, { park->lat, park->lon });
+  out.held_sec   = m_park_since ? std::max(0.0, now_cai() - *m_park_since) : 0.0;
+  return out;
+}
+
+void mission_runner_cai::update_finish_cai()
+{
+  const auto* park = finish_park_cai();
+  if (!m_choosing_finish || park == nullptr)
+    return;
+  if (opensam_parked && opensam_parked())
+  {
+    finish_cai(run_state::success, "parked", finish_how::opensam_ramp);
+    return;
+  }
+  const auto   plane  = m_sim.plane_cai();
+  const double away_m = distance_m_cai({ plane.lat, plane.lon }, { park->lat, park->lon });
+  const bool   inside = plane.on_ground && away_m <= k_park_radius_m && plane.ground_speed_mps < k_park_max_speed_mps;
+  if (!inside)
+  {
+    m_park_since.reset();
+    return;
+  }
+  if (!m_park_since)
+    m_park_since = now_cai();
+  else if (now_cai() - *m_park_since >= k_park_hold_sec)
+    finish_cai(run_state::success, fmt::format("parked {:.0f} m from the ramp", away_m), finish_how::planned_ramp);
+}
+
+void mission_runner_cai::end_now_cai()
+{
+  if (m_state != run_state::running)
+    return;
+  if (m_choosing_finish)
+  {
+    finish_cai(run_state::success, "the pilot pressed End now after the last leg", finish_how::end_now);
+    return;
+  }
+  end_early_cai();
+}
+
+bool mission_runner_cai::end_leg_here_cai(const std::string& where)
+{
+  auto* ls = m_active_leg.empty() ? nullptr : leg_status_cai(m_active_leg);
+  if (m_state != run_state::running || ls == nullptr || ls->state != leg_state::active)
+    return false;
+  ++m_legs_ended_here;
+  event_cai(fmt::format("leg {} ended here by the pilot ({})", ls->id, where));
+  const auto& legs   = m_mission.flight_plan.legs;
+  const bool  last   = !legs.empty() && legs.back().id == ls->id && !m_more_legs_coming;
+  for (auto& ts : ls->tasks)
+    if (ts.state != task_state::done)
+    {
+      ts.state   = task_state::done;
+      ts.done_at = now_cai();
+    }
+  if (last)
+  {
+    // the last leg ends here: the mission is a success (the planned ramp may be elsewhere)
+    end_leg_cai(*ls, true);
+    if (m_state == run_state::running)
+      finish_cai(run_state::success, "the last leg ended here", finish_how::ended_here);
+    return true;
+  }
+  end_leg_cai(*ls, true);
+  return true;
 }
 
 double mission_runner_cai::elapsed_sec_cai() const
@@ -333,7 +463,7 @@ void mission_runner_cai::end_leg_cai(leg_status& ls, bool success)
     event_cai("waiting for the next leg");
   }
   else
-    finish_cai(run_state::success, "last leg done");
+    last_leg_done_cai();   // build 92
 }
 
 mission_runner_cai::action_flags mission_runner_cai::run_actions_cai(const mm::action_list& actions)
@@ -372,7 +502,8 @@ mission_runner_cai::action_flags mission_runner_cai::run_actions_cai(const mm::a
     else if (const auto* e = std::get_if<mm::action_end_mission>(&a.kind))
     {
       flags.ended_mission = true;
-      finish_cai(e->result == mm::action_end_mission::result_type::success ? run_state::success : run_state::fail, "end_mission action");
+      finish_cai(e->result == mm::action_end_mission::result_type::success ? run_state::success : run_state::fail, "end_mission action",
+                 e->result == mm::action_end_mission::result_type::success ? finish_how::by_action : finish_how::failed);
       break;
     }
   }
@@ -394,6 +525,8 @@ void mission_runner_cai::update_cai()
     update_countdown_cai();   // build 88
   if (m_state == run_state::running)
     update_leg_cai();
+  if (m_state == run_state::running)
+    update_finish_cai();   // build 92
   if (m_state == run_state::running)
     update_scoring_cai();
 }
@@ -789,7 +922,8 @@ runner_checkpoint mission_runner_cai::checkpoint_cai() const
   c.messages.insert(c.messages.end(), m_message_queue.begin(), m_message_queue.end());
   for (const auto& [name, s] : m_scores)
     c.scores[name] = { s.sum, s.best, static_cast<double>(s.count) };
-  c.events = m_events;
+  c.events          = m_events;
+  c.legs_ended_here = m_legs_ended_here;   // build 92
   return c;
 }
 
@@ -804,6 +938,9 @@ void mission_runner_cai::restore_cai(const runner_checkpoint& c)
   m_variables      = c.variables;
   m_events         = c.events;
   m_end_time       = is_finished_cai() ? now : 0.0;
+  m_legs_ended_here = c.legs_ended_here;   // build 92
+  m_choosing_finish = false;
+  m_park_since.reset();
 
   // step 1: legs (only the ones this mission still has, by id), with absolute times again
   for (auto& ls : m_legs)
@@ -864,6 +1001,12 @@ void mission_runner_cai::restore_cai(const runner_checkpoint& c)
           break;
         }
       }
+  // build 92: saved after the last leg, while choosing the finish (parking at the ramp)
+  if (m_waiting_for_leg && m_active_leg.empty() && !m_legs.empty() && m_legs.back().state == leg_state::success && finish_park_cai() != nullptr)
+  {
+    m_waiting_for_leg = false;
+    m_choosing_finish = true;
+  }
   if (!m_active_leg.empty() && on_leg_change)
     on_leg_change(m_active_leg, true);
 }
@@ -884,12 +1027,19 @@ void mission_runner_cai::end_early_cai()
 void mission_runner_cai::set_more_legs_coming_cai(bool coming)
 {
   m_more_legs_coming = coming;
+  // build 92: a checkpoint loaded while choosing the finish, and more legs are coming after all
+  if (coming && m_choosing_finish)
+  {
+    m_choosing_finish = false;
+    m_park_since.reset();
+    m_waiting_for_leg = true;
+  }
   // nothing more will come while the runner waits: the mission ends as a normal last leg would
   // (build 88: after the countdown, when one runs)
   if (!coming && m_waiting_for_leg && m_state == run_state::running && m_countdown_until <= 0.0)
   {
     m_waiting_for_leg = false;
-    finish_cai(run_state::success, "last leg done");
+    last_leg_done_cai();   // build 92
   }
 }
 
@@ -958,7 +1108,7 @@ void mission_runner_cai::update_countdown_cai()
   if (!next.empty())
     start_leg_cai(next);
   else if (!m_more_legs_coming)
-    finish_cai(run_state::success, "last leg done");
+    last_leg_done_cai();   // build 92
   // else: still waiting for the next leg (m_waiting_for_leg)
 }
 

@@ -81,6 +81,66 @@ std::string object_id_for_file_cai(std::string_view file)
   return safe_id_cai(file);
 }
 
+bool mission_is_generated_cai(const mission::mission& made)
+{
+  if (made.info.id.rfind(k_generated_mission_prefix, 0) == 0)
+    return true;
+  return made.info.based_on && mission_type_from_key_cai(*made.info.based_on).has_value();
+}
+
+std::optional<mission::park_spot> park_for_target_cai(const place& target, const airport_features& features, const map::ramp_wish& wish,
+                                                      std::uint32_t seed, std::string& why)
+{
+  why.clear();
+  if (target.kind == place_kind::start_point && target.heading_deg && !target.detail.empty())
+  {
+    // the mission started at a ramp: back to it
+    mission::park_spot park;
+    park.lat         = target.lat;
+    park.lon         = target.lon;
+    park.heading_deg = target.heading_deg;
+    park.name        = target.detail;
+    why              = fmt::format("ramp {}: where the mission started", target.detail);
+    return park;
+  }
+  const bool at_airport = target.kind == place_kind::airport || target.kind == place_kind::heliport || target.kind == place_kind::helipad ||
+                          (target.kind == place_kind::start_point && !target.icao.empty());
+  if (!at_airport || features.ramp_rows.empty())
+  {
+    why = at_airport ? "no ramps read around the airport" : "";
+    return std::nullopt;
+  }
+  // the target airport's ramps: the airport of the nearest ramp, its ramps near the target
+  const engine::geo_point at{ target.lat, target.lon };
+  std::int64_t            airport_id = 0;
+  double                  nearest_m  = k_park_search_m;
+  for (const auto& row : features.ramp_rows)
+    if (const double away_m = engine::distance_m_cai(at, { row.lat, row.lon }); away_m < nearest_m)
+    {
+      nearest_m  = away_m;
+      airport_id = row.airport_id;
+    }
+  std::vector<db::ramp_row> ramps;
+  for (const auto& row : features.ramp_rows)
+    if (row.airport_id == airport_id && engine::distance_m_cai(at, { row.lat, row.lon }) <= k_park_search_m)
+      ramps.push_back(row);
+  std::mt19937 rng(seed);
+  const auto   pick = map::pick_ramp_for_cai(ramps, wish, rng);
+  why               = pick.why;
+  if (!pick.index)
+    return std::nullopt;
+  const auto&        ramp = ramps[*pick.index];
+  mission::park_spot park;
+  park.lat         = ramp.lat;
+  park.lon         = ramp.lon;
+  park.heading_deg = ramp.heading_deg;
+  if (!ramp.name.empty())
+    park.name = ramp.name;
+  why = fmt::format("{} {}: {} (of {} at the airport)", ramp.is_helipad ? "helipad" : "ramp", ramp.name.empty() ? "(no name)" : ramp.name, pick.why,
+                    ramps.size());
+  return park;
+}
+
 built_leg build_leg_cai(const leg_build_input& input)
 {
   built_leg   built;
@@ -131,6 +191,14 @@ built_leg build_leg_cai(const leg_build_input& input)
   }
   leg.target.task = task.id;
   leg.target.name = target.name;
+  // build 92: the ramp to park at
+  if (input.park_wish && input.features != nullptr)
+  {
+    std::string why;
+    leg.target.park = park_for_target_cai(target, *input.features, *input.park_wish, input.seed + 7u, why);
+    if (!why.empty())
+      LOG_INFO("generate: {} parks at {}", leg_id, leg.target.park ? why : "no ramp (" + why + ")");
+  }
   if (!target.icao.empty())
     leg.target.icao = target.icao;
 

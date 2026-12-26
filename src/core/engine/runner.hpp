@@ -51,6 +51,27 @@ namespace mx::engine
 
 enum class run_state { not_started, running, success, fail, stopped, ended_early };   // build 86: ended_early (the pilot's "End now")
 enum class leg_state { waiting, active, success, fail, skipped };
+
+// build 92: how the mission finished (kept for the stats: in the events, the log and the result)
+enum class finish_how
+{
+  not_yet,
+  last_leg,       // the last leg done (no ramp to park at)
+  planned_ramp,   // parked at the last leg's ramp
+  opensam_ramp,   // parked at an OpenSAM gate (placeholder: the opensam_parked hook)
+  end_now,        // "End now" after the last leg: a success
+  ended_here,     // "End this leg here" on the last leg: a success
+  ended_early,    // "End now" before the end
+  by_action,      // an end_mission action
+  failed,
+  stopped,
+};
+const char* finish_how_text_cai(finish_how how);
+
+// build 92: parking at the last leg's ramp
+inline constexpr double k_park_radius_m      = 15.0;
+inline constexpr double k_park_max_speed_mps = 0.514444;   // 1 kt
+inline constexpr double k_park_hold_sec      = 5.0;
 enum class task_state { waiting, active, holding, done };
 
 struct task_status
@@ -114,6 +135,7 @@ struct runner_checkpoint
   std::vector<std::string>                  messages;   // the current one first, then the queue
   std::map<std::string, std::array<double, 3>> scores;  // name -> sum, best, count
   std::vector<engine_event>                 events;
+  int                                       legs_ended_here{ 0 };   // build 92
 };
 
 struct score_result
@@ -198,6 +220,29 @@ public:
   // build 87: something the host did, written to the flight's events (and the log): a move of
   // the plane by the pilot
   void note_event_cai(std::string text) { event_cai(std::move(text)); }
+  // build 92: the ways to finish. The last leg done with a ramp to park at (its target's
+  // "park"): the mission waits ("choosing the finish") until the plane parks there (within
+  // k_park_radius_m, slower than 1 kt, for k_park_hold_sec), parks at an OpenSAM gate, or the
+  // pilot presses "End now" (end_now_cai: a success then; before the end: "ended early").
+  [[nodiscard]] bool                          choosing_finish_cai() const { return m_choosing_finish; }
+  [[nodiscard]] const mx::mission::park_spot* finish_park_cai() const;
+  struct park_progress
+  {
+    std::string name;            // "A3" ("" = no name)
+    double      distance_m{ 0.0 };
+    double      held_sec{ 0.0 }; // stopped inside so far
+  };
+  [[nodiscard]] std::optional<park_progress> park_progress_cai() const;
+  void                                       end_now_cai();
+  // build 92: "End this leg here" (the host checks the plane is on the ground at an airport and
+  // that the mission allows it): the active leg is done now; the last one ends the mission
+  // (a success, "ended here"). False when no leg is active.
+  bool                                       end_leg_here_cai(const std::string& where);
+  [[nodiscard]] finish_how                   how_finished_cai() const { return m_how; }
+  [[nodiscard]] int                          legs_ended_here_cai() const { return m_legs_ended_here; }
+  // placeholder (build 92): true while the plane is parked at an OpenSAM gate (its datarefs
+  // are not wired yet: the plugin leaves it empty)
+  std::function<bool()>                      opensam_parked;
   [[nodiscard]] bool more_legs_coming_cai() const { return m_more_legs_coming; }
   [[nodiscard]] bool waiting_for_leg_cai() const { return m_waiting_for_leg; }
   // Adds a leg (and its messages, triggers and object files; object files already there are
@@ -238,7 +283,9 @@ private:
 
   double now_cai() const { return m_sim.sim_time_sec_cai(); }
   void   event_cai(std::string text);
-  void   finish_cai(run_state result, const std::string& why);
+  void   finish_cai(run_state result, const std::string& why, finish_how how = finish_how::not_yet);
+  void   last_leg_done_cai();   // build 92: finish now, or choose the finish (a ramp to park at)
+  void   update_finish_cai();   // build 92: parking at the ramp
 
   void         start_leg_cai(const std::string& leg_id);
   void         end_leg_cai(leg_status& ls, bool success);
@@ -266,6 +313,10 @@ private:
   mx::mission::mission              m_mission;
   const mx::sim::sim_interface_cai& m_sim;
   bool m_more_legs_coming{ false };   // build 85
+  bool                  m_choosing_finish{ false };   // build 92
+  std::optional<double> m_park_since;
+  finish_how            m_how{ finish_how::not_yet };
+  int                   m_legs_ended_here{ 0 };
   bool m_waiting_for_leg{ false };    // build 85: the last leg is done, the next is not here yet
   // build 88: the countdown before the next leg (m_countdown_until 0 = none); the leg to start
   // after it ("" = not here yet: the runner also waits for it)

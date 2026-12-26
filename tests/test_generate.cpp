@@ -47,6 +47,7 @@
 #include "core/generate/scenario_data.hpp"
 #include "core/generate/start_finder.hpp"
 #include "core/mission/io/checks.hpp"
+#include "core/mission/io/json_read.hpp"
 #include "core/mission/io/json_write.hpp"
 #include "core/mission/io/schema_check.hpp"
 #include "core/sim/fake/fake_sim.hpp"
@@ -1889,4 +1890,108 @@ TEST_CASE("generate: one slot, a checkpoint keeps its own copy, a mission pack c
 
   std::error_code remove_error;
   std::filesystem::remove_all(missions, remove_error);
+}
+
+// build 92: the ramp a generated leg parks at; it is kept in the mission file
+TEST_CASE("generate: the leg's ramp to park at (build 92)")
+{
+  airport_features features;
+  auto             lmbda_row = [](std::int64_t airport, const char* name, double lat, double lon, const char* planes, const char* operation) {
+    mx::db::ramp_row row;
+    row.airport_id     = airport;
+    row.name           = name;
+    row.lat            = lat;
+    row.lon            = lon;
+    row.for_planes     = planes;
+    row.operation_type = operation;
+    return row;
+  };
+  features.ramp_rows = { lmbda_row(1, "GA 1", 32.001, 34.8, "|props|", "general_aviation"), lmbda_row(1, "Gate 5", 32.002, 34.8, "|jets|heavy|", "airline"),
+                         lmbda_row(2, "Next door", 32.02, 34.8, "|props|", "general_aviation") };
+  place airport;
+  airport.kind = place_kind::airport;
+  airport.icao = "LLHA";
+  airport.lat  = 32.0;
+  airport.lon  = 34.8;
+  mx::map::ramp_wish wish;
+  wish.category = mx::db::plane_category::props;
+  std::string why;
+  auto        park = park_for_target_cai(airport, features, wish, 3u, why);
+  REQUIRE(park.has_value());
+  CHECK(park->name == "GA 1");   // not the other airport's ramp, not the jet gate
+  CHECK(why.find("GA 1") != std::string::npos);
+  wish.category = mx::db::plane_category::airliner;
+  wish.use      = mx::map::default_ramp_use_cai(wish.category);
+  park          = park_for_target_cai(airport, features, wish, 3u, why);
+  REQUIRE(park.has_value());
+  CHECK(park->name == "Gate 5");
+
+  // back to a ramp start: that ramp
+  place start;
+  start.kind        = place_kind::start_point;
+  start.lat         = 32.5;
+  start.lon         = 35.0;
+  start.heading_deg = 270.0;
+  start.detail      = "H1";
+  park              = park_for_target_cai(start, features, wish, 3u, why);
+  REQUIRE(park.has_value());
+  CHECK(park->name == "H1");
+  CHECK(park->lat == doctest::Approx(32.5));
+  // not at an airport: none
+  place spot;
+  spot.kind = place_kind::osm_spot;
+  CHECK_FALSE(park_for_target_cai(spot, features, wish, 3u, why).has_value());
+
+  // generated (or made from a template) missions only
+  mx::mission::mission made;
+  made.info.id = "generated_medevac_20261226";
+  CHECK(mission_is_generated_cai(made));
+  made.info.id       = "my_mission";
+  CHECK_FALSE(mission_is_generated_cai(made));
+  made.info.based_on = "ga_explore";
+  CHECK(mission_is_generated_cai(made));
+  made.info.based_on = "a real event";
+  CHECK_FALSE(mission_is_generated_cai(made));
+
+  // the file keeps it (the schema knows "park")
+  mx::mission::mission with_park;
+  with_park.info.id    = "generated_ga_explore";
+  with_park.info.title = "Park test";
+  mx::mission::leg leg;
+  leg.id = "leg_01";
+  mx::mission::task task;
+  task.id = "leg_01_arrive";
+  mx::mission::task_location on_ground;
+  mx::mission::area_circle   circle;
+  mx::mission::center_ref    centre;
+  centre.at          = mx::mission::point{ 32.0, 34.8, {}, {} };
+  circle.center      = centre;
+  circle.radius_m    = 500.0;
+  on_ground.where.shape = circle;
+  task.kind          = on_ground;
+  leg.tasks.push_back(task);
+  leg.target.task    = task.id;
+  mx::mission::park_spot spot_park;
+  spot_park.lat         = 32.001;
+  spot_park.lon         = 34.8;
+  spot_park.heading_deg = 90.0;
+  spot_park.name        = "GA 1";
+  leg.target.park       = spot_park;
+  with_park.flight_plan.legs.push_back(leg);
+  const auto                          doc = mx::mission::io::write_mission_cai(with_park);
+  mx::mission::io::schema_checker_cai checker;
+  mx::mission::io::load_report        schema_report;
+  REQUIRE(checker.load_cai(std::filesystem::path(MX_SOURCE_DIR) / "schema" / "mission.schema.json", schema_report));
+  mx::mission::io::load_report report;
+  CHECK(checker.validate_cai(doc, report));
+  for (const auto& found : report.results)
+    if (found.level == mx::mission::io::severity::error)
+      FAIL_CHECK(found.path << ": " << found.text);
+  mx::mission::mission read_back;
+  mx::mission::io::load_report read_report;
+  CHECK(mx::mission::io::read_mission_cai(doc, read_back, read_report));
+  REQUIRE(read_back.flight_plan.legs.size() == 1);
+  REQUIRE(read_back.flight_plan.legs[0].target.park.has_value());
+  CHECK(read_back.flight_plan.legs[0].target.park->name == "GA 1");
+  CHECK(read_back.flight_plan.legs[0].target.park->heading_deg.value_or(0.0) == doctest::Approx(90.0));
 }
