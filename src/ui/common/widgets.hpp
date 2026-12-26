@@ -139,7 +139,11 @@ void ui_wrapped_text_cai(const std::string& text, const ImVec4* color = nullptr)
 // 97 fix1: while set, floating children stay inside this area (the map's drawing area)
 void set_floating_area_cai(ImVec2 min, ImVec2 max);
 void clear_floating_area_cai();
-void set_floating_free_cai(bool free);   // 97 fix3: the next floating child only: not limited to the area
+void set_floating_free_cai(bool free);
+// 97 fix4: around a free floating card (begin ... EndChild): it is cut at the map area (a child
+// window is clipped by its parent's clip rect when it begins), so it never covers the tool row
+void ui_push_map_clip_cai();
+void ui_pop_map_clip_cai();   // 97 fix3: the next floating child only: not limited to the area
 bool ui_begin_floating_child_cai(const char* id, ImVec2 at, ImVec2 size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags);
 
 // One line of text no wider than `max_width`, shortened in the middle when needed.

@@ -580,7 +580,12 @@ std::vector<navaid_row> xp_queries_cai::navaids_in_box_cai(double min_lat, doubl
     "  from xp_navaids_rtree r join xp_navaids n on n.nav_id = r.id"
     " where r.min_lat <= ?2 and r.max_lat >= ?1 and r.min_lon <= ?4 and r.max_lon >= ?3"
     "   and (n.code in (2, 3, 13)"
-    "        or (n.code = 12 and not exists (select 1 from xp_navaids v where v.code = 3 and v.ident = n.ident"
+    // 97 fix6: the VOR next to a DME is looked up through the R-tree (it scanned the whole table for
+    // each DME: 13 s a read)
+    "        or (n.code = 12 and not exists (select 1 from xp_navaids_rtree r2 join xp_navaids v on v.nav_id = r2.id"
+    "                                         where r2.min_lat <= n.lat + 0.05 and r2.max_lat >= n.lat - 0.05"
+    "                                           and r2.min_lon <= n.lon + 0.05 and r2.max_lon >= n.lon - 0.05"
+    "                                           and v.code = 3 and v.ident = n.ident"
     "                                           and abs(v.lat - n.lat) < 0.05 and abs(v.lon - n.lon) < 0.05)))"
     " order by n.range_nm desc limit ?5");
   st.bind_double_cai(1, min_lat);

@@ -985,7 +985,7 @@ void map_panel_cai::ui_draw_cai()
     m_view.show_overlay = m_session != nullptr && m_session->settings_cai().map_flight_targets && m_session->settings_cai().map_targets_visible;
   m_view.show_clock = !m_flight_mode;   // fix1: the Mission-X window's header shows the clock
   m_procs.set_card_min_zoom_cai(m_flight_mode ? k_plate_card_min_zoom_flight : k_plate_card_min_zoom);   // fix2
-  m_procs.set_cards_docked_cai(m_on_flight_page);   // 97 fix3: option B on the Flight page's map
+  m_procs.set_cards_docked_cai(false);   // 97 fix6: the Flight page's map as the Map page (pinned, cut at the map area)
   // build 91: in flight a plate opens on the plane (zoom 9), not fitted
   {
     std::optional<std::pair<double, double>> plane;

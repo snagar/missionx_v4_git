@@ -1043,19 +1043,20 @@ void user_panel_cai::ui_mission_list_cai()
     ImGui::PushID(mx::util::to_utf8_cai(entry.file).c_str());
     // build 89 fix1: a generated mission can be deleted (never a hand-made one)
     const bool  generated = md::is_generated_entry_cai(entry);
-    // 97 fix3: room for "Delete? click again" while armed (it was cut)
+    // 97 fix4: the delete button lies over the row (bottom right); the row keeps its full width
     const std::string row_key   = mx::util::to_utf8_cai(entry.file);
     const bool        row_armed = generated && m_delete_armed == row_key && ui_clock_now_cai() - m_delete_armed_at < k_delete_arm_sec;
-    const float       delete_w  = !generated ? 0.0f
-                                  : (row_armed ? ImGui::CalcTextSize(ICON_FA_TRASH " Delete? click again").x + ImGui::GetStyle().FramePadding.x * 2.0f
-                                               : ImGui::GetFrameHeight() * 1.6f) + ImGui::GetStyle().ItemSpacing.x;
     const bool  chosen    = m_loaded && !m_file.empty() && entry.file == m_file;
-    if (ui_mission_row_cai(entry, chosen, m_pictures.get_cai(entry.image), delete_w) && entry.readable)
+    if (generated)
+      ImGui::SetNextItemAllowOverlap();   // 97 fix4: the delete button over it takes its own clicks
+    if (ui_mission_row_cai(entry, chosen, m_pictures.get_cai(entry.image), 0.0f) && entry.readable)
       open_cai(entry.file);
+    const ImVec2 row_min     = ImGui::GetItemRectMin();
+    const ImVec2 row_max     = ImGui::GetItemRectMax();
+    const bool   row_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
+    const ImVec2 after_row   = ImGui::GetCursorScreenPos();
     if (!m_new_mission_file.empty() && entry.file == m_new_mission_file)   // build 93: a "NEW" pill on the row's corner
     {
-      const ImVec2 row_max  = ImGui::GetItemRectMax();
-      const ImVec2 row_min  = ImGui::GetItemRectMin();
       const char*  text     = "NEW";
       const float  small    = font * 0.75f;
       const ImVec2 text_dim = ImGui::GetFont()->CalcTextSizeA(small, FLT_MAX, 0.0f, text);
@@ -1065,11 +1066,13 @@ void user_panel_cai::ui_mission_list_cai()
       draw->AddRectFilled(pill_min, pill_max, ImGui::GetColorU32(theme::k_warn_yellow), font);
       draw->AddText(ImGui::GetFont(), small, ImVec2(pill_min.x + font * 0.32f, pill_min.y + font * 0.1f), IM_COL32(0x20, 0x20, 0x20, 0xff), text);
     }
-    if (generated)
+    if (generated && (row_hovered || chosen || row_armed || ui_in_vr_cai()))
     {
-      ImGui::SameLine();
-      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (font * k_row_square_em - ImGui::GetFrameHeight()) * 0.5f + font * 0.5f);
-      const std::string why = m_flight.flies_from_cai(mx::mission::io::pack_folder_cai(entry.file)) ? "It is being flown: stop it first" : std::string{};
+      const std::string why   = m_flight.flies_from_cai(mx::mission::io::pack_folder_cai(entry.file)) ? "It is being flown: stop it first" : std::string{};
+      const float       btn_w = row_armed ? ImGui::CalcTextSize(ICON_FA_TRASH " Delete? click again").x + ImGui::GetStyle().FramePadding.x * 2.0f
+                                          : ImGui::GetFrameHeight() * 1.3f;
+      const float       inset = font * 0.35f;
+      ImGui::SetCursorScreenPos(ImVec2(row_max.x - btn_w - inset, row_max.y - ImGui::GetFrameHeight() - inset));
       if (ui_delete_button_cai(mx::util::to_utf8_cai(entry.file), m_delete_armed, m_delete_armed_at, why))
       {
         const auto done = md::delete_generated_cai(entry, missions_folder_cai());
@@ -1083,6 +1086,10 @@ void user_panel_cai::ui_mission_list_cai()
         }
         m_listed = false;   // read again after this frame
       }
+      // 97 fix5: back where the next row goes, with an empty item (ImGui asserts when the cursor is
+      // moved with no item after it, at the list's end)
+      ImGui::SetCursorScreenPos(after_row);
+      ImGui::Dummy(ImVec2(0.0f, 0.0f));
     }
     ImGui::PopID();
   }

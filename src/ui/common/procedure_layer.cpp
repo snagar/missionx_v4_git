@@ -1798,6 +1798,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     else
     {
       set_floating_free_cai(!m_docked);   // 97 fix3: pinned cards pan with the map (docked: kept inside)
+      ui_push_map_clip_cai();   // 97 fix4: cut at the map area (under the tool row), not moved
       if (ui_begin_floating_child_cai("##plate_side", at, ImVec2(w, h), ImGuiChildFlags_Borders,
                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar))   // fix2
       {
@@ -1823,6 +1824,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
         card_wheel_cai(&view);   // build 64
       }
       ImGui::EndChild();
+      ui_pop_map_clip_cai();   // 97 fix4
       view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
     }
     if (!tiny)
@@ -1845,6 +1847,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   else
   {
     set_floating_free_cai(!m_docked);   // 97 fix3: pinned cards pan with the map (docked: kept inside)
+    ui_push_map_clip_cai();   // 97 fix4: cut at the map area (under the tool row), not moved
     if (ui_begin_floating_child_cai("##plate_top", top_at, ImVec2(w, top_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
     {
       ui_plate_title_cai(view, s, p);
@@ -1866,6 +1869,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       card_wheel_cai(&view);   // build 64
     }
     ImGui::EndChild();
+    ui_pop_map_clip_cai();   // 97 fix4
     view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
   }
 
@@ -1883,6 +1887,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     else
     {
       set_floating_free_cai(!m_docked);   // 97 fix3: pinned cards pan with the map (docked: kept inside)
+      ui_push_map_clip_cai();   // 97 fix4: cut at the map area (under the tool row), not moved
       if (ui_begin_floating_child_cai("##plate_profile", at, ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
       {
         if (ui_icon_button_cai("##fold_profile", prof_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))
@@ -1898,6 +1903,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
         card_wheel_cai(&view);   // build 64
       }
       ImGui::EndChild();
+      ui_pop_map_clip_cai();   // 97 fix4
       view.add_blocked_rect_cai(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());   // build 58 fix1
     }
   }

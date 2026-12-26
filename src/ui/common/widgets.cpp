@@ -1237,6 +1237,27 @@ void set_floating_free_cai(bool free)
   g_floating_free = free;
 }
 
+namespace
+{
+std::vector<bool> g_map_clip_pushed;   // 97 fix4
+} // namespace
+
+void ui_push_map_clip_cai()
+{
+  g_map_clip_pushed.push_back(g_floating_area.has_value());
+  if (g_floating_area)
+    ImGui::PushClipRect(g_floating_area->first, g_floating_area->second, true);
+}
+
+void ui_pop_map_clip_cai()
+{
+  if (g_map_clip_pushed.empty())
+    return;
+  if (g_map_clip_pushed.back())
+    ImGui::PopClipRect();
+  g_map_clip_pushed.pop_back();
+}
+
 bool ui_begin_floating_child_cai(const char* id, ImVec2 at, ImVec2 size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags)
 {
   // 97 fix1: inside the map's area (never over its tool row or status line): shrunk to fit, pushed in

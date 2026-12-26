@@ -245,7 +245,12 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   // build 79: "without moving" = inside the dead zone (larger in VR: the laser shakes)
   const float dead_zone = map_press_dead_zone_px_cai();
   if (ImGui::IsItemActivated())
+  {
     m_press_at = ImGui::GetTime();
+    // 97 fix4: the pan's story in the trace log (why a press did or did not pan)
+    LOG_TRACE(ui, "map: press at {:.0f},{:.0f}{}", io.MouseClickedPos[0].x, io.MouseClickedPos[0].y,
+              lmbda_blocked(io.MouseClickedPos[0]) ? " on a card's area (no pan)" : "");
+  }
   const bool clicked = ImGui::IsItemDeactivated() && hovered && !lmbda_blocked(io.MouseClickedPos[0]) &&
                        io.MouseDragMaxDistanceSqr[0] <= dead_zone * dead_zone &&
                        ImGui::GetTime() - m_press_at < static_cast<double>(k_map_long_press_s) * 0.8;
@@ -253,6 +258,15 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   // the button is released; the move is measured from our own last position, not io.MouseDelta
   // (0 while ImgWindow has the mouse as "outside").
   const std::optional<ImVec2> pan_mouse = active ? ui_mouse_anywhere_cai() : std::nullopt;
+  // 97 fix4: the trace: the pan starts (past the dead zone), the mouse is lost outside, the press ends
+  const bool dragging = active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, dead_zone);
+  if (dragging && !m_pan_logged)
+    LOG_TRACE(ui, "map: pan starts (past the {:.0f} px dead zone)", dead_zone);
+  if (active && !pan_mouse && m_pan_last)
+    LOG_TRACE(ui, "map: pan: the mouse is outside the window and its place is not known (a popped-out window): the pan waits");
+  if (ImGui::IsItemDeactivated())
+    LOG_TRACE(ui, "map: press ends ({}; moved {:.0f} px)", m_pan_logged ? "after a pan" : "no pan", std::sqrt(io.MouseDragMaxDistanceSqr[0]));
+  m_pan_logged = dragging || (m_pan_logged && ImGui::IsItemActive());
   if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, dead_zone) && pan_mouse && m_pan_last)
   {
     const float move_x = pan_mouse->x - m_pan_last->x;
@@ -268,7 +282,9 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
       set_state_cai(moved);
     }
   }
-  m_pan_last = pan_mouse;
+  // 97 fix4: the last known place stays while the mouse is not known (the pan goes on from there)
+  if (pan_mouse || !active)
+    m_pan_last = pan_mouse;
   if (hovered && io.MouseWheel != 0.0f)
     zoom_at_cai(io.MousePos, io.MouseWheel > 0.0f ? k_map_wheel_zoom : 1.0f / k_map_wheel_zoom);
   if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))

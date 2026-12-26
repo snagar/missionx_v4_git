@@ -1067,3 +1067,38 @@ TEST_CASE("queries: ILS / LOC in a box for their course lines (build 73)")
   CHECK(rows[0].bearing_deg == doctest::Approx(5.5));   // 365.5: X-Plane's extra data above 360
   CHECK(rows[0].freq_value_cai() == doctest::Approx(109.90));
 }
+
+// 97 fix6: a DME next to its VOR is not shown twice; a DME alone is (the R-tree lookup)
+TEST_CASE("queries: navaids: a DME beside its VOR is left out (97 fix6)")
+{
+  database db;
+  REQUIRE(db.open_cai(":memory:"));
+  xp_data_writer w(db);
+  REQUIRE(w.begin_cai(true));
+  REQUIRE(w.add_nav_dat_text_cai("I\n1150 Version - data cycle 2612\n\n"
+                                 "3  32.20000000  034.90000000    100 11330 130    4.0 BGN  ENRT LL BEN GURION VOR-DME\n"
+                                 "12 32.20100000  034.90100000    100 11330 130    0.0 BGN  ENRT LL BEN GURION VOR-DME\n"
+                                 "12 32.25000000  034.95000000    100 11550  40    0.0 XYZ  ENRT LL LONELY DME\n"
+                                 "12 32.10000000  034.80000000    100 11330  40    0.0 BGN  ENRT LL SAME NAME FAR AWAY DME\n"
+                                 "99\n"));
+  REQUIRE(w.finish_cai());
+  xp_queries_cai q(&db);
+  REQUIRE(q.ready_cai());
+  const auto rows = q.navaids_in_box_cai(31.9, 32.4, 34.7, 35.1);
+  int vor = 0, dme_with_vor = 0, lonely = 0, far_same = 0;
+  for (const auto& row : rows)
+  {
+    if (row.code == 3)
+      ++vor;
+    else if (row.ident == "XYZ")
+      ++lonely;
+    else if (row.code == 12 && row.lat > 32.15)
+      ++dme_with_vor;
+    else if (row.code == 12)
+      ++far_same;
+  }
+  CHECK(vor == 1);
+  CHECK(dme_with_vor == 0);
+  CHECK(lonely == 1);
+  CHECK(far_same == 1);   // the same name 0.1 deg away: its own place
+}
