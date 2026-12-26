@@ -42,6 +42,11 @@ struct build_state
   int                               leg_index{ 0 };     // the leg being built (0 = the first)
   int                               leg_count{ 1 };
   std::vector<std::string>          used_ids;
+  // build 93: the route's shape (GA explore): direction weights, the loop's side, the stops so far
+  std::optional<route_weights>           weights;
+  int                                    turn_side{ 0 };
+  std::vector<std::pair<double, double>> visited;
+  std::optional<size_weights>            sizes;   // build 94: GA explore: airports by size
 };
 
 // The stage line for the status bar ("Heliport: X-Plane database")

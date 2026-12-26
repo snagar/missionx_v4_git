@@ -42,9 +42,11 @@ const char* const k_airport_columns =
   // build 38 (M1b): ILS / LOC at the airport, the country, the longest hard runway
   ", exists (select 1 from xp_navaids n where n.icao = a.icao and n.code in (4, 5))"
   ", ifnull((select c.name from xp_countries c where c.country_id = a.country_id), '')"
-  ", a.rw_hard_max_m";
+  ", a.rw_hard_max_m"
+  // build 94: jet / heavy and terminal ramps (the airport's size class)
+  ", ifnull(a.ramp_jet_heavy, 0) + ifnull(a.ramp_terminal, 0)";
 // the first column after k_airport_columns
-constexpr int k_after_airport_columns = 15;
+constexpr int k_after_airport_columns = 16;
 
 airport_row read_airport_cai(const statement& st)
 {
@@ -64,6 +66,7 @@ airport_row read_airport_cai(const statement& st)
   r.has_ils   = st.column_int_cai(12) != 0;
   r.country   = st.column_text_cai(13);
   r.rw_hard_max_m = static_cast<int>(st.column_int_cai(14));
+  r.airliner_ramps = static_cast<int>(st.column_int_cai(15));   // build 94
   return r;
 }
 

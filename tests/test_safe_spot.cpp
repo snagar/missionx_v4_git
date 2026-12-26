@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -18,6 +19,7 @@
 #include "core/generate/leg_builder.hpp"
 #include "core/generate/safe_spot.hpp"
 #include "core/mission/defaults.hpp"
+#include "core/mission/io/checks.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/mission/io/paths.hpp"
 #include "core/mission/io/random_pack.hpp"
@@ -272,4 +274,85 @@ TEST_CASE("scene: objects stay until the mission ends; a checkpoint brings them 
   CHECK(again.scene_ptr_cai()->shown_count_cai() == 2);
   again.clear_cai();
   fs::remove_all(folder, error);
+}
+
+// build 93: a mission file outside the missions folder is also searched as the virtual pack
+// <missions folder>/temp ("temp" is never created); "random" and "temp" are reserved pack names
+TEST_CASE("paths: the virtual temp pack (build 93)")
+{
+  const auto root = fs::temp_directory_path() / "mx_test_virtual_pack";
+  std::error_code error;
+  fs::remove_all(root, error);
+  fs::create_directories(root / "missions" / "random" / "obj");
+  { std::ofstream(root / "missions" / "random" / "obj" / "land_hover01.obj") << "x"; }
+  fs::create_directories(root / "plugin" / "saves" / "one" / "mission");
+  fs::create_directories(root / "missions" / "pack" / "mission");
+  mm::io::set_random_folder_cai(root / "missions" / "random");
+
+  mm::io::load_report report;
+  const auto          outside = mm::io::folders_for_file_cai(root / "plugin" / "saves" / "one" / "mission" / "one.json");
+  CHECK(outside.virtual_dir == root / "missions" / "temp");
+  CHECK_FALSE(fs::exists(root / "missions" / "temp"));
+  auto found = mm::io::resolve_file_cai(outside, mm::io::file_kind::object, "../random/obj/land_hover01.obj", nullptr, "/objects/ring", report);
+  CHECK(found.how == mm::io::found_as::physical_path);
+  CHECK(found.file == root / "missions" / "random" / "obj" / "land_hover01.obj");
+  // inside the missions folder: no virtual pack (its own folders as before)
+  const auto inside = mm::io::folders_for_file_cai(root / "missions" / "pack" / "mission" / "pack.json");
+  CHECK(inside.virtual_dir.empty());
+  found = mm::io::resolve_file_cai(inside, mm::io::file_kind::object, "../random/obj/land_hover01.obj", nullptr, "/objects/ring", report);
+  CHECK(found.how == mm::io::found_as::physical_path);
+  mm::io::set_random_folder_cai({});
+  CHECK(mm::io::folders_for_file_cai(root / "plugin" / "saves" / "one" / "mission" / "one.json").virtual_dir.empty());   // not known
+
+  CHECK(mm::io::is_reserved_pack_name_cai("temp"));
+  CHECK(mm::io::is_reserved_pack_name_cai("Random"));
+  CHECK_FALSE(mm::io::is_reserved_pack_name_cai("my_pack"));
+  fs::remove_all(root, error);
+}
+
+// build 93: "marker" and "ring_marker" are used by a land / hover task without naming them
+TEST_CASE("checks: the land / hover markers count as used (build 93)")
+{
+  mm::mission m;
+  m.info.id    = "markers";
+  m.info.title = "Markers";
+  for (const auto& [id, file] : { std::pair{ mm::k_default_marker_object, "obj/a.obj" }, std::pair{ mm::k_default_ring_object, "obj/b.obj" } })
+  {
+    mm::object_file object;
+    object.id   = id;
+    object.file = file;
+    m.objects.push_back(object);
+  }
+  mm::leg leg;
+  leg.id = "leg_01";
+  mm::task task;
+  task.id = "land";
+  mm::task_land_hover land;
+  land.at.at = mm::point{ 32.0, 34.8, {}, {} };
+  task.kind  = land;
+  leg.tasks.push_back(task);
+  leg.target.task = task.id;
+  m.flight_plan.legs.push_back(leg);
+  auto lmbda_unused = [](const mm::mission& checked) {
+    mm::io::load_report    report;
+    mm::io::check_options  options;
+    mm::io::run_checks_cai(checked, options, report);
+    std::vector<std::string> unused;
+    for (const auto& found : report.results)
+      if (found.text.find("is never used") != std::string::npos)
+        unused.push_back(found.path);
+    return unused;
+  };
+  CHECK(lmbda_unused(m).empty());
+  // rings opted out: "ring_marker" is not used
+  std::get<mm::task_land_hover>(m.flight_plan.legs[0].tasks[0].kind).rings = false;
+  const auto unused = lmbda_unused(m);
+  REQUIRE(unused.size() == 1);
+  CHECK(unused[0] == "/objects/ring_marker");
+  // a plane's generated mission has no "ring_marker" at all
+  mg::recipe ga = mg::recipe_for_cai(mg::mission_type::ga_explore);
+  mg::place  start;
+  start.name = "Start";
+  const auto made = mg::new_generated_mission_cai(ga, start, "");
+  CHECK(std::none_of(made.objects.begin(), made.objects.end(), [](const mm::object_file& object) { return object.id == mm::k_default_ring_object; }));
 }

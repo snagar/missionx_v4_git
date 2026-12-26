@@ -6,6 +6,8 @@
 
 #include "core/generate/generated_session.hpp"
 
+#include "core/generate/place_pick.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -33,6 +35,7 @@ namespace
 inline constexpr std::uint32_t k_leg_seed_step = 7919;   // each leg's own seed: the mission's seed + index x this
 inline constexpr const char*   k_old_random_prefix = "../random/";   // build 89: written as "{random}/" in a pack copy
 inline constexpr std::uint32_t k_reroll_seed_step = 104729;   // build 88: a rebuild / "Try again" draws again
+inline constexpr std::uint32_t k_landings_seed_step = 15485863;   // build 94: the landings draw: the mission's seed + this
 
 std::string stamp_now_cai()
 {
@@ -127,7 +130,10 @@ std::string plan_to_json_cai(const generate_plan& plan)
             { "plane_type", choices.plane_type },
             { "legs", legs_plan_key_cai(choices.legs) },
             { "reveal_one_at_a_time", choices.reveal_one_at_a_time },
-            { "seed", choices.seed } } },
+            { "seed", choices.seed },
+            { "route_shape", route_shape_key_cai(choices.shape) },   // build 93
+            { "ga_landings_random", choices.ga_landings_random },     // build 94
+            { "route_weights", { choices.custom_weights.straight, choices.custom_weights.turn, choices.custom_weights.back } } } },
     { "start", place_to_json_cai(plan.start) },
     { "air_start", plan.air_start },
     { "leg_count", plan.leg_count },
@@ -177,6 +183,16 @@ std::optional<generate_plan> plan_from_json_cai(std::string_view text, std::stri
     choices.legs         = legs_plan_from_key_cai(in.value("legs", std::string("full"))).value_or(legs_plan::full);
     choices.reveal_one_at_a_time = in.value("reveal_one_at_a_time", false);
     choices.seed         = in.value("seed", static_cast<std::uint32_t>(0));
+    choices.ga_landings_random = in.value("ga_landings_random", false);   // build 94: older plans: as set
+    // build 93: older plans: wander
+    choices.shape = route_shape_from_key_cai(in.value("route_shape", std::string(route_shape_key_cai(k_default_route_shape)))).value_or(k_default_route_shape);
+    if (in.contains("route_weights") && in["route_weights"].is_array() && in["route_weights"].size() == 3)
+    {
+      const auto& weights            = in["route_weights"];
+      choices.custom_weights.straight = weights[0].is_number_integer() ? weights[0].get<int>() : choices.custom_weights.straight;
+      choices.custom_weights.turn     = weights[1].is_number_integer() ? weights[1].get<int>() : choices.custom_weights.turn;
+      choices.custom_weights.back     = weights[2].is_number_integer() ? weights[2].get<int>() : choices.custom_weights.back;
+    }
   }
   if (doc.contains("start"))
     plan.start = place_from_json_cai(doc["start"]);
@@ -268,8 +284,14 @@ bool generated_session_cai::begin_cai(const generate_choices& choices, const pla
   else
   {
     // v3's GA screen: "Flight area: 41 to 62. You will have up to 4 landing locations."
-    m_plan.leg_count  = std::clamp(choices.ga_landings, k_ga_min_landings, k_ga_max_landings);
-    const auto ring   = ga_leg_range_cai(leg_step{}, choices.ga_min_leg_nm, choices.ga_max_leg_nm);   // build 89
+    // build 94: the landings: drawn by weight for the plane, or as set (within the plane's range)
+    const auto landings = ga_landings_range_cai(plane_category_cai());
+    if (choices.ga_landings_random)
+      m_plan.choices.ga_landings = draw_landings_cai(landings, m_plan.choices.seed + k_landings_seed_step);
+    m_plan.choices.ga_landings = std::clamp(m_plan.choices.ga_landings, landings.lowest, landings.highest);
+    m_plan.leg_count  = m_plan.choices.ga_landings;
+    LOG_INFO("generate: {} landings ({}, {}..{})", m_plan.leg_count, choices.ga_landings_random ? "drawn" : "as set", landings.lowest, landings.highest);
+    const auto ring   = ga_leg_range_cai(leg_step{}, choices.ga_min_leg_nm, choices.ga_max_leg_nm, ga_highest_leg_nm_cai(plane_category_cai()));   // build 89
     story             = fmt::format("Flight area: {:.0f} to {:.0f} nm per leg. You will have up to {} landing locations. Discover the airfields around you!",
                                     ring.min_nm, ring.max_nm, m_plan.leg_count);
   }
@@ -320,7 +342,7 @@ leg_step generated_session_cai::step_for_cai(int step_index)
     step.order = { { place_kind::start_point } };
   }
   if (m_plan.choices.type == mission_type::ga_explore)
-    step = ga_leg_range_cai(step, m_plan.choices.ga_min_leg_nm, m_plan.choices.ga_max_leg_nm);   // build 89: the pilot's range
+    step = ga_leg_range_cai(step, m_plan.choices.ga_min_leg_nm, m_plan.choices.ga_max_leg_nm, ga_highest_leg_nm_cai(plane_category_cai()));   // build 89: the pilot's range
   if (step.role == leg_role::pickup)
   {
     // build 89: the pilot's distance to the calls
@@ -386,6 +408,20 @@ void generated_session_cai::request_step_cai(int step_index)
   request.state.leg_index  = static_cast<int>(m_plan.targets.size());
   request.state.leg_count  = m_plan.leg_count;
   request.state.used_ids   = m_plan.used_ids;
+  // build 93: GA explore: the route's shape, and not near an earlier stop
+  if (m_plan.choices.type == mission_type::ga_explore)
+  {
+    request.state.weights = route_weights_for_cai(m_plan.choices.shape, m_plan.choices.custom_weights);
+    request.state.sizes   = airport_size_weights_cai(plane_category_cai());   // build 94
+    if (m_plan.choices.shape == route_shape::loop)
+      request.state.turn_side = loop_turn_side_cai(m_plan.start, m_plan.targets);
+    // the loop's last leg may come back near the start
+    const bool loop_last = m_plan.choices.shape == route_shape::loop && static_cast<int>(m_plan.targets.size()) + 1 >= m_plan.leg_count;
+    if (!loop_last)
+      request.state.visited.emplace_back(m_plan.start.lat, m_plan.start.lon);
+    for (const auto& target : m_plan.targets)
+      request.state.visited.emplace_back(target.lat, target.lon);
+  }
   // build 88: a rebuild / "Try again" draws again
   request.seed = m_plan.choices.seed + static_cast<std::uint32_t>(step_index) * k_leg_seed_step + m_plan.reroll * k_reroll_seed_step;
   if (m_service.start_cai(request))
@@ -860,6 +896,23 @@ void generated_session_cai::save_cai()
     LOG_WARN("generate: the plan could not be saved next to {}", util::to_utf8_cai(m_mission_file));
   LOG_TRACE(generate, "generate: saved {} ({} legs, step {} of {})", util::to_utf8_cai(m_mission_file), m_plan.targets.size(), m_plan.next_step,
             m_plan.leg_count);
+}
+
+int loop_turn_side_cai(const place& start, const std::vector<place>& targets)
+{
+  // the way in to each stop, and the way on from it: the first turn's side
+  std::vector<place> stops;
+  stops.push_back(start);
+  stops.insert(stops.end(), targets.begin(), targets.end());
+  for (std::size_t index = 1; index + 1 < stops.size(); ++index)
+  {
+    const double heading = engine::bearing_deg_cai({ stops[index - 1].lat, stops[index - 1].lon }, { stops[index].lat, stops[index].lon });
+    const double onward  = engine::bearing_deg_cai({ stops[index].lat, stops[index].lon }, { stops[index + 1].lat, stops[index + 1].lon });
+    int          side    = 0;
+    if (route_part_cai(heading, onward, side) == 1)
+      return side;
+  }
+  return 0;
 }
 
 // build 92 ---------------------------------------------------------------------------------

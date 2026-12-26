@@ -251,7 +251,8 @@ std::vector<std::string> list_folders_cai(const std::filesystem::path& folder)
 
 std::string folder_name_problem_cai(const std::string& name)
 {
-  static const char* const k_reserved[] = { "random", "generated", "saves", "templates" };
+  // build 93: "temp" too (the virtual pack of a mission file outside the missions folder)
+  static const char* const k_reserved[] = { "random", "temp", "generated", "saves", "templates" };
   if (name.empty())
     return "Type a folder name.";
   for (char c : name)
@@ -261,7 +262,7 @@ std::string folder_name_problem_cai(const std::string& name)
     return "Names that start with _ are kept for the plugin (for example _recovery).";
   for (const char* r : k_reserved)
     if (name == r)
-      return "\"" + name + "\" is kept for the plugin (random missions, generated missions, saves, templates).";
+      return "\"" + name + "\" is kept for the plugin (random and generated missions, the virtual temp pack, saves, templates).";
   return {};
 }
 

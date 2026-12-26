@@ -83,7 +83,15 @@ struct generate_choices
   legs_plan     legs{ legs_plan::full };         // build 86
   bool          reveal_one_at_a_time{ false };   // build 86: the full plan: each leg hidden until it starts
   std::uint32_t seed{ 0 };
+  // build 93: GA explore: the route's shape (the user's choice is kept in the settings too)
+  route_shape   shape{ k_default_route_shape };
+  // build 94: GA explore: the landings drawn by weight (the plane's range); false = ga_landings as set
+  bool          ga_landings_random{ false };   // the Generate screen starts with "Random"
+  route_weights custom_weights;
 };
+
+// build 93: the loop's side: the first turn's side in the targets so far (-1 left, +1 right, 0 none yet)
+int loop_turn_side_cai(const place& start, const std::vector<place>& targets);
 
 // what generate.json keeps (enough to go on after a checkpoint)
 struct generate_plan

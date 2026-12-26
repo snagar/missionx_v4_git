@@ -72,6 +72,8 @@ public:
 
   // Hides the window (and remembers that it is closed).
   void hide_cai();
+  // build 93: a text field of this window had the keyboard (the last frame): Esc is left to it
+  [[nodiscard]] bool typing_cai() const { return m_typing; }
 
   // True when the window is minimized to its header.
   bool is_minimized_cai() const { return m_minimized; }
@@ -104,6 +106,7 @@ private:
   bool                         m_minimized{ false };
   int                          m_theme_revision{ -1 };   // build 80: the theme these colours are from
   bool                         m_was_in_vr{ false };     // build 80 fix1: entering VR sets the default VR size
+  bool m_typing{ false };   // build 93: see typing_cai()
   double                       m_mouse_rest_since{ -1.0 };   // build 78: < 0 = the mouse is not resting here
   int                          m_mouse_rest_x{ 0 };
   int                          m_mouse_rest_y{ 0 };

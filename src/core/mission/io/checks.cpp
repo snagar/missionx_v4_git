@@ -536,6 +536,12 @@ private:
                                      std::to_string(static_cast<int>(land_m)) + " m)");
           if (lh->hover)
             check_range_cai(lh->hover->agl_ft, tp + "/hover/agl_ft");
+          // build 93: the scene shows "marker" over a land / hover target and "ring_marker" for
+          // its rings without the task naming them: they are used
+          if (m_object_ids.count(k_default_marker_object) != 0)
+            m_used_objects.insert(k_default_marker_object);
+          if (lh->rings.value_or(true) && m_object_ids.count(k_default_ring_object) != 0)
+            m_used_objects.insert(k_default_ring_object);
         }
       }
 

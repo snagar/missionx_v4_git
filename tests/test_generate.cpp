@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <random>
 #include <string>
@@ -1994,4 +1995,181 @@ TEST_CASE("generate: the leg's ramp to park at (build 92)")
   REQUIRE(read_back.flight_plan.legs[0].target.park.has_value());
   CHECK(read_back.flight_plan.legs[0].target.park->name == "GA 1");
   CHECK(read_back.flight_plan.legs[0].target.park->heading_deg.value_or(0.0) == doctest::Approx(90.0));
+}
+
+// build 93: the route's shape: a weighted pick by direction, the loop's side, not near an earlier stop
+TEST_CASE("generate: route shape weights (build 93)")
+{
+  // flying north into (32, 34.8): the way back is south (180)
+  place_query query;
+  query.kind              = place_kind::airport;
+  query.from_lat          = 32.0;
+  query.from_lon          = 34.8;
+  query.min_nm            = 20.0;
+  query.max_nm            = 60.0;
+  query.avoid_bearing_deg = 180.0;
+  std::vector<place> candidates;
+  auto lmbda_at = [&](const char* id, double bearing_deg) {
+    place made;
+    made.id   = id;
+    made.kind = place_kind::airport;
+    const auto point = mx::engine::destination_cai({ 32.0, 34.8 }, bearing_deg, 40.0 * mx::engine::k_m_per_nm);
+    made.lat = point.lat;
+    made.lon = point.lon;
+    candidates.push_back(made);
+  };
+  lmbda_at("north", 5.0);     // straight
+  lmbda_at("east", 80.0);     // turn right
+  lmbda_at("west", 280.0);    // turn left
+  lmbda_at("south", 185.0);   // back
+
+  int side = 0;
+  CHECK(route_part_cai(0.0, 10.0, side) == 0);
+  CHECK(route_part_cai(0.0, 90.0, side) == 1);
+  CHECK(side == 1);
+  CHECK(route_part_cai(0.0, 270.0, side) == 1);
+  CHECK(side == -1);
+  CHECK(route_part_cai(0.0, 170.0, side) == 2);
+
+  auto lmbda_counts = [&](const place_query& asked, int draws) {
+    std::map<std::string, int> counts;
+    std::mt19937               rng(42);
+    for (int draw = 0; draw < draws; ++draw)
+      if (const auto pick = pick_place_cai(candidates, asked, rng); pick.chosen)
+        ++counts[pick.chosen->id];
+    return counts;
+  };
+  // wander: 25 / 70 / 5 (the turn's share split between east and west)
+  query.weights = route_weights_for_cai(route_shape::wander, {});
+  auto counts   = lmbda_counts(query, 4000);
+  CHECK(counts["north"] == doctest::Approx(1000).epsilon(0.15));
+  CHECK(counts["east"] + counts["west"] == doctest::Approx(2800).epsilon(0.1));
+  CHECK(counts["south"] == doctest::Approx(200).epsilon(0.4));
+  // custom: never back (0) while anything else is there
+  query.weights = route_weights_for_cai(route_shape::custom, { 50, 50, 0 });
+  counts        = lmbda_counts(query, 500);
+  CHECK(counts["south"] == 0);
+  // the loop's side: right turns only (soft: straight / back keep their share)
+  query.weights   = route_weights_for_cai(route_shape::loop, {});
+  query.turn_side = 1;
+  counts          = lmbda_counts(query, 500);
+  CHECK(counts["west"] == 0);
+  CHECK(counts["east"] > 300);
+  query.turn_side = 0;
+  // only a weight-0 part has places: still one of them (soft)
+  query.weights = route_weights_for_cai(route_shape::custom, { 0, 0, 10 });
+  std::mt19937 rng(7);
+  auto         pick = pick_place_cai({ candidates[0] }, query, rng);
+  REQUIRE(pick.chosen.has_value());
+  CHECK(pick.chosen->id == "north");
+  CHECK(pick.direction == "straight");
+
+  // not near an earlier stop (soft)
+  query.weights        = route_weights_for_cai(route_shape::wander, {});
+  query.keep_away_nm   = 10.0;
+  query.keep_away_from = { { candidates[1].lat, candidates[1].lon } };   // "east" was visited nearby
+  counts               = lmbda_counts(query, 300);
+  CHECK(counts["east"] == 0);
+  query.keep_away_from = { { candidates[0].lat, candidates[0].lon }, { candidates[1].lat, candidates[1].lon }, { candidates[2].lat, candidates[2].lon },
+                           { candidates[3].lat, candidates[3].lon } };
+  pick = pick_place_cai(candidates, query, rng);
+  CHECK(pick.chosen.has_value());   // all near: the rule is dropped
+  CHECK(pick.keep_away_ignored);
+
+  // the loop's side from the route so far: start -> north -> east = a right turn
+  place start;
+  start.lat = 31.5;
+  start.lon = 34.8;
+  place first;
+  first.lat = 32.0;
+  first.lon = 34.8;
+  CHECK(loop_turn_side_cai(start, { first }) == 0);
+  CHECK(loop_turn_side_cai(start, { first, candidates[1] }) == 1);
+  CHECK(loop_turn_side_cai(start, { first, candidates[2] }) == -1);
+  // the keys and the plan keep the shape
+  CHECK(route_shape_from_key_cai("straight_on") == route_shape::straight_on);
+  CHECK_FALSE(route_shape_from_key_cai("zigzag").has_value());
+  generate_plan plan;
+  plan.choices.type           = mission_type::ga_explore;
+  plan.choices.shape          = route_shape::custom;
+  plan.choices.custom_weights = { 10, 20, 30 };
+  std::string error;
+  const auto  back = plan_from_json_cai(plan_to_json_cai(plan), error);
+  REQUIRE(back.has_value());
+  CHECK(back->choices.shape == route_shape::custom);
+  CHECK(back->choices.custom_weights.back == 30);
+}
+
+// build 94: airports by size, landings by plane, longer legs for jets
+TEST_CASE("generate: airport sizes and landings by plane (build 94)")
+{
+  CHECK(airport_size_for_cai(900, 0, 0) == airport_size::small);
+  CHECK(airport_size_for_cai(1600, 1600, 0) == airport_size::medium);
+  CHECK(airport_size_for_cai(1400, 1400, 4) == airport_size::medium);   // airliner ramps, a short runway
+  CHECK(airport_size_for_cai(2000, 2000, 6) == airport_size::large);
+  CHECK(airport_size_for_cai(3000, 3000, 0) == airport_size::large);
+  CHECK_FALSE(airport_size_weights_cai(mx::db::plane_category::helos).has_value());
+  CHECK(airport_size_weights_cai(mx::db::plane_category::props)->large == 5);
+  CHECK(airport_size_weights_cai(mx::db::plane_category::jets)->small == 0);
+
+  // the pick by size: GA mostly small, large rarely; a size with none gives its share away
+  place_query query;
+  query.kind     = place_kind::airport;
+  query.from_lat = 32.0;
+  query.from_lon = 34.8;
+  query.min_nm   = 20.0;
+  query.max_nm   = 60.0;
+  query.sizes    = airport_size_weights_cai(mx::db::plane_category::props);
+  std::vector<place> candidates;
+  auto lmbda_at = [&](const char* id, double bearing_deg, airport_size size) {
+    place made;
+    made.id          = id;
+    made.kind        = place_kind::airport;
+    made.size        = size;
+    const auto point = mx::engine::destination_cai({ 32.0, 34.8 }, bearing_deg, 40.0 * mx::engine::k_m_per_nm);
+    made.lat         = point.lat;
+    made.lon         = point.lon;
+    candidates.push_back(made);
+  };
+  lmbda_at("small", 10.0, airport_size::small);
+  lmbda_at("medium", 100.0, airport_size::medium);
+  lmbda_at("large", 200.0, airport_size::large);
+  std::map<std::string, int> counts;
+  std::mt19937               rng(3);
+  for (int draw = 0; draw < 4000; ++draw)
+    if (const auto pick = pick_place_cai(candidates, query, rng); pick.chosen)
+      ++counts[pick.chosen->id];
+  CHECK(counts["small"] == doctest::Approx(2800).epsilon(0.08));
+  CHECK(counts["medium"] == doctest::Approx(1000).epsilon(0.15));
+  CHECK(counts["large"] == doctest::Approx(200).epsilon(0.4));
+  // jets: never small while medium / large are there; only small: still found
+  query.sizes = airport_size_weights_cai(mx::db::plane_category::jets);
+  counts.clear();
+  for (int draw = 0; draw < 300; ++draw)
+    if (const auto pick = pick_place_cai(candidates, query, rng); pick.chosen)
+      ++counts[pick.chosen->id];
+  CHECK(counts["small"] == 0);
+  const auto only_small = pick_place_cai({ candidates[0] }, query, rng);
+  REQUIRE(only_small.chosen.has_value());
+  CHECK(only_small.size == "small");
+
+  // the landings
+  const auto ga = ga_landings_range_cai(mx::db::plane_category::props);
+  CHECK(ga.highest == 4);
+  const auto jets = ga_landings_range_cai(mx::db::plane_category::airliner);
+  CHECK(jets.highest == 2);
+  std::map<int, int> landings;
+  for (std::uint32_t seed = 1; seed <= 2000; ++seed)
+    ++landings[draw_landings_cai(ga, seed)];
+  CHECK(landings[1] + landings[2] > 1500);
+  CHECK(landings[4] < 200);
+  CHECK(landings[4] > 0);
+  landings.clear();
+  for (std::uint32_t seed = 1; seed <= 1000; ++seed)
+    ++landings[draw_landings_cai(jets, seed)];
+  CHECK(landings[1] == doctest::Approx(800).epsilon(0.1));
+  CHECK(landings.count(3) == 0);
+  CHECK(ga_highest_leg_nm_cai(mx::db::plane_category::jets) == doctest::Approx(k_ga_jets_max_max_leg_nm));
+  CHECK(ga_leg_range_cai(leg_step{}, 100.0, 900.0, k_ga_jets_max_max_leg_nm).max_nm == doctest::Approx(900.0));
+  CHECK(ga_leg_range_cai(leg_step{}, 100.0, 900.0).max_nm == doctest::Approx(k_ga_max_max_leg_nm));
 }

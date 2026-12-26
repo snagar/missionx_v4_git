@@ -14,6 +14,7 @@
 #include "core/mission/io/paths.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <mutex>
 #include <system_error>
 #include <vector>
@@ -110,7 +111,26 @@ mission_folders folders_for_file_cai(const std::filesystem::path& mission_file)
   const auto parent = f.mission_dir.parent_path();
   if (!parent.empty() && parent.filename() == "generated")
     f.root_dir = parent.parent_path();
+
+  // build 93: outside the missions folder: the virtual pack <missions folder>/temp too
+  if (const auto random = random_folder_cai(); !random.empty())
+  {
+    const auto            missions = random.parent_path();
+    std::error_code       ec;
+    const auto            inside   = std::filesystem::absolute(f.mission_dir, ec).lexically_normal().lexically_relative(std::filesystem::absolute(missions, ec).lexically_normal());
+    const bool            outside  = inside.empty() || *inside.begin() == "..";
+    if (outside)
+      f.virtual_dir = missions / k_virtual_pack_name;
+  }
   return f;
+}
+
+bool is_reserved_pack_name_cai(const std::string& name)
+{
+  std::string lower;
+  for (const char letter : name)
+    lower += static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+  return lower == k_random_folder_name || lower == k_virtual_pack_name;
 }
 
 std::filesystem::path pack_folder_cai(const std::filesystem::path& mission_file)
@@ -219,6 +239,8 @@ resolved_file resolve_file_cai(const mission_folders& folders,
     if (const auto folder = random_folder_cai(); !folder.empty())
       tries.push_back(folder / rest);
     tries.push_back(folders.mission_dir.parent_path() / k_random_folder_name / rest);
+    if (!folders.virtual_dir.empty())   // build 93
+      tries.push_back(folders.virtual_dir.parent_path() / k_random_folder_name / rest);
     for (const auto& candidate : tries)
       if (exists_cai(candidate))
       {
@@ -268,6 +290,13 @@ resolved_file resolve_file_cai(const mission_folders& folders,
       tries.push_back(folders.root_dir / folder / rel);
     if (kind == file_kind::object)
       tries.push_back(folders.mission_dir / rel);
+    if (!folders.virtual_dir.empty())   // build 93: as if in <missions folder>/temp
+    {
+      // lexically: "temp" is not a real folder ("temp/../random/..." must not need it)
+      tries.push_back((folders.virtual_dir / folder / rel).lexically_normal());
+      if (kind == file_kind::object)
+        tries.push_back((folders.virtual_dir / rel).lexically_normal());
+    }
   }
 
   for (const auto& t : tries)

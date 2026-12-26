@@ -331,7 +331,8 @@ std::string row_line_cai(const md::mission_entry& entry)
   std::vector<std::string> parts;
   std::string              where = entry.start_icao.empty() ? entry.start_name : entry.start_icao;
   if (!entry.route.empty() && entry.route.back().known && entry.route.size() > 1 && !entry.route.back().label.empty())
-    where += (where.empty() ? "" : " \u2192 ") + entry.route.back().label;   // the last target
+    // the last target (build 93: the arrow from the icon font; the text font has no U+2192)
+    where += (where.empty() ? std::string() : std::string(" " ICON_FA_LONG_ARROW_ALT_RIGHT " ")) + entry.route.back().label;
   if (!where.empty())
     parts.push_back(where);
   if (!entry.plane_type.empty())

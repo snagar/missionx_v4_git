@@ -112,6 +112,8 @@ source_result db_place_source_cai::find_cai(const place_query& query, const canc
     found.source      = name_cai();
     found.distance_nm = row.distance_nm;
     found.bearing_deg = row.bearing_deg;
+    if (query.kind == place_kind::airport)   // build 94
+      found.size = airport_size_for_cai(row.rw_max_m, row.rw_hard_max_m, row.airliner_ramps);
     result.places.push_back(std::move(found));
   }
   result.elapsed_ms = ms_since_cai(started);

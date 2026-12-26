@@ -144,4 +144,82 @@ std::vector<std::string> safe_class_names_cai(const std::vector<std::string>& na
   return safe;
 }
 
+// build 93 -------------------------------------------------------------------------------
+
+const char* route_shape_key_cai(route_shape shape)
+{
+  switch (shape)
+  {
+    case route_shape::wander:      return "wander";
+    case route_shape::straight_on: return "straight_on";
+    case route_shape::loop:        return "loop";
+    case route_shape::custom:      return "custom";
+  }
+  return "wander";
+}
+
+const char* route_shape_label_cai(route_shape shape)
+{
+  switch (shape)
+  {
+    case route_shape::wander:      return "Wander (the route bends)";
+    case route_shape::straight_on: return "Straight on (cross-country)";
+    case route_shape::loop:        return "Loop (turns one way, back toward the start)";
+    case route_shape::custom:      return "Custom";
+  }
+  return "";
+}
+
+std::optional<route_shape> route_shape_from_key_cai(std::string_view key)
+{
+  for (const auto shape : { route_shape::wander, route_shape::straight_on, route_shape::loop, route_shape::custom })
+    if (key == route_shape_key_cai(shape))
+      return shape;
+  return std::nullopt;
+}
+
+route_weights route_weights_for_cai(route_shape shape, const route_weights& custom)
+{
+  switch (shape)
+  {
+    case route_shape::wander:      return { 25, 70, 5 };
+    case route_shape::straight_on: return { 70, 28, 2 };
+    case route_shape::loop:        return { 10, 85, 5 };
+    case route_shape::custom:      return { std::max(0, custom.straight), std::max(0, custom.turn), std::max(0, custom.back) };
+  }
+  return {};
+}
+
+// build 94 -------------------------------------------------------------------------------
+
+airport_size airport_size_for_cai(int longest_rw_m, int longest_hard_rw_m, int airliner_ramps)
+{
+  if (longest_hard_rw_m >= k_size_large_hard_rw_m || (airliner_ramps > 0 && longest_hard_rw_m >= k_size_large_with_ramps_rw_m))
+    return airport_size::large;
+  if (longest_rw_m < k_size_small_rw_m && airliner_ramps == 0)
+    return airport_size::small;
+  return airport_size::medium;
+}
+
+const char* airport_size_text_cai(airport_size size)
+{
+  switch (size)
+  {
+    case airport_size::small:  return "small";
+    case airport_size::medium: return "medium";
+    case airport_size::large:  return "large";
+  }
+  return "medium";
+}
+
+std::optional<size_weights> airport_size_weights_cai(std::optional<db::plane_category> plane)
+{
+  using pc = db::plane_category;
+  if (plane && *plane == pc::helos)
+    return std::nullopt;
+  if (plane && (*plane == pc::jets || *plane == pc::airliner || *plane == pc::heavy_airliner))
+    return size_weights{ 0, 40, 60 };
+  return size_weights{ 70, 25, 5 };
+}
+
 } // namespace mx::generate

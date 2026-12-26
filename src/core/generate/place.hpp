@@ -50,6 +50,32 @@ const char*               place_kind_key_cai(place_kind kind);
 const char*               place_kind_label_cai(place_kind kind);
 std::optional<place_kind> place_kind_from_key_cai(std::string_view key);
 
+// build 94: an airport's size class, from what the database knows:
+//   large: a hard runway of 2500 m or more, or airliner ramps with a hard runway of 1800 m or more
+//   small: the longest runway under 1500 m and no airliner ramps
+//   medium: the rest
+enum class airport_size
+{
+  small,
+  medium,
+  large,
+};
+inline constexpr int k_size_large_hard_rw_m        = 2500;
+inline constexpr int k_size_large_with_ramps_rw_m  = 1800;
+inline constexpr int k_size_small_rw_m             = 1500;
+airport_size airport_size_for_cai(int longest_rw_m, int longest_hard_rw_m, int airliner_ramps);
+const char*  airport_size_text_cai(airport_size size);
+// build 94: how likely each size is (relative; a size with no airport gives its share away; 0 =
+// never unless nothing else is left). GA (props, floats, turboprops, none): 70 / 25 / 5; jets and
+// bigger: 0 / 40 / 60; helicopters: none (every airport).
+struct size_weights
+{
+  int small{ 70 };
+  int medium{ 25 };
+  int large{ 5 };
+};
+std::optional<size_weights> airport_size_weights_cai(std::optional<db::plane_category> plane);
+
 struct place
 {
   place_kind  kind{ place_kind::airport };
@@ -63,11 +89,41 @@ struct place
   std::string source;        // the source that found it ("X-Plane database")
   std::optional<double> heading_deg;       // build 86: a ramp start: the plane's heading there
   std::optional<double> way_bearing_deg;   // build 84: a road / trail spot: the way's direction there (the 3D scene lines up with it)
+  std::optional<airport_size> size;        // build 94: an airport from the database: its size class
   double      distance_nm{ 0.0 };   // from the query's point (place_pick fills it)
   double      bearing_deg{ 0.0 };
 };
 
 std::string place_id_for_icao_cai(std::string_view icao);
+
+
+// build 93: the route's shape (GA explore): how likely each direction is from the last stop,
+// measured from the way the plane flew in. straight: within 30 deg of that way; back: within
+// 60 deg of the way back; turn: the rest (left or right). The weights are relative (any scale);
+// a part with no place left gives its share to the others; 0 = never, unless nothing else is left.
+inline constexpr double k_route_straight_half_deg = 30.0;
+inline constexpr double k_route_back_half_deg     = 60.0;
+struct route_weights
+{
+  int straight{ 25 };
+  int turn{ 70 };
+  int back{ 5 };
+};
+enum class route_shape
+{
+  wander,        // 25 / 70 / 5: routes bend
+  straight_on,   // 70 / 28 / 2: a cross-country trip
+  loop,          // 10 / 85 / 5, and every turn to the same side (the first turn's side): back toward the start
+  custom,        // the user's own weights
+};
+inline constexpr route_shape k_default_route_shape = route_shape::wander;
+const char*                  route_shape_key_cai(route_shape shape);
+const char*                  route_shape_label_cai(route_shape shape);
+std::optional<route_shape>   route_shape_from_key_cai(std::string_view key);
+route_weights                route_weights_for_cai(route_shape shape, const route_weights& custom);
+// build 93: a later stop is not this near any earlier stop (the start too): the leg's shortest
+// distance times this (soft: dropped when nothing else is left)
+inline constexpr double k_keep_away_part = 0.5;
 
 struct place_query
 {
@@ -80,6 +136,13 @@ struct place_query
   double                            avoid_half_width_deg{ k_default_avoid_half_width_deg };
   std::optional<db::plane_category> plane;               // what the airport must suit (none: any)
   std::vector<std::string>          used_ids;            // never these places again
+  // build 93: the route's shape (with avoid_bearing_deg: the way back): a weighted pick by
+  // direction; turn_side: -1 left / +1 right only (soft), 0 either
+  std::optional<route_weights>      weights;
+  int                               turn_side{ 0 };
+  std::vector<std::pair<double, double>> keep_away_from;   // lat, lon of the earlier stops
+  std::optional<size_weights>       sizes;   // build 94: airports by size (places without a size: medium)
+  double                            keep_away_nm{ 0.0 };
   int                               limit{ k_default_place_limit };
   std::uint32_t                     seed{ 0 };   // build 83: sources that pick inside a place (a road's point) use it
   // build 84: an OSM spot: "road", "trail" or "" (both), and the OSM classes to keep

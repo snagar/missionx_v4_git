@@ -197,6 +197,10 @@ struct settings_data
   int                                    overpass_retry_wait_sec{ k_default_overpass_retry_wait_sec };
   int                                    overpass_search_limit_sec{ k_default_overpass_search_limit_sec };
   bool                                   overpass_v3_import_asked{ false };   // the v3 list was offered once
+  // build 93: Generate (GA explore): the route's shape ("wander", "straight_on", "loop", "custom")
+  // and the custom weights: straight on, turn, back (0..100 each)
+  std::string                            generate_route_shape{ "wander" };
+  std::vector<int>                       generate_route_weights{ 25, 70, 5 };
   std::string                            notes_views;
   bool                                   notes_sync_scroll{ true };   // build 79 fix2: the editor and preview scroll together   // build 79: the Notes card view per host: "designer=both;map=preview"
   std::string                            tooltip_time{ "normal" };   // build 77: short / normal / longer / long (5 / 8 / 12 / 20 s)

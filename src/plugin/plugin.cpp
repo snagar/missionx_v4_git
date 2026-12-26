@@ -296,6 +296,7 @@ public:
     m_flight_window->hide_cai();   // shown when a mission starts
     m_flight_panel->show_main  = [this] { m_user_window->show_cai(); };
     m_user_panel->hide_window  = [this] { m_user_window->hide_cai(); };   // build 90: Esc
+    m_user_panel->esc_from_host = true;   // build 93: the key sniffer calls esc_cai()
     m_flight_panel->show_notes = [this] {   // build 87: a toggle
       mx::ui::notes_cai().toggle_in_cai("user");
       if (mx::ui::notes_cai().is_open_in_cai("user"))
@@ -711,11 +712,16 @@ private:
     auto* app = static_cast<plugin_app_cai*>(ref);
     if (app == nullptr || static_cast<unsigned char>(virtual_key) != XPLM_VK_ESCAPE || (flags & xplm_DownFlag) == 0)
       return 1;
-    if (!app->m_user_window || !app->m_user_window->GetVisible() || app->m_user_window->IsInVR() || !app->m_user_panel ||
-        app->m_user_panel->keyboard_busy_cai())
+    if (!app->m_user_window || !app->m_user_window->GetVisible() || app->m_user_window->IsInVR() || !app->m_user_panel)
       return 1;
-    LOG_INFO("ui: Esc: the Mission-X window is hidden");
-    app->m_user_window->hide_cai();
+    // build 93: a text field of another Mission-X window (Designer, Inspector, Map ...) keeps its Esc
+    for (const auto* other : { app->m_outline_window.get(), app->m_inspector_window.get(), app->m_object_browser_window.get(),
+                               app->m_map_window.get(), app->m_flight_window.get(), app->m_ui_check_window.get() })
+      if (other != nullptr && other->GetVisible() && other->typing_cai())
+        return 1;
+    // build 93: one step back (stop typing, close a popup, a page back), else hide
+    if (app->m_user_panel->esc_cai() == mx::ui::user_panel_cai::esc_result::hide)
+      app->m_user_window->hide_cai();
     return 0;
   }
 

@@ -48,6 +48,19 @@ inline constexpr double k_ga_shortest_leg_part    = 0.66;
 inline constexpr double k_ga_default_min_leg_nm   = 41.0;    // build 89: "leg length" from (v3: 41 of 62)
 inline constexpr double k_ga_lowest_leg_nm        = 5.0;     // build 89: the range's ends
 inline constexpr double k_range_min_gap_nm        = 1.0;     // build 89: "to" stays at least this above "from"    // the shortest leg: this part of the longest (v3: 41 of 62)
+// build 94: the landings by plane: GA (props, floats, turboprops) 1-4, weights 40 / 40 / 15 / 5;
+// jets and bigger 1-2, weights 80 / 20. The longest leg: 150 nm for GA, 1500 nm for jets and bigger.
+inline constexpr double k_ga_jets_max_max_leg_nm = 1500.0;
+struct landings_range
+{
+  int              lowest{ k_ga_min_landings };
+  int              highest{ k_ga_max_landings };
+  std::vector<int> weights;   // weights[0] for "lowest" ...
+};
+landings_range ga_landings_range_cai(std::optional<db::plane_category> plane);
+int            draw_landings_cai(const landings_range& range, std::uint32_t seed);
+double         ga_highest_leg_nm_cai(std::optional<db::plane_category> plane);
+
 // a fallback "the same kind, further out"
 inline constexpr double k_wider_ring_scale = 2.0;
 
@@ -105,7 +118,7 @@ recipe medevac_recipe_cai();
 recipe ga_explore_recipe_cai();
 // GA explore: the legs between the shortest (k_ga_shortest_leg_part of it) and the longest
 // build 89: the pilot's own range (from / to, kept in order and inside the limits)
-leg_step ga_leg_range_cai(leg_step step, double min_leg_nm, double max_leg_nm);
+leg_step ga_leg_range_cai(leg_step step, double min_leg_nm, double max_leg_nm, double highest_nm = k_ga_max_max_leg_nm);
 leg_step ga_leg_ring_cai(leg_step step, double max_leg_nm);
 recipe recipe_for_cai(mission_type type);
 

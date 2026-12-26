@@ -85,6 +85,7 @@ struct airport_row
   bool         has_ils{ false };      // build 38: an ILS or LOC lists this airport
   std::string  country;               // "" = unknown
   int          rw_hard_max_m{ 0 };    // longest hard runway (0 = none)
+  int          airliner_ramps{ 0 };   // build 94: jet / heavy and terminal ramps
   double       distance_nm{ 0.0 };   // from the query's point (0 for box/ICAO without a point)
   double       bearing_deg{ 0.0 };
 };

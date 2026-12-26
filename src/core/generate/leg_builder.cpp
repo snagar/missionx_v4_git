@@ -156,6 +156,11 @@ built_leg build_leg_cai(const leg_build_input& input)
   task.id = leg_id + "_arrive";
   if (input.helicopter)
   {
+    // build 93: the land / hover rings use "ring_marker": the mission gets it only with such a task
+    mission::object_file ring;
+    ring.id   = mission::k_default_ring_object;
+    ring.file = mission::io::k_default_ring_file;
+    built.objects.push_back(ring);
     mission::task_land_hover land_hover;
     land_hover.at.at = point_cai(target.lat, target.lon);
     mission::land_rule land;
@@ -332,12 +337,11 @@ mission::mission new_generated_mission_cai(const recipe& used, const place& star
     made.start.name = start.name;
   // build 88: the target markers (the land / hover markers use "marker" and "ring_marker"; without
   // them the mission's first object, such as a person of a scene, was used)
-  for (const auto& [object_id, object_path] : { std::pair{ mission::k_default_marker_object, mission::io::k_default_marker_file },
-                                               std::pair{ mission::k_default_ring_object, mission::io::k_default_ring_file } })
+  // build 93: "ring_marker" comes with the first land / hover leg (build_leg_cai)
   {
     mission::object_file file;
-    file.id   = object_id;
-    file.file = object_path;
+    file.id   = mission::k_default_marker_object;
+    file.file = mission::io::k_default_marker_file;
     made.objects.push_back(file);
   }
   mission::briefer_info briefer;

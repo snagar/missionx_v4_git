@@ -211,6 +211,7 @@ void xp_window_cai::follow_mouse_focus_cai()
 
 void xp_window_cai::buildInterface()
 {
+  m_typing = ImGui::GetIO().WantTextInput;   // build 93: the last frame's (see typing_cai)
   // step 0: follow the text size setting; the size is pushed for this frame (popped at the end)
   follow_text_size_cai();
   // build 80 fix1: entering VR: the panel's default size there too

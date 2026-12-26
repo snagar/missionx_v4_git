@@ -6,6 +6,8 @@
 
 #include "core/generate/recipe.hpp"
 
+#include <random>
+
 #include <algorithm>
 
 namespace mx::generate
@@ -120,9 +122,9 @@ recipe ga_explore_recipe_cai()
   return made;
 }
 
-leg_step ga_leg_range_cai(leg_step step, double min_leg_nm, double max_leg_nm)
+leg_step ga_leg_range_cai(leg_step step, double min_leg_nm, double max_leg_nm, double highest_nm)
 {
-  const double longest = std::clamp(max_leg_nm, k_ga_min_max_leg_nm, k_ga_max_max_leg_nm);
+  const double longest = std::clamp(max_leg_nm, k_ga_min_max_leg_nm, std::max(k_ga_min_max_leg_nm, highest_nm));
   step.max_nm          = longest;
   step.min_nm          = std::clamp(min_leg_nm, k_ga_lowest_leg_nm, longest - k_range_min_gap_nm);
   return step;
@@ -139,6 +141,31 @@ leg_step ga_leg_ring_cai(leg_step step, double max_leg_nm)
 recipe recipe_for_cai(mission_type type)
 {
   return type == mission_type::medevac ? medevac_recipe_cai() : ga_explore_recipe_cai();
+}
+
+// build 94 -------------------------------------------------------------------------------
+
+landings_range ga_landings_range_cai(std::optional<db::plane_category> plane)
+{
+  using pc = db::plane_category;
+  if (plane && (*plane == pc::jets || *plane == pc::airliner || *plane == pc::heavy_airliner))
+    return { 1, 2, { 80, 20 } };
+  return { k_ga_min_landings, k_ga_max_landings, { 40, 40, 15, 5 } };
+}
+
+int draw_landings_cai(const landings_range& range, std::uint32_t seed)
+{
+  if (range.weights.empty())
+    return range.lowest;
+  std::mt19937                     rng(seed);
+  std::discrete_distribution<int>  draw(range.weights.begin(), range.weights.end());
+  return std::clamp(range.lowest + draw(rng), range.lowest, range.highest);
+}
+
+double ga_highest_leg_nm_cai(std::optional<db::plane_category> plane)
+{
+  using pc = db::plane_category;
+  return plane && (*plane == pc::jets || *plane == pc::airliner || *plane == pc::heavy_airliner) ? k_ga_jets_max_max_leg_nm : k_ga_max_max_leg_nm;
 }
 
 } // namespace mx::generate

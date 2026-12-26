@@ -48,6 +48,8 @@
 namespace mx::ui
 {
 
+inline constexpr int k_gen_step_choices_nm[] = { 1, 5, 10, 25, 50, 100, 500 };   // build 94: the - / + steps
+
 // build 80 fix1: the Mission-X window's default size ("normal": a part of the screen within
 // these limits, x the text scale; "smaller": two thirds of it)
 inline constexpr int   k_filter_all         = -1;      // build 90: the list's filter chips
@@ -98,6 +100,13 @@ public:
   // build 91: the plugin's key sniffer asks before it hides the window on Esc: a text field is
   // being edited or a popup is open (Esc closes those first)
   bool keyboard_busy_cai() const { return m_keyboard_busy; }
+  // build 93: Esc takes one step back: stop typing (the text stays), close the popup, a step back
+  // (Generate's steps, the details, About, Settings), else hide the window (top-level pages).
+  // The host calls esc_cai() on Esc going down (X-Plane: the key sniffer) and hides the window on
+  // "hide"; esc_from_host = true: Esc seen by ImGui is not used again.
+  enum class esc_result { handled, hide };
+  esc_result esc_cai();
+  bool       esc_from_host{ false };
   // build 91: a mission ended: the Flight page (its result)
   void show_end_cai() { m_nav = nav::flight; m_page = page::end; }
   // build 80: the flight deck drawn inside this window ("big": VR)
@@ -196,7 +205,11 @@ private:
   std::string                               m_open_tile;          // the tile read in full ("" = none)
   bool                                      m_show_route{ false };   // the header: the route, not the picture
   bool                                      m_two_pane{ false };     // the list and the details side by side now
-  bool                                      m_esc_seen_active{ false };
+  enum class esc_step { none, end_typing, close_popup };
+  esc_step                                  m_esc_pending{ esc_step::none };   // build 93: run at the next frame's start
+  bool                                      m_text_active{ false };            // last frame: a text field had the keyboard
+  bool                                      m_popup_open{ false };             // last frame: a popup, combo or menu was open
+  bool                                      step_back_cai(bool from_esc);
   bool                                      m_keyboard_busy{ false };   // build 91: see keyboard_busy_cai()   // an item had the keyboard last frame (Esc leaves it first)
   std::filesystem::path                     m_file;
   std::optional<mx::mission::io::load_result> m_loaded;
@@ -223,6 +236,19 @@ private:
   std::string                                m_gen_start_text;      // build 86: the review's "Starts at"
   bool                                       m_gen_air{ false };    // build 86: an air start
   bool                                       m_gen_type_chosen{ false };   // fix1: step 1 done (what to fly)
+  // build 93: the step bar: with a result, steps 1 and 2 can be seen again (the result stays
+  // until Generate runs again); the result's mission is "new" in the Missions list
+  bool                                       m_gen_show_choices{ false };
+  int                                        m_gen_last_phase{ -1 };
+  std::filesystem::path                      m_new_mission_file;
+  void                                       ui_generate_steps_cai();
+  // build 94: the landings choice, the airports opt-out, the - / + step (and what its default is for)
+  bool                                       m_gen_landings_random{ true };
+  bool                                       m_nav_by_button{ false };   // build 94 (Esc rule B): this page was reached by a button
+  bool                                       m_gen_any_airfield{ false };
+  int                                        m_gen_step_nm{ 5 };
+  std::string                                m_gen_step_for;
+  bool ui_range_steps_cai(const char* id, double& low, double& high, double lowest, double highest, double gap);
   std::string                                m_gen_pack_note;              // fix4: "Saved as ..." (Keep it as its own mission pack)
   std::vector<mx::engine::checkpoint_entry>  m_gen_saves;
   bool                                       m_gen_saves_listed{ false };

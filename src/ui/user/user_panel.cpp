@@ -25,6 +25,7 @@
 #include <fmt/format.h>
 #include <random>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
 #include "core/about.hpp"
@@ -80,6 +81,13 @@ void user_panel_cai::refresh_cai()
       saved.insert(checkpoint.mission_id);
     for (auto& entry : m_list)
       entry.has_save = saved.count(entry.id) > 0;
+  }
+  // build 93: the mission just generated first (marked "new" for this visit)
+  if (!m_new_mission_file.empty())
+  {
+    const auto found = std::find_if(m_list.begin(), m_list.end(), [&](const auto& entry) { return entry.file == m_new_mission_file; });
+    if (found != m_list.end())
+      std::rotate(m_list.begin(), found, std::next(found));
   }
   if (!m_file.empty())   // the open mission's row again (a checkpoint may have been saved)
     m_entry = mx::designer::read_mission_entry_cai(m_file);
@@ -273,7 +281,8 @@ void user_panel_cai::go_cai(nav target)
   m_back.push_back(m_nav);
   if (static_cast<int>(m_back.size()) > k_back_history_max)
     m_back.erase(m_back.begin());
-  m_nav = target;
+  m_nav            = target;
+  m_nav_by_button  = true;   // build 94 (Esc rule B): a button on a page; the rail and a started mission set it false
 }
 
 // the airport database's build shows as a job in the status bar
@@ -306,7 +315,10 @@ void user_panel_cai::ui_draw_cai()
   else if (m_page == page::flying || m_page == page::end)
     m_page = page::missions;
   if (running && !m_was_running)
+  {
     go_cai(nav::flight);   // a mission started: its page
+    m_nav_by_button = false;   // build 94: a top-level page (Esc hides)
+  }
   if (!running && m_nav == nav::flight)
     m_nav = nav::home;
   m_was_running = running;
@@ -314,16 +326,31 @@ void user_panel_cai::ui_draw_cai()
     m_nav = nav::flight;
   follow_database_cai();
 
-  // build 90: Esc hides the window: only while it has the keyboard; a popup or menu closes
-  // first, and a text field is left first (the next Esc hides the window)
-  if (hide_window && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false) &&
-      !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) && !m_esc_seen_active)
+  // build 93: Esc takes one step back (esc_cai): X-Plane's key sniffer calls it (the key never
+  // reaches ImGui, so a text field keeps what was typed); a host without one (the test app):
+  // Esc seen here while the window has the keyboard. The step runs here, inside the frame.
+  if (!esc_from_host && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
   {
-    LOG_INFO("ui: Esc: the Mission-X window is hidden");
-    hide_window();
+    // ImGui has already ended the typing (and closed a popup) for this key: nothing more then
+    if (!m_text_active && !m_popup_open && esc_cai() == esc_result::hide && hide_window)
+      hide_window();
   }
-  m_esc_seen_active = ImGui::IsAnyItemActive();   // Esc that left a text field this frame does not hide too
-  m_keyboard_busy   = ImGui::GetIO().WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+  switch (m_esc_pending)
+  {
+    case esc_step::end_typing: ImGui::ClearActiveID(); break;   // the field keeps its text (ImGui never saw the Esc)
+    case esc_step::close_popup:
+    {
+      ImGuiContext& context = *ImGui::GetCurrentContext();
+      if (context.OpenPopupStack.Size > 0)
+        ImGui::ClosePopupToLevel(context.OpenPopupStack.Size - 1, true);
+      break;
+    }
+    case esc_step::none: break;
+  }
+  m_esc_pending   = esc_step::none;
+  m_text_active   = ImGui::GetIO().WantTextInput;
+  m_popup_open    = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+  m_keyboard_busy = m_text_active || m_popup_open;
 
   // step 2: the status bar's height, then the rail and the page above it
   auto&             board   = mx::util::status_board_instance_cai();
@@ -489,12 +516,10 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
       if (lmbda_item(item.icon, item.label, m_nav == item.target, locked_cai(item.target), nullptr))
       {
         go_cai(item.target);
-        m_rail_peek = false;
+        m_nav_by_button = false;   // build 94 (Esc rule B): opened from the rail: top-level
+        m_rail_peek     = false;
       }
-    // Notes: the card in this window (not a page)
-    if (lmbda_item(ICON_FA_STICKY_NOTE, "Notes", notes_cai().is_open_in_cai(id_cai()), false,
-                   notes_cai().is_open_in_cai(id_cai()) ? "Notes: open over this page (click: close them)" : "Notes: open your notes over this page"))
-      notes_cai().toggle_in_cai(id_cai());
+    // build 93: Notes moved to the window's header (next to the clock)
     if (lmbda_item(ICON_FA_COG, "Settings", m_nav == nav::settings, m_settings_page == nullptr, nullptr))
       go_cai(nav::settings);
     if (lmbda_item(ICON_FA_INFO_CIRCLE, "About", m_nav == nav::about, false, nullptr))
@@ -543,37 +568,8 @@ void user_panel_cai::ui_page_header_cai()
   }
   if (m_nav != nav::home)
   {
-    // build 86 fix2: Generate has steps: Back goes one step back there (the review -> the
-    // choices -> the mission types) before it leaves the page; Home is the rail's
-    const auto gen_phase   = m_generate != nullptr ? m_generate->phase_cai() : mx::generate::generate_phase::idle;
-    const bool gen_step_back = m_nav == nav::generate && m_generate != nullptr &&
-                               (gen_phase == mx::generate::generate_phase::ready ||
-                                ((gen_phase == mx::generate::generate_phase::idle || gen_phase == mx::generate::generate_phase::failed) && m_gen_type_chosen));
-    // build 90: one page at a time (a narrow window): Back goes from the details to the list
-    const bool missions_step_back = m_nav == nav::missions && !m_two_pane && m_page == page::briefing;
-    const bool back = ui_button_cai(ICON_FA_ARROW_LEFT " Back");
-    if (back && missions_step_back)
-      m_page = page::missions;
-    else if (back && gen_step_back)
-    {
-      if (gen_phase == mx::generate::generate_phase::ready)
-        m_generate->clear_cai();   // back to the choices (the type stays)
-      else
-        m_gen_type_chosen = false;   // back to the mission types
-    }
-    else if (back)
-    {
-      nav target = nav::home;
-      while (!m_back.empty())
-      {
-        target = m_back.back();
-        m_back.pop_back();
-        if (!locked_cai(target) && target != m_nav && (target != nav::flight || m_flight.runner_cai() != nullptr))
-          break;
-        target = nav::home;
-      }
-      m_nav = target;
-    }
+    if (ui_button_cai(ICON_FA_ARROW_LEFT " Back"))
+      step_back_cai(false);   // build 93: the same steps as Esc (see step_back_cai)
     ImGui::SameLine();
   }
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 4.0f);
@@ -585,9 +581,13 @@ void user_panel_cai::ui_page_header_cai()
   // (window-local) on the same line, from the window's own right edge
   const float clock_w = ui_clock_text_cai(true);
   const float reset_w = reset_window ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x : 0.0f;
+  // build 93: Notes in the header (was on the rail), left of the clock
+  const float notes_w = ImGui::CalcTextSize(ICON_FA_STICKY_NOTE).x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
   const float right   = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
   ImGui::SameLine();
-  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - clock_w - reset_w - ui_top_right_reserve_cai()));
+  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - notes_w - clock_w - reset_w - ui_top_right_reserve_cai()));
+  notes_cai().ui_toggle_button_cai(id_cai(), true);
+  ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
   ImGui::AlignTextToFramePadding();
   ui_clock_text_cai();
   if (reset_window)
@@ -608,6 +608,81 @@ void user_panel_cai::ui_page_header_cai()
       ui_tooltip_cai(smaller ? "Normal size (centred)" : "Smaller size: two thirds (centred)");
   }
   ImGui::Spacing();
+}
+
+// build 93: one step back (the header's Back, and Esc). Generate's steps (the review -> the
+// choices -> the mission types; the result stays), the details -> the list (one page at a time),
+// About and Settings -> the page before. Back (not Esc) also leaves any other page; Esc there
+// gives false: the window hides.
+bool user_panel_cai::step_back_cai(bool from_esc)
+{
+  namespace mg            = mx::generate;
+  const auto gen_phase    = m_generate != nullptr ? m_generate->phase_cai() : mg::generate_phase::idle;
+  const bool gen_ready    = gen_phase == mg::generate_phase::ready;
+  if (m_map_focus && from_esc)   // the map's focus view first
+  {
+    m_map_focus = false;
+    return true;
+  }
+  if (m_nav == nav::missions && !m_two_pane && m_page == page::briefing)
+  {
+    m_page = page::missions;
+    return true;
+  }
+  if (m_nav == nav::generate && m_generate != nullptr)
+  {
+    if (gen_ready && !m_gen_show_choices)
+    {
+      m_gen_show_choices = true;   // back to the choices; the result stays (step 3)
+      return true;
+    }
+    if ((gen_ready || gen_phase == mg::generate_phase::idle || gen_phase == mg::generate_phase::failed) && m_gen_type_chosen)
+    {
+      m_gen_type_chosen = false;   // back to the mission types
+      return true;
+    }
+  }
+  // build 94 (Esc rule B): About, Settings, and a page reached by a button on another page
+  // ("Open in missions", the Continue banner ...) are steps; a page opened from the rail is top-level
+  const bool leaf = m_nav == nav::about || m_nav == nav::settings || (m_nav_by_button && !m_back.empty());
+  if (m_nav == nav::home || (from_esc && !leaf))
+    return false;
+  nav target = nav::home;
+  while (!m_back.empty())
+  {
+    target = m_back.back();
+    m_back.pop_back();
+    if (!locked_cai(target) && target != m_nav && (target != nav::flight || m_flight.runner_cai() != nullptr))
+      break;
+    target = nav::home;
+  }
+  m_nav           = target;
+  m_nav_by_button = false;   // back on a page: as top-level (one more Esc hides)
+  return true;
+}
+
+user_panel_cai::esc_result user_panel_cai::esc_cai()
+{
+  // the state of the last frame decides; the step itself runs at the start of the next frame
+  if (m_text_active)
+  {
+    m_esc_pending = esc_step::end_typing;
+    LOG_INFO("ui: Esc: stop typing (the text stays)");
+    return esc_result::handled;
+  }
+  if (m_popup_open)
+  {
+    m_esc_pending = esc_step::close_popup;
+    LOG_INFO("ui: Esc: close the popup");
+    return esc_result::handled;
+  }
+  if (step_back_cai(true))
+  {
+    LOG_INFO("ui: Esc: one step back ({})", nav_title_cai(m_nav));
+    return esc_result::handled;
+  }
+  LOG_INFO("ui: Esc: the Mission-X window is hidden");
+  return esc_result::hide;
 }
 
 void user_panel_cai::ui_home_cai()
@@ -953,6 +1028,19 @@ void user_panel_cai::ui_mission_list_cai()
     const bool  chosen    = m_loaded && !m_file.empty() && entry.file == m_file;
     if (ui_mission_row_cai(entry, chosen, m_pictures.get_cai(entry.image), delete_w) && entry.readable)
       open_cai(entry.file);
+    if (!m_new_mission_file.empty() && entry.file == m_new_mission_file)   // build 93: a "NEW" pill on the row's corner
+    {
+      const ImVec2 row_max  = ImGui::GetItemRectMax();
+      const ImVec2 row_min  = ImGui::GetItemRectMin();
+      const char*  text     = "NEW";
+      const float  small    = font * 0.75f;
+      const ImVec2 text_dim = ImGui::GetFont()->CalcTextSizeA(small, FLT_MAX, 0.0f, text);
+      const ImVec2 pill_min(row_max.x - text_dim.x - font * 0.9f, row_min.y + font * 0.25f);
+      const ImVec2 pill_max(row_max.x - font * 0.25f, pill_min.y + text_dim.y + font * 0.2f);
+      ImDrawList*  draw = ImGui::GetWindowDrawList();
+      draw->AddRectFilled(pill_min, pill_max, ImGui::GetColorU32(theme::k_warn_yellow), font);
+      draw->AddText(ImGui::GetFont(), small, ImVec2(pill_min.x + font * 0.32f, pill_min.y + font * 0.1f), IM_COL32(0x20, 0x20, 0x20, 0xff), text);
+    }
     if (generated)
     {
       ImGui::SameLine();
@@ -1313,11 +1401,25 @@ void user_panel_cai::ui_generate_cai()
   }
   const float font  = ImGui::GetFontSize();
   const auto  phase = m_generate->phase_cai();
+  // build 93: a new result: show it, and mark its mission "new" in the Missions list
+  if (static_cast<int>(phase) != m_gen_last_phase)
+  {
+    if (phase == mg::generate_phase::ready)
+    {
+      m_gen_show_choices = false;
+      m_new_mission_file = m_generate->mission_file_cai();
+      m_listed           = false;   // the list is read again (the new mission first)
+    }
+    m_gen_last_phase = static_cast<int>(phase);
+  }
+  const bool  viewing_steps = phase == mg::generate_phase::ready && m_gen_show_choices;
   // the body scrolls; the bar under it never does
   const float bar_h = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 3.0f;
+  if (phase != mg::generate_phase::building_first && phase != mg::generate_phase::flying)
+    ui_generate_steps_cai();
   if (ImGui::BeginChild("##gen_body", ImVec2(0.0f, -bar_h)))
   {
-    switch (phase)
+    switch (viewing_steps ? mg::generate_phase::idle : phase)
     {
       case mg::generate_phase::building_first:
         ImGui::Spacing();
@@ -1340,7 +1442,7 @@ void user_panel_cai::ui_generate_cai()
   ImGui::Separator();
   const ImVec2 button(font * k_generate_bar_button_em, 0.0f);
   const bool   free_to_fly = m_sim.is_ready_cai() && m_flight.runner_cai() == nullptr;
-  switch (phase)
+  switch (viewing_steps ? mg::generate_phase::idle : phase)
   {
     case mg::generate_phase::building_first:
       if (ui_button_cai(ICON_FA_TIMES " Cancel", button))
@@ -1350,8 +1452,17 @@ void user_panel_cai::ui_generate_cai()
       if (ui_color_button_cai(ICON_FA_PLAY " Fly this mission", button, theme::k_saved, free_to_fly))
         fly_generated_cai();
       ImGui::SameLine();
+      // build 93: the mission in the Missions list (its details, Start from there)
+      if (ui_button_cai(ICON_FA_LIST " Open in missions", ImVec2(0.0f, 0.0f)))
+      {
+        m_listed = false;
+        go_cai(nav::missions);
+        if (!m_generate->mission_file_cai().empty())
+          open_cai(m_generate->mission_file_cai());
+      }
+      ImGui::SameLine();
       ImGui::AlignTextToFramePadding();
-      ImGui::TextDisabled("Back: other choices");   // fix2: the header's Back goes one step back
+      ImGui::TextDisabled("Back: the settings (this result stays)");   // fix2: the header's Back goes one step back
       break;
     case mg::generate_phase::flying:
       if (ui_button_cai(ICON_FA_PLANE " To the flight", button))
@@ -1364,8 +1475,12 @@ void user_panel_cai::ui_generate_cai()
         ImGui::TextDisabled("Pick what to fly.");
         break;
       }
-      if (ui_color_button_cai(ICON_FA_MAGIC " Generate", button, theme::k_saved, free_to_fly))
+      if (ui_color_button_cai(viewing_steps ? ICON_FA_MAGIC " Generate again" : ICON_FA_MAGIC " Generate", button, theme::k_saved, free_to_fly))
+      {
+        if (viewing_steps)
+          m_generate->clear_cai();   // build 93: the result is replaced only now
         start_generate_cai();
+      }
       ImGui::SameLine();
       ImGui::AlignTextToFramePadding();
       if (!free_to_fly)
@@ -1373,6 +1488,60 @@ void user_panel_cai::ui_generate_cai()
       else if (!m_gen_note.empty())
         ImGui::TextColored(theme::k_error_text, "%s", m_gen_note.c_str());
       break;
+  }
+}
+
+// build 93: the step bar: 1 What to fly, 2 Settings, 3 Result (each a button when it can be shown)
+void user_panel_cai::ui_generate_steps_cai()
+{
+  namespace mg        = mx::generate;
+  const auto& colours = theme::palette_cai();
+  const float font    = ImGui::GetFontSize();
+  const bool  ready   = m_generate->phase_cai() == mg::generate_phase::ready;
+  const int   current = ready && !m_gen_show_choices ? 3 : m_gen_type_chosen ? 2 : 1;
+  struct step_item
+  {
+    int         number;
+    const char* label;
+    bool        can;
+  };
+  const step_item steps[] = { { 1, "What to fly", true }, { 2, "Settings", m_gen_type_chosen }, { 3, "Result", ready } };
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, font);
+  for (const auto& item : steps)
+  {
+    if (item.number > 1)
+    {
+      ImGui::SameLine();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextDisabled(ICON_FA_CHEVRON_RIGHT);
+      ImGui::SameLine();
+    }
+    const bool on = item.number == current;
+    ImGui::PushStyleColor(ImGuiCol_Button, on ? colours.row_chosen : colours.soft_button);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? colours.row_chosen : theme::k_button_hover);
+    ImGui::PushStyleColor(ImGuiCol_Text, on ? colours.row_chosen_text : colours.soft_button_text);
+    ImGui::BeginDisabled(!item.can);
+    if (ImGui::Button(fmt::format("{} {}##gen_step{}", item.number, item.label, item.number).c_str()) && !on)
+    {
+      if (item.number == 1)
+      {
+        m_gen_type_chosen  = false;
+        m_gen_show_choices = true;
+      }
+      else if (item.number == 2)
+        m_gen_show_choices = true;
+      else
+        m_gen_show_choices = false;
+    }
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(3);
+  }
+  ImGui::PopStyleVar();
+  if (ready && m_gen_show_choices)
+  {
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("The result stays until you generate again.");
   }
 }
 
@@ -1399,6 +1568,7 @@ void user_panel_cai::ui_generate_types_cai()
     {
       m_gen_choices.type = item.type;
       m_gen_type_chosen  = true;
+      m_gen_show_choices = true;   // build 93: with a result: its step 2 (step 3 stays)
       m_gen_note.clear();
     }
     ImGui::PopID();
@@ -1408,9 +1578,100 @@ void user_panel_cai::ui_generate_types_cai()
   ui_generated_saves_cai();
 }
 
+namespace
+{
+// build 94: what an airport must have for a plane type (the database's rule)
+std::string airport_rule_text_cai(mx::db::plane_category plane)
+{
+  using pc = mx::db::plane_category;
+  switch (plane)
+  {
+    case pc::helos:          return "any airport or heliport";
+    case pc::props:          return fmt::format("a runway of {} m or more", mx::db::k_need_props_rw_m);
+    case pc::prop_floats:    return "a water runway";
+    case pc::turboprops:     return fmt::format("a runway of {} m or more", mx::db::k_need_turboprops_rw_m);
+    case pc::jets:           return fmt::format("a hard runway of {} m or more", mx::db::k_need_jets_rw_m);
+    case pc::airliner:       return fmt::format("a hard runway of {} m or more and jet or terminal ramps", mx::db::k_need_airliner_rw_m);
+    case pc::heavy_airliner: return fmt::format("a hard runway of {} m or more, wide enough, and E / F ramps", mx::db::k_need_heavy_rw_m);
+  }
+  return "";
+}
+} // namespace
+
+// build 94: a distance range with - / + buttons (VR) and a step: "From [-] 30 nm [+]  To [-] 62 nm [+]";
+// the values can still be dragged or typed (Ctrl+click). True when a value changed.
+bool user_panel_cai::ui_range_steps_cai(const char* id, double& low, double& high, double lowest, double highest, double gap)
+{
+  const float font    = ImGui::GetFontSize();
+  const float step    = static_cast<float>(m_gen_step_nm);
+  bool        changed = false;
+  ImGui::PushID(id);
+  auto lmbda_value = [&](const char* label, double& value, double min_value, double max_value) {
+    ImGui::PushID(label);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine();
+    const ImVec2 square(ImGui::GetFrameHeight() * 1.3f, 0.0f);
+    if (ui_button_cai(ICON_FA_MINUS "##less", square))
+    {
+      value   = std::max(min_value, value - step);
+      changed = true;
+    }
+    ImGui::SameLine(0.0f, font * 0.2f);
+    float shown = static_cast<float>(value);
+    ImGui::SetNextItemWidth(font * 5.5f);
+    if (ImGui::DragFloat("##value", &shown, 0.5f, static_cast<float>(min_value), static_cast<float>(max_value), "%.0f nm", ImGuiSliderFlags_AlwaysClamp))
+    {
+      value   = shown;
+      changed = true;
+    }
+    ImGui::SameLine(0.0f, font * 0.2f);
+    if (ui_button_cai(ICON_FA_PLUS "##more", square))
+    {
+      value   = std::min(max_value, value + step);
+      changed = true;
+    }
+    ImGui::PopID();
+  };
+  lmbda_value("From", low, lowest, highest - gap);
+  ImGui::SameLine(0.0f, font);
+  lmbda_value("To", high, lowest + gap, highest);
+  ImGui::SameLine(0.0f, font);
+  // the step (by plane: 5 GA, 50 jets, 100 airliners; 1 for Medevac calls; the pilot's pick stays
+  // until the plane type changes)
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextDisabled("Step");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(font * 6.0f);
+  if (ImGui::BeginCombo("##step", fmt::format("{} nm", m_gen_step_nm).c_str()))
+  {
+    for (const int option : k_gen_step_choices_nm)
+      if (ImGui::Selectable(fmt::format("{} nm", option).c_str(), option == m_gen_step_nm))
+        m_gen_step_nm = option;
+    ImGui::EndCombo();
+  }
+  ImGui::PopID();
+  if (changed)
+  {
+    // the order stays: "to" at least "gap" above "from"
+    high = std::clamp(high, lowest + gap, highest);
+    low  = std::clamp(low, lowest, high - gap);
+  }
+  return changed;
+}
+
 void user_panel_cai::ui_generate_choices_cai()
 {
   namespace mg      = mx::generate;
+  // build 94: the - / + step: the default for the plane type (or Medevac), until the pilot picks one;
+  // a new plane type brings its default back
+  auto lmbda_step_for = [this](const std::string& kind, int default_nm) {
+    if (kind != m_gen_step_for)
+    {
+      m_gen_step_for = kind;
+      m_gen_step_nm  = default_nm;
+    }
+  };
   const float font  = ImGui::GetFontSize();
   auto&       choices = m_gen_choices;
   const bool  medevac = choices.type == mg::mission_type::medevac;
@@ -1476,17 +1737,13 @@ void user_panel_cai::ui_generate_choices_cai()
       ui_wrapped_text_cai(story, &theme::k_text_dim);
     if (m_generate_data == nullptr)
       ui_wrapped_text_cai("The Medevac data (assets/generate/medevac.json) was not found: plain pick-ups, no accident scenes.", &theme::k_warn_text);
-    // build 89: how far the calls are (from the base, then from the last hospital)
+    // build 89: how far the calls are (from the base, then from the last hospital); build 94: - / +
     {
-      float from = static_cast<float>(choices.call_min_nm);
-      float to   = static_cast<float>(choices.call_max_nm);
-      ImGui::SetNextItemWidth(font * 16.0f);
-      if (ImGui::DragFloatRange2("Distance to the calls", &from, &to, 0.5f, static_cast<float>(mg::k_medevac_call_lowest_nm) - 1.0f,
-                                 static_cast<float>(mg::k_medevac_call_highest_nm), "from %.0f nm", "to %.0f nm", ImGuiSliderFlags_AlwaysClamp))
-      {
-        choices.call_max_nm = std::max(static_cast<double>(to), static_cast<double>(from) + mg::k_range_min_gap_nm);
-        choices.call_min_nm = std::min(static_cast<double>(from), choices.call_max_nm - mg::k_range_min_gap_nm);
-      }
+      lmbda_step_for("medevac", 1);
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("Distance to the calls");
+      ui_range_steps_cai("calls", choices.call_min_nm, choices.call_max_nm, mg::k_medevac_call_lowest_nm - 1.0, mg::k_medevac_call_highest_nm,
+                         mg::k_range_min_gap_nm);
       ImGui::SameLine();
       ui_help_marker_cai("How far each call is from where you are then (the base, or the last hospital). Drag, or Ctrl+click to type. "
                          "The hospital is always the nearest one, up to 40 nm.");
@@ -1497,28 +1754,93 @@ void user_panel_cai::ui_generate_choices_cai()
   else
   {
     ui_separator_help_cai("The flights", nullptr, true);
+    // build 94: the airports follow the plane flown now (opt-out: any GA airfield)
+    const auto my_plane  = mx::db::plane_category_from_text_cai(plane);
+    const bool small_one = !my_plane || *my_plane == mx::db::plane_category::props;
+    choices.plane_type   = (m_gen_any_airfield || small_one) ? std::string{} : plane;
+    const auto flown      = choices.plane_type.empty() ? std::optional<mx::db::plane_category>(mx::db::plane_category::props) : my_plane;
+    lmbda_step_for(mx::db::plane_category_text_cai(*flown), flown == mx::db::plane_category::jets ? 50
+                                                         : (flown == mx::db::plane_category::airliner || flown == mx::db::plane_category::heavy_airliner) ? 100
+                                                                                                                                                     : 5);
+    // the landings: drawn by weight for the plane (or a number within its range)
+    const auto range = mg::ga_landings_range_cai(flown);
+    choices.ga_landings = std::clamp(choices.ga_landings, range.lowest, range.highest);
+    const std::string random_label = range.highest > 2 ? "Random (mostly 1 or 2)" : "Random (mostly 1)";
     ImGui::SetNextItemWidth(font * 12.0f);
-    ImGui::SliderInt("Landings", &choices.ga_landings, mg::k_ga_min_landings, mg::k_ga_max_landings);
-    // build 89: the leg length, from / to (was: the longest leg, the shortest two thirds of it)
-    float from = static_cast<float>(choices.ga_min_leg_nm);
-    float to   = static_cast<float>(choices.ga_max_leg_nm);
-    ImGui::SetNextItemWidth(font * 16.0f);
-    if (ImGui::DragFloatRange2("Leg length", &from, &to, 0.5f, static_cast<float>(mg::k_ga_lowest_leg_nm), static_cast<float>(mg::k_ga_max_max_leg_nm),
-                               "from %.0f nm", "to %.0f nm", ImGuiSliderFlags_AlwaysClamp))
+    if (ImGui::BeginCombo("Landings", m_gen_landings_random ? random_label.c_str() : std::to_string(choices.ga_landings).c_str()))
     {
-      choices.ga_max_leg_nm = std::max({ static_cast<double>(to), static_cast<double>(from) + mg::k_range_min_gap_nm, mg::k_ga_min_max_leg_nm });
-      choices.ga_min_leg_nm = std::min(static_cast<double>(from), choices.ga_max_leg_nm - mg::k_range_min_gap_nm);
+      if (ImGui::Selectable(random_label.c_str(), m_gen_landings_random))
+        m_gen_landings_random = true;
+      for (int count = range.lowest; count <= range.highest; ++count)
+        if (ImGui::Selectable(std::to_string(count).c_str(), !m_gen_landings_random && count == choices.ga_landings))
+        {
+          m_gen_landings_random = false;
+          choices.ga_landings   = count;
+        }
+      ImGui::EndCombo();
+    }
+    choices.ga_landings_random = m_gen_landings_random;
+    ImGui::SameLine();
+    ui_help_marker_cai(range.highest > 2 ? "Random: 1 or 2 most of the time (40% each), 3 sometimes (15%), 4 rarely (5%). The Result step shows the number."
+                                         : "Jets and bigger: 1 or 2 landings. Random: 1 most of the time (80%), 2 sometimes (20%).");
+    // build 89: the leg length, from / to; build 94: - / + and a step; jets fly farther
+    const double highest = mg::ga_highest_leg_nm_cai(flown);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Leg length");
+    ImGui::SameLine();
+    ui_help_marker_cai("Each leg is between these distances (- / +, drag, or Ctrl+click to type). A wider range finds airports more easily.");
+    choices.ga_max_leg_nm = std::clamp(choices.ga_max_leg_nm, mg::k_ga_min_max_leg_nm, highest);
+    ui_range_steps_cai("legs", choices.ga_min_leg_nm, choices.ga_max_leg_nm, mg::k_ga_lowest_leg_nm, highest, mg::k_range_min_gap_nm);
+    const auto ring = mg::ga_leg_range_cai(mg::leg_step{}, choices.ga_min_leg_nm, choices.ga_max_leg_nm, highest);
+    ImGui::TextDisabled("Flight area: %.0f to %.0f nm per leg.", ring.min_nm, ring.max_nm);
+    // the airports' rule
+    ui_wrapped_text_cai(fmt::format("Airports for {}: {}. Mostly {}.", choices.plane_type.empty() ? std::string("GA planes") : "your plane (" + plane + ")",
+                                    airport_rule_text_cai(*flown), (flown == mx::db::plane_category::jets || flown == mx::db::plane_category::airliner ||
+                                                                   flown == mx::db::plane_category::heavy_airliner)
+                                                                    ? "medium and large airports"
+                                                                    : "small airfields, some medium, large ones rarely"),
+                        &theme::k_text_dim);
+    if (!small_one)
+      ImGui::Checkbox("Any GA airfield (ignore my plane)", &m_gen_any_airfield);
+
+    // build 93: the route's shape (kept in the settings)
+    auto& shape_key = m_settings.generate_route_shape;
+    auto& weights   = m_settings.generate_route_weights;
+    if (weights.size() != 3)
+      weights = { 25, 70, 5 };
+    mg::route_shape shape = mg::route_shape_from_key_cai(shape_key).value_or(mg::k_default_route_shape);
+    ImGui::SetNextItemWidth(font * 16.0f);
+    if (ImGui::BeginCombo("Route shape", mg::route_shape_label_cai(shape)))
+    {
+      for (const auto option : { mg::route_shape::wander, mg::route_shape::straight_on, mg::route_shape::loop, mg::route_shape::custom })
+        if (ImGui::Selectable(mg::route_shape_label_cai(option), option == shape))
+        {
+          shape     = option;
+          shape_key = mg::route_shape_key_cai(option);
+          LOG_INFO("ui: generate: route shape {}", shape_key);
+        }
+      ImGui::EndCombo();
     }
     ImGui::SameLine();
-    ui_help_marker_cai("Each leg is between these distances (drag, or Ctrl+click to type). A wider range finds airports more easily.");
-    const auto ring = mg::ga_leg_range_cai(mg::leg_step{}, choices.ga_min_leg_nm, choices.ga_max_leg_nm);
-    ImGui::TextDisabled("Flight area: %.0f to %.0f nm per leg.", ring.min_nm, ring.max_nm);
-    // the airports suit GA planes (the mission type); opt-in: the plane flown now
-    bool match = !choices.plane_type.empty();
-    if (!plane.empty() && ImGui::Checkbox(fmt::format("Airports for my plane ({}) instead of GA airports", plane).c_str(), &match))
-      choices.plane_type = match ? plane : std::string{};
-    if (plane.empty())
-      choices.plane_type.clear();
+    ui_help_marker_cai("How likely each direction is from one airport to the next, measured from the way you flew in: "
+                       "straight on (within 30\xC2\xB0), a turn (left or right), or back (within 60\xC2\xB0 of the way back). "
+                       "A later airport is never close to an earlier stop when another one can be found.");
+    if (shape == mg::route_shape::custom)
+    {
+      ImGui::SetNextItemWidth(font * 10.0f);
+      ImGui::SliderInt("Straight on", &weights[0], 0, 100, "%d");
+      ImGui::SetNextItemWidth(font * 10.0f);
+      ImGui::SliderInt("Turns", &weights[1], 0, 100, "%d");
+      ImGui::SetNextItemWidth(font * 10.0f);
+      ImGui::SliderInt("Back", &weights[2], 0, 100, "%d");
+    }
+    const mg::route_weights custom{ weights[0], weights[1], weights[2] };
+    const auto              used  = mg::route_weights_for_cai(shape, custom);
+    const int               total = std::max(1, used.straight + used.turn + used.back);
+    ImGui::TextDisabled("Each next airport: straight on %d%%, a turn %d%%, back %d%%%s.", used.straight * 100 / total, used.turn * 100 / total,
+                        used.back * 100 / total, shape == mg::route_shape::loop ? " (turns go one way)" : "");
+    choices.shape          = shape;
+    choices.custom_weights = custom;
   }
 
   // step 2: the flight plan: how the legs are made and when they are shown

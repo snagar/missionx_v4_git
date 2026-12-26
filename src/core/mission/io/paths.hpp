@@ -63,7 +63,16 @@ struct mission_folders
 {
   std::filesystem::path mission_dir;  // folder of the mission .json file
   std::filesystem::path root_dir;     // mission root (template folder); same as mission_dir when not generated
+  // build 93: a mission file outside the missions folder (a save in the plugin folder, a test
+  // file) is also searched as if it were the pack <missions folder>/temp: "../random/obj/x.obj"
+  // then finds <missions folder>/random/obj/x.obj. "temp" is never created.
+  std::filesystem::path virtual_dir;  // empty: the file is inside the missions folder (or it is not known)
 };
+
+// build 93: pack names the plugin keeps for itself: "random" (the generated slot and the shared
+// random objects) and "temp" (the virtual pack above). The Designer refuses them as new names.
+inline constexpr const char* k_virtual_pack_name = "temp";
+bool is_reserved_pack_name_cai(const std::string& name);
 
 // How a file was found.
 enum class found_as { not_found, virtual_path, physical_path };

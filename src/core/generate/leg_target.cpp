@@ -117,6 +117,15 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
     query.min_nm            = step.min_nm;
     query.max_nm            = step.max_nm * attempt.ring_scale;
     query.avoid_bearing_deg = avoid_bearing;
+    if (state.weights)   // build 93: the route's shape; not near an earlier stop
+    {
+      query.weights        = state.weights;
+      query.turn_side      = state.turn_side;
+      query.keep_away_from = state.visited;
+      query.keep_away_nm   = step.min_nm * k_keep_away_part;
+    }
+    if (attempt.kind == place_kind::airport)   // build 94
+      query.sizes = state.sizes;
     query.plane             = state.plane;
     query.used_ids          = state.used_ids;
     query.seed              = static_cast<std::uint32_t>(rng());   // build 83: a road's point, seeded
