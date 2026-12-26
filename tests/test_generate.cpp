@@ -45,6 +45,7 @@
 #include "core/generate/point_checks.hpp"
 #include "core/generate/query_texts.hpp"
 #include "core/generate/recipe.hpp"
+#include "core/map/search_sketch.hpp"
 #include "core/generate/scenario_data.hpp"
 #include "core/generate/start_finder.hpp"
 #include "core/mission/io/checks.hpp"
@@ -2172,4 +2173,104 @@ TEST_CASE("generate: airport sizes and landings by plane (build 94)")
   CHECK(ga_highest_leg_nm_cai(mx::db::plane_category::jets) == doctest::Approx(k_ga_jets_max_max_leg_nm));
   CHECK(ga_leg_range_cai(leg_step{}, 100.0, 900.0, k_ga_jets_max_max_leg_nm).max_nm == doctest::Approx(900.0));
   CHECK(ga_leg_range_cai(leg_step{}, 100.0, 900.0).max_nm == doctest::Approx(k_ga_max_max_leg_nm));
+}
+
+// build 95: Medevac "unknown exact location": the search marker, the leg, the hint; the sketch
+TEST_CASE("generate: unknown exact location and the search sketch (build 95)")
+{
+  // the search marker: 0.4-0.6 nm away; a wet point is passed over
+  std::mt19937 rng(11);
+  int          probes = 0;
+  terrain_fn   terrain = [&probes](double, double) -> std::optional<mx::sim::terrain_sample> {
+    ++probes;
+    mx::sim::terrain_sample sample;
+    sample.elev_m = 100.0;
+    sample.is_wet = probes <= 5;   // the first point (5 probes) is water
+    return sample;
+  };
+  std::string note;
+  const auto  at = search_marker_at_cai(32.0, 34.8, rng, terrain, note);
+  const double away_nm = mx::engine::distance_m_cai({ 32.0, 34.8 }, { at.first, at.second }) / mx::engine::k_m_per_nm;
+  CHECK(away_nm >= k_search_marker_min_nm - 0.001);
+  CHECK(away_nm <= k_search_marker_max_nm + 0.001);
+  CHECK(note.find("try 2") != std::string::npos);
+  const auto plain = search_marker_at_cai(32.0, 34.8, rng, {}, note);
+  CHECK(note.find("no terrain check") != std::string::npos);
+  (void)plain;
+
+  // the leg: the search marker, no marker at the scene, the unknown start and a vague hint
+  place spot;
+  spot.kind      = place_kind::osm_spot;
+  spot.name      = "Wadi Trail";
+  spot.detail    = "path (dirt)";
+  spot.lat       = 32.0;
+  spot.lon       = 34.8;
+  spot.search_at = at;
+  CHECK(search_hint_kind_cai(spot) == "trail");
+  leg_build_input input;
+  input.role       = leg_role::pickup;
+  input.target     = spot;
+  input.helicopter = true;
+  input.seed       = 4;
+  const auto built = build_leg_cai(input);
+  REQUIRE(built.leg.unknown.has_value());
+  CHECK(built.leg.unknown->lat == doctest::Approx(at.first));
+  CHECK(std::any_of(built.objects.begin(), built.objects.end(), [](const auto& object) { return object.id == k_search_marker_object; }));
+  CHECK(std::any_of(built.leg.markers.begin(), built.leg.markers.end(), [](const auto& marker) {
+    const auto* single = std::get_if<mx::mission::marker_single>(&marker.kind);
+    return single != nullptr && single->object == k_search_marker_object;
+  }));
+  REQUIRE(built.messages.size() == 3);
+  const std::string start_text = built.messages[0].text.lines.empty() ? std::string{} : built.messages[0].text.lines.front();
+  const std::string near_text  = built.messages[1].text.lines.empty() ? std::string{} : built.messages[1].text.lines.front();
+  CHECK(start_text.find("not known") != std::string::npos);
+  CHECK(near_text.find("trail") != std::string::npos);
+  CHECK(near_text.find("people") == std::string::npos);
+  spot.detail = "residential (asphalt)";
+  CHECK(search_hint_kind_cai(spot) == "road");
+  spot.kind = place_kind::helipad;
+  CHECK(search_hint_kind_cai(spot) == "place");
+
+  // the file keeps it (and the schema knows it)
+  mx::mission::mission made;
+  made.info.id    = "generated_medevac";
+  made.info.title = "Search";
+  made.flight_plan.legs.push_back(built.leg);
+  for (const auto& object : built.objects)
+    made.objects.push_back(object);
+  const auto                          doc = mx::mission::io::write_mission_cai(made);
+  mx::mission::io::schema_checker_cai checker;
+  mx::mission::io::load_report        schema_report;
+  REQUIRE(checker.load_cai(std::filesystem::path(MX_SOURCE_DIR) / "schema" / "mission.schema.json", schema_report));
+  mx::mission::io::load_report report;
+  CHECK(checker.validate_cai(doc, report));
+  for (const auto& found : report.results)
+    if (found.level == mx::mission::io::severity::error)
+      FAIL_CHECK(found.path << ": " << found.text);
+  mx::mission::mission back;
+  mx::mission::io::load_report back_report;
+  CHECK(mx::mission::io::read_mission_cai(doc, back, back_report));
+  REQUIRE(back.flight_plan.legs.size() == 1);
+  REQUIRE(back.flight_plan.legs[0].unknown.has_value());
+  CHECK(back.flight_plan.legs[0].unknown->lon == doctest::Approx(at.second));
+
+  // the sketch: 5-10 nm across, never centred on the spot, a new one per seed
+  int boxes = 0;
+  for (std::uint32_t seed = 1; seed <= 40; ++seed)
+  {
+    const auto sketch = mx::map::make_search_sketch_cai({ 32.0, 34.8 }, seed);
+    CHECK(sketch.radius_m >= mx::map::k_sketch_min_radius_nm * mx::engine::k_m_per_nm - 1.0);
+    CHECK(sketch.radius_m <= mx::map::k_sketch_max_radius_nm * mx::engine::k_m_per_nm + 1.0);
+    const double off_m = mx::engine::distance_m_cai(sketch.centre, { 32.0, 34.8 });
+    CHECK(off_m > sketch.radius_m * 0.1);
+    CHECK(off_m <= sketch.radius_m * mx::map::k_sketch_max_offset_part + 1.0);
+    CHECK(sketch.stroke.size() > 20);
+    CHECK(sketch.stroke2.size() > 20);
+    boxes += sketch.box ? 1 : 0;
+  }
+  CHECK(boxes > 0);
+  CHECK(boxes < 40);
+  const auto first  = mx::map::make_search_sketch_cai({ 32.0, 34.8 }, 1);
+  const auto second = mx::map::make_search_sketch_cai({ 32.0, 34.8 }, 2);
+  CHECK(first.centre.lat != doctest::Approx(second.centre.lat));
 }

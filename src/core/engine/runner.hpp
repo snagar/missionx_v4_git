@@ -197,6 +197,9 @@ public:
 
   // A leg's target point: the position of its target task (nullopt when it has none).
   std::optional<geo_point> leg_target_cai(const std::string& leg_id) const;
+  // build 95: what the pilot is shown as the leg's target: the search marker of a leg whose exact
+  // spot is not known ("unknown_location"), else the target
+  std::optional<geo_point> shown_target_cai(const std::string& leg_id) const;
 
   // A checkpoint of the running mission (times relative to the start).
   runner_checkpoint checkpoint_cai() const;

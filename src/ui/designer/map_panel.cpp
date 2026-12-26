@@ -215,7 +215,7 @@ void map_panel_cai::update_flight_overlay_cai()
     ++number;
     if (!leg_state.revealed)
       continue;
-    const auto at = runner->leg_target_cai(leg_state.id);
+    const auto at = runner->shown_target_cai(leg_state.id);   // build 95: the search marker when the spot is not known
     if (!at)
       continue;
     const mx::mission::leg* definition = nullptr;

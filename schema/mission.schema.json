@@ -1393,6 +1393,21 @@
         "target": {
           "$ref": "#/definitions/target"
         },
+        "unknown_location": {
+          "description": "build 95: the exact spot is not known (Medevac's search): the search marker's position. The scene has no target marker and no rings; the maps and the deck point at the search marker.",
+          "type": "object",
+          "required": [ "lat", "lon" ],
+          "properties": {
+            "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+            "lon": { "type": "number", "minimum": -180, "maximum": 180 }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
         "markers": {
           "$ref": "#/definitions/markers"
         },

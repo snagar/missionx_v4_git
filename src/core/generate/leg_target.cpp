@@ -191,6 +191,14 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
       }
       if (pick.chosen)
       {
+        // build 95: the exact spot is not known: a search marker near it
+        if (state.unknown_location && step.role == leg_role::pickup)
+        {
+          std::string note;
+          pick.chosen->search_at = search_marker_at_cai(pick.chosen->lat, pick.chosen->lon, rng, terrain, note);
+          LOG_INFO("generate: search marker for \"{}\": {}", pick.chosen->name, note);
+          result.tries.push_back("search marker: " + note);
+        }
         result.target    = pick.chosen;
         result.fell_back = !step.order.empty() && (&attempt != &step.order.front()) && attempt.kind != step.order.front().kind;
         return lmbda_finish(place_short_cai(*result.target));
@@ -204,6 +212,34 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
     }
   }
   return lmbda_finish(fmt::format("nothing found after {} tries", result.tries.size()));
+}
+
+std::pair<double, double> search_marker_at_cai(double lat, double lon, std::mt19937& rng, const terrain_fn& terrain, std::string& note)
+{
+  std::uniform_real_distribution<double> bearing(0.0, 360.0);
+  std::uniform_real_distribution<double> away(k_search_marker_min_nm, k_search_marker_max_nm);
+  engine::geo_point                      first{ lat, lon };
+  for (int attempt = 1; attempt <= k_search_marker_tries; ++attempt)
+  {
+    const double      heading  = bearing(rng);
+    const double      distance = away(rng);
+    const auto        point    = engine::destination_cai({ lat, lon }, heading, distance * engine::k_m_per_nm);
+    if (attempt == 1)
+      first = point;
+    if (!terrain)
+    {
+      note = fmt::format("{:.2f} nm at {:.0f} deg (no terrain check)", distance, heading);
+      return { point.lat, point.lon };
+    }
+    const point_check check = check_point_cai(point.lat, point.lon, terrain);
+    if (point_suits_landing_cai(check))
+    {
+      note = fmt::format("{:.2f} nm at {:.0f} deg ({}, try {})", distance, heading, describe_point_check_cai(check), attempt);
+      return { point.lat, point.lon };
+    }
+  }
+  note = fmt::format("no flat, dry point in {} tries: the first one is used", k_search_marker_tries);
+  return { first.lat, first.lon };
 }
 
 } // namespace mx::generate

@@ -213,8 +213,11 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
   }
 
   // step 3: land_hover markers: a ring at the landing radius and one at the center
+  // (build 95: none when the exact spot is not known: the pilot searches for the scene)
   for (const auto& t : l->tasks)
   {
+    if (l->unknown)
+      break;
     const auto* lh = std::get_if<mm::task_land_hover>(&t.kind);
     if (lh == nullptr)   // land / hover markers are always shown (FIXES D39)
       continue;

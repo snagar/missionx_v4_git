@@ -47,7 +47,15 @@ struct build_state
   int                                    turn_side{ 0 };
   std::vector<std::pair<double, double>> visited;
   std::optional<size_weights>            sizes;   // build 94: GA explore: airports by size
+  bool                                   unknown_location{ false };   // build 95: Medevac pickups: a search marker
 };
+
+// build 95: the search marker: this far from the scene, in a random direction; on flat, dry ground
+// when the terrain can be probed (else as it falls); tries before it is placed without the check
+inline constexpr double k_search_marker_min_nm = 0.4;
+inline constexpr double k_search_marker_max_nm = 0.6;
+inline constexpr int    k_search_marker_tries  = 8;
+std::pair<double, double> search_marker_at_cai(double lat, double lon, std::mt19937& rng, const terrain_fn& terrain, std::string& note);
 
 // The stage line for the status bar ("Heliport: X-Plane database")
 using progress_fn = std::function<void(const std::string& stage)>;

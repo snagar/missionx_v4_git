@@ -469,9 +469,21 @@ using action_list = std::vector<action>;
 // leg
 // Role: one waypoint of the flight plan, with its tasks and what happens on start,
 //       success and fail. A hidden leg is not shown and not in the GPS until revealed.
+// unknown_location
+// Role: build 95: the exact spot is not known (Medevac's "search for the scene"): the pilot is
+//       shown a search marker at lat / lon (near, never at, the scene); the scene has no target
+//       marker and no rings; the maps, the deck (and later the GPS) point at the search marker.
+struct unknown_location
+{
+  double       lat{ 0.0 };   // the search marker
+  double       lon{ 0.0 };
+  comment_list comments;
+};
+
 struct leg
 {
   std::string                 id;
+  std::optional<unknown_location> unknown;   // build 95: "unknown_location": { lat, lon }
   std::optional<std::string>  title;
   std::optional<text_block>   description;
   std::optional<bool>         hidden;

@@ -22,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/db/xp_queries.hpp"
@@ -90,6 +91,8 @@ struct place
   std::optional<double> heading_deg;       // build 86: a ramp start: the plane's heading there
   std::optional<double> way_bearing_deg;   // build 84: a road / trail spot: the way's direction there (the 3D scene lines up with it)
   std::optional<airport_size> size;        // build 94: an airport from the database: its size class
+  // build 95: Medevac "unknown exact location": the search marker (lat, lon), 0.4-0.6 nm away
+  std::optional<std::pair<double, double>> search_at;
   double      distance_nm{ 0.0 };   // from the query's point (place_pick fills it)
   double      bearing_deg{ 0.0 };
 };

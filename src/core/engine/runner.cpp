@@ -755,6 +755,13 @@ std::optional<geo_point> mission_runner_cai::leg_target_cai(const std::string& l
   return leg_target_depth_cai(leg_id, 0);
 }
 
+std::optional<geo_point> mission_runner_cai::shown_target_cai(const std::string& leg_id) const
+{
+  if (const auto* l = leg_def_cai(leg_id); l != nullptr && l->unknown)
+    return geo_point{ l->unknown->lat, l->unknown->lon };
+  return leg_target_cai(leg_id);
+}
+
 // The leg's target = the position of its target task (FIXES D30); none without one.
 std::optional<geo_point> mission_runner_cai::leg_target_depth_cai(const std::string& leg_id, int depth) const
 {

@@ -9,7 +9,10 @@
 #include "core/mission/io/paths.hpp"
 #include "ui/user/user_panel.hpp"
 
+#include "core/map/map_cues.hpp"
+
 #include <algorithm>
+#include <numbers>
 #include <set>
 #include <chrono>
 #include <cfloat>
@@ -1748,6 +1751,11 @@ void user_panel_cai::ui_generate_choices_cai()
       ui_help_marker_cai("How far each call is from where you are then (the base, or the last hospital). Drag, or Ctrl+click to type. "
                          "The hospital is always the nearest one, up to 40 nm.");
     }
+    // build 95: the exact spot of each call is not known: search for the scene
+    ImGui::Checkbox("Unknown exact location (search for the scene)", &choices.unknown_location);
+    ImGui::SameLine();
+    ui_help_marker_cai("Each call's scene has no marker and no rings: a \"?\" marker is placed about half a mile away, and the maps "
+                       "and the deck point at it. Search around it for the scene. A short hint comes 2 nm before the scene.");
     ImGui::TextDisabled("Landing places for helicopters.");
     choices.plane_type.clear();   // Medevac: always helicopters
   }
@@ -1910,6 +1918,130 @@ void user_panel_cai::start_generate_cai()
     mx::util::status_board_instance_cai().info_cai(fmt::format("Generate: {} from {}", mg::recipe_for_cai(choices.type).title, found.text));
 }
 
+void user_panel_cai::set_world_loader_cai(mx::map::world_data_loader_cai* loader)
+{
+  m_world_loader = loader;
+  m_result_map   = loader != nullptr ? std::make_unique<world_map_view_cai>(*loader) : nullptr;
+  if (m_result_map)
+  {
+    m_result_map->show_clock      = false;
+    m_result_map->show_status_bar = false;
+    m_result_map->ui_extra_tools  = [this] {
+      if (show_on_map && ui_button_cai(ICON_FA_EXPAND_ARROWS_ALT " Open on the big map"))
+      {
+        show_on_map(m_result_points);
+        go_cai(nav::map);
+      }
+    };
+    m_result_map->draw_layers = [this](ImDrawList* draw, bool /*hovered*/) {
+      if (!m_result_sketch || !m_result_map)
+        return;
+      // a marker pen: the main stroke, then a lighter second pass
+      auto lmbda_stroke = [&](const std::vector<mx::engine::geo_point>& line, ImU32 colour, float thickness) {
+        std::vector<ImVec2> screen;
+        screen.reserve(line.size());
+        for (const auto& point : line)
+          screen.push_back(m_result_map->to_screen_cai(point.lat, point.lon));
+        if (screen.size() >= 2)
+          draw->AddPolyline(screen.data(), static_cast<int>(screen.size()), colour, ImDrawFlags_None, thickness);
+      };
+      const float font = ImGui::GetFontSize();
+      lmbda_stroke(m_result_sketch->stroke, IM_COL32(214, 48, 36, 220), std::max(2.0f, font * 0.18f));
+      lmbda_stroke(m_result_sketch->stroke2, IM_COL32(214, 48, 36, 110), std::max(1.2f, font * 0.1f));
+    };
+  }
+}
+
+// build 95: the Result step's map: the start, and what may be seen: GA: the stops and the route
+// (the legs shown now), else the leg distance ring; Medevac: the first call's search area, drawn
+// by hand (never the spot itself), else the call distance ring around the base
+void user_panel_cai::ui_result_map_cai()
+{
+  namespace mg = mx::generate;
+  if (!m_result_map)
+    return;
+  const auto& plan    = m_generate->plan_cai();
+  const auto  key     = fmt::format("{}#{}#{}", plan.mission_id, plan.reroll, plan.targets.size());
+  const float font    = ImGui::GetFontSize();
+  const float height  = std::clamp(ImGui::GetContentRegionAvail().x * 0.42f, font * 9.0f, font * 16.0f);
+  if (key != m_result_key)
+  {
+    m_result_key = key;
+    m_result_sketch.reset();
+    m_result_points.clear();
+    std::vector<map_overlay_item> items;
+    map_overlay_item start;
+    start.kind  = map_overlay_kind::plane;
+    start.points.emplace_back(plan.start.lat, plan.start.lon);
+    start.color = IM_COL32(40, 110, 220, 255);
+    items.push_back(start);
+    m_result_points.emplace_back(plan.start.lat, plan.start.lon);
+    auto lmbda_ring = [&](double radius_nm) {
+      map_overlay_item ring;
+      ring.kind  = map_overlay_kind::ring;
+      ring.color = IM_COL32(40, 110, 220, 150);
+      for (const auto& point : mx::map::circle_points_cai({ plan.start.lat, plan.start.lon }, radius_nm * mx::engine::k_m_per_nm))
+      {
+        ring.points.emplace_back(point.lat, point.lon);
+        m_result_points.emplace_back(point.lat, point.lon);
+      }
+      items.push_back(ring);
+    };
+    const bool shown = plan.choices.legs == mg::legs_plan::full && !plan.choices.reveal_one_at_a_time;
+    if (plan.choices.type == mg::mission_type::medevac)
+    {
+      if (!plan.targets.empty())
+      {
+        m_result_sketch = mx::map::make_search_sketch_cai({ plan.targets.front().lat, plan.targets.front().lon }, plan.choices.seed + plan.reroll);
+        for (const auto& point : m_result_sketch->stroke)
+          m_result_points.emplace_back(point.lat, point.lon);
+      }
+      else
+        lmbda_ring(plan.choices.call_max_nm);
+    }
+    else if (shown && !plan.targets.empty())
+    {
+      map_overlay_item route;
+      route.kind  = map_overlay_kind::line;
+      route.color = IM_COL32(40, 110, 220, 200);
+      route.points.emplace_back(plan.start.lat, plan.start.lon);
+      for (std::size_t index = 0; index < plan.targets.size(); ++index)
+      {
+        const auto& stop = plan.targets[index];
+        route.points.emplace_back(stop.lat, stop.lon);
+        m_result_points.emplace_back(stop.lat, stop.lon);
+        map_overlay_item star;
+        star.kind  = map_overlay_kind::star_big;
+        star.label = fmt::format("{} {}", index + 1, stop.icao.empty() ? stop.name : stop.icao);
+        star.points.emplace_back(stop.lat, stop.lon);
+        items.push_back(star);
+      }
+      items.insert(items.begin(), route);
+    }
+    else
+      lmbda_ring(plan.choices.ga_max_leg_nm);
+    m_result_map->set_overlay_cai(std::move(items));
+    // fit: the box of the points, with a margin
+    double south = 90.0, north = -90.0, west = 180.0, east = -180.0;
+    for (const auto& [lat, lon] : m_result_points)
+    {
+      south = std::min(south, lat);
+      north = std::max(north, lat);
+      west  = std::min(west, lon);
+      east  = std::max(east, lon);
+    }
+    const double centre_lat = (south + north) * 0.5;
+    const double span_lat   = std::max(0.05, north - south) * 1.3;
+    const double span_lon   = std::max(0.05, (east - west) * std::cos(centre_lat * std::numbers::pi / 180.0)) * 1.3;
+    const double width      = std::max(1.0, static_cast<double>(ImGui::GetContentRegionAvail().x));
+    const float  ppd        = static_cast<float>(std::min(width / span_lon, static_cast<double>(height) / span_lat));
+    m_result_map->center_on_cai(centre_lat, (west + east) * 0.5, ppd);
+  }
+  m_result_map->ui_draw_cai("##result_map", ImVec2(0.0f, height));
+  if (m_result_sketch)
+    ImGui::TextDisabled("The first call is somewhere in the marked area%s.", plan.choices.unknown_location ? " (search for the scene there)" : "");
+}
+
 void user_panel_cai::ui_generate_review_cai()
 {
   const auto* generated = m_generate->mission_cai();
@@ -1921,6 +2053,7 @@ void user_panel_cai::ui_generate_review_cai()
   ImGui::PopFont();
   if (generated->briefer)
     ui_wrapped_text_cai(text_of_cai(generated->briefer->text));
+  ui_result_map_cai();   // build 95
   ui_separator_help_cai("The legs", "Build again from a leg: that leg and the legs after it are made again (Overpass is asked again).", true);
   int rebuild_from = -1;   // build 88
   for (std::size_t index = 0; index < generated->flight_plan.legs.size() && index < plan.targets.size(); ++index)

@@ -471,6 +471,13 @@ json leg_cai(const leg& l)
   put_opt_cai(w, "hidden", l.hidden);
   if (l.target.has_task() || l.target.name || l.target.icao || !l.target.comments.empty())
     w.put_cai("target", target_cai(l.target));
+  if (l.unknown)   // build 95
+  {
+    object_writer_cai unknown;
+    unknown.put_cai("lat", num_cai(l.unknown->lat));
+    unknown.put_cai("lon", num_cai(l.unknown->lon));
+    w.put_cai("unknown_location", unknown.finish_cai(l.unknown->comments));
+  }
   if (!l.markers.empty())
     w.put_cai("markers", list_cai(l.markers, marker_cai));
   if (!l.instances.empty())

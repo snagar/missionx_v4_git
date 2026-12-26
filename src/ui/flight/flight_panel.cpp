@@ -210,7 +210,7 @@ void flight_panel_cai::ui_leg_strip_cai(const mx::engine::mission_runner_cai& ru
 // the middle, nose up; the target where it is from here)
 void flight_panel_cai::ui_readouts_cai(const mx::engine::mission_runner_cai& runner, const std::string& leg_id)
 {
-  const auto target = runner.leg_target_cai(leg_id);
+  const auto target = runner.shown_target_cai(leg_id);   // build 95: the search marker when the spot is not known
   const auto plane  = runner.sim_cai().plane_cai();
   const auto& colours = theme::palette_cai();
   const float font    = ImGui::GetFontSize();

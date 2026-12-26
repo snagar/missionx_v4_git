@@ -206,3 +206,48 @@ TEST_CASE("map cues: source: Designer on by default, flight off by default")
   else
     CHECK(source.shapes_cai().empty());
 }
+
+// build 95: a leg whose exact spot is not known: the pilot sees the search marker only
+TEST_CASE("map cues: unknown exact location (build 95)")
+{
+  mx::sim::fake_sim_cai sim;
+  auto                  m = sample_cai();
+  mm::unknown_location  unknown;
+  unknown.lat                   = 32.02;
+  unknown.lon                   = 35.02;
+  m.flight_plan.legs[0].unknown = unknown;
+  mm::marker_single search;
+  search.object = "search_marker";
+  search.at.at  = mm::point{ 32.02, 35.02, {}, {} };
+  m.flight_plan.legs[0].markers.push_back(mm::marker{ search, std::nullopt, {} });
+  me::mission_runner_cai runner(m, sim);
+  runner.start_cai();
+  const auto shown = runner.shown_target_cai("a");
+  REQUIRE(shown.has_value());
+  CHECK(shown->lat == doctest::Approx(32.02));
+  CHECK(runner.leg_target_cai("a")->lat == doctest::Approx(32.01));   // the scene itself is still the target
+  cue_options o;
+  o.mode         = cue_mode::pilot;
+  o.show         = mx::settings::k_default_map_cue_pilot;
+  o.show.markers = true;
+  o.show.instances = true;
+  o.show.route     = true;
+  auto cues      = build_cues_cai(runner, o);
+  CHECK(count_cai(cues, cue_kind::task_area) == 0);
+  CHECK(count_cai(cues, cue_kind::instance) == 0);
+  CHECK(count_cai(cues, cue_kind::marker) == 1);   // the search marker, not the one at the scene
+  REQUIRE(count_cai(cues, cue_kind::target) == 1);
+  for (const auto& shape : cues)
+  {
+    if (shape.kind == cue_kind::target)
+      CHECK(shape.points.front().lat == doctest::Approx(32.02));
+    if (shape.kind == cue_kind::route)
+      for (const auto& point : shape.points)
+        CHECK(point.lat != doctest::Approx(32.01));
+  }
+  // the Designer sees everything
+  o.mode = cue_mode::designer;
+  o.show = mx::settings::k_default_map_cue_designer;
+  cues   = build_cues_cai(runner, o);
+  CHECK(count_cai(cues, cue_kind::task_area) >= 1);
+}

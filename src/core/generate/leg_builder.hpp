@@ -69,6 +69,13 @@ struct leg_build_input
   std::optional<map::ramp_wish> park_wish;
 };
 
+// build 95: the search marker's object (v3's random/obj); the hint's wording by the spot: a road, a
+// trail, or a place ("trail" when the spot's detail names a path, track, footway, bridleway or trail)
+inline constexpr const char* k_search_marker_object = "search_marker";
+inline constexpr const char* k_search_marker_file   = "{random}/obj/marker01_q.obj";
+inline constexpr int         k_search_hint_variants = 3;
+std::string search_hint_kind_cai(const place& target);   // "road", "trail" or "place"
+
 // build 92: a mission made by Generate (its id starts with "generated_", or it is based on a
 // mission type: a template). Only these get "End this leg here" and "End now" (a success after
 // the last leg) for now; a designer's own mission will need its designer's yes (not decided).

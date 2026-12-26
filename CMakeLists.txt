@@ -366,6 +366,7 @@ add_library(mx_core STATIC
     src/core/map/world_data.cpp
     src/core/map/world_data.hpp
     src/core/map/airport_start.cpp
+    src/core/map/search_sketch.cpp
     src/core/map/airport_start.hpp
     src/core/map/world_convert.cpp
     src/core/map/world_convert.hpp

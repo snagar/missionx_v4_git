@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 #include <random>
 
 #include <fmt/format.h>
@@ -79,6 +80,18 @@ std::string leg_id_for_index_cai(int leg_index)
 std::string object_id_for_file_cai(std::string_view file)
 {
   return safe_id_cai(file);
+}
+
+std::string search_hint_kind_cai(const place& target)
+{
+  if (target.kind != place_kind::osm_spot)
+    return "place";
+  std::string detail = target.detail;
+  std::transform(detail.begin(), detail.end(), detail.begin(), [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+  for (const char* word : { "path", "track", "footway", "bridleway", "trail", "piste" })
+    if (detail.find(word) != std::string::npos)
+      return "trail";
+  return "road";
 }
 
 bool mission_is_generated_cai(const mission::mission& made)
@@ -206,6 +219,24 @@ built_leg build_leg_cai(const leg_build_input& input)
   }
   if (!target.icao.empty())
     leg.target.icao = target.icao;
+  // build 95: the exact spot is not known: a search marker near it (no marker or rings at the scene)
+  const bool unknown = target.search_at.has_value();
+  if (unknown)
+  {
+    mission::unknown_location search;
+    search.lat = target.search_at->first;
+    search.lon = target.search_at->second;
+    leg.unknown = search;
+    mission::object_file marker_file;
+    marker_file.id   = k_search_marker_object;
+    marker_file.file = k_search_marker_file;
+    built.objects.push_back(marker_file);
+    mission::marker     search_marker;
+    mission::center_ref search_centre;
+    search_centre.at   = point_cai(search.lat, search.lon);
+    search_marker.kind = mission::marker_single{ k_search_marker_object, search_centre, std::nullopt };   // 60 ft up, as the other markers
+    leg.markers.push_back(search_marker);
+  }
 
   // step 2: the messages (start, 2 nm before, done), worded in query_texts
   const std::string scenario_title = input.scenario_used != nullptr ? input.scenario_used->title : std::string{};
@@ -219,8 +250,14 @@ built_leg build_leg_cai(const leg_build_input& input)
   auto lmbda_message = [&](const char* when) {
     mission::message made;
     made.id   = fmt::format("{}_{}", leg_id, when);
-    const std::string text_name = fell_back ? fmt::format("{}{}_airport_{}", k_text_leg_prefix, role, when)
-                                            : fmt::format("{}{}_{}", k_text_leg_prefix, role, when);
+    std::string text_name = fell_back ? fmt::format("{}{}_airport_{}", k_text_leg_prefix, role, when)
+                                      : fmt::format("{}{}_{}", k_text_leg_prefix, role, when);
+    // build 95: an unknown spot: its own start, and a vague hint at 2 nm (one of a few)
+    if (unknown && std::string_view(when) == "start")
+      text_name = fmt::format("{}{}_unknown_start", k_text_leg_prefix, role);
+    else if (unknown && std::string_view(when) == "near")
+      text_name = fmt::format("{}{}_unknown_near_{}_{}", k_text_leg_prefix, role, search_hint_kind_cai(target),
+                              1 + static_cast<int>(input.seed % static_cast<std::uint32_t>(k_search_hint_variants)));
     std::string text = fill_text_cai(query_text_cai(text_name), values);
     // an empty {story} leaves a space at the front
     text.erase(0, text.find_first_not_of(' '));

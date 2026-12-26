@@ -381,6 +381,8 @@ public:
       m_user_panel->go_cai(mx::ui::user_panel_cai::nav::map);
     };
     m_user_panel->draw_map = [this] { m_map_panel->ui_flight_draw_cai(); };   // build 81
+    m_user_panel->set_world_loader_cai(m_world_loader.get());   // build 95: the Result step's map
+    m_user_panel->show_on_map = [this](const std::vector<std::pair<double, double>>& points) { m_map_panel->fit_points_cai(points); };
     m_map_panel->back_to_flight = [this] { m_user_panel->go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
     m_map_panel->set_mover_cai(m_sim.get());   // build 87: "move the plane" from the map
     m_designer->show_point_on_map = [this](double lat, double lon, const std::string& label) {   // build 42

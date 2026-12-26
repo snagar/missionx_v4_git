@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -43,6 +44,8 @@
 #include "core/mission/io/mission_io.hpp"
 #include "core/settings/settings.hpp"
 #include "ui/common/panel.hpp"
+#include "core/map/search_sketch.hpp"
+#include "ui/common/world_map_view.hpp"
 #include "ui/common/settings_panel.hpp"
 
 namespace mx::ui
@@ -113,6 +116,10 @@ public:
   std::function<void(bool big)> draw_deck;
   // build 81: the map (the Map page, also during a flight)
   std::function<void()> draw_map;
+  // build 95: the Result step's small map (the world lines come from the host's loader); "Open on
+  // the big map" fits these points on the Map page
+  void set_world_loader_cai(mx::map::world_data_loader_cai* loader);
+  std::function<void(const std::vector<std::pair<double, double>>& points)> show_on_map;
   // build 86 fix2: read the Generate data again (custom_medevac.json first); the host calls
   // set_generate_cai() again with the new data
   std::function<void()> reload_generate_data;
@@ -249,6 +256,13 @@ private:
   int                                        m_gen_step_nm{ 5 };
   std::string                                m_gen_step_for;
   bool ui_range_steps_cai(const char* id, double& low, double& high, double lowest, double highest, double gap);
+  // build 95: the Result step's map
+  void                                       ui_result_map_cai();
+  mx::map::world_data_loader_cai*            m_world_loader{ nullptr };
+  std::unique_ptr<world_map_view_cai>        m_result_map;
+  std::string                                m_result_key;      // the result the map was fitted to
+  std::optional<mx::map::search_sketch>      m_result_sketch;   // Medevac: the first call's search area
+  std::vector<std::pair<double, double>>     m_result_points;   // for the fit and "Open on the big map"
   std::string                                m_gen_pack_note;              // fix4: "Saved as ..." (Keep it as its own mission pack)
   std::vector<mx::engine::checkpoint_entry>  m_gen_saves;
   bool                                       m_gen_saves_listed{ false };

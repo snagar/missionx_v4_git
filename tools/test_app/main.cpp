@@ -493,6 +493,8 @@ int main(int argc, char** argv)
     user.go_cai(mx::ui::user_panel_cai::nav::map);
   };
   user.draw_map = [&] { map_panel.ui_flight_draw_cai(); };   // build 81
+  user.set_world_loader_cai(&world_loader);   // build 95: the Result step's map
+  user.show_on_map = [&](const std::vector<std::pair<double, double>>& points) { map_panel.fit_points_cai(points); };
   map_panel.back_to_flight = [&] { user.go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
   flight_panel.show_notes  = [&] {   // build 87: a toggle
     mx::ui::notes_cai().toggle_in_cai(user.id_cai());

@@ -794,6 +794,19 @@ std::optional<leg> read_leg_cai(const json& j, const std::string& path, load_rep
 
   if (auto it = j.find("target"); it != j.end())
     l.target = read_target_cai(*it, child_path_cai(path, "target"), rep);
+  // build 95: the exact spot is not known: the search marker
+  if (auto it = j.find("unknown_location"); it != j.end())
+  {
+    const std::string unknown_path = child_path_cai(path, "unknown_location");
+    if (expect_object_cai(*it, unknown_path, rep))
+    {
+      unknown_location unknown;
+      unknown.lat      = req_number_cai(*it, "lat", unknown_path, rep);
+      unknown.lon      = req_number_cai(*it, "lon", unknown_path, rep);
+      unknown.comments = read_comments_cai(*it);
+      l.unknown        = unknown;
+    }
+  }
 
   l.markers        = read_list_cai<marker>(j, "markers", path, rep, read_marker_cai);
   l.instances      = read_list_cai<instance>(j, "instances", path, rep, read_instance_cai);

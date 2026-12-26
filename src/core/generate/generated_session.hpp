@@ -87,6 +87,9 @@ struct generate_choices
   route_shape   shape{ k_default_route_shape };
   // build 94: GA explore: the landings drawn by weight (the plane's range); false = ga_landings as set
   bool          ga_landings_random{ false };   // the Generate screen starts with "Random"
+  // build 95: Medevac: "unknown exact location": each call's scene is found by searching around a
+  // search marker 0.4-0.6 nm away (no marker or rings at the scene)
+  bool          unknown_location{ false };
   route_weights custom_weights;
 };
 

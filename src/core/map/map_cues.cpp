@@ -124,6 +124,18 @@ struct builder
   {
     const auto& show = options.show;
     const auto* ls   = status_of_cai(runner, l.id);
+    // build 95: the exact spot is not known: the pilot sees the search marker only (no task area,
+    // rings, task line or scene objects); the Designer sees everything
+    if (l.unknown && options.mode != cue_mode::designer)
+    {
+      if (show.targets)
+        add_point_cai(cue_kind::target, runner.shown_target_cai(l.id), dim, l.title.value_or(l.id) + " (search here)");
+      if (show.markers)
+        for (const auto& m : l.markers)
+          if (const auto* single = std::get_if<mm::marker_single>(&m.kind); single != nullptr && !single->at.is_own_target())
+            add_point_cai(cue_kind::marker, runner.resolve_cai(single->at, l.id), dim, "");
+      return;
+    }
 
     // step 1: the tasks
     for (const auto& t : l.tasks)
@@ -208,7 +220,7 @@ std::vector<cue_shape> build_cues_cai(const me::mission_runner_cai& runner, cons
       const auto* ls = status_of_cai(runner, l.id);
       if (!designer && ls != nullptr && !ls->revealed)
         continue;
-      if (const auto t = runner.leg_target_cai(l.id))
+      if (const auto t = designer ? runner.leg_target_cai(l.id) : runner.shown_target_cai(l.id))   // build 95
         route.push_back(*t);
     }
     if (route.size() >= 2)

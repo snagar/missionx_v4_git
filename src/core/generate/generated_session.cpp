@@ -56,6 +56,8 @@ nlohmann::json place_to_json_cai(const place& item)
                          { "detail", item.detail },                 { "source", item.source } };
   if (item.way_bearing_deg)
     out["way_bearing_deg"] = *item.way_bearing_deg;
+  if (item.search_at)   // build 95
+    out["search_at"] = { item.search_at->first, item.search_at->second };
   return out;
 }
 
@@ -74,6 +76,9 @@ place place_from_json_cai(const nlohmann::json& in)
   item.source = in.value("source", std::string{});
   if (in.contains("way_bearing_deg") && in["way_bearing_deg"].is_number())
     item.way_bearing_deg = in["way_bearing_deg"].get<double>();
+  if (in.contains("search_at") && in["search_at"].is_array() && in["search_at"].size() == 2 && in["search_at"][0].is_number() &&
+      in["search_at"][1].is_number())   // build 95
+    item.search_at = std::make_pair(in["search_at"][0].get<double>(), in["search_at"][1].get<double>());
   return item;
 }
 
@@ -133,6 +138,7 @@ std::string plan_to_json_cai(const generate_plan& plan)
             { "seed", choices.seed },
             { "route_shape", route_shape_key_cai(choices.shape) },   // build 93
             { "ga_landings_random", choices.ga_landings_random },     // build 94
+            { "unknown_location", choices.unknown_location },         // build 95
             { "route_weights", { choices.custom_weights.straight, choices.custom_weights.turn, choices.custom_weights.back } } } },
     { "start", place_to_json_cai(plan.start) },
     { "air_start", plan.air_start },
@@ -184,6 +190,7 @@ std::optional<generate_plan> plan_from_json_cai(std::string_view text, std::stri
     choices.reveal_one_at_a_time = in.value("reveal_one_at_a_time", false);
     choices.seed         = in.value("seed", static_cast<std::uint32_t>(0));
     choices.ga_landings_random = in.value("ga_landings_random", false);   // build 94: older plans: as set
+    choices.unknown_location   = in.value("unknown_location", false);     // build 95
     // build 93: older plans: wander
     choices.shape = route_shape_from_key_cai(in.value("route_shape", std::string(route_shape_key_cai(k_default_route_shape)))).value_or(k_default_route_shape);
     if (in.contains("route_weights") && in["route_weights"].is_array() && in["route_weights"].size() == 3)
@@ -408,6 +415,8 @@ void generated_session_cai::request_step_cai(int step_index)
   request.state.leg_index  = static_cast<int>(m_plan.targets.size());
   request.state.leg_count  = m_plan.leg_count;
   request.state.used_ids   = m_plan.used_ids;
+  // build 95: Medevac: the exact spot of a call is not known (a search marker near it)
+  request.state.unknown_location = m_plan.choices.type == mission_type::medevac && m_plan.choices.unknown_location;
   // build 93: GA explore: the route's shape, and not near an earlier stop
   if (m_plan.choices.type == mission_type::ga_explore)
   {
