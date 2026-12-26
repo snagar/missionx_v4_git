@@ -783,10 +783,25 @@ void user_panel_cai::ui_flight_page_cai()
   ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.deck_bg);
   ImGui::PushStyleColor(ImGuiCol_Text, pal.deck_text);
   ImGui::PushStyleColor(ImGuiCol_TextDisabled, pal.deck_dim);
-  if (ImGui::BeginChild("##deck_page", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding))
+  // build 97: the deck as tall as it needs; the map under it fills the rest
+  const bool with_map = static_cast<bool>(draw_map);
+  if (ImGui::BeginChild("##deck_page", ImVec2(0.0f, 0.0f),
+                        ImGuiChildFlags_AlwaysUseWindowPadding | (with_map ? ImGuiChildFlags_AutoResizeY : ImGuiChildFlags_None)))
     draw_deck(ui_in_vr_cai());
   ImGui::EndChild();
   ImGui::PopStyleColor(3);
+  if (with_map && ImGui::GetContentRegionAvail().y >= ImGui::GetFontSize() * k_flight_map_min_em)
+  {
+    // 97 fix1: the map centres and zooms on the plane by itself when a mission starts
+    if (ImGui::BeginChild("##flight_map", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+    {
+      if (draw_flight_page_map)
+        draw_flight_page_map();
+      else
+        draw_map();
+    }
+    ImGui::EndChild();
+  }
 }
 
 void user_panel_cai::ui_coming_cai(const char* title, const char* text)
@@ -1028,7 +1043,12 @@ void user_panel_cai::ui_mission_list_cai()
     ImGui::PushID(mx::util::to_utf8_cai(entry.file).c_str());
     // build 89 fix1: a generated mission can be deleted (never a hand-made one)
     const bool  generated = md::is_generated_entry_cai(entry);
-    const float delete_w  = generated ? ImGui::GetFrameHeight() * 1.6f + ImGui::GetStyle().ItemSpacing.x : 0.0f;
+    // 97 fix3: room for "Delete? click again" while armed (it was cut)
+    const std::string row_key   = mx::util::to_utf8_cai(entry.file);
+    const bool        row_armed = generated && m_delete_armed == row_key && ui_clock_now_cai() - m_delete_armed_at < k_delete_arm_sec;
+    const float       delete_w  = !generated ? 0.0f
+                                  : (row_armed ? ImGui::CalcTextSize(ICON_FA_TRASH " Delete? click again").x + ImGui::GetStyle().FramePadding.x * 2.0f
+                                               : ImGui::GetFrameHeight() * 1.6f) + ImGui::GetStyle().ItemSpacing.x;
     const bool  chosen    = m_loaded && !m_file.empty() && entry.file == m_file;
     if (ui_mission_row_cai(entry, chosen, m_pictures.get_cai(entry.image), delete_w) && entry.readable)
       open_cai(entry.file);

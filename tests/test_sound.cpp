@@ -9,9 +9,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <vector>
 
 #include "core/engine/flight_session.hpp"
 #include "core/sim/fake/fake_sim.hpp"
@@ -127,4 +129,81 @@ TEST_CASE("sound player: message lasts as long as its sound; Next stops it")
   flight.update_cai();
   CHECK_FALSE(flight.runner_cai()->message_cai().has_value());
   CHECK_FALSE(sound.is_playing_cai());
+}
+
+// build 97: a message without a sound file is read aloud (the setting), never a "text only" one;
+// a leg done without its own message gets the engine's ("Leg 1 of 2 done: ...")
+TEST_CASE("sound player: read aloud, text only; the engine's leg messages (build 97)")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, true };
+  fake_sound_cai        sound;
+  auto lmbda_leg = [](const char* id, double lat) {
+    mm::leg l;
+    l.id = id;
+    mm::task t;
+    t.id = std::string(id) + "_task";
+    mm::task_location loc;
+    mm::area_circle   c;
+    c.radius_m      = 300;
+    c.center        = mm::center_ref{};
+    c.center->at    = mm::point{ lat, 34.8, {}, {} };
+    loc.where.shape = c;
+    t.kind          = loc;
+    l.tasks.push_back(t);
+    l.target.task = t.id;
+    l.target.name = std::string("Place ") + id;
+    return l;
+  };
+  mm::mission m;
+  auto        first = lmbda_leg("a", 32.0);
+  first.on_start.push_back(mm::action{ mm::action_play_message{ "spoken" }, {} });
+  auto second = lmbda_leg("b", 32.5);
+  second.on_start.push_back(mm::action{ mm::action_play_message{ "quiet" }, {} });
+  m.flight_plan.legs = { first, second };
+  mm::message spoken;
+  spoken.id   = "spoken";
+  spoken.text = mm::text_block{ mm::text_block::form::single, { "Read me." }, {}, {} };
+  mm::message quiet = spoken;
+  quiet.id          = "quiet";
+  quiet.text_only   = true;
+  m.messages        = { spoken, quiet };
+
+  std::vector<std::string> said;
+  bool                     aloud = true;
+  mx::engine::flight_session_cai flight(sim);
+  flight.set_sound_cai(&sound, 1.0);
+  flight.speak      = [&said](const std::string& text) { said.push_back(text); };
+  flight.read_aloud = [&aloud] { return aloud; };
+  flight.start_cai(m, fs::path("/missions/x"), false);
+  flight.update_cai();
+  REQUIRE(said.size() == 1);
+  CHECK(said[0] == "Read me.");
+  CHECK(sound.m_count == 0);
+
+  // leg a is done at once (the plane is inside): the engine's message, then leg b's text-only one
+  std::vector<std::string> shown;
+  for (int step = 0; step < 400 && flight.runner_cai()->active_leg_cai() != nullptr && flight.runner_cai()->active_leg_cai()->id == "a"; ++step)
+  {
+    sim.m_time_sec += 0.5;
+    flight.update_cai();
+    if (const auto& now = flight.runner_cai()->message_cai(); now && (shown.empty() || shown.back() != now->text))
+      shown.push_back(now->text);
+  }
+  for (int step = 0; step < 100; ++step)
+  {
+    flight.runner_cai()->skip_message_cai();
+    sim.m_time_sec += 0.5;
+    flight.update_cai();
+    if (const auto& now = flight.runner_cai()->message_cai(); now && (shown.empty() || shown.back() != now->text))
+      shown.push_back(now->text);
+  }
+  const auto generic = std::find_if(shown.begin(), shown.end(), [](const std::string& text) { return text.rfind("Leg 1 of 2 done: Place a.", 0) == 0; });
+  REQUIRE(generic != shown.end());
+  CHECK(generic->find("Next: Place b, 30 nm, heading 000.") != std::string::npos);
+  CHECK(std::find(said.begin(), said.end(), *generic) != said.end());   // read aloud too
+  CHECK(std::find(said.begin(), said.end(), "Read me.") != said.end());
+  CHECK(std::count(said.begin(), said.end(), std::string("Read me.")) == 1);   // "quiet" (text only) was never said
+  aloud = false;
+  (void)aloud;
 }

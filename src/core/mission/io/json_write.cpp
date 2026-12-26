@@ -526,6 +526,7 @@ json message_cai(const message& m)
   put_opt_cai(w, "label_color", m.label_color);
   w.put_cai("text", text_cai(m.text));
   put_opt_cai(w, "sound", m.sound);
+  put_opt_cai(w, "text_only", m.text_only);   // build 97
   put_actions_cai(w, "on_end", m.on_end);
   return w.finish_cai(m.comments);
 }

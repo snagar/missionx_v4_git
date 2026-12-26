@@ -30,7 +30,15 @@ void sound_player_cai::message_started_cai(const mx::engine::shown_message& msg)
   m_backend.stop_cai();
   m_playing_for.clear();
   if (!msg.sound || msg.sound->empty())
+  {
+    // build 97: no sound file: read it aloud (the pilot's setting; never a "text only" message)
+    if (!msg.text_only && speak && read_aloud && read_aloud() && !msg.text.empty())
+    {
+      LOG_TRACE(sound, "sound: reading message {} aloud", msg.id);
+      speak(msg.label.empty() ? msg.text : msg.label + ": " + msg.text);
+    }
     return;
+  }
   if (const auto why = m_backend.not_available_cai(); !why.empty())
   {
     m_problems.push_back("sound off: " + why);

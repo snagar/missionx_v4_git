@@ -116,6 +116,28 @@ void metar_area_service_cai::request_cai(const area_box& view, bool force)
   const bool fresh = m_read_at && now - *m_read_at < std::chrono::seconds(k_metar_area_keep_s);
   if (!force && m_area && m_area->covers_cai(view) && (fresh || !m_read_at))
     return;
+  if (!force)
+  {
+    // build 97: an area read lately covers it: nothing to ask
+    for (const auto& [box, at] : m_recent)
+      if (box.covers_cai(view) && now - at < std::chrono::seconds(k_metar_area_keep_s))
+        return;
+    // build 97: the view must stay still k_metar_area_settle_s (a pan asks once, at its end)
+    auto lmbda_same = [](const area_box& first, const area_box& second) {
+      const double tolerance = std::max(0.002, (first.max_lat - first.min_lat) * 0.01);
+      return std::fabs(first.min_lat - second.min_lat) < tolerance && std::fabs(first.max_lat - second.max_lat) < tolerance &&
+             std::fabs(first.min_lon - second.min_lon) < tolerance && std::fabs(first.max_lon - second.max_lon) < tolerance;
+    };
+    if (!m_pending || !lmbda_same(*m_pending, view))
+    {
+      m_pending       = view;
+      m_pending_since = now;
+      return;
+    }
+    if (now - m_pending_since < std::chrono::duration<double>(k_metar_area_settle_s))
+      return;
+  }
+  m_pending.reset();
   const double pad_lat = (view.max_lat - view.min_lat) * k_metar_area_pad;
   const double pad_lon = (view.max_lon - view.min_lon) * k_metar_area_pad;
   area_box     padded{ std::max(-90.0, view.min_lat - pad_lat), std::min(90.0, view.max_lat + pad_lat), std::max(-180.0, view.min_lon - pad_lon),
@@ -148,8 +170,48 @@ void metar_area_service_cai::poll_cai()
     return;
   }
   m_error.clear();
-  m_stations = std::move(stations);
-  LOG_INFO("metar: {} stations read", m_stations.size());
+  // build 97: kept with the areas read lately (newest wins); the old ones go
+  const auto now  = *m_read_at;
+  const auto keep = std::chrono::seconds(k_metar_area_keep_s);
+  if (m_area)
+    m_recent.emplace_back(*m_area, now);
+  m_recent.erase(std::remove_if(m_recent.begin(), m_recent.end(), [&](const auto& item) { return now - item.second >= keep; }), m_recent.end());
+  while (m_recent.size() > k_metar_area_recent)
+    m_recent.erase(m_recent.begin());
+  const std::size_t read = stations.size();
+  for (auto& station : stations)
+  {
+    auto known = std::find_if(m_known.begin(), m_known.end(), [&](const auto& item) { return item.first.icao == station.icao; });
+    if (known != m_known.end())
+      *known = { std::move(station), now };
+    else
+      m_known.emplace_back(std::move(station), now);
+  }
+  m_known.erase(std::remove_if(m_known.begin(), m_known.end(), [&](const auto& item) { return now - item.second >= keep; }), m_known.end());
+  m_stations.clear();
+  for (const auto& [station, at] : m_known)
+    m_stations.push_back(station);
+  LOG_INFO("metar: {} stations read ({} kept from the areas read lately)", read, m_stations.size());
+}
+
+std::optional<nearest_station> nearest_station_cai(const std::vector<station_metar>& stations, double lat, double lon, const std::string& skip_icao,
+                                                   double max_nm)
+{
+  std::optional<nearest_station> best;
+  for (const auto& station : stations)
+  {
+    if (station.raw.empty() || station.icao == skip_icao)
+      continue;
+    // the distance in nm on a sphere (haversine)
+    const double to_rad = 3.14159265358979323846 / 180.0;
+    const double dlat   = (station.lat - lat) * to_rad;
+    const double dlon   = (station.lon - lon) * to_rad;
+    const double part   = std::sin(dlat / 2) * std::sin(dlat / 2) + std::cos(lat * to_rad) * std::cos(station.lat * to_rad) * std::sin(dlon / 2) * std::sin(dlon / 2);
+    const double away   = 2.0 * std::atan2(std::sqrt(part), std::sqrt(1.0 - part)) * 3440.065;
+    if (away <= max_nm && (!best || away < best->distance_nm))
+      best = nearest_station{ station, away };
+  }
+  return best;
 }
 
 } // namespace mx::weather

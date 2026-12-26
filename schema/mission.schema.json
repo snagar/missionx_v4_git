@@ -1537,6 +1537,10 @@
         "label_color": {
           "type": "string"
         },
+        "text_only": {
+          "description": "build 97: shown, never read aloud (a message without a sound file is read aloud when the pilot allows it).",
+          "type": "boolean"
+        },
         "on_end": {
           "$ref": "#/definitions/actions"
         }

@@ -407,7 +407,7 @@ void map_panel_cai::ui_end_leg_here_cai(const airport_details& details, const mx
 // build 91: "Flight" (the start colour) at the start of the tool row, while a mission runs
 void map_panel_cai::ui_back_to_flight_cai()
 {
-  if (!m_flight_mode || !back_to_flight || m_session == nullptr)
+  if (!m_flight_mode || m_on_flight_page || !back_to_flight || m_session == nullptr)
     return;
   auto* flight = m_session->flight_cai();
   if (flight == nullptr || flight->runner_cai() == nullptr)
@@ -940,8 +940,25 @@ void map_panel_cai::fix_ramp_cai(const ramp_issue& is)
 void map_panel_cai::ui_flight_draw_cai()
 {
   m_flight_mode = true;
+  // 97 fix1: a new mission: centre on the plane, zoom in (as "Zoom to the plane") and follow it
+  auto*       flight = m_session != nullptr ? m_session->flight_cai() : nullptr;
+  const auto* runner = flight != nullptr ? flight->runner_cai() : nullptr;
+  if (runner != m_zoomed_for && runner != nullptr && m_sim != nullptr && m_sim->is_ready_cai())
+  {
+    zoom_to_plane_cai();
+    m_session->settings_cai().map_follow_plane = true;
+    LOG_INFO("map: a mission started: centred on the plane and zoomed in");
+  }
+  m_zoomed_for = runner;
   ui_draw_cai();
   m_flight_mode = false;
+}
+
+void map_panel_cai::ui_flight_page_draw_cai()
+{
+  m_on_flight_page = true;   // 97 fix1: no "Flight" button there
+  ui_flight_draw_cai();
+  m_on_flight_page = false;
 }
 
 void map_panel_cai::ui_draw_cai()
@@ -968,6 +985,7 @@ void map_panel_cai::ui_draw_cai()
     m_view.show_overlay = m_session != nullptr && m_session->settings_cai().map_flight_targets && m_session->settings_cai().map_targets_visible;
   m_view.show_clock = !m_flight_mode;   // fix1: the Mission-X window's header shows the clock
   m_procs.set_card_min_zoom_cai(m_flight_mode ? k_plate_card_min_zoom_flight : k_plate_card_min_zoom);   // fix2
+  m_procs.set_cards_docked_cai(m_on_flight_page);   // 97 fix3: option B on the Flight page's map
   // build 91: in flight a plate opens on the plane (zoom 9), not fitted
   {
     std::optional<std::pair<double, double>> plane;
@@ -1001,6 +1019,8 @@ void map_panel_cai::ui_draw_cai()
   if (ImGui::GetScrollX() != 0.0f)
     ImGui::SetScrollX(0.0f);
   m_view.ui_draw_cai("designer_map");                  // 1
+  // 97 fix1: the cards stay in the map's area (not over the tool row or the status line)
+  set_floating_area_cai(m_view.origin_cai(), ImVec2(m_view.origin_cai().x + m_view.size_cai().x, m_view.origin_cai().y + m_view.visible_height_cai()));
   const ImVec2 content_end = ImGui::GetCurrentWindow()->DC.CursorMaxPos;   // the map's own size
   m_airports.ui_hover_tooltip_cai();   // build 63: one tooltip after both airport layers
   ui_pick_banner_cai();
@@ -1009,8 +1029,12 @@ void map_panel_cai::ui_draw_cai()
   m_procs.ui_plate_cai(m_view);                        // 2
   if (m_session != nullptr)
     m_view.show_status_bar = m_session->settings_cai().map_show_status_bar;   // build 72 fix1
+  // 97 fix2: the status line is itself a floating child below the area: drawn without the limit
+  clear_floating_area_cai();
   m_view.ui_status_bar_cai();                          // 3
+  set_floating_area_cai(m_view.origin_cai(), ImVec2(m_view.origin_cai().x + m_view.size_cai().x, m_view.origin_cai().y + m_view.visible_height_cai()));
   ui_airport_panel_cai();                              // 4: last
+  clear_floating_area_cai();
   ImGui::GetCurrentWindow()->DC.CursorMaxPos = content_end;   // build 70 fix2: floating cards do not make it scroll
 }
 
@@ -1858,7 +1882,26 @@ void map_panel_cai::ui_airport_panel_cai()
               ImGui::PopStyleColor();
             }
             if (net_metar->text.empty() && net_metar->error.empty())
+            {
               lmbda_dim_wrapped(fmt::format("{}: no METAR for {}", mx::weather::k_metar_source_net, a.icao));
+              // build 97: the nearest station that has one (the map's weather stations, else read around)
+              auto nearest = mx::weather::nearest_station_cai(m_weather_area.stations_cai(), a.lat, a.lon, a.icao);
+              if (!nearest)
+              {
+                m_nearest_area.poll_cai();
+                nearest = mx::weather::nearest_station_cai(m_nearest_area.stations_cai(), a.lat, a.lon, a.icao);
+                if (!nearest && !m_nearest_area.busy_cai())
+                  m_nearest_area.request_cai({ a.lat - k_nearest_metar_box_deg, a.lat + k_nearest_metar_box_deg, a.lon - k_nearest_metar_box_deg,
+                                               a.lon + k_nearest_metar_box_deg });
+              }
+              if (nearest)
+              {
+                lmbda_dim_wrapped(fmt::format("Nearest METAR: {}, {:.0f} nm:", nearest->station.icao, nearest->distance_nm));
+                ui_wrapped_text_cai(nearest->station.raw);
+              }
+              else if (m_nearest_area.busy_cai())
+                lmbda_dim_wrapped("Looking for the nearest station ...");
+            }
             else if (!net_metar->text.empty())
             {
               lmbda_dim_wrapped(fmt::format("{}, read {} min ago:", mx::weather::k_metar_source_net, age_min));

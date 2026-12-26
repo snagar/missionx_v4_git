@@ -1729,6 +1729,14 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   // printed plate lying on it (its size follows the zoom out, see "scale"). A drag moves it.
   // Not kept inside the map area: panned away, it goes off screen with its procedure.
   auto lmbda_at = [&](card_pin& pin, ImVec2 dflt) {
+    // 97 fix3: docked (the Flight page's small map): the main card in the top-left corner, the
+    // profile beside the procedure but always inside the view; nothing pans away
+    if (m_docked)
+    {
+      if (&pin != &m_pin_profile)
+        return ImVec2(vl, vt);
+      return ImVec2(std::clamp(dflt.x, vl, std::max(vl, vr - 40.0f)), std::clamp(dflt.y, vt, std::max(vt, vb - 40.0f)));
+    }
     if (!pin.at && !m_fit_sheet)   // pinned once the fit is done (its second frame)
     {
       // its first place: inside the visible part (left of the airport panel)
@@ -1789,6 +1797,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       lmbda_outline(at, ImVec2(w, h));
     else
     {
+      set_floating_free_cai(!m_docked);   // 97 fix3: pinned cards pan with the map (docked: kept inside)
       if (ui_begin_floating_child_cai("##plate_side", at, ImVec2(w, h), ImGuiChildFlags_Borders,
                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar))   // fix2
       {
@@ -1835,6 +1844,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     lmbda_outline(top_at, ImVec2(w, top_h));
   else
   {
+    set_floating_free_cai(!m_docked);   // 97 fix3: pinned cards pan with the map (docked: kept inside)
     if (ui_begin_floating_child_cai("##plate_top", top_at, ImVec2(w, top_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
     {
       ui_plate_title_cai(view, s, p);
@@ -1872,6 +1882,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       lmbda_outline(at, ImVec2(w, ph));
     else
     {
+      set_floating_free_cai(!m_docked);   // 97 fix3: pinned cards pan with the map (docked: kept inside)
       if (ui_begin_floating_child_cai("##plate_profile", at, ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
       {
         if (ui_icon_button_cai("##fold_profile", prof_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))

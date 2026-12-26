@@ -61,6 +61,9 @@ public:
     m_sound  = backend;
     m_volume = volume;
   }
+  // build 97: reading messages aloud (the host's speech, and the pilot's setting)
+  std::function<void(const std::string& text)> speak;
+  std::function<bool()>                        read_aloud;
 
   // "mission_file": for checkpoints (empty = <folder>/mission.json).
   void start_cai(const mx::mission::mission& m, const std::filesystem::path& mission_folder, bool is_test,
@@ -157,6 +160,8 @@ private:
     {
       m_player = std::make_unique<mx::sound::sound_player_cai>(*m_sound, mx::mission::io::folders_for_file_cai(mission_folder / "mission.json").root_dir,
                                                                m_volume);
+      m_player->speak      = speak;        // build 97
+      m_player->read_aloud = read_aloud;
       m_player->attach_cai(*m_runner);
     }
   }

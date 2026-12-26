@@ -110,3 +110,30 @@ TEST_CASE("http: while stopping, no request starts and no retry (build 75)")
   CHECK(!http_stopping_cai());
   CHECK(http_retry_worth_cai(server_error, 0));
 }
+
+// build 97: the nearest station with a METAR (an airport without one)
+TEST_CASE("weather: the nearest station with a METAR (build 97)")
+{
+  std::vector<mx::weather::station_metar> stations;
+  mx::weather::station_metar near_one;
+  near_one.icao = "KDLS";
+  near_one.lat  = 45.62;
+  near_one.lon  = -121.17;
+  near_one.raw  = "KDLS 262353Z 27010KT 10SM CLR";
+  mx::weather::station_metar empty = near_one;
+  empty.icao = "KXXX";
+  empty.lat  = 46.0;
+  empty.lon  = -121.52;
+  empty.raw.clear();   // no METAR text: never picked
+  mx::weather::station_metar far_one = near_one;
+  far_one.icao = "KSEA";
+  far_one.lat  = 47.45;
+  far_one.lon  = -122.31;
+  stations     = { empty, far_one, near_one };
+  const auto nearest = mx::weather::nearest_station_cai(stations, 46.0, -121.524, "66WA");
+  REQUIRE(nearest.has_value());
+  CHECK(nearest->station.icao == "KDLS");
+  CHECK(nearest->distance_nm == doctest::Approx(27.2).epsilon(0.02));
+  CHECK_FALSE(mx::weather::nearest_station_cai(stations, 46.0, -121.524, "66WA", 10.0).has_value());
+  CHECK_FALSE(mx::weather::nearest_station_cai({ near_one }, 45.62, -121.17, "KDLS").has_value());   // the airport itself is skipped
+}

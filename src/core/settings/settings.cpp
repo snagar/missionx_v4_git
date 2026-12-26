@@ -26,7 +26,7 @@ using json = nlohmann::ordered_json;
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
                                      "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "map_show_navaids", "map_navaids_detail", "map_show_status_bar", "map_show_ils", "map_show_weather", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "plate_tags", "metar_internet", "theme", "main_window_size", "deck_auto_hide", "deck_opacity", "pause_at_mission_end", "generate_route_shape", "generate_route_weights", "tooltip_style", "tooltip_time", "focus_follows_mouse", "map_flight_targets", "map_targets_visible", "map_move_plane", "move_approach_agl_ft_plane", "move_approach_agl_ft_helo", "overpass_servers", "overpass_only_first", "overpass_tries", "overpass_retry_wait_sec", "overpass_search_limit_sec", "overpass_v3_import_asked", "notes_views", "notes_sync_scroll", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
-                                     "sound_backend", "sound_on_com", "sound_volume" };
+                                     "sound_backend", "sound_on_com", "sound_volume", "read_messages_aloud" };
 
 // True when "key" is one this version reads.
 bool is_known_cai(const std::string& key)
@@ -261,6 +261,7 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "sound_backend", sound_backend);
     read_if_cai(root, "sound_on_com", sound_on_com);
     read_if_cai(root, "sound_volume", sound_volume);
+    read_if_cai(root, "read_messages_aloud", read_messages_aloud);   // build 97
     if (sound_backend != "xplane" && sound_backend != "miniaudio")
       sound_backend = "xplane";
     sound_volume = sound_volume < 0.0 ? 0.0 : (sound_volume > 1.0 ? 1.0 : sound_volume);
@@ -398,6 +399,7 @@ bool settings_data::save_cai(std::string& error) const
     root["sound_backend"] = sound_backend;
     root["sound_on_com"]  = sound_on_com;
     root["sound_volume"]  = sound_volume;
+    root["read_messages_aloud"] = read_messages_aloud;   // build 97
     for (const auto& item : extra.items())
       root[item.key()] = item.value();
 

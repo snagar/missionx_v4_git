@@ -44,7 +44,8 @@
 namespace mx::ui
 {
 
-inline constexpr double k_end_here_arm_sec = 4.0;   // build 92: "End this leg here" needs a second click within this
+inline constexpr double k_end_here_arm_sec = 4.0;
+inline constexpr double k_nearest_metar_box_deg = 1.0;   // build 97: the stations read around an airport without a METAR   // build 92: "End this leg here" needs a second click within this
 
 inline constexpr float  k_map_focus_ppd = 400.0f;
 inline constexpr double k_ramp_target_max_m = 60.0;    // build 62: a leg target this small is "park at a ramp"
@@ -112,7 +113,8 @@ public:
   ImVec2      default_size_cai() const override { return ImVec2(760.0f, 480.0f); }
   ImVec2      min_size_cai() const override { return ImVec2(320.0f, 240.0f); }
   void        ui_draw_cai() override;
-  void        ui_flight_draw_cai();   // build 81: the same map for a flight (no Designer tools, no Designer mission on it)
+  void        ui_flight_draw_cai();
+  void        ui_flight_page_draw_cai();   // 97 fix1: under the deck on the Flight page (no "Flight" button)   // build 81: the same map for a flight (no Designer tools, no Designer mission on it)
 
   // Centre on this leg's target (selects the leg too).
   void show_leg_cai(const std::string& leg_id);
@@ -211,6 +213,7 @@ private:
   map_layer_fn_cai   m_layer_weather{ "weather", "Weather (METAR)", ICON_FA_CLOUD_SUN, "Weather stations from aviationweather.gov: flight category and wind (external data; X-Plane's own weather may differ) (build 73)" };
   weather_layer_cai                   m_weather;        // build 73
   mx::weather::metar_area_service_cai m_weather_area;   // build 73
+  mx::weather::metar_area_service_cai m_nearest_area;   // build 97: the stations around an airport without a METAR
   map_layer_fn_cai   m_layer_ils{ "ils", "ILS / LOC lines", ICON_FA_LONG_ARROW_ALT_RIGHT, "Localizer course lines with their ident, frequency and course as you zoom in (build 73)" };
   map_layer_fn_cai   m_layer_procs{ "procedures", "Procedures (charts)", ICON_FA_ROUTE, "Approaches, SIDs and STARs you show, and the plate on the map" };
   map_layer_fn_cai   m_layer_mission{ "mission", "Mission markers", ICON_FA_MAP_MARKER_ALT, "The start, targets, tasks and their areas" };
@@ -219,7 +222,9 @@ private:
   std::string                       m_searched;         // the text the results are for
   std::vector<mx::db::airport_row>  m_found;
   bool                              m_show_found{ false };
-  double                            m_end_here_armed_at{ -100.0 };   // build 92: "End this leg here" armed (ImGui time)
+  double                            m_end_here_armed_at{ -100.0 };
+  const mx::engine::mission_runner_cai* m_zoomed_for{ nullptr };   // 97 fix1: the mission the map last zoomed to the plane for
+  bool                              m_on_flight_page{ false };   // build 92: "End this leg here" armed (ImGui time)
   void                              ui_end_leg_here_cai(const airport_details& details, const mx::sim::plane_state& plane);
   std::optional<airport_details>    m_details;          // build 40: the airport panel (none = closed)
   std::vector<mx::map::start_choice> m_starts;          // its start positions, suggested first

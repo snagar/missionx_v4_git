@@ -154,6 +154,7 @@ public:
   [[nodiscard]] const void* plate_identity_cai() const { return plate_shown_cai(); }
   // build 81 fix2: the lowest zoom level at which the cards have their normal size
   void set_card_min_zoom_cai(double zoom) { m_card_min_zoom = zoom; }
+  void set_cards_docked_cai(bool docked) { m_docked = docked; }   // 97 fix3: the Flight page's map
   // build 91: during a flight a plate opens at k_plate_flight_zoom centred on the plane
   // (nullopt = fit the whole plate, as before)
   void set_flight_focus_cai(std::optional<std::pair<double, double>> plane) { m_flight_focus = plane; }
@@ -335,6 +336,7 @@ private:
   bool                          m_fold_top{ false };      // build 56: the title block folded to its title line
   bool                          m_fold_profile{ false };  // build 56: the profile folded
   bool                          m_top_shown_open{ true }; // build 59: the title block / column is open on screen
+  bool                          m_docked{ false };        // 97 fix3: cards in the corner, not pinned to the map
   bool                          m_column{ false };        // build 57: details in a column beside the route (a tall route)
   struct far_fix   // build 60: a fix beyond k_plate_box_max_nm: the box edge points to it
   {

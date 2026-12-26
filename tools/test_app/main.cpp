@@ -335,6 +335,8 @@ int main(int argc, char** argv)
   mx::sound::fake_sound_cai      fake_sound;     // "plays" 4 s per sound (declared before "flight": it outlives it)
   mx::engine::flight_session_cai flight(sim, &fake_objects, &sim);
   flight.set_sound_cai(&fake_sound, settings.sound_volume);
+  flight.speak      = [](const std::string& text) { LOG_INFO("sound: (would read aloud) {}", text); };   // build 97: no speech here
+  flight.read_aloud = [&settings] { return settings.read_messages_aloud; };
   mx::ui::user_panel_cai         user(settings, flight, sim, checker, &sim, mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples"));
   user.set_checkpoints_cai("missionx_test_saves", nullptr);
   // the shared Settings window (FIXES M3)
@@ -493,6 +495,7 @@ int main(int argc, char** argv)
     user.go_cai(mx::ui::user_panel_cai::nav::map);
   };
   user.draw_map = [&] { map_panel.ui_flight_draw_cai(); };   // build 81
+  user.draw_flight_page_map = [&] { map_panel.ui_flight_page_draw_cai(); };   // 97 fix1
   user.set_world_loader_cai(&world_loader);   // build 95: the Result step's map
   user.show_on_map = [&](const std::vector<std::pair<double, double>>& points) { map_panel.fit_points_cai(points); };
   map_panel.back_to_flight = [&] { user.go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91

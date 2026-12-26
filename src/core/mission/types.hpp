@@ -542,6 +542,7 @@ struct message
   std::optional<std::string> sound;        // relative to sound/
   std::optional<std::string> label;
   std::optional<std::string> label_color;
+  std::optional<bool>        text_only;    // build 97: shown, never read aloud (default false)
   action_list                on_end;
   comment_list               comments;
 };

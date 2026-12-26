@@ -7,6 +7,8 @@
 // =====================================================================================
 
 #include "ui/common/widgets.hpp"
+#include <utility>
+#include <optional>
 #include "ui/common/colors.hpp"
 
 #include <algorithm>
@@ -1214,8 +1216,40 @@ void ui_toolbar_separator_cai()
   ImGui::SameLine();
 }
 
+namespace
+{
+std::optional<std::pair<ImVec2, ImVec2>> g_floating_area;   // 97 fix1: the map's drawing area (cards stay inside)
+bool                                     g_floating_free{ false };   // 97 fix3: the next card is not limited
+} // namespace
+
+void set_floating_area_cai(ImVec2 min, ImVec2 max)
+{
+  g_floating_area = std::make_pair(min, max);
+}
+
+void clear_floating_area_cai()
+{
+  g_floating_area.reset();
+}
+
+void set_floating_free_cai(bool free)
+{
+  g_floating_free = free;
+}
+
 bool ui_begin_floating_child_cai(const char* id, ImVec2 at, ImVec2 size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags)
 {
+  // 97 fix1: inside the map's area (never over its tool row or status line): shrunk to fit, pushed in
+  const bool free = g_floating_free;
+  g_floating_free = false;   // one card only
+  if (g_floating_area && !free)
+  {
+    const auto& [area_min, area_max] = *g_floating_area;
+    size.x = std::min(size.x, std::max(1.0f, area_max.x - area_min.x));
+    size.y = std::min(size.y, std::max(1.0f, area_max.y - area_min.y));
+    at.x   = std::clamp(at.x, area_min.x, std::max(area_min.x, area_max.x - size.x));
+    at.y   = std::clamp(at.y, area_min.y, std::max(area_min.y, area_max.y - size.y));
+  }
   // the guard: overlaps the card exactly, takes no mouse, draws nothing
   ImGui::SetCursorScreenPos(at);
   ImGui::PushID(id);

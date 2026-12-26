@@ -431,6 +431,9 @@ void mission_runner_cai::end_leg_cai(leg_status& ls, bool success)
   if (l == nullptr)
     return;
 
+  // build 97: a leg done without its own message: the engine says so (and what is next)
+  if (success && std::none_of(l->on_success.begin(), l->on_success.end(), [](const mm::action& a) { return std::holds_alternative<mm::action_play_message>(a.kind); }))
+    queue_generic_message_cai(leg_done_text_cai(leg_id));
   const auto flags = run_actions_cai(success ? l->on_success : l->on_fail);
   if (m_state != run_state::running || flags.started_leg || flags.ended_mission || !m_active_leg.empty())
     return;
@@ -558,6 +561,22 @@ void mission_runner_cai::update_messages_cai()
   {
     const std::string id = m_message_queue.front();
     m_message_queue.pop_front();
+    // build 97: the engine's own message
+    if (const auto generic = m_generic_messages.find(id); generic != m_generic_messages.end())
+    {
+      shown_message sm;
+      sm.id           = id;
+      sm.text         = generic->second;
+      sm.generic      = true;
+      sm.start_time   = now_cai();
+      sm.duration_sec = message_seconds_cai(sm.text);
+      m_message       = sm;
+      event_cai("message " + id + ": " + sm.text);
+      m_generic_messages.erase(generic);
+      if (on_message)
+        on_message(*m_message);
+      continue;
+    }
     const auto it = std::find_if(m_mission.messages.begin(), m_mission.messages.end(), [&](const mm::message& x) { return x.id == id; });
     if (it == m_mission.messages.end())
     {
@@ -570,6 +589,7 @@ void mission_runner_cai::update_messages_cai()
     sm.label        = it->label.value_or("");
     sm.label_color  = it->label_color.value_or("");
     sm.sound        = it->sound;
+    sm.text_only    = it->text_only.value_or(false);   // build 97
     sm.start_time   = now_cai();
     sm.duration_sec = message_seconds_cai(sm.text);
     m_message       = sm;
@@ -577,6 +597,44 @@ void mission_runner_cai::update_messages_cai()
     if (on_message)
       on_message(*m_message);
   }
+}
+
+void mission_runner_cai::queue_generic_message_cai(std::string text)
+{
+  const std::string id   = fmt::format("_generic_{}", ++m_generic_count);
+  m_generic_messages[id] = std::move(text);
+  m_message_queue.push_back(id);
+}
+
+// "Leg 1 of 2 done: Trout Lake. Next: Tieton State, 42 nm, heading 023." (the next leg only when it
+// may be seen; its distance from the plane now)
+std::string mission_runner_cai::leg_done_text_cai(const std::string& leg_id) const
+{
+  const auto& legs  = m_mission.flight_plan.legs;
+  const auto  it    = std::find_if(legs.begin(), legs.end(), [&](const mm::leg& x) { return x.id == leg_id; });
+  if (it == legs.end())
+    return "Leg done.";
+  const auto  index = static_cast<std::size_t>(std::distance(legs.begin(), it));
+  auto lmbda_name   = [](const mm::leg& leg) {
+    if (leg.target.name)
+      return *leg.target.name;
+    return leg.title.value_or(leg.id);
+  };
+  std::string text = m_more_legs_coming ? fmt::format("Leg {} done: {}.", index + 1, lmbda_name(*it))
+                                        : fmt::format("Leg {} of {} done: {}.", index + 1, legs.size(), lmbda_name(*it));
+  if (std::next(it) != legs.end())
+  {
+    const auto& next   = *std::next(it);
+    const bool  hidden = next.hidden.value_or(false);
+    if (!hidden)
+      if (const auto at = shown_target_cai(next.id))
+      {
+        const auto plane = m_sim.plane_cai();
+        text += fmt::format(" Next: {}, {:.0f} nm, heading {:03.0f}.", lmbda_name(next),
+                            distance_m_cai({ plane.lat, plane.lon }, *at) / k_m_per_nm, bearing_deg_cai({ plane.lat, plane.lon }, *at));
+      }
+  }
+  return text;
 }
 
 void mission_runner_cai::set_message_duration_cai(double seconds)

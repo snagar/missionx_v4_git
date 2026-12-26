@@ -218,6 +218,7 @@ struct settings_data
   std::string                            sound_backend{ "xplane" };  // "xplane" (X-Plane's sound) or "miniaudio"
   bool                                   sound_on_com{ false };      // messages on the COM1 radio bus instead of the UI bus
   double                                 sound_volume{ 1.0 };        // 0..1, on top of X-Plane's own volume
+  bool                                   read_messages_aloud{ true }; // build 97: messages without a sound file (X-Plane's speech)
 
   // Reads the file. A missing file is fine (defaults). False + "error" on a broken file.
   bool load_cai(const std::filesystem::path& file, std::string& error);

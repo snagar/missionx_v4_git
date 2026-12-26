@@ -381,6 +381,7 @@ public:
       m_user_panel->go_cai(mx::ui::user_panel_cai::nav::map);
     };
     m_user_panel->draw_map = [this] { m_map_panel->ui_flight_draw_cai(); };   // build 81
+    m_user_panel->draw_flight_page_map = [this] { m_map_panel->ui_flight_page_draw_cai(); };   // 97 fix1
     m_user_panel->set_world_loader_cai(m_world_loader.get());   // build 95: the Result step's map
     m_user_panel->show_on_map = [this](const std::vector<std::pair<double, double>>& points) { m_map_panel->fit_points_cai(points); };
     m_map_panel->back_to_flight = [this] { m_user_panel->go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
@@ -640,6 +641,8 @@ public:
     else
       m_sound = std::make_unique<mx::sound::xplane_sound_cai>(m_settings.sound_on_com);
     m_flight->set_sound_cai(m_sound.get(), m_settings.sound_volume);
+    m_flight->speak      = [](const std::string& text) { XPLMSpeakString(text.c_str()); };   // build 97
+    m_flight->read_aloud = [this] { return m_settings.read_messages_aloud; };
     LOG_INFO("sound: {}{}, volume {:.2f}", m_settings.sound_backend, m_settings.sound_on_com ? " on COM1" : "", m_settings.sound_volume);
   }
 
@@ -703,9 +706,45 @@ private:
         m_user_window->show_cai();
       if (m_settings.pause_at_mission_end && !in_vr && m_sim)
         m_sim->set_paused_cai(true);
+      // build 97: the result read aloud (the pilot's setting)
+      if (m_settings.read_messages_aloud)
+      {
+        const auto state = runner->state_cai();
+        XPLMSpeakString(state == mx::engine::run_state::success ? "Mission complete."
+                        : state == mx::engine::run_state::fail  ? "The mission failed."
+                                                                : "The mission ended.");
+      }
     }
     m_mission_ended = finished;
+    follow_vr_landing_cai(runner);   // build 97
   }
+
+  // build 97: in VR, a leg done on the ground (a landing at its target) opens the Mission-X window
+  // on the Flight page (in 2D the deck shows itself, as before)
+  void follow_vr_landing_cai(const mx::engine::mission_runner_cai* runner)
+  {
+    if (runner != m_followed_runner)
+    {
+      m_followed_runner = runner;
+      m_legs_done_seen  = 0;
+    }
+    if (runner == nullptr)
+      return;
+    std::size_t done = 0;
+    for (const auto& leg : runner->legs_cai())
+      done += leg.state == mx::engine::leg_state::success ? 1u : 0u;
+    if (done > m_legs_done_seen && !runner->is_finished_cai() && runner->sim_cai().plane_cai().on_ground && vr_enabled_cai())
+    {
+      LOG_INFO("ui: VR: a leg was done on the ground: the Mission-X window shows the Flight page");
+      if (m_user_panel)
+        m_user_panel->go_cai(mx::ui::user_panel_cai::nav::flight);
+      if (m_user_window)
+        m_user_window->show_cai();
+    }
+    m_legs_done_seen = done;
+  }
+  const mx::engine::mission_runner_cai* m_followed_runner{ nullptr };
+  std::size_t                           m_legs_done_seen{ 0 };
 
   // build 91: Esc (going down) hides the Mission-X window while it is shown, not in VR, and no
   // text field or popup of it wants the key; returns 0 to keep the key (1 = pass it on)

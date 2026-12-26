@@ -52,6 +52,7 @@ namespace mx::ui
 {
 
 inline constexpr int k_gen_step_choices_nm[] = { 1, 5, 10, 25, 50, 100, 500 };   // build 94: the - / + steps
+inline constexpr float k_flight_map_min_em    = 10.0f;   // build 97: the Flight page's map: only with this much room (x the font size)
 
 // build 80 fix1: the Mission-X window's default size ("normal": a part of the screen within
 // these limits, x the text scale; "smaller": two thirds of it)
@@ -116,6 +117,7 @@ public:
   std::function<void(bool big)> draw_deck;
   // build 81: the map (the Map page, also during a flight)
   std::function<void()> draw_map;
+  std::function<void()> draw_flight_page_map;   // 97 fix1: the map under the deck (else draw_map)
   // build 95: the Result step's small map (the world lines come from the host's loader); "Open on
   // the big map" fits these points on the Map page
   void set_world_loader_cai(mx::map::world_data_loader_cai* loader);

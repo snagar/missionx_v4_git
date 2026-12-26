@@ -15,6 +15,7 @@
 // =====================================================================================
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,11 @@ public:
   void update_cai();
 
   const std::vector<std::string>& problems_cai() const { return m_problems; }
+
+  // build 97: a message without a sound file is read aloud (X-Plane's speech: Windows and Mac;
+  // Linux has no sound) when read_aloud() says so, unless the message is "text only"
+  std::function<void(const std::string& text)> speak;
+  std::function<bool()>                        read_aloud;
 
 private:
   void message_started_cai(const mx::engine::shown_message& msg);

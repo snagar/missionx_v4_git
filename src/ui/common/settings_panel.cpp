@@ -710,6 +710,11 @@ void settings_panel_cai::ui_sound_cai()
   if (changed && on_sound_changed)
     on_sound_changed();
   ImGui::TextColored(theme::k_text_dim, "Sound changes apply to the next mission.");
+  // build 97: read aloud at once (no restart)
+  ImGui::Checkbox("Read messages aloud (those without a sound file)", &m_settings.read_messages_aloud);
+  ImGui::SameLine();
+  ui_help_marker_cai("X-Plane's own speech reads the mission's messages that have no sound file, and the leg and mission results. "
+                     "It speaks on Windows and macOS; on Linux X-Plane has no speech. A designer can mark a message \"text only\".");
 }
 
 void settings_panel_cai::ui_designer_cai()

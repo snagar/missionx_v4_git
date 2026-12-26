@@ -109,6 +109,8 @@ struct shown_message
   std::string                label;
   std::string                label_color;
   std::optional<std::string> sound;      // relative to sound/
+  bool                       text_only{ false };   // build 97: never read aloud
+  bool                       generic{ false };     // build 97: the engine's own (a leg done)
   double                     start_time{ 0.0 };
   double                     duration_sec{ 0.0 };
 };
@@ -295,6 +297,11 @@ private:
   action_flags run_actions_cai(const mx::mission::action_list& actions);
 
   void update_messages_cai();
+  // build 97: the engine's own messages ("Leg 1 of 2 done: ...") by id
+  std::map<std::string, std::string> m_generic_messages;
+  int                                m_generic_count{ 0 };
+  void                               queue_generic_message_cai(std::string text);
+  std::string                        leg_done_text_cai(const std::string& leg_id) const;
   void update_triggers_cai();
   void update_leg_cai();
   void update_scoring_cai();

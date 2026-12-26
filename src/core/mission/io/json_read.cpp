@@ -908,6 +908,7 @@ void read_messages_cai(const json& j, const std::string& path, mission& out, loa
     m.sound       = opt_string_cai(mj, "sound", mp, rep);
     m.label       = opt_string_cai(mj, "label", mp, rep);
     m.label_color = opt_string_cai(mj, "label_color", mp, rep);
+    m.text_only   = opt_bool_cai(mj, "text_only", mp, rep);   // build 97
     m.on_end      = read_actions_cai(mj, "on_end", mp, rep);
     m.comments    = read_comments_cai(mj);
     out.messages.push_back(std::move(m));
