@@ -480,10 +480,21 @@ struct unknown_location
   comment_list comments;
 };
 
+// leg_wait
+// Role: build 96: a pause after the leg before the next one starts ("Loading the patient"); the
+//       runner counts it down and the deck shows it. Generate writes it; a designer may too.
+struct leg_wait
+{
+  double       sec{ 0.0 };
+  std::string  text;
+  comment_list comments;
+};
+
 struct leg
 {
   std::string                 id;
   std::optional<unknown_location> unknown;   // build 95: "unknown_location": { lat, lon }
+  std::optional<leg_wait>         wait_after; // build 96: "wait_after": { sec, text }
   std::optional<std::string>  title;
   std::optional<text_block>   description;
   std::optional<bool>         hidden;

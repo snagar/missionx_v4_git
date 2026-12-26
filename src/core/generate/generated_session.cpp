@@ -475,6 +475,13 @@ void generated_session_cai::add_leg_cai(leg_role role, const place& target, int 
   m_plan.notes.push_back(std::move(note));
   if (target.kind != place_kind::start_point)
     m_plan.used_ids.push_back(target.id);
+  // build 96: the pause after the leg is in the mission file (any start reads it)
+  {
+    mission::leg_wait wait;
+    wait.sec  = role == leg_role::pickup ? k_pickup_countdown_sec : k_leg_countdown_sec;
+    wait.text = role == leg_role::pickup ? "Loading the patient" : role == leg_role::hospital ? "Handing over the patient" : "Getting ready for the next leg";
+    built.leg.wait_after = wait;
+  }
   if (m_runner != nullptr)
     m_runner->append_leg_cai(built.leg, built.messages, built.triggers, built.objects);
   add_built_leg_cai(*m_mission, std::move(built));
@@ -656,7 +663,7 @@ bool generated_session_cai::resume_cai(const std::filesystem::path& mission_file
   m_mission_file  = mission_file;
   m_building_step = -1;
   m_failure.clear();
-  LOG_INFO("generate: resumed {} from its checkpoint", m_plan.mission_id);
+  LOG_INFO("generate: follows {} again (its plan read: a checkpoint, or a start from the Missions list)", m_plan.mission_id);
   flight_started_cai(runner);
   return true;
 }
@@ -687,7 +694,12 @@ std::filesystem::path generated_session_cai::save_as_pack_cai(const std::filesys
     error = fmt::format("Could not write {}", util::to_utf8_cai(file));
     return {};
   }
-  LOG_INFO("generate: {} saved as a mission pack: {}", m_plan.mission_id, util::to_utf8_cai(file));
+  // build 96: the plan next to it: Generate follows the pack's flight from any start (legs made on the way)
+  {
+    std::ofstream plan_out(std::filesystem::path(file).replace_extension(k_generate_plan_extension), std::ios::binary);
+    plan_out << plan_to_json_cai(m_plan);
+  }
+  LOG_INFO("generate: {} saved as a mission pack: {} (with its plan)", m_plan.mission_id, util::to_utf8_cai(file));
   return file;
 }
 

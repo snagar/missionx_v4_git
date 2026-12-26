@@ -471,6 +471,14 @@ json leg_cai(const leg& l)
   put_opt_cai(w, "hidden", l.hidden);
   if (l.target.has_task() || l.target.name || l.target.icao || !l.target.comments.empty())
     w.put_cai("target", target_cai(l.target));
+  if (l.wait_after)   // build 96
+  {
+    object_writer_cai wait;
+    wait.put_cai("sec", num_cai(l.wait_after->sec));
+    if (!l.wait_after->text.empty())
+      wait.put_cai("text", json(l.wait_after->text));
+    w.put_cai("wait_after", wait.finish_cai(l.wait_after->comments));
+  }
   if (l.unknown)   // build 95
   {
     object_writer_cai unknown;

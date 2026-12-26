@@ -258,6 +258,9 @@ private:
   bool ui_range_steps_cai(const char* id, double& low, double& high, double lowest, double highest, double gap);
   // build 95: the Result step's map
   void                                       ui_result_map_cai();
+  // build 96: the one start; "Start where the plane is" (not saved)
+  void                                       start_mission_cai(const mx::mission::mission& m, const std::filesystem::path& file);
+  bool                                       m_start_where_plane_is{ false };
   mx::map::world_data_loader_cai*            m_world_loader{ nullptr };
   std::unique_ptr<world_map_view_cai>        m_result_map;
   std::string                                m_result_key;      // the result the map was fitted to

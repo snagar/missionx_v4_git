@@ -2274,3 +2274,74 @@ TEST_CASE("generate: unknown exact location and the search sketch (build 95)")
   const auto second = mx::map::make_search_sketch_cai({ 32.0, 34.8 }, 2);
   CHECK(first.centre.lat != doctest::Approx(second.centre.lat));
 }
+
+// build 96: a plane's landing target is never on the runway; a ramp start keeps its heading
+TEST_CASE("generate: the landing target off the runway (build 96)")
+{
+  airport_features features;
+  runway_strip     runway;
+  runway.end1    = { 46.000, -121.530 };
+  runway.end2    = { 46.000, -121.520 };   // east-west, about 770 m
+  runway.width_m = 20.0;
+  runway.name    = "09/27";
+  features.runways.push_back(runway);
+  std::string why;
+  const auto  beside = off_runway_target_cai({ 46.0, -121.525 }, features, why);
+  REQUIRE(beside.has_value());
+  const double off_m = mx::engine::distance_m_cai({ 46.0, -121.525 }, *beside);
+  CHECK(off_m == doctest::Approx(10.0 + k_target_beside_runway_m).epsilon(0.05));
+  CHECK(why.find("09/27") != std::string::npos);
+  // a second runway to the north: the target goes south
+  runway_strip other = runway;
+  other.end1         = { 46.010, -121.530 };
+  other.end2         = { 46.010, -121.520 };
+  other.name         = "10/28";
+  features.runways.push_back(other);
+  const auto south = off_runway_target_cai({ 46.0, -121.525 }, features, why);
+  REQUIRE(south.has_value());
+  CHECK(south->lat < 46.0);
+  CHECK_FALSE(off_runway_target_cai({ 46.0, -121.525 }, airport_features{}, why).has_value());
+
+  // the leg: no ramp -> beside the runway; with a ramp -> over the ramp
+  place airport;
+  airport.kind = place_kind::airport;
+  airport.name = "Trout Lake";
+  airport.icao = "66WA";
+  airport.lat  = 46.0;
+  airport.lon  = -121.525;
+  leg_build_input input;
+  input.role       = leg_role::landing;
+  input.target     = airport;
+  input.helicopter = false;
+  input.features   = &features;
+  auto lmbda_centre = [](const built_leg& built) {
+    const auto& area = std::get<mx::mission::task_location>(built.leg.tasks.front().kind).where;
+    return std::get<mx::mission::area_circle>(area.shape).center->at.value();
+  };
+  auto built = build_leg_cai(input);
+  CHECK(mx::engine::distance_m_cai({ 46.0, -121.525 }, { lmbda_centre(built).lat, lmbda_centre(built).lon }) > 40.0);
+  mx::db::ramp_row ramp;
+  ramp.airport_id = 7;
+  ramp.name       = "New Ramp Start 156";
+  ramp.lat        = 46.002;
+  ramp.lon        = -121.524;
+  ramp.for_planes = "|props|";
+  features.ramp_rows.push_back(ramp);
+  mx::map::ramp_wish wish;
+  wish.category    = mx::db::plane_category::props;
+  input.park_wish  = wish;
+  built            = build_leg_cai(input);
+  REQUIRE(built.leg.target.park.has_value());
+  CHECK(lmbda_centre(built).lat == doctest::Approx(46.002));
+
+  // a ramp start keeps its heading in the mission (any start moves the plane there)
+  place start;
+  start.name        = "KPDX";
+  start.lat         = 45.59;
+  start.lon         = -122.59;
+  start.heading_deg = 270.0;
+  const auto made = new_generated_mission_cai(recipe_for_cai(mission_type::ga_explore), start, "");
+  REQUIRE(made.start.heading_deg.has_value());
+  start.heading_deg.reset();
+  CHECK_FALSE(new_generated_mission_cai(recipe_for_cai(mission_type::ga_explore), start, "").start.heading_deg.has_value());
+}

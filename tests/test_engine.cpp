@@ -16,6 +16,9 @@
 #include "core/mission/defaults.hpp"
 #include "core/engine/geo.hpp"
 #include "core/engine/runner.hpp"
+#include "core/engine/plane_move.hpp"
+#include "core/mission/io/json_read.hpp"
+#include "core/mission/io/json_write.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/sim/fake/fake_datarefs.hpp"
 #include "core/sim/fake/fake_objects.hpp"
@@ -654,4 +657,54 @@ TEST_CASE("engine: the last leg's ramp, End now, End this leg here (build 92)")
     CHECK(r.state_cai() == run_state::success);
     CHECK(r.how_finished_cai() == finish_how::last_leg);
   }
+}
+
+// build 96: the pause between legs comes from the mission file; v3's start rule
+TEST_CASE("engine: wait_after from the mission file; the start rule (build 96)")
+{
+  mm::mission m;
+  m.info.id = "waits";
+  auto leg1 = make_leg_cai("leg_01", 32.1, 34.8);
+  push_task_cai(leg1, location_task_cai("arrive_1", 500, 0));
+  mm::leg_wait wait;
+  wait.sec        = 8.0;
+  wait.text       = "Refuelling";
+  leg1.wait_after = wait;
+  auto leg2 = make_leg_cai("leg_02", 32.2, 34.8);
+  push_task_cai(leg2, location_task_cai("arrive_2", 500, 0));
+  m.flight_plan.legs = { leg1, leg2 };
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+  mission_runner_cai r(m, sim);
+  r.start_cai();
+  fly_cai(sim, r, 32.1, 34.8, 2, true);
+  REQUIRE(r.countdown_cai().has_value());
+  CHECK(r.countdown_cai()->text == "Refuelling");
+  fly_cai(sim, r, 32.1, 34.8, 9, true);
+  REQUIRE(r.active_leg_cai() != nullptr);
+  CHECK(r.active_leg_cai()->id == "leg_02");
+
+  // the file keeps it
+  const auto              doc = mx::mission::io::write_mission_cai(m);
+  mm::mission             back;
+  mx::mission::io::load_report report;
+  CHECK(mx::mission::io::read_mission_cai(doc, back, report));
+  REQUIRE(back.flight_plan.legs[0].wait_after.has_value());
+  CHECK(back.flight_plan.legs[0].wait_after->sec == doctest::Approx(8.0));
+
+  // v3's start rule: an exact start (with a heading) 20 m or more away, or in the air: move
+  mm::start_location start;
+  start.lat = 32.0;
+  start.lon = 34.8;
+  mx::sim::plane_state plane;
+  plane.lat       = 32.01;
+  plane.lon       = 34.8;
+  plane.on_ground = true;
+  CHECK_FALSE(start_needs_move_cai(plane, start));   // no heading: where the plane is
+  start.heading_deg = 90.0;
+  CHECK(start_needs_move_cai(plane, start));
+  plane.lat = 32.0001;   // about 11 m
+  CHECK_FALSE(start_needs_move_cai(plane, start));
+  plane.on_ground = false;
+  CHECK(start_needs_move_cai(plane, start));
 }

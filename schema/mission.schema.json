@@ -1393,6 +1393,21 @@
         "target": {
           "$ref": "#/definitions/target"
         },
+        "wait_after": {
+          "description": "build 96: a pause after this leg before the next one starts (the deck counts it down).",
+          "type": "object",
+          "required": [ "sec" ],
+          "properties": {
+            "sec": { "type": "number", "minimum": 0, "maximum": 3600 },
+            "text": { "type": "string" }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
         "unknown_location": {
           "description": "build 95: the exact spot is not known (Medevac's search): the search marker's position. The scene has no target marker and no rings; the maps and the deck point at the search marker.",
           "type": "object",

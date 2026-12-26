@@ -794,6 +794,19 @@ std::optional<leg> read_leg_cai(const json& j, const std::string& path, load_rep
 
   if (auto it = j.find("target"); it != j.end())
     l.target = read_target_cai(*it, child_path_cai(path, "target"), rep);
+  // build 96: the pause before the next leg
+  if (auto it = j.find("wait_after"); it != j.end())
+  {
+    const std::string wait_path = child_path_cai(path, "wait_after");
+    if (expect_object_cai(*it, wait_path, rep))
+    {
+      leg_wait wait;
+      wait.sec      = req_number_cai(*it, "sec", wait_path, rep);
+      wait.text     = opt_string_cai(*it, "text", wait_path, rep).value_or("");
+      wait.comments = read_comments_cai(*it);
+      l.wait_after  = wait;
+    }
+  }
   // build 95: the exact spot is not known: the search marker
   if (auto it = j.find("unknown_location"); it != j.end())
   {

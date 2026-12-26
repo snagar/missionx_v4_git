@@ -7,6 +7,7 @@
 #include "core/generate/leg_builder.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <string_view>
 #include <random>
@@ -80,6 +81,42 @@ std::string leg_id_for_index_cai(int leg_index)
 std::string object_id_for_file_cai(std::string_view file)
 {
   return safe_id_cai(file);
+}
+
+std::optional<engine::geo_point> off_runway_target_cai(const engine::geo_point& datum, const airport_features& features, std::string& why)
+{
+  why.clear();
+  if (features.runways.empty())
+    return std::nullopt;
+  // the runway nearest the airport's point (by its middle)
+  auto lmbda_middle = [](const runway_strip& runway) {
+    return engine::geo_point{ (runway.end1.lat + runway.end2.lat) * 0.5, (runway.end1.lon + runway.end2.lon) * 0.5 };
+  };
+  const runway_strip* nearest   = nullptr;
+  double              nearest_m = 0.0;
+  for (const auto& runway : features.runways)
+    if (const double away_m = engine::distance_m_cai(datum, lmbda_middle(runway)); nearest == nullptr || away_m < nearest_m)
+    {
+      nearest   = &runway;
+      nearest_m = away_m;
+    }
+  const auto   middle  = lmbda_middle(*nearest);
+  const double along   = engine::bearing_deg_cai(nearest->end1, nearest->end2);
+  const double offset  = std::max(nearest->width_m, 10.0) * 0.5 + k_target_beside_runway_m;
+  const auto   right   = engine::destination_cai(middle, std::fmod(along + 90.0, 360.0), offset);
+  const auto   left    = engine::destination_cai(middle, std::fmod(along + 270.0, 360.0), offset);
+  // the side away from the other runways (their middles); one runway: the right side
+  double right_room = 0.0;
+  double left_room  = 0.0;
+  for (const auto& runway : features.runways)
+    if (&runway != nearest)
+    {
+      right_room += engine::distance_m_cai(right, lmbda_middle(runway));
+      left_room += engine::distance_m_cai(left, lmbda_middle(runway));
+    }
+  const bool use_left = left_room > right_room;
+  why = fmt::format("beside runway {} ({:.0f} m off its middle)", nearest->name, offset);
+  return use_left ? left : right;
 }
 
 std::string search_hint_kind_cai(const place& target)
@@ -219,6 +256,30 @@ built_leg build_leg_cai(const leg_build_input& input)
   }
   if (!target.icao.empty())
     leg.target.icao = target.icao;
+  // build 96: a plane's target is never on the runway: over the ramp to park at, else beside the runway
+  const bool at_airport = target.kind == place_kind::airport || (target.kind == place_kind::start_point && !target.icao.empty());
+  if (!input.helicopter && at_airport)
+  {
+    std::string                      why;
+    std::optional<engine::geo_point> spot;
+    if (leg.target.park)
+    {
+      spot = engine::geo_point{ leg.target.park->lat, leg.target.park->lon };
+      why  = fmt::format("over the ramp {}", leg.target.park->name.value_or("to park at"));
+    }
+    else if (input.features != nullptr)
+      spot = off_runway_target_cai({ target.lat, target.lon }, *input.features, why);
+    if (spot)
+      if (auto* on_ground = std::get_if<mission::task_location>(&leg.tasks.front().kind))
+        if (auto* circle = std::get_if<mission::area_circle>(&on_ground->where.shape))
+        {
+          mission::center_ref moved;
+          moved.at       = point_cai(spot->lat, spot->lon);
+          circle->center = moved;
+          LOG_INFO("generate: {} target: {} ({:.0f} m from the airport's point)", leg_id, why,
+                   engine::distance_m_cai({ target.lat, target.lon }, *spot));
+        }
+  }
   // build 95: the exact spot is not known: a search marker near it (no marker or rings at the scene)
   const bool unknown = target.search_at.has_value();
   if (unknown)
@@ -368,6 +429,10 @@ mission::mission new_generated_mission_cai(const recipe& used, const place& star
     made.info.plane_type = db::plane_category_text_cai(*used.plane);
   made.start.lat = start.lat;
   made.start.lon = start.lon;
+  // build 96: a ramp start keeps its heading: any start moves the plane there (v3's rule: more than
+  // 20 m away, or in the air); an air start has none: the plane is never moved
+  if (start.heading_deg)
+    made.start.heading_deg = start.heading_deg;
   if (!start.icao.empty())
     made.start.icao = start.icao;
   if (!start.name.empty())

@@ -82,6 +82,12 @@ std::string search_hint_kind_cai(const place& target);   // "road", "trail" or "
 inline constexpr const char* k_generated_mission_prefix = "generated_";
 bool mission_is_generated_cai(const mission::mission& made);
 
+// build 96: a plane's landing target (its task area's centre, its marker) is never on a runway:
+// over the leg's ramp to park at, else beside the nearest runway's middle (half its width + this),
+// on the side away from the other runways. The area (k_plane_area_radius_m) still holds the runway.
+inline constexpr double k_target_beside_runway_m = 40.0;
+std::optional<engine::geo_point> off_runway_target_cai(const engine::geo_point& datum, const airport_features& features, std::string& why);
+
 // build 92: the ramp for a leg at "target" (nullopt: not an airport, or no ramp suits); "why"
 // says which ramp and why (for the log). A start at a ramp parks back at that ramp.
 inline constexpr double k_park_search_m = 3000.0;   // the target airport's ramps: this near the target

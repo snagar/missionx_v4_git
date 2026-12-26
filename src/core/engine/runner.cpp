@@ -202,7 +202,11 @@ void mission_runner_cai::finish_cai(run_state result, const std::string& why, fi
   m_active_leg.clear();
   m_countdown_until = 0.0;   // build 88
   m_countdown_next.clear();
-  event_cai(fmt::format("mission {} ({}; {})", run_state_name_cai(result), why, finish_how_text_cai(how)));
+  // build 96: the finish kind only when it says more than "why" ("last leg done; the last leg done")
+  const std::string how_text = finish_how_text_cai(how);
+  const bool        same     = how == finish_how::last_leg || how == finish_how::failed || how == finish_how::stopped || how_text == why;
+  event_cai(same ? fmt::format("mission {} ({})", run_state_name_cai(result), why)
+                 : fmt::format("mission {} ({}; {})", run_state_name_cai(result), why, how_text));
   if (m_legs_ended_here > 0)
     event_cai(fmt::format("legs ended with \"End this leg here\": {}", m_legs_ended_here));
 }
@@ -441,9 +445,14 @@ void mission_runner_cai::end_leg_cai(leg_status& ls, bool success)
   auto        it   = std::find_if(legs.begin(), legs.end(), [&](const mm::leg& x) { return x.id == leg_id; });
   const bool  next_here = it != legs.end() && std::next(it) != legs.end();
   // build 88: a countdown before the next leg (only when there is one, or one is coming)
-  if ((next_here || m_more_legs_coming) && leg_countdown)
+  if (next_here || m_more_legs_coming)
   {
-    const countdown_ask ask = leg_countdown(leg_id);
+    // build 96: the leg's own "wait_after" (the mission file) first; else the host's (older files)
+    countdown_ask ask;
+    if (it != legs.end() && it->wait_after)
+      ask = { it->wait_after->sec, it->wait_after->text.empty() ? std::string("Getting ready for the next leg") : it->wait_after->text };
+    else if (leg_countdown)
+      ask = leg_countdown(leg_id);
     if (ask.seconds > 0.0)
     {
       m_countdown_total = ask.seconds;

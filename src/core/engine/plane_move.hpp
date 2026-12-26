@@ -27,6 +27,7 @@
 #include <string>
 
 #include "core/engine/geo.hpp"
+#include "core/mission/types.hpp"
 #include "core/sim/sim_interface.hpp"
 
 namespace mx::engine
@@ -81,5 +82,16 @@ move_point move_point_cai(const move_request& request, const sim::plane_state& p
 move_plan  plan_move_cai(const move_request& request, const sim::plane_state& plane, std::optional<double> ground_elev_m);
 // Probes, places the plane, pauses for a move into the air. False when the sim could not place it.
 bool       execute_move_cai(sim::sim_interface_cai& sim, const move_request& request, move_plan& done);
+
+// build 96: one start rule for every mission (v3): a start with a heading (an exact spot: a ramp,
+// a runway end) moves the plane there when it is more than k_start_move_radius_m away or in the
+// air; a start without a heading (where the plane is) never moves it. A checkpoint puts the plane
+// where it was saved instead (no start move).
+inline constexpr double k_start_move_radius_m = 20.0;
+inline constexpr double k_start_air_speed_mps = 60.0;   // a start in the air: this fast (as before)
+bool start_needs_move_cai(const mx::sim::plane_state& plane, const mx::mission::start_location& start);
+// Moves the plane to the start (on the ground; in the air at the start's elevation when it has
+// one); the airport's default start when the scenery is not loaded there. "note" says what happened.
+bool move_to_start_cai(mx::sim::sim_interface_cai& sim, const mx::mission::start_location& start, std::string& note);
 
 } // namespace mx::engine

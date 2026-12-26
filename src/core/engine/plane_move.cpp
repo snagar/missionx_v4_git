@@ -105,4 +105,32 @@ bool execute_move_cai(sim::sim_interface_cai& sim, const move_request& request, 
   return ok;
 }
 
+// build 96 -------------------------------------------------------------------------------
+
+bool start_needs_move_cai(const mx::sim::plane_state& plane, const mx::mission::start_location& start)
+{
+  if (!start.heading_deg || (start.lat == 0.0 && start.lon == 0.0))
+    return false;   // where the plane is: never moved
+  if (!plane.on_ground)
+    return true;
+  return distance_m_cai({ plane.lat, plane.lon }, { start.lat, start.lon }) > k_start_move_radius_m;
+}
+
+bool move_to_start_cai(mx::sim::sim_interface_cai& sim, const mx::mission::start_location& start, std::string& note)
+{
+  const auto   plane    = sim.plane_cai();
+  const double distance = distance_m_cai({ plane.lat, plane.lon }, { start.lat, start.lon });
+  std::optional<double> elev;
+  if (start.elev_ft)
+    elev = *start.elev_ft * k_m_per_ft;
+  bool moved = sim.place_plane_cai(start.lat, start.lon, elev, start.heading_deg.value_or(0.0), elev ? k_start_air_speed_mps : 0.0);
+  if (!moved && start.icao)
+    moved = sim.place_at_airport_cai(*start.icao);
+  note = moved ? fmt::format("The plane was moved to the start ({:.1f} km away).", distance / 1000.0)
+               : std::string("Could not move the plane to the start (the scenery is not loaded there): fly closer, or start where you are.");
+  LOG_INFO("mission: start: move the plane {:.0f} m to {:.6f},{:.6f}{}: {}", distance, start.lat, start.lon, elev ? " (in the air)" : "",
+           moved ? "done" : "failed");
+  return moved;
+}
+
 } // namespace mx::engine

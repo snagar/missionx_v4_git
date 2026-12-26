@@ -9,6 +9,7 @@
 #include "core/mission/io/paths.hpp"
 #include "ui/user/user_panel.hpp"
 
+#include "core/engine/plane_move.hpp"
 #include "core/map/map_cues.hpp"
 
 #include <algorithm>
@@ -1325,35 +1326,24 @@ void user_panel_cai::ui_briefing_cai()
   const ImVec2 move_size(buttons_w * 0.42f, font * k_start_button_em);
   const ImVec2 start_size(buttons_w - move_size.x, font * k_start_button_em);
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, font * 0.5f);
-  ImGui::PushStyleColor(ImGuiCol_Text, colours.soft_button_text);
-  const bool move_clicked = ui_color_button_cai(ICON_FA_PLANE " Move the plane to the start", move_size, colours.soft_button);
-  ImGui::PopStyleColor();
-  if (move_clicked)
+  // build 96: Start moves the plane to the start when needed (v3's rule); this box keeps it where it is
   {
-    // fix4: already there (k_start_close_m or closer): no move
     const auto   plane    = m_sim.plane_cai();
+    const bool   needs    = mx::engine::start_needs_move_cai(plane, m.start);
     const double distance = mx::engine::distance_m_cai({ plane.lat, plane.lon }, { m.start.lat, m.start.lon });
-    auto&        board    = mx::util::status_board_instance_cai();
-    if (distance <= k_start_close_m)
-    {
-      m_note = fmt::format("The plane is already at the start ({:.0f} m away): not moved.", distance);
-      board.info_cai(m_note);
-      LOG_INFO("mission: start: the plane is {:.1f} m from the start: not moved", distance);
-    }
+    ImGui::BeginGroup();
+    ImGui::Dummy(ImVec2(move_size.x, 0.0f));
+    ImGui::Checkbox("Start where the plane is", &m_start_where_plane_is);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Do not move the plane to the mission's start (it is not saved: each start asks again).");
+    if (!m.start.heading_deg)
+      ImGui::TextDisabled("The mission starts where the plane is.");
+    else if (!needs)
+      ImGui::TextDisabled("The plane is at the start.");
     else
-    {
-      std::optional<double> elev;
-      if (m.start.elev_ft)
-        elev = *m.start.elev_ft * 0.3048;
-      bool ok = m_sim.place_plane_cai(m.start.lat, m.start.lon, elev, m.start.heading_deg.value_or(0.0), elev ? 60.0 : 0.0);
-      if (!ok && m.start.icao)
-        ok = m_sim.place_at_airport_cai(*m.start.icao);
-      m_note = ok ? "The plane was moved to the start." : "Could not move the plane there (the scenery is not loaded): fly closer or set the start's elevation.";
-      board.post_cai(ok ? mx::util::status_kind::info : mx::util::status_kind::warning, fmt::format("{} ({:.1f} km away)", m_note, distance / 1000.0));
-      LOG_INFO("mission: start: move the plane {:.0f} m: {}", distance, ok ? "done" : "failed");
-    }
-  }
-  ImGui::SameLine();
+      ImGui::TextDisabled("%s", m_start_where_plane_is ? "The plane stays where it is." : fmt::format("Start moves the plane ({:.1f} km).", distance / 1000.0).c_str());
+    ImGui::EndGroup();
+  }  ImGui::SameLine();
   const bool can_start = !report.has_errors() && m_sim.is_ready_cai();   // not before X-Plane loaded the world
   ImGui::PushStyleColor(ImGuiCol_Text, colours.primary_tile_text);
   ImGui::PushFont(fonts::font_or_regular_cai(fonts::bold), ImGui::GetStyle().FontSizeBase * 1.1f);
@@ -1362,12 +1352,7 @@ void user_panel_cai::ui_briefing_cai()
   ImGui::PopStyleColor();
   ImGui::PopStyleVar();
   if (start_clicked)
-  {
-    if (before_mission_use)
-      before_mission_use();
-    m_flight.start_cai(m, mx::mission::io::pack_folder_cai(m_file), false, m_file);
-    mx::util::status_board_instance_cai().info_cai(fmt::format("Mission started: {}", m.info.title));   // fix4
-  }
+    start_mission_cai(m, m_file);   // build 96: the one start
   if (!can_start)
   {
     ImGui::SameLine();
@@ -1572,6 +1557,16 @@ void user_panel_cai::ui_generate_types_cai()
       m_gen_choices.type = item.type;
       m_gen_type_chosen  = true;
       m_gen_show_choices = true;   // build 93: with a result: its step 2 (step 3 stays)
+      if (item.type == mx::generate::mission_type::ga_explore)
+      {
+        // build 96: a number of landings picked now (by the weights), so the pilot knows; "Random" stays
+        const auto my_plane   = mx::db::plane_category_from_text_cai(m_sim.plane_type_guess_cai());
+        const bool small_one  = !my_plane || *my_plane == mx::db::plane_category::props || m_gen_any_airfield;
+        const auto range      = mx::generate::ga_landings_range_cai(small_one ? std::optional<mx::db::plane_category>(mx::db::plane_category::props) : my_plane);
+        m_gen_choices.ga_landings = mx::generate::draw_landings_cai(range, std::random_device{}());
+        m_gen_landings_random     = false;
+        LOG_INFO("ui: generate: {} landings picked for the pilot", m_gen_choices.ga_landings);
+      }
       m_gen_note.clear();
     }
     ImGui::PopID();
@@ -1774,19 +1769,21 @@ void user_panel_cai::ui_generate_choices_cai()
     const auto range = mg::ga_landings_range_cai(flown);
     choices.ga_landings = std::clamp(choices.ga_landings, range.lowest, range.highest);
     const std::string random_label = range.highest > 2 ? "Random (mostly 1 or 2)" : "Random (mostly 1)";
-    ImGui::SetNextItemWidth(font * 12.0f);
-    if (ImGui::BeginCombo("Landings", m_gen_landings_random ? random_label.c_str() : std::to_string(choices.ga_landings).c_str()))
+    // build 96: radio buttons (each number, then Random); a number is picked for you when you choose GA
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Landings");
+    for (int count = range.lowest; count <= range.highest; ++count)
     {
-      if (ImGui::Selectable(random_label.c_str(), m_gen_landings_random))
-        m_gen_landings_random = true;
-      for (int count = range.lowest; count <= range.highest; ++count)
-        if (ImGui::Selectable(std::to_string(count).c_str(), !m_gen_landings_random && count == choices.ga_landings))
-        {
-          m_gen_landings_random = false;
-          choices.ga_landings   = count;
-        }
-      ImGui::EndCombo();
+      ImGui::SameLine();
+      if (ImGui::RadioButton(fmt::format("{}##landings", count).c_str(), !m_gen_landings_random && count == choices.ga_landings))
+      {
+        m_gen_landings_random = false;
+        choices.ga_landings   = count;
+      }
     }
+    ImGui::SameLine();
+    if (ImGui::RadioButton(random_label.c_str(), m_gen_landings_random))
+      m_gen_landings_random = true;
     choices.ga_landings_random = m_gen_landings_random;
     ImGui::SameLine();
     ui_help_marker_cai(range.highest > 2 ? "Random: 1 or 2 most of the time (40% each), 3 sometimes (15%), 4 rarely (5%). The Result step shows the number."
@@ -2131,24 +2128,39 @@ void user_panel_cai::fly_generated_cai()
   const auto* generated = m_generate->mission_cai();
   if (generated == nullptr)
     return;
+  start_mission_cai(*generated, m_generate->mission_file_cai());   // build 96: the one start
+  m_gen_saves_listed = false;
+}
+
+// build 96: the one start for every screen (Generate, Missions): the plane moved to the start when
+// needed (v3's rule; "Start where the plane is" keeps it), then the flight, and Generate follows a
+// generated mission from anywhere (its plan next to the file: legs made on the way); the pauses
+// between legs are in the mission file ("wait_after")
+void user_panel_cai::start_mission_cai(const mx::mission::mission& m, const std::filesystem::path& file)
+{
   if (before_mission_use)
     before_mission_use();
-  // build 86: a ramp start: the plane goes there first (on the ground, stopped)
-  const auto& plan = m_generate->plan_cai();
-  if (mx::generate::plane_needs_move_cai(m_sim.plane_cai(), plan.start, plan.air_start))
+  auto& board = mx::util::status_board_instance_cai();
+  if (!m_start_where_plane_is && mx::engine::start_needs_move_cai(m_sim.plane_cai(), m.start))
   {
-    const bool moved = m_sim.place_plane_cai(plan.start.lat, plan.start.lon, std::nullopt, plan.start.heading_deg.value_or(0.0), 0.0)
-                       || (!plan.start.icao.empty() && m_sim.place_at_airport_cai(plan.start.icao));
-    LOG_INFO("generate: the plane {} to the start {}", moved ? "was moved" : "could not be moved", m_gen_start_text);
-    mx::util::status_board_instance_cai().post_cai(moved ? mx::util::status_kind::info : mx::util::status_kind::warning,
-                                                    moved ? "The plane was moved to the start." : "The plane could not be moved to the start (the scenery is not loaded).");
+    std::string note;
+    const bool  moved = mx::engine::move_to_start_cai(m_sim, m.start, note);
+    board.post_cai(moved ? mx::util::status_kind::info : mx::util::status_kind::warning, note);
   }
-  const auto file = m_generate->mission_file_cai();
-  m_flight.start_cai(*generated, mx::mission::io::pack_folder_cai(file), false, file);
-  if (auto* runner = m_flight.runner_cai())
-    m_generate->flight_started_cai(*runner);
-  m_gen_saves_listed = false;
-  mx::util::status_board_instance_cai().info_cai(fmt::format("Mission started: {}", generated->info.title));
+  else
+    LOG_INFO("mission: start: the plane is not moved ({})", m_start_where_plane_is ? "the pilot's choice" : !m.start.heading_deg ? "the start is where the plane is" : "at the start");
+  m_start_where_plane_is = false;   // each start asks again
+  m_flight.start_cai(m, mx::mission::io::pack_folder_cai(file), false, file);
+  if (auto* runner = m_flight.runner_cai(); runner != nullptr && m_generate != nullptr)
+  {
+    // Generate's current result: it follows as it is; another generated mission: its plan is read
+    const bool current = m_generate->phase_cai() == mx::generate::generate_phase::ready && m_generate->mission_file_cai() == file;
+    if (current)
+      m_generate->flight_started_cai(*runner);
+    else if (m_generate->resume_cai(file, *runner))
+      LOG_INFO("generate: follows {} (its plan was next to the mission)", mx::util::to_utf8_cai(file));
+  }
+  board.info_cai(fmt::format("Mission started: {}", m.info.title));   // fix4
 }
 
 void user_panel_cai::ui_generated_saves_cai()
