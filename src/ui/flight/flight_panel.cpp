@@ -559,7 +559,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       if (item.id == leg->id)
         definition = &item;
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 10.0f : 3.0f));
-    ImGui::TextWrapped(ICON_FA_LOCATION_ARROW " %s", now_text_cai(definition, leg->id).c_str());   // 98 fix2: an icon, no "NOW" heading
+    ImGui::TextWrapped(ICON_FA_BULLSEYE " %s", now_text_cai(definition, leg->id).c_str());   // 98 fix2: an icon, no "NOW" heading; fix3: a target (the nav bar has the arrow)
     ImGui::PopFont();
     // 98 fix2: distance, bearing, ETE and time left: the bar under the header (and the maps' chip)
     if (const auto left = runner->leg_time_left_sec_cai(); left && !in_main)   // 98 fix1: in the readouts line there
@@ -619,7 +619,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   auto lmbda_divider  = [&]() { ui_toolbar_separator_cai(); };
   // before a group: a divider, or a new line when the group does not fit after one
   auto lmbda_group = [&](float group_w) {
-    if (!line_has_item)
+    if (!line_has_item || !in_main)   // 98 fix3: the floating deck: one row of icons, no dividers (each button wraps alone)
       return;
     if (lmbda_avail() < div_w + group_w)
     {
@@ -727,6 +727,11 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   // so End now went to the next line alone
   const float last_w     = std::max(lmbda_w(stop_label) + (show_end ? lmbda_w(end_label) : 0.0f), m_last_group_w);
   lmbda_group(last_w);
+  if (!in_main && line_has_item)   // 98 fix3: the floating deck: a small gap before Stop instead of a divider
+  {
+    ImGui::Dummy(ImVec2(ImGui::GetFontSize() * k_deck_stop_gap_em, 1.0f));
+    ImGui::SameLine();
+  }
   lmbda_wrap(stop_label);
   const ImVec2 group_at = ImGui::GetCursorScreenPos();
   if (ui_color_button_cai(stop_label, button, armed ? theme::k_warn_yellow : theme::k_error))

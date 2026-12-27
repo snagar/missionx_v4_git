@@ -53,6 +53,7 @@ inline constexpr float  k_readout_label_scale  = 0.85f;   // the label (dim), x 
 inline constexpr float  k_readout_value_scale  = 1.15f;   // the value (bold)
 // 98 fix2: the nav bar (Flight page) and the nav chip (the maps)
 inline constexpr float  k_nav_bar_height_em    = 1.9f;
+inline constexpr float  k_deck_stop_gap_em     = 0.8f;    // 98 fix3: the floating deck: the gap before Stop
 inline constexpr float  k_nav_arrow_em         = 1.3f;
 inline constexpr float  k_nav_chip_height_em   = 1.6f;
 inline constexpr float  k_nav_chip_arrow_em    = 1.05f;
