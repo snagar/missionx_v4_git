@@ -137,6 +137,20 @@ struct builder
           add_cai(cue_kind::search_area, sketch.stroke, false, false, false, l.title.value_or(l.id) + " (search area)");
           add_cai(cue_kind::search_area, sketch.stroke2, false, true, false, "");
         }
+      // build 101: the cheat: a small treasure-map X on the real spot (two slightly crooked strokes)
+      if (cheat_reveal_cai())
+        if (const auto spot = runner.leg_target_cai(l.id))
+        {
+          const double arm = k_cheat_x_half_nm * mx::engine::k_m_per_nm;
+          auto lmbda_stroke = [&](double bearing, double bend) {
+            const auto from = mx::engine::destination_cai(*spot, bearing + 180.0, arm);
+            const auto mid  = mx::engine::destination_cai(*spot, bearing + 90.0, arm * bend);
+            const auto to   = mx::engine::destination_cai(*spot, bearing, arm * 1.08);
+            add_cai(cue_kind::search_area, { from, mid, to }, false, false, false, "");
+          };
+          lmbda_stroke(42.0, 0.10);
+          lmbda_stroke(133.0, -0.07);
+        }
       return;
     }
 
@@ -308,6 +322,21 @@ geo_point cue_label_at_cai(const cue_shape& shape)
   if (shape.points.size() == 1 || !shape.closed)
     return shape.points.front();
   return me::polygon_center_cai(shape.points);
+}
+
+namespace
+{
+bool g_cheat_reveal = false;   // build 101: this run only
+} // namespace
+
+void set_cheat_reveal_cai(bool on)
+{
+  g_cheat_reveal = on;
+}
+
+bool cheat_reveal_cai()
+{
+  return g_cheat_reveal;
 }
 
 } // namespace mx::map

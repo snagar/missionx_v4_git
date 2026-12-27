@@ -8,13 +8,13 @@
 //   and the Missions window draw it in place of their content while their ⚙ / Settings
 //   toggle is on ("← Back" returns). Works in VR (big controls). Narrow (the outline), the
 //   map cue options are stacked: a Designer section, then a Pilot section.
-//   Pro: the Designer tab and the Designer map cue options need the Designer feature, the
-//   Pilot map cue options the Pro "map_cues" feature.
+//   The Designer tab and the Designer map cue options need the Designer screens (a Designer
+//   access code); the Pilot map cue options are open to everybody (build 100).
 //
 // Tabs:
 //   General   units, text size, show the windows at X-Plane start, missions folder, log
 //   Map cues  the on/off switches and what X-Plane's map shows: a Designer column
-//             (Designer feature) and a Pilot column (Pro "map_cues" feature); line width
+//             (Designer screens) and a Pilot column (everybody); line width
 //   Mission map  targets and moving the plane on the Mission-X map (build 87)
 //   Generate  the Overpass servers (Use, add, remove, order, Test), tries, waits and the
 //             time limit; v3's list offered once (build 88)

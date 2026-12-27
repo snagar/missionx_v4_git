@@ -240,6 +240,15 @@ TEST_CASE("map cues: unknown exact location (build 95)")
   CHECK(count_cai(cues, cue_kind::marker) == 0);
   CHECK(count_cai(cues, cue_kind::target) == 0);
   REQUIRE(count_cai(cues, cue_kind::search_area) == 2);
+  // build 101: the cheat: two more strokes, a small X on the real spot (32.01, 35.01); off again: gone
+  mx::map::set_cheat_reveal_cai(true);
+  const auto cheat = build_cues_cai(runner, o);
+  mx::map::set_cheat_reveal_cai(false);
+  REQUIRE(count_cai(cheat, cue_kind::search_area) == 4);
+  for (std::size_t index = cheat.size() - 2; index < cheat.size(); ++index)
+    for (const auto& point : cheat[index].points)
+      CHECK(me::distance_m_cai(point, { 32.01, 35.01 }) < 260.0);
+  CHECK(count_cai(build_cues_cai(runner, o), cue_kind::search_area) == 2);
   const auto again = build_cues_cai(runner, o);   // the same sketch every frame
   for (std::size_t index = 0; index < cues.size(); ++index)
     if (cues[index].kind == cue_kind::search_area)

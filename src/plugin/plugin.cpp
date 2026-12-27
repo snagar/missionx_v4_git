@@ -174,6 +174,7 @@ public:
     mx::settings::apply_log_cai(m_settings);   // the log level and trace categories
     mx::ui::theme::set_theme_cai(m_settings.theme);   // build 80: before the windows are made
     LOG_INFO("settings: {}", mx::util::to_utf8_cai(settings_file));
+    mx::activation::load_cai(m_settings, m_plugin_dir);   // build 100: access to the Designer screens
 
     // step 4: the schema (the file next to the plugin first, the built-in copy second)
     mx::mission::io::load_report report;
@@ -423,7 +424,7 @@ public:
     XPLMRegisterCommandHandler(m_cmd_missions, command_cai, 1, this);
     m_cmd_designer = XPLMCreateCommand("missionx_v4/designer", "Mission-X v4: show or hide the Designer");
     XPLMRegisterCommandHandler(m_cmd_designer, command_cai, 1, this);
-    m_cmd_map_cues = XPLMCreateCommand("missionx_v4/toggle_map_cues", "Mission-X v4: show or hide the mission on X-Plane's map (Designer / Pro)");
+    m_cmd_map_cues = XPLMCreateCommand("missionx_v4/toggle_map_cues", "Mission-X v4: show or hide the mission on X-Plane's map");
     XPLMRegisterCommandHandler(m_cmd_map_cues, command_cai, 1, this);
     m_cmd_notes = XPLMCreateCommand("missionx_v4/toggle_notes", "Mission-X v4: show or hide the Notes card (in the window it was last in)");   // build 79
     XPLMRegisterCommandHandler(m_cmd_notes, command_cai, 1, this);
@@ -957,18 +958,14 @@ private:
   }
 
   // missionx_v4/toggle_map_cues: flips the setting of the current context (Designer or
-  // flight). A pilot without Pro gets a short note instead.
+  // flight). Build 100: open to everybody.
   void toggle_map_cues_cai()
   {
     if (!m_map_cues)
       return;
     update_map_cues_cai();   // the context now
     const bool designer = m_map_cues->designer_context_cai();
-    if (!designer && !mx::activation::has_feature_cai(mx::activation::feature::map_cues))
-    {
-      XPLMSpeakString("Mission-X: map cues need a Pro activation code");
-      return;
-    }
+    // build 100: the map cues are open to everybody (only the Designer screens need a code)
     const auto [on, context] = m_map_cues->toggle_cai();
     const std::string text   = fmt::format("Mission-X map cues ({}): {}", context, on ? "on" : "off");
     LOG_INFO("{}", text);

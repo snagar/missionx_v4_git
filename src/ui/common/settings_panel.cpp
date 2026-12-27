@@ -133,7 +133,7 @@ void settings_panel_cai::ui_draw_cai()
     ui_mission_map_cai();
     ImGui::EndTabItem();
   }
-  if (ImGui::BeginTabItem("Generate"))   // build 88
+  if (ImGui::BeginTabItem("External sources"))   // build 88; 100 fix1: was "Generate"
   {
     ui_generate_cai();
     ImGui::EndTabItem();
@@ -318,6 +318,18 @@ void settings_panel_cai::ui_appearance_cai()
       if (ui_button_cai("Apply now"))
         reset_main_window();
     }
+    // 100 fix1: what the header shows beside Notes
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Header shows");
+    ImGui::SameLine();
+    ImGui::Checkbox("Frame rate (FPS)", &m_settings.header_show_fps);
+    ImGui::SameLine();
+    ImGui::Checkbox("PC time", &m_settings.header_show_pc_time);
+    ImGui::SameLine();
+    ImGui::Checkbox("Sim time", &m_settings.header_show_sim_time);
+    ImGui::SameLine();
+    ui_help_marker_cai("The text in the top right corner of the Mission-X window, left of the size button. "
+                       "FPS: X-Plane's frame rate, updated twice a second.");
   }
 
   // build 80: the colour theme (every Mission-X window follows at once)
@@ -412,6 +424,17 @@ void settings_panel_cai::ui_generate_cai()
   constexpr ImVec4 k_good_colour(0.30f, 0.75f, 0.35f, 1.0f);
   constexpr ImVec4 k_bad_colour(0.90f, 0.45f, 0.30f, 1.0f);
   bool             changed = false;
+  ui_wrapped_text_cai("Online services Mission-X asks for data. Each one can be turned off.", &theme::k_text_dim);
+
+  // 100 fix1: the internet METAR (also the globe button in the map's weather card)
+  ui_separator_help_cai("Weather (METAR)", nullptr, true);
+  changed |= ImGui::Checkbox("Read the METAR from the internet too (aviationweather.gov)", &m_settings.metar_internet);
+  ImGui::SameLine();
+  ui_help_marker_cai("Beside X-Plane's own weather: the real METAR of nearby stations, for the map's weather card and "
+                     "the weather layer. Off: X-Plane's weather only.");
+
+  ui_separator_help_cai("Overpass (generated missions)", nullptr, true);
+  ui_wrapped_text_cai("Buildings, roads and helipads near a generated mission's spots.", &theme::k_text_dim);
 
   // v3's list, offered once when its preferences file is there
   if (!m_settings.overpass_v3_import_asked && !m_v3_preferences.empty())
@@ -462,6 +485,9 @@ void settings_panel_cai::ui_generate_cai()
     for (int row = 0; row < static_cast<int>(servers.size()); ++row)
     {
       auto& server = servers[static_cast<std::size_t>(row)];
+      // 100 fix1: the rows in their own ID group: TableHeadersRow pushes the column number, so row 2's
+      // "Test" had the same ID as the column header "Test" (column 2)
+      ImGui::PushID("##server_rows");
       ImGui::PushID(row);
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
@@ -479,7 +505,7 @@ void settings_panel_cai::ui_generate_cai()
       }
       ImGui::TableNextColumn();
       ImGui::BeginDisabled(m_overpass_tester == nullptr);
-      if (ui_button_cai("Test") && m_overpass_tester != nullptr)
+      if (ui_button_cai("Test##test") && m_overpass_tester != nullptr)
         m_overpass_tester->start_cai(server.url);
       ImGui::EndDisabled();
       ImGui::TableNextColumn();
@@ -495,6 +521,7 @@ void settings_panel_cai::ui_generate_cai()
       ImGui::SameLine();
       if (ui_button_cai(ICON_FA_TRASH "##remove"))
         remove = row;
+      ImGui::PopID();
       ImGui::PopID();
     }
     ImGui::EndTable();
@@ -597,14 +624,9 @@ void settings_panel_cai::ui_mission_map_cai()
 void settings_panel_cai::ui_map_cues_cai()
 {
   const bool show_designer = mx::activation::has_feature_cai(mx::activation::feature::designer);
-  const bool show_pilot    = mx::activation::has_feature_cai(mx::activation::feature::map_cues);
+  const bool show_pilot    = true;   // build 100: open to everybody
   ui_wrapped_text_cai("The mission drawn on X-Plane's map (layer \"Mission-X v4\"). "
                       "The command missionx_v4/toggle_map_cues turns the cues on and off.");
-  if (!show_designer && !show_pilot)
-  {
-    ui_wrapped_text_cai("Map cues need a Pro activation code.");
-    return;
-  }
 
   auto& d = m_settings.map_cue_designer;
   auto& p = m_settings.map_cue_pilot;

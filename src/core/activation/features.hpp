@@ -4,46 +4,43 @@
 // Developer: Snagar.Dev
 //
 // Role:
-//   Which features are available: Free features always, Pro features only after the
-//   user activates them with a Pro activation code (CODING_STANDARD 13: never say
-//   "licence" to users).
-//
-//   For now there is no activation code yet: the CMake option MX_DEV_PRO (ON in
-//   development builds) turns all Pro features on. Real activation replaces it later;
-//   every caller already asks has_feature_cai(), so nothing else changes then.
+//   Which features need a check. Build 100: only the Designer screens; everything else in
+//   Mission-X (missions, generate, flight plans, approaches, the map, the 2D map cues) is open
+//   to everybody. The Designer opens with a Designer access code (core/activation), or in the
+//   internal build (CMake MX_INTERNAL=ON, never published).
 //
 // Functions:
-//   has_feature_cai() - true when the feature can be used now.
+//   has_feature_cai()  - true when the feature can be used now.
 //   feature_name_cai() - a short name for messages ("Designer").
 // =====================================================================================
+
+#include "core/activation/activation.hpp"
 
 namespace mx::activation
 {
 
-// The features that need a check. Free features are not listed.
+// The features that need a check.
 enum class feature
 {
-  designer,   // Pro: the Designer screens
-  map_cues,   // Pro: 2D map cues on X-Plane's map in a normal flight (step 15)
+  designer,   // the Designer screens (Designer window, Outline, Inspector, their settings)
 };
 
 // True when the feature can be used now.
-inline bool has_feature_cai(feature /*f*/)
+inline bool has_feature_cai(feature which)
 {
-#if defined(MX_DEV_PRO) && MX_DEV_PRO
-  return true;
-#else
-  return false;   // no activation code support yet
-#endif
+  switch (which)
+  {
+    case feature::designer: return designer_open_cai();
+  }
+  return false;
 }
 
 // A short name for messages.
-inline const char* feature_name_cai(feature f)
+inline const char* feature_name_cai(feature which)
 {
-  switch (f)
+  switch (which)
   {
     case feature::designer: return "Designer";
-    case feature::map_cues: return "2D map cues";
   }
   return "";
 }

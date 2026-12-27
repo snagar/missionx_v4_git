@@ -18,16 +18,26 @@ namespace mx::info
 {
 
 // The full version text.
+// build 100: " - INTERNAL BUILD" in the developer's internal build (CMake MX_INTERNAL), else ""
+const char* internal_mark_cai()
+{
+#if defined(MX_INTERNAL) && MX_INTERNAL
+  return " - INTERNAL BUILD";
+#else
+  return "";
+#endif
+}
+
 std::string version_text_cai()
 {
   const std::string fix = k_fix > 0 ? fmt::format(" fix {}", k_fix) : std::string{};
-  return fmt::format("v{} build {}{} ({}, {})", k_version, k_build, fix, MX_GIT_SHA, MX_BUILD_TIME);
+  return fmt::format("v{} build {}{}{} ({}, {})", k_version, k_build, fix, internal_mark_cai(), MX_GIT_SHA, MX_BUILD_TIME);
 }
 
 std::string short_version_text_cai()
 {
   const std::string fix = k_fix > 0 ? fmt::format(" fix {}", k_fix) : std::string{};
-  return fmt::format("v{} build {}{}", k_version, k_build, fix);
+  return fmt::format("v{} build {}{}{}", k_version, k_build, fix, internal_mark_cai());   // build 100
 }
 
 } // namespace mx::info

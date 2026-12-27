@@ -11,7 +11,7 @@
 //   - warning / error: shown k_status_warn_sec ("overpass-api.de did not answer").
 //   The bar shows only the lines there are: 0 to 3. The last k_status_history_size messages
 //   are kept for "Last messages".
-//   Never post secrets (Pro activation codes, keys, tokens) or licensed nav data.
+//   Never post secrets (Designer access codes, keys, tokens) or licensed nav data.
 // =====================================================================================
 
 #include <chrono>

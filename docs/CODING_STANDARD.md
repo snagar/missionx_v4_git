@@ -9,7 +9,7 @@ Simple English. This file is the rule book for all Mission-X code.
 - Mission-X is an X-Plane 12 plugin in C++20.
 - It runs on Linux, Windows and macOS.
 - It must build with GCC (Linux), MSVC (Windows) and Clang (macOS).
-- One binary is shipped. It holds both the Free and the Pro features. Pro features work only after the user activates them with a Pro activation code.
+- One binary is shipped. Everything is open to everybody except the Designer screens, which open with a Designer access code (build 100). The developer's internal build (CMake `MX_INTERNAL=ON`) opens them without a code and is never published.
 - The developer name is "Snagar.Dev" only. Do not write any country or legal origin in any file.
 
 ---
@@ -26,12 +26,12 @@ Simple English. This file is the rule book for all Mission-X code.
 | json-schema-validator 2.4.x (pboettch) | Checks JSON files against their schema (draft 7) |
 | Lua 5.4 + sol2 | Mission scripts |
 | SQLite | OSM and airport databases |
-| libcurl + zlib (TLS: OpenSSL on Linux, Schannel on Windows, the system on macOS) | HTTP (`mx::util::http_get_cai`: weather, later Overpass, Pro activation) |
+| libcurl + zlib (TLS: OpenSSL on Linux, Schannel on Windows, the system on macOS) | HTTP (`mx::util::http_get_cai`: weather, later Overpass, Designer access codes are checked offline) |
 | minizip | Reading zipped mission packages |
 | stb_image | Loading images |
 | miniaudio | Sound: decoding (MP3, WAV, FLAC) and, optionally, playback |
 | ENet 1.3.18 [optional] | Network (UDP) |
-| ed25519 | Checking Pro activation codes, offline |
+| ed25519 | Checking Designer access codes, offline |
 | Font Awesome 5 | Icons in the windows |
 | doctest 2.5.x (tests only) | Unit tests (`tests/`, `missionx_tests`); not linked into the plugin |
 | GLFW (test program only) | Window for the standalone test program; not linked into the plugin |
@@ -57,8 +57,7 @@ src/
     flight_plans/   external flight-plan database screen
     stats/          statistics screen
     settings/       settings screen
-    pro/            Pro activation screen
-    designer/       Designer screen (Pro feature)
+    designer/       Designer screens (need a Designer access code)
     ui_check/       developer screen: every shared UI part once (not for users)
     common/         shared widgets, popups, fonts, theme
   core/
@@ -76,7 +75,7 @@ src/
     net/            HTTP (curl)
     sync/           mission sharing over the network
     settings/       settings model, JSON read/write
-    activation/     Pro activation code, feature list
+    activation/     Designer access code, feature list
     log/            logging helpers
     util/           strings, UTF-8, files, time
 tests/              automatic tests, run with the fake sim
@@ -103,9 +102,9 @@ Rules:
 - Things that can only be tested inside X-Plane: 3D objects, the 2D map layer, sounds, Panel Graphics rendering.
 - SQLite databases are read from their normal location in both X-Plane and the test program.
 
-### 3.3 Designer mode (Pro feature)
+### 3.3 Designer mode (Designer access code)
 - There is one plugin for users and designers.
-- The Designer screen is hidden until "Designer mode" is turned on in the settings, and it needs the Pro features to be activated.
+- The Designer screen is hidden until "Designer mode" is turned on in the settings, and it needs a Designer access code (About > Access to the Designer screens).
 - The Designer screen builds missions inside the X-Plane world: it picks locations from the plane or the camera, shows areas on the 2D map, and (later) places 3D objects and saves them as `object_set` templates.
 - Designers can still write missions by hand in any text editor, helped by the JSON Schema.
 
@@ -484,10 +483,10 @@ Every result has a **severity** (`error` or `warning`), a JSON path and a text. 
 
 ## 13. Words used in code and documents
 
-- Say "Pro activation code" and "activate the Pro features".
-- Never say "licence", "license" or "Pro edition" to users.
+- Build 100: say "access to the Designer screens" and "Designer access code". No "Free" / "Pro" words to users.
+- Never say "licence", "license" or "edition" to users.
+- A code comes after a donation: the proof goes to snagar.dev@protonmail.com. Never state an amount.
 - Code uses the same words: the namespace is `mx::activation`, not `license`.
-- Activation e-mail: snagstore@protonmail.com.
 - Bug reports: snagar.dev at protonmail.com.
 
 ---
@@ -573,7 +572,7 @@ Every result has a **severity** (`error` or `warning`), a JSON path and a text. 
 | trace | step by step, per category | each card placement, a cached METAR used |
 
 ### Never in the log
-- **Secrets:** Pro activation codes, keys, passwords, tokens. HTTP requests that carry one use
+- **Secrets:** Designer access codes, keys, passwords, tokens. HTTP requests that carry one use
   `http_get_cai(..., http_log::quiet)`: only the host, the status, the size and the time.
 - **Licensed data:** the contents of the user's navigation data (Navigraph or other paid data):
   log counts, file names and errors, never records.

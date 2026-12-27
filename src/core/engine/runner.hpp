@@ -204,6 +204,10 @@ public:
   std::optional<geo_point> shown_target_cai(const std::string& leg_id) const;
   // build 98: the leg's exact spot is not known ("unknown_location")
   bool leg_is_unknown_cai(const std::string& leg_id) const;
+  // build 99: the deck's "i" card: the mission's description (its briefer text) and a leg's
+  // description ("" when none; a text file is read here, so call it when the card opens)
+  std::string mission_description_cai() const;
+  std::string leg_description_cai(const std::string& leg_id) const;
   // build 98: an "unknown location" leg: once the plane is within "within_m" of the search marker
   // (the target markers' distance), one message: start looking (as v3). Once per leg.
   void update_search_hint_cai(double within_m);

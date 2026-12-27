@@ -61,6 +61,8 @@ std::string os_time_text_cai();
 std::string sim_time_text_from_cai(const std::optional<mx::sim::sim_interface_cai::time_of_day>& time);
 // draws "PC 14:05 | Sim 09:30L 07:30Z" (dim); returns its width when measure_only
 float ui_clock_text_cai(bool measure_only = false);
+// 100 fix1: what the header's clock text shows (Settings > Appearance): the frame rate, the PC time, the sim time
+void set_clock_parts_cai(bool fps, bool pc_time, bool sim_time);
 void set_ui_clock_cai(ui_clock_fn clock);
 double ui_clock_now_cai();   // build 79: that clock now
 void set_tooltip_style_cai(const std::string& style);

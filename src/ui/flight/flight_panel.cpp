@@ -539,9 +539,15 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
         ui_badge_cai(message->label.c_str(), badge, label_text_color_cai(badge));
         ImGui::SameLine();
       }
-      ImGui::PushFont(nullptr, theme::help_font_size_cai() + (big ? 4.0f : 0.0f));
-      ImGui::TextWrapped("%s", message->text.c_str());
-      ImGui::PopFont();
+      // build 99: a long message scrolls inside a capped box; "Next" stays in view
+      ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, font * k_deck_message_max_em));
+      if (ImGui::BeginChild("##deck_message_text", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY))
+      {
+        ImGui::PushFont(nullptr, theme::help_font_size_cai() + (big ? 4.0f : 0.0f));
+        ImGui::TextWrapped("%s", message->text.c_str());
+        ImGui::PopFont();
+      }
+      ImGui::EndChild();
       if (ui_button_cai(ICON_FA_FORWARD " Next", ImVec2(font * 6.0f, button.y)))
         runner->skip_message_cai();
       if (runner->queued_messages_cai() > 0)
@@ -558,9 +564,55 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     for (const auto& item : mission.flight_plan.legs)
       if (item.id == leg->id)
         definition = &item;
+    // build 99: the text for the "i" card, read when it opens or the leg changes (a text file is read once)
+    if (const std::string key = fmt::format("{}|{}", static_cast<const void*>(runner), leg->id); m_info_leg != key)   // a new mission or leg
+    {
+      m_info_leg     = key;
+      m_info_mission = runner->mission_description_cai();
+      m_info_leg_txt = runner->leg_description_cai(leg->id);
+    }
+    const bool has_info = !m_info_mission.empty() || !m_info_leg_txt.empty();
+    // build 99: one line (cut with "...", the whole text in the tooltip), the "i" at its end
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 10.0f : 3.0f));
-    ImGui::TextWrapped(ICON_FA_BULLSEYE " %s", now_text_cai(definition, leg->id).c_str());   // 98 fix2: an icon, no "NOW" heading; fix3: a target (the nav bar has the arrow)
+    const std::string line   = ICON_FA_BULLSEYE " " + now_text_cai(definition, leg->id);   // 98 fix3: a target (the nav bar has the arrow)
+    const float       info_w = has_info ? ImGui::GetFontSize() + 8.0f + ImGui::GetStyle().ItemSpacing.x : 0.0f;
+    const float       room   = std::max(ImGui::GetFontSize() * 4.0f, ImGui::GetContentRegionAvail().x - info_w);
+    const std::string shown  = ui_fit_text_cai(line, room);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(shown.c_str());
+    if (shown != line && ImGui::IsItemHovered())
+      ui_tooltip_cai(line.c_str());
+    if (has_info)
+    {
+      ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - info_w + ImGui::GetStyle().ItemSpacing.x));
+      if (ui_icon_toggle_cai("##deck_info", ICON_FA_INFO_CIRCLE, m_show_info))
+        LOG_TRACE(ui, "deck: the description card {}", m_show_info ? "opened" : "closed");
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai(m_show_info ? "Close the description" : "The mission's description (and this leg's)");
+    }
     ImGui::PopFont();
+    // build 99: the description card, above the buttons: scrolls when long (the map does not jump)
+    if (m_show_info && has_info)
+    {
+      ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, font * k_deck_info_max_em));
+      if (ImGui::BeginChild("##deck_info_card", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding))
+      {
+        ImGui::PushFont(nullptr, theme::help_font_size_cai() + (big ? 4.0f : 0.0f));
+        if (!m_info_mission.empty())
+          ImGui::TextWrapped("%s", m_info_mission.c_str());
+        if (!m_info_leg_txt.empty())
+        {
+          if (!m_info_mission.empty())
+          {
+            ImGui::Spacing();
+            ImGui::TextDisabled("This leg");
+          }
+          ImGui::TextWrapped("%s", m_info_leg_txt.c_str());
+        }
+        ImGui::PopFont();
+      }
+      ImGui::EndChild();
+    }
     // 98 fix2: distance, bearing, ETE and time left: the bar under the header (and the maps' chip)
     if (const auto left = runner->leg_time_left_sec_cai(); left && !in_main)   // 98 fix1: in the readouts line there
       ImGui::TextColored(*left < 60 ? theme::k_error_text : text_colour, ICON_FA_HOURGLASS_HALF " %s left", clock_text_cai(*left).c_str());

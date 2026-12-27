@@ -801,3 +801,23 @@ TEST_CASE("runner: the search hint comes once, near the search marker (build 98)
   CHECK(lmbda_hints() == 1);   // once
   CHECK(lmbda_hints() == 0);
 }
+
+// build 99: the deck's "i" card: the mission's briefer text and the leg's description
+TEST_CASE("runner: the descriptions for the deck's card (build 99)")
+{
+  mx::sim::fake_sim_cai sim;
+  mm::mission m;
+  auto        leg = make_leg_cai("leg_a", 32.2, 34.8);
+  push_task_cai(leg, location_task_cai("reach", 300, 0));
+  leg.description = mm::text_block{ mm::text_block::form::lines, { "Land on the north pad.", "Wind from the west." }, {}, {} };
+  auto plain = make_leg_cai("leg_b", 32.3, 34.8);
+  push_task_cai(plain, location_task_cai("reach", 300, 0));
+  m.flight_plan.legs = { leg, plain };
+  m.briefer          = mm::briefer_info{};
+  m.briefer->text    = mm::text_block{ mm::text_block::form::single, { "A medevac flight." }, {}, {} };
+  mx::engine::mission_runner_cai runner(m, sim);
+  CHECK(runner.mission_description_cai() == "A medevac flight.");
+  CHECK(runner.leg_description_cai("leg_a") == "Land on the north pad.\nWind from the west.");
+  CHECK(runner.leg_description_cai("leg_b").empty());
+  CHECK(runner.leg_description_cai("nope").empty());
+}

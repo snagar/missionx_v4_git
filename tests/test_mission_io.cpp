@@ -631,3 +631,16 @@ TEST_CASE("mission io: a save leaves no .tmp file and replaces the old file")
   CHECK(slurp_cai(out).find("old content") == std::string::npos);
   CHECK(ordered_json::parse(slurp_cai(out))["mission"]["id"] == "test");
 }
+
+// build 99: the deck shows a leg's title on one line: a long title gets a warning
+TEST_CASE("mission checks: a long leg title (build 99)")
+{
+  auto doc = base_mission_cai();
+  doc["flight_plan"]["legs"][0]["title"] = "Fly to the small field by the river, then follow the valley north to the old mill";
+  auto res = load_json_cai("long_title", doc);
+  INFO(dump_cai(res.report));
+  CHECK(has_cai(res.report, severity::warning, "/flight_plan/legs/0/title", "one line"));
+  doc["flight_plan"]["legs"][0]["title"] = "Fly to the river field";
+  auto res2 = load_json_cai("short_title", doc);
+  CHECK_FALSE(has_cai(res2.report, severity::warning, "/flight_plan/legs/0/title", "one line"));
+}

@@ -39,6 +39,7 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 
+#include "core/activation/activation.hpp"
 #include "core/info.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/mission/io/random_pack.hpp"
@@ -231,6 +232,7 @@ int main(int argc, char** argv)
   if (!settings.load_cai("missionx_test_app.json", error))
     std::fprintf(stderr, "test app: %s\n", error.c_str());
   mx::settings::apply_log_cai(settings);   // the log level and trace categories
+  mx::activation::open_for_tools_cai();      // build 100: the test app always has the Designer
   mx::ui::notes_cai().set_settings_cai(&settings);   // build 79: the Notes card views
 
   // step 3: window and OpenGL 3.3 context

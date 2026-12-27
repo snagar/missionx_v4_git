@@ -599,6 +599,17 @@ void mission_runner_cai::update_messages_cai()
   }
 }
 
+std::string mission_runner_cai::mission_description_cai() const
+{
+  return m_mission.briefer ? text_of_cai(m_mission.briefer->text) : std::string{};
+}
+
+std::string mission_runner_cai::leg_description_cai(const std::string& leg_id) const
+{
+  const auto* leg = leg_def_cai(leg_id);
+  return leg != nullptr && leg->description ? text_of_cai(*leg->description) : std::string{};
+}
+
 bool mission_runner_cai::leg_is_unknown_cai(const std::string& leg_id) const
 {
   for (const auto& l : m_mission.flight_plan.legs)

@@ -46,6 +46,7 @@ std::vector<library_info> core_libraries_cai()
   list.push_back({ "SQLite", sqlite3_libversion(), "public domain", "airport and navaid database" });
   list.push_back({ "nlohmann json", fmt::format("{}.{}.{}", NLOHMANN_JSON_VERSION_MAJOR, NLOHMANN_JSON_VERSION_MINOR, NLOHMANN_JSON_VERSION_PATCH), "MIT", "mission and settings files" });
   list.push_back({ "json-schema-validator", k_unknown_version, "MIT", "mission checks" });
+  list.push_back({ "Ed25519 (Snagar.Dev)", "1", "public domain", "Designer access codes" });   // build 100
   list.push_back({ "fmt", fmt::format("{}.{}.{}", FMT_VERSION / 10000, FMT_VERSION / 100 % 100, FMT_VERSION % 100), "MIT", "text" });
   list.push_back({ "loguru", fmt::format("{}.{}.{}", LOGURU_VERSION_MAJOR, LOGURU_VERSION_MINOR, LOGURU_VERSION_PATCH), "public domain", "log" });
   return list;

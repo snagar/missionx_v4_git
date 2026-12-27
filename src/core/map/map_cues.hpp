@@ -83,6 +83,12 @@ struct cue_options
 // The shapes for the runner's mission now.
 std::vector<cue_shape> build_cues_cai(const mx::engine::mission_runner_cai& runner, const cue_options& options);
 
+// build 101: the hidden cheat (About: the "X" of "Mission-X"): "unknown location" legs show their
+// real spot as a small hand-drawn X. This X-Plane run only (never saved).
+void set_cheat_reveal_cai(bool on);
+bool cheat_reveal_cai();
+inline constexpr double k_cheat_x_half_nm = 0.12;   // half the X's arm (geo size: small on the map)
+
 // A circle as k_circle_points points (closed ring).
 std::vector<geo_point> circle_points_cai(const geo_point& center, double radius_m);
 

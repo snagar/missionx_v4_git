@@ -573,6 +573,10 @@ private:
           m_report.add_warning(lp + "/tasks/" + std::to_string(k),
                                "task '" + t.id + "' has no effect: it is not in the success rule and no task depends on it");
       }
+      // build 99: the deck shows a leg's title on one line
+      if (l.title && l.title->size() > k_leg_title_warn_chars)
+        m_report.add_warning(lp + "/title", "the title has " + std::to_string(l.title->size()) + " characters; the deck shows one line (about " +
+                                              std::to_string(k_leg_title_warn_chars) + "), the rest is cut. Put longer text in the leg's \"description\"");
       if (!l.success && mandatory_ids.empty() && !l.tasks.empty())
         m_report.add_warning(lp, "leg has no mandatory task and no \"success\" rule: it ends at once (its scripts / actions run, then the next leg starts)");   // build 47: was an error
 

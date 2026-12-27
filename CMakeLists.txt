@@ -86,8 +86,35 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 option(MX_BUILD_PLUGIN   "Build the X-Plane plugin (missionx_v4.xpl)"            ON)
 option(MX_BUILD_TESTS    "Build the automatic tests (tools/missionx_tests)"    ON)
 option(MX_BUILD_TEST_APP "Build the GUI test program (tools/missionx_test_app)" ON)
-# Until the Pro activation code exists: ON = the Pro features (the Designer) are open.
-option(MX_DEV_PRO        "Developer build: Pro features open without an activation code" ON)
+# build 100: access to the Designer screens (docs/DESIGNER_ACCESS.md).
+#   One build for everybody: the Designer screens open with a Designer access code (an e-mail
+#   and an MX-... code, or the file designer.key in the plugin folder).
+#   MX_INTERNAL=ON: the developer's own build; the Designer is always open and the build says
+#   "INTERNAL BUILD" (About, the window title, the log). Never published: OFF by default, and a
+#   CI build (GITHUB_ACTIONS / CI set) stops when it is ON.
+option(MX_INTERNAL       "Internal build: the Designer screens open without a code (never publish)" OFF)
+# The public key that checks Designer access codes (64 hex digits; public: every plugin holds it).
+# Make the pair once with: tools/mx_activation --new-keys <seed file>  (keep the seed file private).
+set(MX_ACTIVATION_PUBKEY_BUILTIN "")   # paste the public key here once it is made
+set(MX_ACTIVATION_PUBKEY "${MX_ACTIVATION_PUBKEY_BUILTIN}" CACHE STRING "Designer access: the public key (64 hex digits)")
+if(MX_ACTIVATION_PUBKEY STREQUAL "")
+    set(MX_ACTIVATION_PUBKEY "${MX_ACTIVATION_PUBKEY_BUILTIN}")   # an empty -D (a CI variable not set) keeps the built-in one
+endif()
+if(NOT MX_ACTIVATION_PUBKEY STREQUAL "" AND NOT MX_ACTIVATION_PUBKEY MATCHES "^[0-9a-fA-F]+$")
+    message(FATAL_ERROR "MX_ACTIVATION_PUBKEY must be 64 hex digits")
+endif()
+string(LENGTH "${MX_ACTIVATION_PUBKEY}" _mx_pubkey_length)
+if(NOT _mx_pubkey_length EQUAL 0 AND NOT _mx_pubkey_length EQUAL 64)
+    message(FATAL_ERROR "MX_ACTIVATION_PUBKEY must be 64 hex digits (it has ${_mx_pubkey_length})")
+endif()
+if(MX_INTERNAL)
+    if(DEFINED ENV{GITHUB_ACTIONS} OR DEFINED ENV{CI})
+        message(FATAL_ERROR "MX_INTERNAL=ON in a CI build: internal builds are never built or published by CI")
+    endif()
+    message(WARNING "Mission-X INTERNAL BUILD: the Designer screens open without a code. Never publish this build.")
+elseif(_mx_pubkey_length EQUAL 0)
+    message(STATUS "Mission-X: no MX_ACTIVATION_PUBKEY - Designer access codes cannot be checked in this build")
+endif()
 
 if(MSVC)
     add_compile_options(/utf-8 /MP)
@@ -236,6 +263,12 @@ add_custom_command(OUTPUT "${MX_SCHEMA_CPP}"
 
 # --- The core: no UI and no X-Plane; shared by the plugin and the test programs --------
 # core/sim/xplane/ calls XPLM, so it is built into the plugin target, not into mx_core.
+# build 100: Ed25519 signatures (Snagar.Dev's, public domain, after TweetNaCl): Designer access codes
+add_library(mx_ed25519 STATIC "${MX_LIBS_DIR}/ed25519/Ed25519.cpp" "${MX_LIBS_DIR}/ed25519/Ed25519.h")
+target_include_directories(mx_ed25519 SYSTEM PUBLIC "${MX_LIBS_DIR}/ed25519")
+set_target_properties(mx_ed25519 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_options(mx_ed25519 PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
+
 add_library(mx_core STATIC
     src/core/mission/types.hpp
     src/core/mission/defaults.hpp
@@ -259,6 +292,9 @@ add_library(mx_core STATIC
     src/core/util/position_text.cpp
     src/core/util/status_board.cpp
     src/core/about.cpp
+    src/core/activation/activation.cpp
+    src/core/activation/activation.hpp
+    src/core/activation/features.hpp
     src/core/about.hpp
     src/core/util/assets.cpp
     src/core/util/assets.hpp
@@ -400,11 +436,10 @@ add_library(mx_core STATIC
     src/core/info.hpp
     "${MX_SCHEMA_CPP}")
 add_dependencies(mx_core mx_build_time)
-if(MX_DEV_PRO)
-    target_compile_definitions(mx_core PUBLIC MX_DEV_PRO=1)
-else()
-    target_compile_definitions(mx_core PUBLIC MX_DEV_PRO=0)
-endif()
+# build 100: the internal build and the access codes' public key
+target_compile_definitions(mx_core PUBLIC MX_INTERNAL=$<IF:$<BOOL:${MX_INTERNAL}>,1,0>
+                                      PRIVATE MX_ACTIVATION_PUBKEY="${MX_ACTIVATION_PUBKEY}")
+target_link_libraries(mx_core PRIVATE mx_ed25519)
 target_include_directories(mx_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${MX_GEN_DIR}")
 target_link_libraries(mx_core PUBLIC mx_json mx_fmt mx_loguru PRIVATE mx_json_schema mx_sqlite mx_curl)
 mx_set_warnings(mx_core)
@@ -426,7 +461,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp tests/test_plane_move.cpp tests/test_safe_spot.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp tests/test_plane_move.cpp tests/test_safe_spot.cpp tests/test_activation.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -438,6 +473,15 @@ if(MX_BUILD_TESTS)
 endif()
 
 # --- world map converter (step M1a-1): Natural Earth GeoPackage -> assets/world/world.bin
+# build 100: tools/mx_activation: makes the key pair (once) and Designer access codes (the developer)
+option(MX_BUILD_ACTIVATION_TOOL "Build tools/mx_activation (makes Designer access codes)" ON)
+if(MX_BUILD_ACTIVATION_TOOL)
+    add_executable(mx_activation tools/mx_activation/main.cpp)
+    target_link_libraries(mx_activation PRIVATE mx_core mx_ed25519)
+    mx_set_warnings(mx_activation)
+    set_target_properties(mx_activation PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
+endif()
+
 option(MX_BUILD_WORLD_CONVERT "Build tools/missionx_world_convert" ON)
 if(MX_BUILD_WORLD_CONVERT)
     add_executable(missionx_world_convert tools/world_convert/main.cpp)
@@ -481,6 +525,8 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP OR MX_BUILD_TESTS)
         src/ui/common/clipboard.hpp
         src/ui/common/links.cpp
         src/ui/common/links.hpp
+        src/ui/common/designer_access.cpp
+        src/ui/common/designer_access.hpp
         src/ui/common/world_map_view.cpp
         src/ui/common/world_map_view.hpp
         src/ui/common/map_layer.cpp

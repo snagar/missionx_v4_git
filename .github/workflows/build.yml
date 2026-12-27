@@ -1,0 +1,425 @@
+# Mission-X v4 - build for Linux, Windows and macOS, pack the plugin, publish releases.
+# Developer: Snagar.Dev
+#
+# One build for everybody (build 100): everything is open; the Designer screens open with a
+# Designer access code (an e-mail and an MX-... code, or the file designer.key).
+#
+# INTERNAL builds are never made here. Three guards:
+#   1. every Configure step passes -DMX_INTERNAL=OFF (a cached ON can never leak in);
+#   2. CMakeLists.txt stops (FATAL_ERROR) when MX_INTERNAL=ON and GITHUB_ACTIONS / CI is set;
+#   3. after the build, "Not an internal build" fails the job when CMakeCache.txt says ON or
+#      the plugin file holds the internal mark " - INTERNAL BUILD".
+#
+# The tag name chooses the kind of build (the words "test", "beta", "release"):
+#   ...-release-... or no kind word .. release       Release builds
+#   ...-beta-... ..................... pre-release   Release builds
+#   ...-test-... ..................... pre-release   Debug builds (more detail in the log)
+#   Run workflow (Actions tab) ....... build only    Debug; zips kept as an artifact, nothing published
+#
+# The activation public key: MX_ACTIVATION_PUBKEY_BUILTIN in CMakeLists.txt (it is public: every
+# plugin holds it). The repository variable MX_ACTIVATION_PUBKEY (Settings > Secrets and
+# variables > Actions > Variables) is optional: when set, it replaces the built-in one. The
+# private seed never goes to GitHub. A build without any public key still works, but it cannot
+# open the Designer screens with a code (the job shows a warning).
+#
+# The X-Plane SDK: libs/xpsdk/ in the repository, or libs/XPSDK.zip (unpacked into libs/xpsdk/).
+# ImgWindow: the copy in libs/ImgWindow/ (Mission-X uses ImgWindow 2.7 with its own additions);
+# set IMGWINDOW_REPO below to clone another one over it.
+#
+# Attached to the release (<tag> with / turned into -):
+#   missionx_v4-<tag>.zip           the plugin folder for X-Plane/Resources/plugins/
+#   missionx_v4-<tag>-debug.zip     the same with a Debug build (test tags)
+# The folder inside:
+#   missionx_v4/lin_x64/missionx_v4.xpl
+#   missionx_v4/win_x64/missionx_v4.xpl
+#   missionx_v4/mac_x64/missionx_v4.xpl   (Universal 2: Apple Silicon + Intel, signed ad hoc)
+#   missionx_v4/assets/...  (schema, fonts, world map, random pack, generate data, certificates)
+#   missionx_v4/build.txt
+name: build - Linux, Windows and macOS
+
+on:
+  push:
+    tags:
+      - '*'                   # every tag; the name decides (above). Branch pushes never start it.
+  workflow_dispatch:          # Run workflow button (build only)
+
+permissions:
+  contents: read
+
+env:
+  PLUGIN_NAME: missionx_v4
+  IMGWINDOW_REPO: ''          # empty: use libs/ImgWindow from the repository
+  IMGWINDOW_REF: ''
+  # The options every plugin build uses. MX_INTERNAL=OFF on purpose (see the top).
+  MX_CMAKE_OPTIONS: >-
+    -DMX_INTERNAL=OFF
+    -DMX_DEPLOY=OFF
+    -DMX_BUILD_PLUGIN=ON
+    -DMX_BUILD_TEST_APP=OFF
+    -DMX_BUILD_ACTIVATION_TOOL=OFF
+    -DMX_BUILD_WORLD_CONVERT=OFF
+
+jobs:
+  # --- The tag: kind, version -------------------------------------------------------------
+  pre-build:
+    runs-on: ubuntu-latest
+    outputs:
+      kind: ${{ steps.kind.outputs.kind }}               # release | beta | test | build
+      prerelease: ${{ steps.kind.outputs.prerelease }}   # true | false
+      version: ${{ steps.kind.outputs.version }}         # "4.0.0 build 100" from src/core/info.hpp
+      build_types: ${{ steps.kind.outputs.build_types }} # ["Release"] or ["Debug"]
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Work out the kind from the tag
+        id: kind
+        shell: bash
+        env:
+          PUBKEY: ${{ vars.MX_ACTIVATION_PUBKEY }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          words=" $(printf '%s' "$tag" | tr '[:upper:]' '[:lower:]' | tr -- '-_./' '    ') "
+          lmbda_has() { [[ "$words" == *" $1 "* ]]; }
+
+          kind="build"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            if   lmbda_has test; then kind="test"
+            elif lmbda_has beta; then kind="beta"
+            else                      kind="release"
+            fi
+          fi
+          prerelease="false"
+          [[ "$kind" == "beta" || "$kind" == "test" ]] && prerelease="true"
+          build_types='["Release"]'
+          [[ "$kind" == "test" || "$kind" == "build" ]] && build_types='["Debug"]'
+
+          ver=$(sed -n 's/.*k_version *= *"\([0-9.]*\)".*/\1/p' src/core/info.hpp)
+          bld=$(sed -n 's/.*k_build *= *\([0-9]*\);.*/\1/p' src/core/info.hpp)
+          version="${ver} build ${bld}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "$tag" != *"$bld"* ]]; then
+            echo "::warning::Tag $tag does not contain the build number $bld (src/core/info.hpp)"
+          fi
+
+          builtin=$(sed -n 's/^set(MX_ACTIVATION_PUBKEY_BUILTIN "\([0-9a-fA-F]*\)").*/\1/p' CMakeLists.txt)
+          if [[ -n "$PUBKEY" ]]; then
+            echo "::notice::MX_ACTIVATION_PUBKEY is set: it replaces the public key in CMakeLists.txt"
+          elif [[ -z "$builtin" ]]; then
+            echo "::warning::No activation public key (CMakeLists.txt MX_ACTIVATION_PUBKEY_BUILTIN is empty and the variable MX_ACTIVATION_PUBKEY is not set): this build cannot open the Designer screens with a code"
+          fi
+
+          {
+            echo "kind=$kind"
+            echo "prerelease=$prerelease"
+            echo "build_types=$build_types"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "### \`$kind\` build (ref $tag, Mission-X $version, $build_types)" >> "$GITHUB_STEP_SUMMARY"
+
+  # --- Linux -------------------------------------------------------------------------
+  # Ubuntu 22.04, so the plugin also loads on older distributions (glibc 2.35 or newer).
+  build-lin:
+    needs: [pre-build]
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ fromJSON(needs.pre-build.outputs.build_types) }}
+    steps:
+      - name: Install the build tools
+        shell: bash
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=60"
+          sudo apt-get $APT_OPTS update
+          sudo apt-get $APT_OPTS install -y --no-install-recommends cmake libgl-dev file unzip binutils
+
+      - uses: actions/checkout@v6
+
+      - name: ImgWindow
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$IMGWINDOW_REPO" ]]; then
+            rm -rf libs/ImgWindow
+            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+          fi
+          test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+
+      - name: X-Plane SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd libs
+          if [[ ! -f xpsdk/CHeaders/XPLM/XPLMDefs.h && -f XPSDK.zip ]]; then
+            rm -rf xpsdk SDK sdk xpsdk-master
+            unzip -q -o XPSDK.zip
+            for name in SDK sdk xpsdk-master; do [[ -d xpsdk || ! -d $name ]] || mv $name xpsdk; done
+          fi
+          test -f xpsdk/CHeaders/XPLM/XPLMDefs.h || { echo "::error::no X-Plane SDK in libs/xpsdk (or libs/XPSDK.zip)"; exit 1; }
+
+      - name: Configure (${{ matrix.build_type }})
+        shell: bash
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          ${MX_CMAKE_OPTIONS}
+          -DMX_BUILD_TESTS=ON
+          -DMX_ACTIVATION_PUBKEY=${{ vars.MX_ACTIVATION_PUBKEY }}
+
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+
+      - name: Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build/tools/missionx_tests
+          if [[ -x ./build/tools/missionx_ui_tests ]]; then ./build/tools/missionx_ui_tests; fi
+
+      - name: Not an internal build
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^MX_INTERNAL:BOOL=OFF$' build/CMakeCache.txt || { echo "::error::MX_INTERNAL is not OFF"; exit 1; }
+          xpl="build/${PLUGIN_NAME}/lin_x64/${PLUGIN_NAME}.xpl"
+          if grep -a -q -- ' - INTERNAL BUILD' "$xpl"; then echo "::error::the plugin holds the internal mark"; exit 1; fi
+
+      - name: Check the plugin file
+        shell: bash
+        run: |
+          xpl="build/${PLUGIN_NAME}/lin_x64/${PLUGIN_NAME}.xpl"
+          file "$xpl"
+          echo "Needed libraries:"; objdump -p "$xpl" | grep NEEDED
+          echo "Exported functions:"; objdump -T "$xpl" | grep -E "XPlugin" || true
+
+      - name: Stage the plugin
+        run: cmake --install build --prefix _out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin-lin-${{ matrix.build_type }}
+          path: _out/${{ env.PLUGIN_NAME }}/
+          if-no-files-found: error
+
+  # --- Windows -----------------------------------------------------------------------
+  # Visual Studio 2022 (MSVC), 64-bit; the C++ runtime is linked into the plugin (/MT).
+  build-win:
+    needs: [pre-build]
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ fromJSON(needs.pre-build.outputs.build_types) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: ImgWindow
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$IMGWINDOW_REPO" ]]; then
+            rm -rf libs/ImgWindow
+            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+          fi
+          test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+
+      - name: X-Plane SDK
+        shell: pwsh
+        run: |
+          cd libs
+          if (-not (Test-Path xpsdk/Libraries/Win/XPLM_64.lib) -and (Test-Path XPSDK.zip)) {
+              Remove-Item -Recurse -Force xpsdk, SDK, sdk, xpsdk-master -ErrorAction SilentlyContinue
+              Expand-Archive XPSDK.zip -DestinationPath . -Force
+              if (-not (Test-Path xpsdk -PathType Container)) {
+                  if     (Test-Path SDK -PathType Container)          { Rename-Item SDK xpsdk }
+                  elseif (Test-Path xpsdk-master -PathType Container) { Rename-Item xpsdk-master xpsdk }
+              }
+          }
+          if (-not (Test-Path xpsdk/Libraries/Win/XPLM_64.lib)) {
+              Write-Host "::error::no X-Plane SDK in libs/xpsdk (or libs/XPSDK.zip)"; exit 1
+          }
+
+      - name: Configure
+        shell: bash
+        run: >
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          ${MX_CMAKE_OPTIONS}
+          -DMX_BUILD_TESTS=OFF
+          -DMX_ACTIVATION_PUBKEY=${{ vars.MX_ACTIVATION_PUBKEY }}
+
+      - name: Build (${{ matrix.build_type }})
+        run: cmake --build build --config ${{ matrix.build_type }} --parallel
+
+      - name: Not an internal build
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^MX_INTERNAL:BOOL=OFF$' build/CMakeCache.txt || { echo "::error::MX_INTERNAL is not OFF"; exit 1; }
+          xpl="build/${{ matrix.build_type }}/${PLUGIN_NAME}/win_x64/${PLUGIN_NAME}.xpl"
+          if grep -a -q -- ' - INTERNAL BUILD' "$xpl"; then echo "::error::the plugin holds the internal mark"; exit 1; fi
+
+      - name: Stage the plugin
+        shell: bash
+        run: |
+          cmake --install build --config ${{ matrix.build_type }} --prefix _out
+          ls -lR _out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin-win-${{ matrix.build_type }}
+          path: _out/${{ env.PLUGIN_NAME }}/
+          if-no-files-found: error
+
+  # --- macOS -------------------------------------------------------------------------
+  # One plugin file for Apple Silicon and Intel (Universal 2, CMakeLists: CMAKE_OSX_ARCHITECTURES).
+  # Signed ad hoc (no Apple Developer account): users may need to allow it.
+  build-mac:
+    needs: [pre-build]
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ fromJSON(needs.pre-build.outputs.build_types) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: ImgWindow
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$IMGWINDOW_REPO" ]]; then
+            rm -rf libs/ImgWindow
+            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+          fi
+          test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+
+      - name: X-Plane SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd libs
+          if [[ ! -d xpsdk/Libraries/Mac/XPLM.framework && -f XPSDK.zip ]]; then
+            rm -rf xpsdk SDK sdk xpsdk-master
+            ditto -x -k XPSDK.zip .              # ditto keeps the framework's symlinks
+            for name in SDK sdk xpsdk-master; do [[ -d xpsdk || ! -d $name ]] || mv $name xpsdk; done
+          fi
+          test -d xpsdk/Libraries/Mac/XPLM.framework || { echo "::error::no X-Plane SDK in libs/xpsdk (or libs/XPSDK.zip)"; exit 1; }
+
+      - name: Configure (${{ matrix.build_type }})
+        shell: bash
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          ${MX_CMAKE_OPTIONS}
+          -DMX_BUILD_TESTS=OFF
+          -DMX_ACTIVATION_PUBKEY=${{ vars.MX_ACTIVATION_PUBKEY }}
+
+      - name: Build
+        run: cmake --build build -j "$(sysctl -n hw.logicalcpu)"
+
+      - name: Not an internal build
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^MX_INTERNAL:BOOL=OFF$' build/CMakeCache.txt || { echo "::error::MX_INTERNAL is not OFF"; exit 1; }
+          xpl="build/${PLUGIN_NAME}/mac_x64/${PLUGIN_NAME}.xpl"
+          if grep -a -q -- ' - INTERNAL BUILD' "$xpl"; then echo "::error::the plugin holds the internal mark"; exit 1; fi
+
+      - name: Check and sign the plugin file
+        shell: bash
+        run: |
+          xpl="build/${PLUGIN_NAME}/mac_x64/${PLUGIN_NAME}.xpl"
+          info=$(lipo -info "$xpl"); echo "$info"
+          if [[ "$info" != *x86_64* || "$info" != *arm64* ]]; then
+            echo "::error::Expected x86_64 and arm64 in one file, got: $info"; exit 1
+          fi
+          otool -L "$xpl"
+          codesign --force --sign - "$xpl"
+          codesign --verify --verbose "$xpl"
+
+      - name: Stage the plugin
+        run: cmake --install build --prefix _out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin-mac-${{ matrix.build_type }}
+          path: _out/${{ env.PLUGIN_NAME }}/
+          if-no-files-found: error
+
+  # --- One plugin folder for all three systems --------------------------------------------
+  package:
+    needs: [pre-build, build-lin, build-win, build-mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                     # to create the GitHub Release
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: download
+
+      - name: Assemble the plugin folders and zip them
+        id: zip
+        shell: bash
+        env:
+          BUILD_TYPES_JSON: ${{ needs.pre-build.outputs.build_types }}
+          VERSION: ${{ needs.pre-build.outputs.version }}
+        run: |
+          set -euo pipefail
+          label="${GITHUB_REF_NAME//\//-}"
+          files=""
+          for type in $(printf '%s' "$BUILD_TYPES_JSON" | jq -r '.[]'); do
+              out="dist/${type}/${PLUGIN_NAME}"
+              mkdir -p "$out"
+              for os in lin win mac; do
+                src="download/plugin-${os}-${type}"
+                [[ -d "$src" ]] || { echo "::error::missing $src"; exit 1; }
+                cp -R "$src/." "$out/"                         # lin_x64/, win_x64/, mac_x64/ and assets/
+              done
+              for doc in LICENSE README.txt; do [[ -f "$doc" ]] && cp "$doc" "$out/"; done
+              # never in a published zip: a key file or anything internal
+              find "$out" -name 'designer.key' -delete
+              echo "Mission-X ${VERSION} - ${GITHUB_REF_NAME} ${type} (${GITHUB_SHA::8})" > "$out/build.txt"
+              zip_name="${PLUGIN_NAME}-${label}.zip"
+              [[ "$type" == "Debug" ]] && zip_name="${PLUGIN_NAME}-${label}-debug.zip"
+              (cd "dist/${type}" && zip -r -9 "${GITHUB_WORKSPACE}/${zip_name}" "${PLUGIN_NAME}")
+              files="${files}${zip_name}"$'\n'
+          done
+          find dist -type f | sort
+          ls -l *.zip
+          {
+            echo "files<<EOF"
+            printf '%s' "$files"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PLUGIN_NAME }}-all-platforms
+          path: "*.zip"
+
+      - name: Release notes
+        if: needs.pre-build.outputs.kind != 'build'
+        shell: bash
+        run: |
+          if [[ ! -f notes.md ]]; then
+            {
+              echo "Mission-X ${{ needs.pre-build.outputs.version }} (${GITHUB_REF_NAME})"
+              echo ""
+              echo "Unzip into X-Plane/Resources/plugins/ (the folder missionx_v4)."
+              echo ""
+              echo "Everything is open to everybody. The Designer screens open with a Designer access code:"
+              echo "make a donation and e-mail the proof to snagar.dev@protonmail.com (About in the plugin)."
+            } > notes.md
+          fi
+
+      - name: Publish the GitHub Release
+        if: needs.pre-build.outputs.kind != 'build'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "${{ needs.pre-build.outputs.kind }}: ${{ github.ref_name }}"
+          body_path: notes.md
+          prerelease: ${{ needs.pre-build.outputs.prerelease == 'true' }}
+          files: ${{ steps.zip.outputs.files }}

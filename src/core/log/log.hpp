@@ -64,7 +64,7 @@ enum class trace_cat : unsigned
   engine        = 1u << 2,   // legs, tasks, triggers, messages
   sound         = 1u << 3,
   map_cues      = 1u << 4,
-  network       = 1u << 5,   // Pro activation code, downloads
+  network       = 1u << 5,   // downloads
   ui            = 1u << 6,   // windows and panels
   database      = 1u << 7,   // the X-Plane data database: apt.dat / earth_nav.dat build, queries (DB1)
   weather       = 1u << 8,   // build 69 fix4: METAR (later TAF, winds); HTTP itself is "network"

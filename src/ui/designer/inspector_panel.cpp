@@ -34,6 +34,7 @@
 #include "ui/common/label_colors.hpp"
 #include "ui/common/severity_style.hpp"
 #include "ui/common/theme.hpp"
+#include "ui/common/designer_access.hpp"
 #include "ui/common/widgets.hpp"
 
 namespace mx::ui
@@ -230,7 +231,7 @@ void inspector_panel_cai::ui_draw_cai()
 {
   if (!mx::activation::has_feature_cai(mx::activation::feature::designer))
   {
-    ui_wrapped_text_cai("The Designer is a Pro feature.");
+    ui_designer_access_cai(m_session.settings_cai());   // build 100: how to open it
     return;
   }
   if (!m_session.has_mission_cai())

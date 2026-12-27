@@ -54,6 +54,8 @@ inline constexpr float  k_readout_value_scale  = 1.15f;   // the value (bold)
 // 98 fix2: the nav bar (Flight page) and the nav chip (the maps)
 inline constexpr float  k_nav_bar_height_em    = 1.9f;
 inline constexpr float  k_deck_stop_gap_em     = 0.8f;    // 98 fix3: the floating deck: the gap before Stop
+inline constexpr float  k_deck_info_max_em     = 9.0f;    // build 99: the description card's height cap (x the text size)
+inline constexpr float  k_deck_message_max_em  = 7.0f;    // build 99: a message's text, then it scrolls
 inline constexpr float  k_nav_arrow_em         = 1.3f;
 inline constexpr float  k_nav_chip_height_em   = 1.6f;
 inline constexpr float  k_nav_chip_arrow_em    = 1.05f;
@@ -158,6 +160,10 @@ private:
   double                          m_stop_armed_at{ -100.0 };
   double                          m_end_armed_at{ -100.0 };   // build 86
   float                           m_last_group_w{ 0.0f };     // 97 fix10: Stop + End now's real width (last frame)
+  bool                            m_show_info{ false };       // build 99: the description card (closed at first)
+  std::string                     m_info_leg;                 // build 99: the leg the texts below belong to
+  std::string                     m_info_mission;
+  std::string                     m_info_leg_txt;
   float                           m_content_height{ 0.0f };   // build 88: the floating deck's content
   double                          m_preview_until{ 0.0 };     // 88 fix2
 };

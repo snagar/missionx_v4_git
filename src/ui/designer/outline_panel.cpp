@@ -30,6 +30,7 @@
 #include "ui/common/settings_panel.hpp"
 #include "ui/common/severity_style.hpp"
 #include "ui/common/theme.hpp"
+#include "ui/common/designer_access.hpp"
 #include "ui/common/widgets.hpp"
 
 namespace mx::ui
@@ -243,10 +244,12 @@ std::string outline_panel_cai::title_cai() const
 // Draws the outline. See outline_panel.hpp.
 void outline_panel_cai::ui_draw_cai()
 {
-  // step 0: the Designer is a Pro feature
+  // step 0: the Designer screens need a Designer access code (build 100: how to get and enter one)
   if (!mx::activation::has_feature_cai(mx::activation::feature::designer))
   {
-    ui_wrapped_text_cai("The Designer is a Pro feature. Activate the Pro features with a Pro activation code to use it.");
+    ui_designer_access_cai(m_session.settings_cai());
+    ImGui::Spacing();
+    ui_donate_button_cai("designer_closed");
     return;
   }
   m_session.open_last_cai();

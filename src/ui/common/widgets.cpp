@@ -7,6 +7,8 @@
 // =====================================================================================
 
 #include "ui/common/widgets.hpp"
+
+#include "core/activation/activation.hpp"
 #include <utility>
 #include <optional>
 #include "ui/common/colors.hpp"
@@ -512,17 +514,51 @@ std::string sim_time_text_from_cai(const std::optional<mx::sim::sim_interface_ca
   return fmt::format("Sim {}L {}Z", lmbda_hh_mm(time->local_sec), lmbda_hh_mm(time->zulu_sec));
 }
 
+namespace
+{
+bool   g_clock_fps = false;   // 100 fix1
+bool   g_clock_pc  = true;
+bool   g_clock_sim = true;
+float  g_fps_shown = 0.0f;    // updated every k_fps_refresh_sec (no flicker)
+double g_fps_at    = -1.0e9;
+constexpr double k_fps_refresh_sec = 0.5;
+} // namespace
+
+void set_clock_parts_cai(bool fps, bool pc_time, bool sim_time)
+{
+  g_clock_fps = fps;
+  g_clock_pc  = pc_time;
+  g_clock_sim = sim_time;
+}
+
 float ui_clock_text_cai(bool measure_only)
 {
-  std::string text = os_time_text_cai();
-  if (!g_sim_time_text.empty())
-    text += "  |  " + g_sim_time_text;
+  // 100 fix1: "FPS 42  |  PC 21:52  |  Sim 10:16L 18:16Z", each part on or off
+  std::string text;
+  auto lmbda_add = [&text](const std::string& part) { text += (text.empty() ? "" : "  |  ") + part; };
+  if (g_clock_fps)
+  {
+    const double now = ImGui::GetTime();
+    if (now - g_fps_at >= k_fps_refresh_sec)
+    {
+      g_fps_shown = ImGui::GetIO().Framerate;   // ImGui's average; one ImGui frame per X-Plane frame
+      g_fps_at    = now;
+    }
+    lmbda_add(fmt::format("FPS {:.0f}", g_fps_shown));
+  }
+  if (g_clock_pc)
+    lmbda_add(os_time_text_cai());
+  if (g_clock_sim && !g_sim_time_text.empty())
+    lmbda_add(g_sim_time_text);
+  if (text.empty())
+    return 0.0f;
   const float width = ImGui::CalcTextSize(text.c_str()).x;
   if (!measure_only)
   {
     ImGui::TextColored(theme::k_text_dim, "%s", text.c_str());
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai("PC: the computer's local time.\nSim: X-Plane's local time at the plane (L) and UTC (Z).");
+      ui_tooltip_cai("FPS: X-Plane's frame rate (frames per second).\nPC: the computer's local time.\n"
+                     "Sim: X-Plane's local time at the plane (L) and UTC (Z).\nSettings > Appearance: what is shown here.");
   }
   return width;
 }
@@ -883,6 +919,11 @@ void ui_donate_button_cai(const char* id, const ImVec2& size, bool small)
             url = std::string(k_donate_paypal);
         if (ImGui::IsItemHovered())
             ui_tooltip_cai("PayPal donation page (card or PayPal account)");
+        // build 100: a donation also opens the Designer screens
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase - 1.0f);
+        ImGui::TextColored(theme::k_text_dim, "For a Designer access code: e-mail the proof\nof your donation to %s.",
+                           std::string(mx::activation::k_proof_email).c_str());
+        ImGui::PopFont();
 
         if (!url.empty()) {
             const bool opened = open_url_cai(url);

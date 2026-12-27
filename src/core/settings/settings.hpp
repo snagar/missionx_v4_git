@@ -225,6 +225,12 @@ struct settings_data
   int                                    marker_show_nm{ k_default_marker_show_nm };   // build 98: target markers shown within (2, 5 or 10 nm)
   bool                                   nav_bar_folded{ false };    // 98 fix2: the Flight page's nav bar (open at first)
   bool                                   nav_chip_folded{ true };    // 98 fix2: the Map page's nav chip (folded at first)
+  bool                                   header_show_fps{ false };       // 100 fix1: the window header: the frame rate
+  bool                                   header_show_pc_time{ true };    // 100 fix1: the PC time
+  bool                                   header_show_sim_time{ true };   // 100 fix1: the sim time
+  // build 100: access to the Designer screens (core/activation). Never logged.
+  std::string                            designer_email;
+  std::string                            designer_code;
 
   // Reads the file. A missing file is fine (defaults). False + "error" on a broken file.
   bool load_cai(const std::filesystem::path& file, std::string& error);

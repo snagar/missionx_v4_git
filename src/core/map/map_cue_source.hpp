@@ -12,7 +12,7 @@
 //     on/off = settings.map_cues_designer (default on). The shapes: the flight's runner
 //     during a Test fly, else a preview of the mission being edited ({plane:true}
 //     positions at the plane now). Everything is drawn; the selected leg is bright.
-//   Otherwise, a mission is flying and the Pro feature "map_cues" is active:
+//   Otherwise, a mission is flying (the map cues are open to everybody since build 100):
 //     on/off = settings.map_cues_flight (default off: opt-in). The active leg only.
 //   Anything else: nothing.
 //
@@ -67,7 +67,7 @@ public:
     if (m_designer_context)
       on = m_settings.map_cues_designer;
     else
-      on = in.flight != nullptr && mx::activation::has_feature_cai(mx::activation::feature::map_cues) && m_settings.map_cues_flight;
+      on = in.flight != nullptr && m_settings.map_cues_flight;   // build 100: open to everybody
     if (!on)
     {
       m_shapes.clear();

@@ -30,6 +30,8 @@ inline constexpr double k_show_distance_max_m     = 92600.0;   // 50 nm
 // build 98: target markers (a leg's markers and rings) without a designer's distance: the
 // pilot's setting (10, 5 or 2 nm; 2 nm by default)
 inline constexpr double k_default_marker_show_distance_m = 3704.0;   // 2 nm
+// build 99: a leg title longer than this is cut on the deck (one line): the Designer warns
+inline constexpr std::size_t k_leg_title_warn_chars = 60;
 inline constexpr double k_default_hover_hold_sec   = 10.0;
 inline constexpr double k_default_land_hold_sec    = 5.0;
 inline constexpr double k_default_hover_agl_low_ft = 0.0;

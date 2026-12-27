@@ -21,12 +21,14 @@ namespace mx::info
 inline constexpr const char* k_plugin_id   = "missionx_v4";
 inline constexpr const char* k_plugin_name = "Mission-X v4";
 inline constexpr const char* k_version     = "4.0.0";
-inline constexpr int         k_build       = 98;
-inline constexpr int         k_fix         = 3;    // 0 = the build itself; N = its fixN zip (shown as "fix N")
+inline constexpr int         k_build       = 101;
+inline constexpr int         k_fix         = 0;    // 0 = the build itself; N = its fixN zip (shown as "fix N")
 
 // "v4.0.0 build 49 fix 1 (abc1234, 2026-12-10 00:55)": version, build, git SHA, build time.
 std::string version_text_cai();
 // build 84: "v4.0.0 build 84" ("v4.0.0 build 84 fix 1"): the end user screens
 std::string short_version_text_cai();
+// build 100: " - INTERNAL BUILD" in the internal build (CMake MX_INTERNAL), else ""
+const char* internal_mark_cai();
 
 } // namespace mx::info

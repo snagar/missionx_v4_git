@@ -42,6 +42,7 @@
 #include "core/util/utf8_path.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/clipboard.hpp"
+#include "ui/common/designer_access.hpp"
 #include "ui/common/notes_panel.hpp"
 #include "ui/common/status_bar.hpp"
 #include "ui/common/widgets.hpp"
@@ -138,6 +139,7 @@ constexpr float k_rail_width_em        = 5.8f;    // the rail with labels (x the
 constexpr float k_rail_narrow_width_em = 2.9f;    // icons only
 constexpr float k_rail_version_scale   = 0.7f;    // build 84: the build at the rail's foot (x the font size)
 constexpr float k_rail_running_outline_px = 1.5f;
+constexpr const char* k_cheat_word = "shadow";   // build 101: the cheat code (About: the "X")
 constexpr float k_header_pad_part        = 0.6f;   // 98 fix1: the header's buttons: this part of the normal vertical padding
 constexpr float k_header_title_plus_px   = 2.0f;   // 98 fix1: the page title, larger than the text by this   // 97 fix9: "Flight" outlined in green while a mission runs
 constexpr float k_rail_narrow_below_em = 30.0f;   // a narrower window: icons only (fix1: was 36)
@@ -601,6 +603,7 @@ void user_panel_cai::ui_page_header_row_cai()
   // fix1: the clock and Reset keep the minimize button's corner free (ui_top_right_reserve_cai)
   // fix4: SameLine(x) counts from the group's start (after the rail): place it with SetCursorPosX
   // (window-local) on the same line, from the window's own right edge
+  set_clock_parts_cai(m_settings.header_show_fps, m_settings.header_show_pc_time, m_settings.header_show_sim_time);   // 100 fix1
   const float clock_w = ui_clock_text_cai(true);
   const float reset_w = reset_window ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x : 0.0f;
   // build 93: Notes in the header (was on the rail), left of the clock
@@ -609,9 +612,12 @@ void user_panel_cai::ui_page_header_row_cai()
   ImGui::SameLine();
   ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - notes_w - clock_w - reset_w - ui_top_right_reserve_cai()));
   notes_cai().ui_toggle_button_cai(id_cai(), true);
-  ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
-  ImGui::AlignTextToFramePadding();
-  ui_clock_text_cai();
+  if (clock_w > 0.0f)   // 100 fix1: all three parts can be off
+  {
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
+    ImGui::AlignTextToFramePadding();
+    ui_clock_text_cai();
+  }
   if (reset_window)
   {
     ImGui::SameLine();
@@ -773,6 +779,15 @@ void user_panel_cai::ui_home_cai()
       ui_tooltip_cai("Locked while a mission runs: finish or stop it first");
     column = (column + 1) % columns;
   }
+  // build 100: Donate on Home too, while the Designer screens are closed (with access: About only)
+  if (!mx::activation::designer_open_cai())
+  {
+    ImGui::Spacing();
+    ui_donate_button_cai("home", ImVec2(font * 8.5f, 0.0f));
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(theme::k_text_dim, "Mission-X is free. A donation helps, and opens the Designer screens (see About).");
+  }
 }
 
 void user_panel_cai::ui_flight_page_cai()
@@ -852,27 +867,77 @@ void user_panel_cai::ui_about_cai()
   {
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 8.0f);
     ImGui::TextUnformatted("Mission-X");
+    // build 101: the hidden cheat: a click on the "X" (no highlight, no tooltip) opens the code card
+    {
+      const ImVec2 start = ImGui::GetItemRectMin();
+      const ImVec2 x_min(start.x + ImGui::CalcTextSize("Mission-").x, start.y);
+      const ImVec2 x_max(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
+      if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(x_min, x_max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+      {
+        m_cheat_input.clear();
+        ImGui::OpenPopup("##cheat_card");
+      }
+    }
     ImGui::PopFont();
     ImGui::TextUnformatted(mx::info::version_text_cai().c_str());
     ImGui::TextUnformatted("by Snagar.Dev");
+    if (ImGui::BeginPopup("##cheat_card"))
+    {
+      ImGui::PopStyleColor(2);   // the card in the normal colours
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+      if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere();
+      const bool entered = ImGui::InputText("##cheat_code", &m_cheat_input, ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue);
+      if (entered)
+      {
+        if (m_cheat_input == k_cheat_word)
+        {
+          const bool on = !mx::map::cheat_reveal_cai();
+          mx::map::set_cheat_reveal_cai(on);
+          LOG_INFO("ui: cheat: {} (this run)", on ? "on" : "off");
+          mx::util::status_board_instance_cai().info_cai(on ? "X marks the spot" : "The X is hidden again");
+        }
+        m_cheat_input.clear();
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.banner_bg);
+      ImGui::PushStyleColor(ImGuiCol_Text, pal.banner_text);
+      ImGui::EndPopup();
+    }
   }
   ImGui::EndChild();
   ImGui::PopStyleColor(2);
 
   const std::string internet = mx::about::internet_text_cai();
   const std::string log_file = mx::util::to_utf8_cai(mx::log::log_file_path_cai());
-  const bool        pro      = mx::activation::has_feature_cai(mx::activation::feature::designer);
-  ImGui::Text("Pro features: %s", pro ? "active" : "not active");
-  ImGui::Text("Internet: %s", internet.c_str());
+  // build 100: "Designer: open / closed" (no Free / Pro words)
+  const bool        designer = mx::activation::has_feature_cai(mx::activation::feature::designer);
+  // build 101: "Internet: curl ..." is in the libraries list now (still in the bug report text)
   ImGui::TextWrapped("Log file: %s", log_file.c_str());
   if (ui_button_cai(ICON_FA_COPY " Copy for a bug report"))
   {
-    const std::string report = fmt::format("{}\nPro features: {}\nInternet: {}\nTheme: {}\n", mx::info::version_text_cai(), pro ? "active" : "not active",
+    const std::string report = fmt::format("{}\nDesigner screens: {}\nInternet: {}\nTheme: {}\n", mx::info::version_text_cai(), designer ? "open" : "closed",
                                            internet, theme::theme_key_cai());
     copy_cai(report);
     mx::util::status_board_instance_cai().info_cai("Copied the version details for a bug report");
   }
 
+  // build 100: access to the Designer screens, then Donate: both before the libraries
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::Spacing();
+  ui_designer_access_cai(m_settings);
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Designed by Snagar.Dev");
+  ui_donate_button_cai("about", ImVec2(ImGui::GetFontSize() * 8.5f, 0.0f));
+  ImGui::SameLine();
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::k_text_dim, "%s", mx::activation::activated_cai() ? "Thank you for your support. It keeps Mission-X growing."
+                                                                             : "Mission-X is free. If you enjoy it, a donation helps.");
+  ImGui::Spacing();
+  ImGui::Separator();
   ImGui::Spacing();
   ImGui::TextUnformatted("Made with");
   // fix1: in groups; "used for" under the name; fixed columns so nothing wraps letter by letter
