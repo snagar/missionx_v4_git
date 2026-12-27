@@ -48,6 +48,13 @@ struct palette
   ImVec4 cat_helicopter, cat_ga, cat_jet, cat_any, cat_other;
   ImVec4 row_chosen, row_chosen_text, soft_button, soft_button_text, tile_bg, tile_label;
   bool   dark{ false };   // ImGui's dark base style (scroll bars, sliders, ...)
+  // 98 fix2: the instrument look (the nav bar and the maps' nav chip): the same in every built-in
+  // theme (a custom theme may change them)
+  ImVec4 instrument_bg{ 0.078f, 0.094f, 0.122f, 1.0f };      // near black
+  ImVec4 instrument_label{ 0.604f, 0.643f, 0.710f, 1.0f };   // dim grey
+  ImVec4 instrument_value{ 1.0f, 1.0f, 1.0f, 1.0f };
+  ImVec4 instrument_warn{ 1.0f, 0.702f, 0.278f, 1.0f };      // amber
+  ImVec4 instrument_line{ 0.122f, 0.620f, 0.561f, 1.0f };    // teal
 };
 
 inline constexpr const char* k_theme_keys[]   = { "slate", "banana", "teal_sand", "night", "high_contrast" };

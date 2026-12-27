@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "core/mission/io/paths.hpp"
+#include "ui/flight/flight_panel.hpp"
 #include "ui/user/user_panel.hpp"
 
 #include "core/engine/plane_move.hpp"
@@ -136,7 +137,9 @@ namespace
 constexpr float k_rail_width_em        = 5.8f;    // the rail with labels (x the font size; fix3: was 5.2)
 constexpr float k_rail_narrow_width_em = 2.9f;    // icons only
 constexpr float k_rail_version_scale   = 0.7f;    // build 84: the build at the rail's foot (x the font size)
-constexpr float k_rail_running_outline_px = 1.5f;   // 97 fix9: "Flight" outlined in green while a mission runs
+constexpr float k_rail_running_outline_px = 1.5f;
+constexpr float k_header_pad_part        = 0.6f;   // 98 fix1: the header's buttons: this part of the normal vertical padding
+constexpr float k_header_title_plus_px   = 2.0f;   // 98 fix1: the page title, larger than the text by this   // 97 fix9: "Flight" outlined in green while a mission runs
 constexpr float k_rail_narrow_below_em = 30.0f;   // a narrower window: icons only (fix1: was 36)
 constexpr float k_tile_height_em       = 6.2f;
 constexpr int   k_back_history_max     = 20;
@@ -557,6 +560,15 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
 
 void user_panel_cai::ui_page_header_cai()
 {
+  // 98 fix1: a thinner header: less padding above and below the buttons (their width stays)
+  const ImVec2 pad = ImGui::GetStyle().FramePadding;
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad.x, pad.y * k_header_pad_part));
+  ui_page_header_row_cai();
+  ImGui::PopStyleVar();
+}
+
+void user_panel_cai::ui_page_header_row_cai()
+{
   // fix1: the Map page: Map focus on / off
   if (m_nav == nav::map)
   {
@@ -582,7 +594,7 @@ void user_panel_cai::ui_page_header_cai()
       step_back_cai(false);   // build 93: the same steps as Esc (see step_back_cai)
     ImGui::SameLine();
   }
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + 4.0f);
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + k_header_title_plus_px);   // 98 fix1: was +4
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted(nav_title_cai(m_nav));
   ImGui::PopFont();
@@ -617,7 +629,7 @@ void user_panel_cai::ui_page_header_cai()
     if (ImGui::IsItemHovered())
       ui_tooltip_cai(smaller ? "Normal size (centred)" : "Smaller size: two thirds (centred)");
   }
-  ImGui::Spacing();
+  // 98 fix1: no extra space under the row (the separator follows)
 }
 
 // build 93: one step back (the header's Back, and Esc). Generate's steps (the review -> the
@@ -783,6 +795,8 @@ void user_panel_cai::ui_flight_page_cai()
     ui_flying_cai();
     return;
   }
+  // 98 fix2: the nav bar under the header (folded: the map shows a chip)
+  ui_nav_bar_cai(nav_readout_cai(*runner), m_settings.nav_bar_folded);
   // build 80 fix1: the deck lives here while this window is open (monitor and VR); the small
   // deck window takes over when this window is closed
   const auto& pal = theme::palette_cai();
@@ -798,6 +812,7 @@ void user_panel_cai::ui_flight_page_cai()
   ImGui::PopStyleColor(3);
   if (with_map && ImGui::GetContentRegionAvail().y >= ImGui::GetFontSize() * k_flight_map_min_em)
   {
+    ImGui::Separator();   // 98 fix1: between the deck and the map
     // 97 fix1: the map centres and zooms on the plane by itself when a mission starts
     if (ImGui::BeginChild("##flight_map", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
     {

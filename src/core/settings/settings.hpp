@@ -223,6 +223,8 @@ struct settings_data
   double                                 sound_volume{ 1.0 };        // 0..1, on top of X-Plane's own volume
   bool                                   read_messages_aloud{ true }; // build 97: messages without a sound file (X-Plane's speech)
   int                                    marker_show_nm{ k_default_marker_show_nm };   // build 98: target markers shown within (2, 5 or 10 nm)
+  bool                                   nav_bar_folded{ false };    // 98 fix2: the Flight page's nav bar (open at first)
+  bool                                   nav_chip_folded{ true };    // 98 fix2: the Map page's nav chip (folded at first)
 
   // Reads the file. A missing file is fine (defaults). False + "error" on a broken file.
   bool load_cai(const std::filesystem::path& file, std::string& error);

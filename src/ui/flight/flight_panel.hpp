@@ -48,6 +48,17 @@ inline constexpr float  k_deck_height          = 200.0f;   // build 88: the firs
 inline constexpr double k_deck_preview_sec = 4.0;
 inline constexpr double k_metres_per_nm     = 1852.0;   // build 90: the Flight page's readouts
 inline constexpr double k_eta_min_speed_mps = 10.0;     // slower: no ETA
+// 98 fix1: the readouts line and the compass beside the readouts and the buttons
+inline constexpr float  k_readout_label_scale  = 0.85f;   // the label (dim), x the text size
+inline constexpr float  k_readout_value_scale  = 1.15f;   // the value (bold)
+// 98 fix2: the nav bar (Flight page) and the nav chip (the maps)
+inline constexpr float  k_nav_bar_height_em    = 1.9f;
+inline constexpr float  k_nav_arrow_em         = 1.3f;
+inline constexpr float  k_nav_chip_height_em   = 1.6f;
+inline constexpr float  k_nav_chip_arrow_em    = 1.05f;
+inline constexpr float  k_nav_chip_scale       = 0.9f;    // the chip's text, x the text size
+inline constexpr float  k_nav_chip_alpha       = 0.85f;   // the chip's background (opaque while pointed at)
+inline constexpr float  k_nav_chip_margin_em   = 0.5f;    // from the map's top-left corner
 inline constexpr double k_sketch_range_nm   = 20.0;     // the small sketch's edge   // 88 fix2: shown this long after the opacity changed
 
 // build 88: a question the deck asks (a generated leg with no good place): its text and answers
@@ -59,6 +70,21 @@ struct deck_question
 
 // flight_panel_cai
 // Role: the flight deck (see the file comment).
+// 98 fix2: the active leg's numbers for the nav bar and the maps' chip
+struct nav_readout
+{
+  bool        show{ false };       // a leg with a target (or a time limit)
+  bool        inactive{ false };   // an "unknown location" leg, close in: no help
+  bool        arrow{ false };
+  double      relative_deg{ 0.0 }; // the target from the nose (true)
+  std::string distance, bearing, ete, time_left;   // "" = not shown
+};
+nav_readout nav_readout_cai(const mx::engine::mission_runner_cai& runner);
+// The Flight page's bar (full width, under the header); the fold button sets "folded".
+void ui_nav_bar_cai(const nav_readout& nav, bool& folded);
+// The chip on a map at "at" (screen). True when clicked; "rect" gets its place.
+bool ui_nav_chip_cai(const nav_readout& nav, ImVec2 at, bool folded, ImVec4& rect);
+
 class flight_panel_cai : public panel_cai
 {
 public:
@@ -82,7 +108,6 @@ public:
   // build 90: the Mission-X window's Flight page
   static std::string now_text_cai(const mx::mission::leg* definition, const std::string& leg_id);
   void               ui_leg_strip_cai(const mx::engine::mission_runner_cai& runner);
-  void               ui_readouts_cai(const mx::engine::mission_runner_cai& runner, const std::string& leg_id);
 
   // each frame (also while hidden): true = show the deck, false = hide it, nothing = leave it.
   // In VR it always asks to stay hidden (the deck is in the Mission-X window).

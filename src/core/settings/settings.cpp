@@ -26,7 +26,7 @@ using json = nlohmann::ordered_json;
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
                                      "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "map_show_navaids", "map_navaids_detail", "map_show_status_bar", "map_show_ils", "map_show_weather", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "plate_tags", "metar_internet", "theme", "main_window_size", "deck_auto_hide", "deck_opacity", "pause_at_mission_end", "generate_route_shape", "generate_route_weights", "tooltip_style", "tooltip_time", "focus_follows_mouse", "map_flight_targets", "map_targets_visible", "map_move_plane", "move_approach_agl_ft_plane", "move_approach_agl_ft_helo", "overpass_servers", "overpass_only_first", "overpass_tries", "overpass_retry_wait_sec", "overpass_search_limit_sec", "overpass_v3_import_asked", "notes_views", "notes_sync_scroll", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
-                                     "sound_backend", "sound_on_com", "sound_volume", "read_messages_aloud", "marker_show_nm" };
+                                     "sound_backend", "sound_on_com", "sound_volume", "read_messages_aloud", "marker_show_nm", "nav_bar_folded", "nav_chip_folded" };
 
 // True when "key" is one this version reads.
 bool is_known_cai(const std::string& key)
@@ -263,6 +263,8 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "sound_volume", sound_volume);
     read_if_cai(root, "read_messages_aloud", read_messages_aloud);   // build 97
     read_if_cai(root, "marker_show_nm", marker_show_nm);             // build 98
+    read_if_cai(root, "nav_bar_folded", nav_bar_folded);             // 98 fix2
+    read_if_cai(root, "nav_chip_folded", nav_chip_folded);
     if (std::find(std::begin(k_marker_show_choices_nm), std::end(k_marker_show_choices_nm), marker_show_nm) == std::end(k_marker_show_choices_nm))
       marker_show_nm = k_default_marker_show_nm;
     if (sound_backend != "xplane" && sound_backend != "miniaudio")
@@ -404,6 +406,8 @@ bool settings_data::save_cai(std::string& error) const
     root["sound_volume"]  = sound_volume;
     root["read_messages_aloud"] = read_messages_aloud;   // build 97
     root["marker_show_nm"]      = marker_show_nm;        // build 98
+    root["nav_bar_folded"]      = nav_bar_folded;        // 98 fix2
+    root["nav_chip_folded"]     = nav_chip_folded;
     for (const auto& item : extra.items())
       root[item.key()] = item.value();
 

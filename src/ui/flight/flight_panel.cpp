@@ -208,85 +208,197 @@ void flight_panel_cai::ui_leg_strip_cai(const mx::engine::mission_runner_cai& ru
   ImGui::Dummy(ImVec2(width, font * 0.4f));
 }
 
-// build 90: distance, bearing, ETA and time left as tiles, with a small sketch (the plane at
-// the middle, nose up; the target where it is from here)
-void flight_panel_cai::ui_readouts_cai(const mx::engine::mission_runner_cai& runner, const std::string& leg_id)
+// 98 fix2: what the bar (Flight page) and the chip (the maps) show: the active leg's distance,
+// bearing (magnetic), ETE and time left, and the arrow (the target from the nose)
+nav_readout nav_readout_cai(const mx::engine::mission_runner_cai& runner)
 {
-  auto       target  = runner.shown_target_cai(leg_id);   // build 95: the search marker when the spot is not known
-  const bool unknown = runner.leg_is_unknown_cai(leg_id);   // build 98: rough, then no help
-  const auto plane  = runner.sim_cai().plane_cai();
-  const auto& colours = theme::palette_cai();
-  const float font    = ImGui::GetFontSize();
-  std::vector<std::pair<const char*, std::string>> tiles;
-  double distance_nm = 0.0;
-  double bearing     = 0.0;
-  if (target)
-  {
-    distance_nm = mx::engine::distance_m_cai({ plane.lat, plane.lon }, *target) / k_metres_per_nm;
-    bearing     = mx::engine::bearing_deg_cai({ plane.lat, plane.lon }, *target);
-    // 97 fix10: shown magnetic (as the compass and the GPS); the sketch below stays true (with the heading)
-    const double variation = runner.sim_cai().magnetic_variation_cai(plane.lat, plane.lon).value_or(mx::nav::k_default_mag_var_deg);
-    const double shown_brg = mx::engine::magnetic_bearing_cai(bearing, variation);
-    const auto   rough     = mx::map::search_readout_cai(distance_nm, shown_brg);
-    if (unknown && !rough.assist)   // build 98: close in: eyes only
-    {
-      tiles.emplace_back("Navigation", "Assistance is inactive");
-      target.reset();   // no sketch
-    }
-    else if (unknown)   // build 98: far: rounded, like a dispatcher ("about 090, 12 nm")
-    {
-      tiles.emplace_back("Distance", fmt::format("~{:.0f} nm", rough.distance_nm));
-      tiles.emplace_back("Bearing", fmt::format("~{:03.0f}\u00b0", rough.bearing_deg));
-      bearing = mx::engine::magnetic_bearing_cai(rough.bearing_deg, -variation);   // the sketch: the rounded one (true)
-    }
-    else
-    {
-      tiles.emplace_back("Distance", distance_nm < 10.0 ? fmt::format("{:.1f} nm", distance_nm) : fmt::format("{:.0f} nm", distance_nm));
-      tiles.emplace_back("Bearing", fmt::format("{:03.0f}\u00b0", shown_brg < 0.5 ? 360.0 : shown_brg));
-    }
-    if (!unknown && plane.ground_speed_mps > k_eta_min_speed_mps)   // build 98: no ETA to a rough place
-      tiles.emplace_back("ETA", clock_text_cai(distance_nm * k_metres_per_nm / plane.ground_speed_mps));
-    else if (!unknown)
-      tiles.emplace_back("ETA", "-");
-  }
+  nav_readout out;
+  const auto* leg = runner.active_leg_cai();
+  if (leg == nullptr || runner.state_cai() != mx::engine::run_state::running)
+    return out;
+  const auto target  = runner.shown_target_cai(leg->id);   // build 95: the search marker when the spot is not known
+  const bool unknown = runner.leg_is_unknown_cai(leg->id);   // build 98: rough, then no help
+  const auto plane   = runner.sim_cai().plane_cai();
   if (const auto left = runner.leg_time_left_sec_cai())
-    tiles.emplace_back("Time left", clock_text_cai(*left));
-  if (tiles.empty())
+    out.time_left = clock_text_cai(*left);
+  if (!target)
+  {
+    out.show = !out.time_left.empty();
+    return out;
+  }
+  out.show                 = true;
+  const double distance_nm = mx::engine::distance_m_cai({ plane.lat, plane.lon }, *target) / k_metres_per_nm;
+  double       bearing     = mx::engine::bearing_deg_cai({ plane.lat, plane.lon }, *target);
+  // 97 fix10: shown magnetic (as the compass and the GPS); the arrow stays true (with the heading)
+  const double variation = runner.sim_cai().magnetic_variation_cai(plane.lat, plane.lon).value_or(mx::nav::k_default_mag_var_deg);
+  const double shown_brg = mx::engine::magnetic_bearing_cai(bearing, variation);
+  const auto   rough     = mx::map::search_readout_cai(distance_nm, shown_brg);
+  if (unknown && !rough.assist)   // build 98: close in: eyes only
+  {
+    out.inactive = true;
+    return out;
+  }
+  if (unknown)   // build 98: far: rounded, like a dispatcher ("about 090, 12 nm")
+  {
+    out.distance = fmt::format("~{:.0f} nm", rough.distance_nm);
+    out.bearing  = fmt::format("~{:03.0f}\u00b0", rough.bearing_deg);
+    bearing      = mx::engine::magnetic_bearing_cai(rough.bearing_deg, -variation);   // the arrow: the rounded one (true)
+  }
+  else
+  {
+    out.distance = distance_nm < 10.0 ? fmt::format("{:.1f} nm", distance_nm) : fmt::format("{:.0f} nm", distance_nm);
+    out.bearing  = fmt::format("{:03.0f}\u00b0", shown_brg < 0.5 ? 360.0 : shown_brg);
+    // 98 fix1: "ETE": the time left to get there; none to a rough place
+    out.ete = plane.ground_speed_mps > k_eta_min_speed_mps ? clock_text_cai(distance_nm * k_metres_per_nm / plane.ground_speed_mps) : std::string("-");
+  }
+  out.arrow        = true;
+  out.relative_deg = bearing - plane.heading_deg;
+  return out;
+}
+
+namespace
+{
+
+// 98 fix2: the turning arrow (the target from the nose: up = straight ahead)
+void draw_turn_arrow_cai(ImDrawList* draw, ImVec2 centre, float size, double relative_deg, ImU32 colour)
+{
+  const double angle = relative_deg * 3.14159265358979323846 / 180.0;
+  const float  sin_a = static_cast<float>(std::sin(angle));
+  const float  cos_a = static_cast<float>(std::cos(angle));
+  auto lmbda_point   = [&](float right, float up) {   // the arrow's own frame (up = its point)
+    return ImVec2(centre.x + right * cos_a + up * sin_a, centre.y - (up * cos_a - right * sin_a));
+  };
+  const float half = size * 0.5f;
+  // a dart: the point, two wings, a notch at the back
+  const ImVec2 tip   = lmbda_point(0.0f, half);
+  const ImVec2 left  = lmbda_point(-half * 0.62f, -half * 0.75f);
+  const ImVec2 notch = lmbda_point(0.0f, -half * 0.35f);
+  const ImVec2 right = lmbda_point(half * 0.62f, -half * 0.75f);
+  draw->AddTriangleFilled(tip, left, notch, colour);
+  draw->AddTriangleFilled(tip, notch, right, colour);
+}
+
+ImU32 instrument_u32_cai(const ImVec4& colour, float alpha = 1.0f)
+{
+  return ImGui::GetColorU32(ImVec4(colour.x, colour.y, colour.z, colour.w * alpha));
+}
+
+} // namespace
+
+// 98 fix2: the Flight page's bar under the header: [fold] arrow, then "DIST 61 nm  BRG 102°  ETE 0:42  LEFT 12:30"
+void ui_nav_bar_cai(const nav_readout& nav, bool& folded)
+{
+  if (!nav.show || folded)
     return;
-  const float sketch = font * 5.2f;
-  const float avail  = ImGui::GetContentRegionAvail().x - (target ? sketch + ImGui::GetStyle().ItemSpacing.x : 0.0f);
-  const float gap    = ImGui::GetStyle().ItemSpacing.x;
-  const float tile_w = std::max(font * 4.0f, (avail - gap * static_cast<float>(tiles.size() - 1)) / static_cast<float>(tiles.size()));
-  const float tile_h = font * 2.7f;
-  ImDrawList* draw   = ImGui::GetWindowDrawList();
-  const ImVec2 start = ImGui::GetCursorScreenPos();
-  ImFont*     bold   = fonts::font_or_regular_cai(fonts::bold);
-  for (std::size_t index = 0; index < tiles.size(); ++index)
+  const auto&  pal    = theme::palette_cai();
+  const float  font   = ImGui::GetFontSize();
+  const float  height = font * k_nav_bar_height_em;
+  const float  width  = ImGui::GetContentRegionAvail().x;
+  const ImVec2 at     = ImGui::GetCursorScreenPos();
+  ImDrawList*  draw   = ImGui::GetWindowDrawList();
+  draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), instrument_u32_cai(pal.instrument_bg), font * 0.3f);
+  draw->AddLine(ImVec2(at.x, at.y + height - 1.0f), ImVec2(at.x + width, at.y + height - 1.0f), instrument_u32_cai(pal.instrument_line), 2.0f);
+  // the fold button: the whole left end
+  const float fold_w = font * 1.6f;
+  ImGui::InvisibleButton("##nav_bar_fold", ImVec2(fold_w, height));
+  if (ImGui::IsItemClicked())
   {
-    const ImVec2 min(start.x + (tile_w + gap) * static_cast<float>(index), start.y);
-    const ImVec2 max(min.x + tile_w, min.y + tile_h);
-    draw->AddRectFilled(min, max, ImGui::GetColorU32(colours.tile_bg), font * 0.4f);
-    draw->AddRect(min, max, ImGui::GetColorU32(theme::k_list_row_line), font * 0.4f);
-    draw->AddText(ImGui::GetFont(), font * 0.78f, ImVec2(min.x + font * 0.5f, min.y + font * 0.3f), ImGui::GetColorU32(colours.tile_label), tiles[index].first);
-    draw->AddText(bold, font * 1.15f, ImVec2(min.x + font * 0.5f, min.y + font * 1.2f), ImGui::GetColorU32(colours.card_text), tiles[index].second.c_str());
+    folded = true;
+    LOG_TRACE(ui, "deck: the nav bar folded");
   }
-  if (target)
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Fold the bar (a small chip stays on the map; click it to open the bar again)");
+  const ImU32 label = instrument_u32_cai(pal.instrument_label);
+  const ImU32 value = instrument_u32_cai(pal.instrument_value);
+  const ImVec2 chevron = ImGui::CalcTextSize(ICON_FA_CHEVRON_UP);
+  draw->AddText(ImVec2(at.x + (fold_w - chevron.x) * 0.5f, at.y + (height - chevron.y) * 0.5f), label, ICON_FA_CHEVRON_UP);
+  float x = at.x + fold_w;
+  if (nav.arrow)
   {
-    // the small sketch: a ring, the plane nose up, the target's direction from the nose
-    const ImVec2 min(start.x + (tile_w + gap) * static_cast<float>(tiles.size()), start.y - (sketch - tile_h) * 0.5f);
-    const ImVec2 centre(min.x + sketch * 0.5f, min.y + sketch * 0.5f);
-    const float  radius = sketch * 0.46f;
-    draw->AddCircleFilled(centre, radius, ImGui::GetColorU32(colours.tile_bg), 32);
-    draw->AddCircle(centre, radius, ImGui::GetColorU32(theme::k_list_row_line), 32, 1.5f);
-    const double relative = (bearing - plane.heading_deg) * 3.14159265358979323846 / 180.0;
-    const float  reach    = static_cast<float>(std::min(1.0, distance_nm / k_sketch_range_nm)) * (radius - font * 0.4f);
-    const ImVec2 dot(centre.x + static_cast<float>(std::sin(relative)) * reach, centre.y - static_cast<float>(std::cos(relative)) * reach);
-    draw->AddLine(centre, dot, ImGui::GetColorU32(theme::k_button), 2.0f);
-    draw->AddCircleFilled(dot, font * 0.3f, ImGui::GetColorU32(theme::k_changed));
-    draw->AddTriangleFilled(ImVec2(centre.x, centre.y - font * 0.45f), ImVec2(centre.x - font * 0.3f, centre.y + font * 0.3f),
-                            ImVec2(centre.x + font * 0.3f, centre.y + font * 0.3f), ImGui::GetColorU32(colours.card_text));
+    const float arrow = font * k_nav_arrow_em;
+    draw_turn_arrow_cai(draw, ImVec2(x + arrow * 0.5f + font * 0.2f, at.y + height * 0.5f), arrow, nav.relative_deg, instrument_u32_cai(pal.instrument_value));
+    x += arrow + font * 0.8f;
   }
-  ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, std::max(tile_h, target ? sketch - (sketch - tile_h) * 0.5f : tile_h)));
+  ImFont*     bold     = fonts::font_or_regular_cai(fonts::bold);
+  const float label_fs = font * k_readout_label_scale;
+  const float value_fs = font * k_readout_value_scale;
+  if (nav.inactive)
+  {
+    const char* text = ICON_FA_EYE " Navigation assistance is inactive";
+    draw->AddText(bold, value_fs, ImVec2(x, at.y + (height - value_fs) * 0.5f), instrument_u32_cai(pal.instrument_warn), text);
+  }
+  else
+  {
+    const std::pair<const char*, const std::string*> pairs[] = { { "DIST", &nav.distance }, { "BRG", &nav.bearing }, { "ETE", &nav.ete }, { "LEFT", &nav.time_left } };
+    for (const auto& [name, text] : pairs)
+    {
+      if (text->empty())
+        continue;
+      const float name_w = ImGui::GetFont()->CalcTextSizeA(label_fs, FLT_MAX, 0.0f, name).x;
+      const float text_w = bold->CalcTextSizeA(value_fs, FLT_MAX, 0.0f, text->c_str()).x;
+      if (x + name_w + text_w + font * 0.4f > at.x + width)
+        break;   // no room: the rest is left out (the order says what matters most)
+      draw->AddText(ImGui::GetFont(), label_fs, ImVec2(x, at.y + (height - label_fs) * 0.55f), label, name);
+      draw->AddText(bold, value_fs, ImVec2(x + name_w + font * 0.35f, at.y + (height - value_fs) * 0.5f), value, text->c_str());
+      x += name_w + font * 0.35f + text_w + font * 1.6f;
+    }
+  }
+  ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + height + ImGui::GetStyle().ItemSpacing.y));
+  ImGui::Dummy(ImVec2(width, 0.0f));
+}
+
+// 98 fix2: the chip on a map (top-left): open: arrow, distance, bearing, ETE; folded: arrow and
+// distance. True when clicked (the caller opens or folds). "rect" gets its place (to block the map's mouse).
+bool ui_nav_chip_cai(const nav_readout& nav, ImVec2 at, bool folded, ImVec4& rect)
+{
+  if (!nav.show)
+    return false;
+  const auto& pal      = theme::palette_cai();
+  const float font     = ImGui::GetFontSize();
+  ImFont*     bold     = fonts::font_or_regular_cai(fonts::bold);
+  const float value_fs = font * k_nav_chip_scale;
+  const float height   = font * k_nav_chip_height_em;
+  const float arrow    = nav.arrow ? font * k_nav_chip_arrow_em : 0.0f;
+  std::string text;
+  if (nav.inactive)
+    text = folded ? "off" : "Navigation assistance is inactive";
+  else if (folded)
+    text = nav.distance.empty() ? nav.time_left : nav.distance;
+  else
+  {
+    for (const auto* part : { &nav.distance, &nav.bearing, &nav.ete, &nav.time_left })
+      if (!part->empty())
+        text += (text.empty() ? "" : "  \xC2\xB7  ") + *part;
+  }
+  const char*  chevron   = folded ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_UP;
+  const float  chevron_w = ImGui::CalcTextSize(chevron).x;
+  const float  text_w    = bold->CalcTextSizeA(value_fs, FLT_MAX, 0.0f, text.c_str()).x;
+  const float  pad       = font * 0.45f;
+  const ImVec2 size(pad + chevron_w + pad + (arrow > 0.0f ? arrow + pad : 0.0f) + text_w + pad, height);
+  rect = ImVec4(at.x, at.y, at.x + size.x, at.y + size.y);
+  bool clicked = false;
+  if (ui_begin_floating_child_cai("##nav_chip", at, size, ImGuiChildFlags_None, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground))
+  {
+    clicked            = ImGui::InvisibleButton("##nav_chip_button", size);
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* draw   = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), instrument_u32_cai(pal.instrument_bg, hovered ? 1.0f : k_nav_chip_alpha), font * 0.4f);
+    draw->AddRect(at, ImVec2(at.x + size.x, at.y + size.y), instrument_u32_cai(pal.instrument_line), font * 0.4f, 0, 1.5f);
+    float x = at.x + pad;
+    draw->AddText(ImVec2(x, at.y + (height - ImGui::GetFontSize()) * 0.5f), instrument_u32_cai(pal.instrument_label), chevron);
+    x += chevron_w + pad;
+    if (arrow > 0.0f)
+    {
+      draw_turn_arrow_cai(draw, ImVec2(x + arrow * 0.5f, at.y + height * 0.5f), arrow, nav.relative_deg, instrument_u32_cai(pal.instrument_value));
+      x += arrow + pad;
+    }
+    draw->AddText(bold, value_fs, ImVec2(x, at.y + (height - value_fs) * 0.5f), instrument_u32_cai(nav.inactive ? pal.instrument_warn : pal.instrument_value), text.c_str());
+    if (hovered)
+      ui_tooltip_cai(folded ? "Distance to the target. Click: distance, bearing (magnetic), ETE"
+                            : "Distance  \xC2\xB7  bearing (magnetic)  \xC2\xB7  ETE (time to get there)  \xC2\xB7  time left. Click: fold");
+  }
+  ImGui::EndChild();
+  return clicked;
 }
 
 void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
@@ -446,19 +558,16 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     for (const auto& item : mission.flight_plan.legs)
       if (item.id == leg->id)
         definition = &item;
-    ImGui::TextDisabled("NOW");
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 10.0f : 3.0f));
-    ImGui::TextWrapped("%s", now_text_cai(definition, leg->id).c_str());   // build 90: the target's name, not the leg's id
+    ImGui::TextWrapped(ICON_FA_LOCATION_ARROW " %s", now_text_cai(definition, leg->id).c_str());   // 98 fix2: an icon, no "NOW" heading
     ImGui::PopFont();
-    if (in_main)
-      ui_readouts_cai(*runner, leg->id);   // build 90: distance, bearing, ETA, time left, the small sketch
-    if (const auto left = runner->leg_time_left_sec_cai())
+    // 98 fix2: distance, bearing, ETE and time left: the bar under the header (and the maps' chip)
+    if (const auto left = runner->leg_time_left_sec_cai(); left && !in_main)   // 98 fix1: in the readouts line there
       ImGui::TextColored(*left < 60 ? theme::k_error_text : text_colour, ICON_FA_HOURGLASS_HALF " %s left", clock_text_cai(*left).c_str());
   }
   else if (const auto park = runner->park_progress_cai())
   {
     // build 92: the last leg is done: park at the ramp (or End now: a success)
-    ImGui::TextDisabled("LAST STOP");
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 8.0f : 2.0f));
     const std::string ramp = park->name.empty() ? std::string("the ramp") : "ramp " + park->name;
     if (park->distance_m <= mx::engine::k_park_radius_m)
@@ -479,7 +588,6 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   else if (const std::string waiting = waiting_text ? waiting_text() : std::string{}; !waiting.empty())
   {
     // build 85: a generated mission: the next leg is being built and the pilot waits for it
-    ImGui::TextDisabled("NEXT");
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 6.0f : 2.0f));
     ImGui::TextWrapped(ICON_FA_SPINNER " %s", waiting.c_str());
     ImGui::PopFont();
@@ -489,9 +597,10 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
 
   // step 3: the buttons (build 88: a button that does not fit goes to the next line)
   ImGui::Spacing();
-  auto lmbda_wrap = [](const char* label) {
+  auto lmbda_avail = []() { return ImGui::GetContentRegionAvail().x; };
+  auto lmbda_wrap = [&](const char* label) {
     const float width = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-    if (ImGui::GetCursorPosX() > ImGui::GetStyle().WindowPadding.x + 1.0f && ImGui::GetContentRegionAvail().x < width)
+    if (ImGui::GetCursorPosX() > ImGui::GetStyle().WindowPadding.x + 1.0f && lmbda_avail() < width)
       ImGui::NewLine();
   };
   // 88 fix2: the Mission-X window, with a label (the header's small icon was easy to miss)
@@ -512,7 +621,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   auto lmbda_group = [&](float group_w) {
     if (!line_has_item)
       return;
-    if (ImGui::GetContentRegionAvail().x < div_w + group_w)
+    if (lmbda_avail() < div_w + group_w)
     {
       ImGui::NewLine();
       line_has_item = false;
@@ -606,7 +715,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     line_has_item = true;
   }
 
-  // group 4 (on the right): Stop, then End now (End now stays last)
+  // group 4: Stop, then End now (End now stays last). 98 fix1: after Save (the compass has the right side)
   const bool  armed      = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;
   const char* stop_label = labels ? (armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP " Stop##deck_stop") : ICON_FA_STOP "##deck_stop";
   // build 86: "End now" (a generated mission): the mission ends here as "ended early" (click twice)
@@ -617,18 +726,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   // 97 fix10: the group's real width (last frame) when known: a guess from the labels was short,
   // so End now went to the next line alone
   const float last_w     = std::max(lmbda_w(stop_label) + (show_end ? lmbda_w(end_label) : 0.0f), m_last_group_w);
-  if (line_has_item)
-  {
-    if (ImGui::GetContentRegionAvail().x < div_w + last_w)
-      ImGui::NewLine();
-    else
-    {
-      // pushed to the right edge, the divider just before it
-      const float right_x = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - last_w - div_w + sp;
-      ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right_x));
-      lmbda_divider();
-    }
-  }
+  lmbda_group(last_w);
   lmbda_wrap(stop_label);
   const ImVec2 group_at = ImGui::GetCursorScreenPos();
   if (ui_color_button_cai(stop_label, button, armed ? theme::k_warn_yellow : theme::k_error))

@@ -168,6 +168,7 @@ private:
   // build 80: the shell
   void  ui_rail_cai(float height, std::optional<ImVec2> floating_at = std::nullopt);   // fix1: floating = over the map
   void  ui_page_header_cai();
+  void  ui_page_header_row_cai();   // 98 fix1: the header row (inside the thin padding)
   void  ui_home_cai();
   void  ui_flight_page_cai();
   void  ui_coming_cai(const char* title, const char* text);

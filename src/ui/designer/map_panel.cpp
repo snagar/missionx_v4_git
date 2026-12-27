@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "ui/designer/map_panel.hpp"
+#include "ui/flight/flight_panel.hpp"
 
 #include "core/generate/leg_builder.hpp"
 
@@ -371,6 +372,31 @@ void map_panel_cai::update_plane_cai()
 
 // build 92: "End this leg here" on the airport card: in a flight of a generated mission, with a
 // leg running, while the plane is on the ground at this airport (two clicks)
+// 98 fix2: the nav chip in the map's top-left corner during a flight. The Map page: open or folded
+// (remembered); the Flight page: only while its bar is folded (a click opens the bar again)
+void map_panel_cai::ui_nav_chip_cai()
+{
+  if (!m_flight_mode || m_session == nullptr || m_session->flight_cai() == nullptr || m_session->flight_cai()->runner_cai() == nullptr)
+    return;
+  auto&      s      = m_session->settings_cai();
+  if (m_on_flight_page && !s.nav_bar_folded)
+    return;
+  const bool folded = m_on_flight_page || s.nav_chip_folded;
+  const float margin = ImGui::GetFontSize() * k_nav_chip_margin_em;
+  const ImVec2 at(m_view.origin_cai().x + m_view.inset_left_cai() + margin, m_view.origin_cai().y + margin);
+  ImVec4 rect;
+  const bool clicked = mx::ui::ui_nav_chip_cai(mx::ui::nav_readout_cai(*m_session->flight_cai()->runner_cai()), at, folded, rect);
+  if (rect.z > rect.x)
+    m_view.add_blocked_rect_cai(ImVec2(rect.x, rect.y), ImVec2(rect.z, rect.w));
+  if (!clicked)
+    return;
+  if (m_on_flight_page)
+    s.nav_bar_folded = false;
+  else
+    s.nav_chip_folded = !s.nav_chip_folded;
+  LOG_TRACE(ui, "map: the nav chip {}", m_on_flight_page ? "opened the bar" : (s.nav_chip_folded ? "folded" : "opened"));
+}
+
 // build 91: "Flight" (the start colour) at the start of the tool row, while a mission runs
 void map_panel_cai::ui_back_to_flight_cai()
 {
@@ -1008,6 +1034,7 @@ void map_panel_cai::ui_draw_cai()
   clear_floating_area_cai();
   m_view.ui_status_bar_cai();                          // 3
   set_floating_area_cai(m_view.origin_cai(), ImVec2(m_view.origin_cai().x + m_view.size_cai().x, m_view.origin_cai().y + m_view.visible_height_cai()));
+  ui_nav_chip_cai();                                   // 98 fix2: the nav chip (flight only)
   ui_airport_panel_cai();                              // 4: last
   clear_floating_area_cai();
   ImGui::GetCurrentWindow()->DC.CursorMaxPos = content_end;   // build 70 fix2: floating cards do not make it scroll

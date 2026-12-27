@@ -223,6 +223,7 @@ private:
   bool                              m_show_found{ false };
   const mx::engine::mission_runner_cai* m_zoomed_for{ nullptr };   // 97 fix1: the mission the map last zoomed to the plane for
   bool                              m_on_flight_page{ false };
+  void                              ui_nav_chip_cai();   // 98 fix2
   std::optional<airport_details>    m_details;          // build 40: the airport panel (none = closed)
   std::vector<mx::map::start_choice> m_starts;          // its start positions, suggested first
   std::optional<mx::db::ramp_row>    m_ramp_menu;       // build 41: the ramp clicked on the map
