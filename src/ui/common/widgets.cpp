@@ -737,6 +737,40 @@ std::string ui_fit_text_cai(const std::string& text, float width)
     return out + "...";
 }
 
+// 97 fix8: an "A" with a small pin over its top-right corner (one icon-sized button)
+bool ui_pin_size_button_cai(const char* id, bool on)
+{
+    const float side = ImGui::GetFontSize() + 8.0f;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float row_h = ImGui::GetFrameHeight();
+    if (row_h > side)
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + (row_h - side) * 0.5f));
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const bool pressed = ImGui::InvisibleButton(id, ImVec2(side, side));
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 end(pos.x + side, pos.y + side);
+    if (on)   // a light patch: "on", while the pin stays easy to see
+    {
+        ImVec4 patch = theme::k_saved;
+        patch.w = 0.25f;
+        draw->AddRectFilled(pos, end, ImGui::GetColorU32(patch), 4.0f);
+    }
+    if (hovered)
+        draw->AddRect(pos, end, ImGui::GetColorU32(theme::k_button), 4.0f, 0, 1.5f);
+    ImFont* font = ImGui::GetFont();
+    const float fs = ImGui::GetFontSize();
+    const ImU32 text = ImGui::GetColorU32(theme::k_text);
+    // the "A": a little left and low, so the pin has its corner
+    const ImVec2 a_size = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, "A");
+    draw->AddText(font, fs, ImVec2(pos.x + (side - a_size.x) * 0.5f - fs * 0.15f, pos.y + (side - a_size.y) * 0.5f + fs * 0.1f), text, "A");
+    // the pin, smaller, over the top-right corner
+    const float pin_fs = fs * k_pin_size_glyph_scale;
+    const ImVec2 pin_size = font->CalcTextSizeA(pin_fs, FLT_MAX, 0.0f, ICON_FA_THUMBTACK);
+    draw->AddText(font, pin_fs, ImVec2(end.x - pin_size.x - 2.0f, pos.y + 2.0f), on ? ImGui::GetColorU32(theme::k_saved) : text, ICON_FA_THUMBTACK);
+    return pressed;
+}
+
 // An on / off icon button: the state is a badge, not a colour. On: the icon with a green tick;
 // off: the icon dimmed with a red cross. Pointed at: an outline. True when switched.
 bool ui_icon_toggle_cai(const char* id, const char* icon, bool& on)

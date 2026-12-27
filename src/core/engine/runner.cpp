@@ -599,6 +599,33 @@ void mission_runner_cai::update_messages_cai()
   }
 }
 
+bool mission_runner_cai::leg_is_unknown_cai(const std::string& leg_id) const
+{
+  for (const auto& l : m_mission.flight_plan.legs)
+    if (l.id == leg_id)
+      return l.unknown.has_value();
+  return false;
+}
+
+void mission_runner_cai::update_search_hint_cai(double within_m)
+{
+  if (m_state != run_state::running)
+    return;
+  const auto* leg = active_leg_cai();
+  if (leg == nullptr || leg->id == m_search_hint_leg || !leg_is_unknown_cai(leg->id))
+    return;
+  const auto at = shown_target_cai(leg->id);
+  if (!at)
+    return;
+  const auto   plane = sim_cai().plane_cai();
+  const double away  = distance_m_cai({ plane.lat, plane.lon }, *at);
+  if (away > within_m)
+    return;
+  m_search_hint_leg = leg->id;
+  queue_generic_message_cai("You are near the search area. Start looking for the scene.");
+  LOG_INFO("runner: leg {}: within {:.0f} m of the search marker ({:.0f} m): \"start looking\" sent", leg->id, within_m, away);
+}
+
 void mission_runner_cai::queue_generic_message_cai(std::string text)
 {
   const std::string id   = fmt::format("_generic_{}", ++m_generic_count);

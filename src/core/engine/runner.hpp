@@ -202,6 +202,11 @@ public:
   // build 95: what the pilot is shown as the leg's target: the search marker of a leg whose exact
   // spot is not known ("unknown_location"), else the target
   std::optional<geo_point> shown_target_cai(const std::string& leg_id) const;
+  // build 98: the leg's exact spot is not known ("unknown_location")
+  bool leg_is_unknown_cai(const std::string& leg_id) const;
+  // build 98: an "unknown location" leg: once the plane is within "within_m" of the search marker
+  // (the target markers' distance), one message: start looking (as v3). Once per leg.
+  void update_search_hint_cai(double within_m);
 
   // A checkpoint of the running mission (times relative to the start).
   runner_checkpoint checkpoint_cai() const;
@@ -299,6 +304,7 @@ private:
   void update_messages_cai();
   // build 97: the engine's own messages ("Leg 1 of 2 done: ...") by id
   std::map<std::string, std::string> m_generic_messages;
+  std::string                        m_search_hint_leg;   // build 98: the leg whose "start looking" was sent
   int                                m_generic_count{ 0 };
   void                               queue_generic_message_cai(std::string text);
   std::string                        leg_done_text_cai(const std::string& leg_id) const;

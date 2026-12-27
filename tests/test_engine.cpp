@@ -708,3 +708,96 @@ TEST_CASE("engine: wait_after from the mission file; the start rule (build 96)")
   plane.on_ground = false;
   CHECK(start_needs_move_cai(plane, start));
 }
+
+// 97 fix10: the deck's bearing is magnetic
+TEST_CASE("geo: a true bearing as magnetic (97 fix10)")
+{
+  CHECK(mx::engine::magnetic_bearing_cai(87.0, 15.0) == doctest::Approx(72.0));    // east variation (Portland)
+  CHECK(mx::engine::magnetic_bearing_cai(5.0, 15.0) == doctest::Approx(350.0));    // across north
+  CHECK(mx::engine::magnetic_bearing_cai(355.0, -10.0) == doctest::Approx(5.0));   // west variation
+  CHECK(mx::engine::magnetic_bearing_cai(90.0, 0.0) == doctest::Approx(90.0));
+}
+
+// build 98: target markers without a designer's distance follow the pilot's setting (2 / 5 / 10 nm);
+// the designer's distance (the object's) wins; a change applies at once
+TEST_CASE("scene: target markers follow the setting (build 98)")
+{
+  mx::sim::fake_sim_cai     sim;
+  mx::sim::fake_objects_cai objects;
+  sim.m_plane = { 32.0, 34.8, 100, 0, 90, 0, true };
+  sim.m_virtual_paths.insert("lib/marker.obj");
+  sim.m_virtual_paths.insert("lib/flag.obj");
+
+  mm::mission m;
+  m.objects = { { "marker", "lib/marker.obj", {}, {} }, { "flag", "lib/flag.obj", 10000.0, {} } };   // the flag: the designer's 10 km
+  auto leg  = make_leg_cai("leg_a", 32.5, 34.8);
+  push_task_cai(leg, location_task_cai("reach", 300, 0));
+  mm::marker_single plain{ "marker", {}, 0.0 };
+  plain.at.at = mm::point{ 32.05, 34.8, {}, {} };   // about 3 nm north
+  mm::marker_single flag{ "flag", {}, 0.0 };
+  flag.at.at = mm::point{ 32.05, 34.8, {}, {} };
+  leg.markers.push_back(mm::marker{ plain, std::nullopt, {} });
+  leg.markers.push_back(mm::marker{ flag, std::nullopt, {} });
+  m.flight_plan.legs = { leg };
+
+  double setting_m = 2.0 * mx::engine::k_m_per_nm;
+  mx::engine::flight_session_cai flight(sim, &objects, &sim);
+  flight.marker_show_m = [&] { return setting_m; };
+  flight.start_cai(m, fs::temp_directory_path(), true);
+  auto* scene = flight.scene_ptr_cai();
+  REQUIRE(scene != nullptr);
+  flight.update_cai();
+  objects.finish_loads_cai();
+  flight.update_cai();
+  CHECK(scene->shown_count_cai() == 1);   // 2 nm: the flag only (its own 10 km)
+  CHECK(scene->far_count_cai() == 1);
+
+  setting_m = 5.0 * mx::engine::k_m_per_nm;   // the pilot picks 5 nm during the flight
+  sim.m_time_sec += 1.0;
+  flight.update_cai();
+  objects.finish_loads_cai();
+  flight.update_cai();
+  CHECK(scene->marker_show_distance_cai() == doctest::Approx(5.0 * mx::engine::k_m_per_nm));
+  CHECK(scene->shown_count_cai() == 2);
+  flight.clear_cai();
+}
+
+// build 98: an "unknown location" leg: one "start looking" message within the markers' distance
+TEST_CASE("runner: the search hint comes once, near the search marker (build 98)")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 0, 90, 0, false };
+  mm::mission m;
+  auto        leg = make_leg_cai("leg_a", 32.2, 34.8);
+  push_task_cai(leg, location_task_cai("reach", 300, 0));
+  leg.unknown = mm::unknown_location{};
+  leg.unknown->lat = 32.2;
+  leg.unknown->lon = 34.8;
+  mm::marker_single search{ "marker", {}, 0.0 };
+  search.at.at = mm::point{ 32.205, 34.8, {}, {} };   // the "?" marker, 0.3 nm from the scene
+  leg.markers.push_back(mm::marker{ search, std::nullopt, {} });
+  m.flight_plan.legs = { leg };
+  mx::engine::mission_runner_cai runner(m, sim);
+  runner.start_cai();
+  CHECK(runner.leg_is_unknown_cai("leg_a"));
+  const double within = 2.0 * mx::engine::k_m_per_nm;
+  auto lmbda_hints = [&]() {
+    int count = 0;
+    for (int step = 0; step < 50; ++step)
+    {
+      runner.update_search_hint_cai(within);
+      runner.update_cai();
+      if (runner.message_cai() && runner.message_cai()->text.find("Start looking") != std::string::npos)
+      {
+        ++count;
+        runner.skip_message_cai();
+      }
+      sim.m_time_sec += 1.0;
+    }
+    return count;
+  };
+  CHECK(lmbda_hints() == 0);   // 12 nm away
+  sim.m_plane.lat = 32.19;     // about 0.9 nm from the "?" marker
+  CHECK(lmbda_hints() == 1);   // once
+  CHECK(lmbda_hints() == 0);
+}

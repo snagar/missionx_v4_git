@@ -33,6 +33,8 @@ inline constexpr double k_m_per_nm       = 1852.0;
 
 double    distance_m_cai(const geo_point& a, const geo_point& b);
 double    bearing_deg_cai(const geo_point& a, const geo_point& b);
+// 97 fix10: a true bearing as magnetic (variation east positive: magnetic = true - variation), 0..360
+double    magnetic_bearing_cai(double true_deg, double variation_deg);
 geo_point destination_cai(const geo_point& start, double bearing_deg, double distance_m);
 bool      inside_polygon_cai(const geo_point& p, const std::vector<geo_point>& polygon);
 geo_point polygon_center_cai(const std::vector<geo_point>& polygon);

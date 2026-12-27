@@ -643,6 +643,7 @@ public:
     m_flight->set_sound_cai(m_sound.get(), m_settings.sound_volume);
     m_flight->speak      = [](const std::string& text) { XPLMSpeakString(text.c_str()); };   // build 97
     m_flight->read_aloud = [this] { return m_settings.read_messages_aloud; };
+    m_flight->marker_show_m = [this] { return static_cast<double>(m_settings.marker_show_nm) * mx::engine::k_m_per_nm; };   // build 98
     LOG_INFO("sound: {}{}, volume {:.2f}", m_settings.sound_backend, m_settings.sound_on_com ? " on COM1" : "", m_settings.sound_volume);
   }
 

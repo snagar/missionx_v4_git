@@ -14,6 +14,7 @@
 #include "core/engine/geo.hpp"
 #include "core/map/map_cue_source.hpp"
 #include "core/map/map_cues.hpp"
+#include "core/map/search_sketch.hpp"
 #include "core/sim/fake/fake_sim.hpp"
 
 namespace mm = mx::mission;
@@ -235,12 +236,22 @@ TEST_CASE("map cues: unknown exact location (build 95)")
   auto cues      = build_cues_cai(runner, o);
   CHECK(count_cai(cues, cue_kind::task_area) == 0);
   CHECK(count_cai(cues, cue_kind::instance) == 0);
-  CHECK(count_cai(cues, cue_kind::marker) == 1);   // the search marker, not the one at the scene
-  REQUIRE(count_cai(cues, cue_kind::target) == 1);
+  // build 98: no star and no marker: only the hand-drawn search area (two strokes) round the search marker
+  CHECK(count_cai(cues, cue_kind::marker) == 0);
+  CHECK(count_cai(cues, cue_kind::target) == 0);
+  REQUIRE(count_cai(cues, cue_kind::search_area) == 2);
+  const auto again = build_cues_cai(runner, o);   // the same sketch every frame
+  for (std::size_t index = 0; index < cues.size(); ++index)
+    if (cues[index].kind == cue_kind::search_area)
+    {
+      REQUIRE(again[index].points.size() == cues[index].points.size());
+      CHECK(again[index].points.front().lat == doctest::Approx(cues[index].points.front().lat));
+    }
   for (const auto& shape : cues)
   {
-    if (shape.kind == cue_kind::target)
-      CHECK(shape.points.front().lat == doctest::Approx(32.02));
+    if (shape.kind == cue_kind::search_area)
+      for (const auto& point : shape.points)   // about 1 nm round the search marker (never far)
+        CHECK(me::distance_m_cai(point, { 32.02, 35.02 }) < 3700.0);   // a box corner: about 1.6 nm
     if (shape.kind == cue_kind::route)
       for (const auto& point : shape.points)
         CHECK(point.lat != doctest::Approx(32.01));
@@ -250,4 +261,17 @@ TEST_CASE("map cues: unknown exact location (build 95)")
   o.show = mx::settings::k_default_map_cue_designer;
   cues   = build_cues_cai(runner, o);
   CHECK(count_cai(cues, cue_kind::task_area) >= 1);
+}
+
+// build 98: an "unknown location" leg: rounded far away, no help within 5 nm of the search marker
+TEST_CASE("map: the deck's search readout (build 98)")
+{
+  const auto far = search_readout_cai(12.4, 87.0);
+  CHECK(far.assist);
+  CHECK(far.distance_nm == doctest::Approx(12.0));
+  CHECK(far.bearing_deg == doctest::Approx(90.0));
+  CHECK(search_readout_cai(8.0, 2.0).bearing_deg == doctest::Approx(360.0));   // 360, not 000
+  CHECK(search_readout_cai(8.0, 356.0).bearing_deg == doctest::Approx(360.0));
+  CHECK_FALSE(search_readout_cai(5.0, 87.0).assist);   // 5 nm and closer: "Navigation assistance is inactive"
+  CHECK_FALSE(search_readout_cai(0.3, 87.0).assist);
 }

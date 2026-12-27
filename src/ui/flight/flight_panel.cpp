@@ -7,6 +7,8 @@
 // =====================================================================================
 
 #include "ui/flight/flight_panel.hpp"
+#include "core/map/search_sketch.hpp"
+#include "core/nav/proc_path.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -210,7 +212,8 @@ void flight_panel_cai::ui_leg_strip_cai(const mx::engine::mission_runner_cai& ru
 // the middle, nose up; the target where it is from here)
 void flight_panel_cai::ui_readouts_cai(const mx::engine::mission_runner_cai& runner, const std::string& leg_id)
 {
-  const auto target = runner.shown_target_cai(leg_id);   // build 95: the search marker when the spot is not known
+  auto       target  = runner.shown_target_cai(leg_id);   // build 95: the search marker when the spot is not known
+  const bool unknown = runner.leg_is_unknown_cai(leg_id);   // build 98: rough, then no help
   const auto plane  = runner.sim_cai().plane_cai();
   const auto& colours = theme::palette_cai();
   const float font    = ImGui::GetFontSize();
@@ -221,11 +224,29 @@ void flight_panel_cai::ui_readouts_cai(const mx::engine::mission_runner_cai& run
   {
     distance_nm = mx::engine::distance_m_cai({ plane.lat, plane.lon }, *target) / k_metres_per_nm;
     bearing     = mx::engine::bearing_deg_cai({ plane.lat, plane.lon }, *target);
-    tiles.emplace_back("Distance", distance_nm < 10.0 ? fmt::format("{:.1f} nm", distance_nm) : fmt::format("{:.0f} nm", distance_nm));
-    tiles.emplace_back("Bearing", fmt::format("{:03.0f}\u00b0", bearing));
-    if (plane.ground_speed_mps > k_eta_min_speed_mps)
-      tiles.emplace_back("ETA", clock_text_cai(distance_nm * k_metres_per_nm / plane.ground_speed_mps));
+    // 97 fix10: shown magnetic (as the compass and the GPS); the sketch below stays true (with the heading)
+    const double variation = runner.sim_cai().magnetic_variation_cai(plane.lat, plane.lon).value_or(mx::nav::k_default_mag_var_deg);
+    const double shown_brg = mx::engine::magnetic_bearing_cai(bearing, variation);
+    const auto   rough     = mx::map::search_readout_cai(distance_nm, shown_brg);
+    if (unknown && !rough.assist)   // build 98: close in: eyes only
+    {
+      tiles.emplace_back("Navigation", "Assistance is inactive");
+      target.reset();   // no sketch
+    }
+    else if (unknown)   // build 98: far: rounded, like a dispatcher ("about 090, 12 nm")
+    {
+      tiles.emplace_back("Distance", fmt::format("~{:.0f} nm", rough.distance_nm));
+      tiles.emplace_back("Bearing", fmt::format("~{:03.0f}\u00b0", rough.bearing_deg));
+      bearing = mx::engine::magnetic_bearing_cai(rough.bearing_deg, -variation);   // the sketch: the rounded one (true)
+    }
     else
+    {
+      tiles.emplace_back("Distance", distance_nm < 10.0 ? fmt::format("{:.1f} nm", distance_nm) : fmt::format("{:.0f} nm", distance_nm));
+      tiles.emplace_back("Bearing", fmt::format("{:03.0f}\u00b0", shown_brg < 0.5 ? 360.0 : shown_brg));
+    }
+    if (!unknown && plane.ground_speed_mps > k_eta_min_speed_mps)   // build 98: no ETA to a rough place
+      tiles.emplace_back("ETA", clock_text_cai(distance_nm * k_metres_per_nm / plane.ground_speed_mps));
+    else if (!unknown)
       tiles.emplace_back("ETA", "-");
   }
   if (const auto left = runner.leg_time_left_sec_cai())
@@ -477,6 +498,33 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   // build 91: the floating deck is slim: icons only (the tooltip says what each does); labels
   // where there is room (the Mission-X window's Flight page, VR)
   const bool labels = in_main || big;
+  // 97 fix9: four groups with a divider between them: [Map Notes Markers] | [Details] | [Save] |
+  // [Stop End now] (the last group on the right, away from the others). A group that does not fit
+  // goes to the next line whole.
+  const float fp      = ImGui::GetStyle().FramePadding.x * 2.0f;
+  const float sp      = ImGui::GetStyle().ItemSpacing.x;
+  const float icon_w  = ImGui::GetFontSize() + 8.0f;   // ui_icon_toggle_cai's size
+  const float div_w   = (2.0f + sp) + sp;   // 97 fix10: the divider's own room only (no extra gap)
+  auto lmbda_w        = [&](const char* label) { return ImGui::CalcTextSize(label, nullptr, true).x + fp + sp; };
+  bool  line_has_item = false;
+  auto lmbda_divider  = [&]() { ui_toolbar_separator_cai(); };
+  // before a group: a divider, or a new line when the group does not fit after one
+  auto lmbda_group = [&](float group_w) {
+    if (!line_has_item)
+      return;
+    if (ImGui::GetContentRegionAvail().x < div_w + group_w)
+    {
+      ImGui::NewLine();
+      line_has_item = false;
+    }
+    else
+      lmbda_divider();
+  };
+
+  // group 1: open the main window (the floating deck), Map, Notes, Markers
+  auto* scene = m_flight.scene_ptr_cai();
+  const char* map_label   = labels ? ICON_FA_MAP " Map" : ICON_FA_MAP "##deck_map";
+  const char* notes_label = labels ? ICON_FA_STICKY_NOTE " Notes" : ICON_FA_STICKY_NOTE "##deck_notes";
   if (show_main && !in_main)
   {
     if (ui_button_cai(labels ? ICON_FA_EXPAND_ALT " Mission-X" : ICON_FA_EXPAND_ALT "##deck_open_main", button))
@@ -484,34 +532,36 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("Open the Mission-X window (the deck is its Flight page while it is open)");
     ImGui::SameLine();
+    line_has_item = true;
   }
   if (show_map)
   {
-    const char* map_label = labels ? ICON_FA_MAP " Map" : ICON_FA_MAP "##deck_map";
     lmbda_wrap(map_label);
     if (ui_button_cai(map_label, button))
       show_map();
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("Open the map");
     ImGui::SameLine();
+    line_has_item = true;
   }
   if (show_notes)
   {
     // build 87: a toggle, lit (green, as on the rail) while the notes are open
     const bool open = notes_open && notes_open();
-    const char* notes_label = labels ? ICON_FA_STICKY_NOTE " Notes" : ICON_FA_STICKY_NOTE "##deck_notes";
     lmbda_wrap(notes_label);
     if (open ? ui_color_button_cai(notes_label, button, theme::k_saved) : ui_button_cai(notes_label, button))
       show_notes();
     if (ImGui::IsItemHovered())
       ui_tooltip_cai(open ? "Close the notes" : "Open your notes (in the Mission-X window)");
     ImGui::SameLine();
+    line_has_item = true;
   }
-  if (auto* scene = m_flight.scene_ptr_cai())
+  if (scene != nullptr)
   {
     bool markers = scene->markers_visible_cai();
     if (in_main)   // build 90: labels where there is room
     {
+      lmbda_wrap(ICON_FA_MAP_MARKER_ALT " Markers##deck_markers");
       if (markers ? ui_color_button_cai(ICON_FA_MAP_MARKER_ALT " Markers##deck_markers", button, theme::k_saved)
                   : ui_button_cai(ICON_FA_MAP_MARKER_ALT " Markers##deck_markers", button))
         scene->set_markers_visible_cai(!markers);
@@ -521,20 +571,11 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     if (ImGui::IsItemHovered())
       ui_tooltip_cai(markers ? "Markers are shown (click: hide them, for the challenge)" : "Markers are hidden (click: show them)");
     ImGui::SameLine();
+    line_has_item = true;
   }
-  if (!m_saves_folder.empty() && !m_flight.is_test_cai())
-  {
-    if (ui_button_cai(in_main ? ICON_FA_SAVE " Save##deck_save" : ICON_FA_SAVE "##deck_save", button))
-    {
-      std::string error;
-      const auto  file = m_flight.save_checkpoint_cai(m_saves_folder, m_datarefs, error);
-      m_saved_note     = file.empty() ? "Not saved: " + error : "Checkpoint saved: " + file.filename().string();
-      mx::util::status_board_instance_cai().post_cai(file.empty() ? mx::util::status_kind::warning : mx::util::status_kind::info, m_saved_note);
-    }
-    if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Save a checkpoint (load it later from Load a mission)");
-    ImGui::SameLine();
-  }
+
+  // group 2: Details
+  lmbda_group(in_main ? lmbda_w(ICON_FA_LIST " Details##deck_details") : icon_w + sp);
   if (in_main)   // build 90: labels where there is room
   {
     if (m_details ? ui_color_button_cai(ICON_FA_LIST " Details##deck_details", button, theme::k_saved) : ui_button_cai(ICON_FA_LIST " Details##deck_details", button))
@@ -545,12 +586,66 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Details: tasks, 3D objects, what happened");
   ImGui::SameLine();
-  // build 86: "End now" (a generated mission): the mission ends here as "ended early" (click twice)
-  if (can_end_now && end_now && can_end_now())
+  line_has_item = true;
+
+  // group 3: Save
+  if (!m_saves_folder.empty() && !m_flight.is_test_cai())
   {
-    const bool  end_armed = ui_clock_now_cai() - m_end_armed_at < k_deck_stop_arm_sec;
-    const char* end_label = labels ? (end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now")
-                                   : ICON_FA_FLAG_CHECKERED "##deck_end_now";
+    const char* save_label = in_main ? ICON_FA_SAVE " Save##deck_save" : ICON_FA_SAVE "##deck_save";
+    lmbda_group(lmbda_w(save_label));
+    if (ui_button_cai(save_label, button))
+    {
+      std::string error;
+      const auto  file = m_flight.save_checkpoint_cai(m_saves_folder, m_datarefs, error);
+      m_saved_note     = file.empty() ? "Not saved: " + error : "Checkpoint saved: " + file.filename().string();
+      mx::util::status_board_instance_cai().post_cai(file.empty() ? mx::util::status_kind::warning : mx::util::status_kind::info, m_saved_note);
+    }
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Save a checkpoint (load it later from Load a mission)");
+    ImGui::SameLine();
+    line_has_item = true;
+  }
+
+  // group 4 (on the right): Stop, then End now (End now stays last)
+  const bool  armed      = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;
+  const char* stop_label = labels ? (armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP " Stop##deck_stop") : ICON_FA_STOP "##deck_stop";
+  // build 86: "End now" (a generated mission): the mission ends here as "ended early" (click twice)
+  const bool  show_end   = can_end_now && end_now && can_end_now();
+  const bool  end_armed  = ui_clock_now_cai() - m_end_armed_at < k_deck_stop_arm_sec;
+  const char* end_label  = labels ? (end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now")
+                                  : ICON_FA_FLAG_CHECKERED "##deck_end_now";
+  // 97 fix10: the group's real width (last frame) when known: a guess from the labels was short,
+  // so End now went to the next line alone
+  const float last_w     = std::max(lmbda_w(stop_label) + (show_end ? lmbda_w(end_label) : 0.0f), m_last_group_w);
+  if (line_has_item)
+  {
+    if (ImGui::GetContentRegionAvail().x < div_w + last_w)
+      ImGui::NewLine();
+    else
+    {
+      // pushed to the right edge, the divider just before it
+      const float right_x = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - last_w - div_w + sp;
+      ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right_x));
+      lmbda_divider();
+    }
+  }
+  lmbda_wrap(stop_label);
+  const ImVec2 group_at = ImGui::GetCursorScreenPos();
+  if (ui_color_button_cai(stop_label, button, armed ? theme::k_warn_yellow : theme::k_error))
+  {
+    if (armed)
+    {
+      m_flight.stop_cai();
+      m_stop_armed_at = -100.0;
+    }
+    else
+      m_stop_armed_at = ui_clock_now_cai();
+  }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(armed ? "Click again to stop the mission" : "Stop the mission (click twice)");
+  if (show_end)
+  {
+    ImGui::SameLine();
     lmbda_wrap(end_label);
     // armed (the first click): bright, and the tooltip says "click again"
     if (ui_color_button_cai(end_label, button, end_armed ? theme::k_warn_yellow : theme::k_changed))
@@ -567,24 +662,9 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       ui_tooltip_cai(end_armed                      ? "Click again to end the mission now"
                      : runner->choosing_finish_cai() ? "End the mission now: the last leg is done, so it is a success (click twice)"
                                                     : "End the mission here: no more legs; the result is \"ended early\" (click twice)");
-    ImGui::SameLine();
   }
-  const bool  armed      = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;
-  const char* stop_label = labels ? (armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP " Stop##deck_stop") : ICON_FA_STOP "##deck_stop";
-  lmbda_wrap(stop_label);
-  if (ui_color_button_cai(stop_label, button, armed ? theme::k_warn_yellow : theme::k_error))
-  {
-    if (armed)
-    {
-      m_flight.stop_cai();
-      m_stop_armed_at = -100.0;
-    }
-    else
-      m_stop_armed_at = ui_clock_now_cai();
-  }
-  if (ImGui::IsItemHovered())
-    ui_tooltip_cai(armed ? "Click again to stop the mission" : "Stop the mission (click twice)");
-
+  if (std::abs(ImGui::GetItemRectMin().y - group_at.y) < 1.0f)   // on one line: remember the group's width
+    m_last_group_w = ImGui::GetItemRectMax().x - group_at.x + sp;
   // step 4: build 91: no footer line (the pin's tooltip says how the deck hides itself; a saved
   // checkpoint shows on the status bar)
   if (m_details)

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <variant>
 
+#include "core/map/search_sketch.hpp"
 #include "core/mission/defaults.hpp"
 
 namespace mx::map
@@ -124,16 +125,18 @@ struct builder
   {
     const auto& show = options.show;
     const auto* ls   = status_of_cai(runner, l.id);
-    // build 95: the exact spot is not known: the pilot sees the search marker only (no task area,
-    // rings, task line or scene objects); the Designer sees everything
+    // build 95: the exact spot is not known: the pilot sees no task area, rings, task line or
+    // scene objects; the Designer sees everything. build 98: and no star or marker either: only a
+    // hand-drawn search area around the search ("?") marker
     if (l.unknown && options.mode != cue_mode::designer)
     {
       if (show.targets)
-        add_point_cai(cue_kind::target, runner.shown_target_cai(l.id), dim, l.title.value_or(l.id) + " (search here)");
-      if (show.markers)
-        for (const auto& m : l.markers)
-          if (const auto* single = std::get_if<mm::marker_single>(&m.kind); single != nullptr && !single->at.is_own_target())
-            add_point_cai(cue_kind::marker, runner.resolve_cai(single->at, l.id), dim, "");
+        if (const auto at = runner.shown_target_cai(l.id))
+        {
+          const auto sketch = flight_search_sketch_cai(*at);
+          add_cai(cue_kind::search_area, sketch.stroke, false, false, false, l.title.value_or(l.id) + " (search area)");
+          add_cai(cue_kind::search_area, sketch.stroke2, false, true, false, "");
+        }
       return;
     }
 
@@ -221,7 +224,7 @@ std::vector<cue_shape> build_cues_cai(const me::mission_runner_cai& runner, cons
       if (!designer && ls != nullptr && !ls->revealed)
         continue;
       if (const auto t = designer ? runner.leg_target_cai(l.id) : runner.shown_target_cai(l.id))   // build 95
-        route.push_back(*t);
+        route.push_back(!designer && l.unknown ? flight_search_sketch_cai(*t).centre : *t);   // build 98: to the area's middle
     }
     if (route.size() >= 2)
       b.add_cai(cue_kind::route, route, false, false, false, "");
@@ -276,6 +279,7 @@ std::array<float, 4> cue_color_cai(const cue_shape& shape, bool dark_map)
     case cue_kind::trigger_area: c = { 1.00f, 0.55f, 0.00f, 1.0f }; break;   // orange
     case cue_kind::instance:     c = black_or_white; break;
     case cue_kind::task_line:    c = { 0.00f, 0.45f, 1.00f, 0.9f }; break;   // blue, like the task areas
+    case cue_kind::search_area:  c = { 0.84f, 0.19f, 0.14f, 0.86f }; break;   // build 98: a red marker pen (the Result map's)
   }
   if (shape.done)
     c = green;

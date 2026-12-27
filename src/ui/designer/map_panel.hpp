@@ -44,8 +44,7 @@
 namespace mx::ui
 {
 
-inline constexpr double k_end_here_arm_sec = 4.0;
-inline constexpr double k_nearest_metar_box_deg = 1.0;   // build 97: the stations read around an airport without a METAR   // build 92: "End this leg here" needs a second click within this
+inline constexpr double k_nearest_metar_box_deg = 1.0;   // build 97: the stations read around an airport without a METAR
 
 inline constexpr float  k_map_focus_ppd = 400.0f;
 inline constexpr double k_ramp_target_max_m = 60.0;    // build 62: a leg target this small is "park at a ramp"
@@ -222,10 +221,8 @@ private:
   std::string                       m_searched;         // the text the results are for
   std::vector<mx::db::airport_row>  m_found;
   bool                              m_show_found{ false };
-  double                            m_end_here_armed_at{ -100.0 };
   const mx::engine::mission_runner_cai* m_zoomed_for{ nullptr };   // 97 fix1: the mission the map last zoomed to the plane for
-  bool                              m_on_flight_page{ false };   // build 92: "End this leg here" armed (ImGui time)
-  void                              ui_end_leg_here_cai(const airport_details& details, const mx::sim::plane_state& plane);
+  bool                              m_on_flight_page{ false };
   std::optional<airport_details>    m_details;          // build 40: the airport panel (none = closed)
   std::vector<mx::map::start_choice> m_starts;          // its start positions, suggested first
   std::optional<mx::db::ramp_row>    m_ramp_menu;       // build 41: the ramp clicked on the map

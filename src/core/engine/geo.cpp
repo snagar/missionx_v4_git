@@ -44,6 +44,11 @@ double bearing_deg_cai(const geo_point& a, const geo_point& b)
   return std::fmod(deg_cai(std::atan2(y, x)) + 360.0, 360.0);
 }
 
+double magnetic_bearing_cai(double true_deg, double variation_deg)
+{
+  return std::fmod(std::fmod(true_deg - variation_deg, 360.0) + 360.0, 360.0);
+}
+
 geo_point destination_cai(const geo_point& start, double bearing_deg, double distance_m)
 {
   const double d    = distance_m / k_earth_radius_m;

@@ -86,6 +86,10 @@ void ui_badge_cai(const char* text, const ImVec4& color, const ImVec4& text_colo
 std::string ui_fit_text_cai(const std::string& text, float width);
 // An on / off icon button with a tick / cross badge. True when switched (`on` is flipped).
 bool ui_icon_toggle_cai(const char* id, const char* icon, bool& on);
+// 97 fix8: "pin the size": an "A" with a small pin over its top-right corner. On: the pin is green
+// on a light patch. True when clicked.
+inline constexpr float k_pin_size_glyph_scale = 0.6f;   // the pin, against the "A"
+bool ui_pin_size_button_cai(const char* id, bool on);
 // "— Title (?) ———": a SeparatorText with a help marker after the title.
 // A collapsing header in the button blue (the "chosen" colour is green).
 bool ui_collapsing_header_cai(const char* label);

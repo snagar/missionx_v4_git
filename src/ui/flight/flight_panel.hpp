@@ -131,6 +131,7 @@ private:
   double                          m_hover_at{ 0.0 };      // the mouse was over the deck
   double                          m_stop_armed_at{ -100.0 };
   double                          m_end_armed_at{ -100.0 };   // build 86
+  float                           m_last_group_w{ 0.0f };     // 97 fix10: Stop + End now's real width (last frame)
   float                           m_content_height{ 0.0f };   // build 88: the floating deck's content
   double                          m_preview_until{ 0.0 };     // 88 fix2
 };

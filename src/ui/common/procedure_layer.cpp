@@ -1326,6 +1326,7 @@ void procedure_layer_cai::open_plate_cai(const std::string& icao, nav::proc_kind
   m_pin_side    = card_pin{};   // fix2
   m_pin_top     = card_pin{};
   m_pin_profile = card_pin{};
+  m_cards_pinned.reset();   // 97 fix8: a new plate starts with the cards following the zoom
   m_top_content    = 0.0f;
   m_side_content   = 0.0f;
   m_bottom_content = 0.0f;
@@ -1683,6 +1684,25 @@ void procedure_layer_cai::card_wheel_cai(world_map_view_cai* view)
 // their outline, when the text would be too small to read), zoomed in bigger (up to
 // k_plate_scale_max). Their height fits their content (up to their maximum), so a short list
 // leaves no empty band. Settings > plate "Cards: scale with the map" off = build 60's fixed size.
+float plate_cards_shown_scale_cai(float zoom_scale, std::optional<float> pinned)
+{
+  return pinned.value_or(zoom_scale);
+}
+
+plate_title_fit plate_title_fit_cai(float full_w, float short_w, float room)
+{
+  if (full_w <= room)
+    return plate_title_fit::full;
+  if (short_w <= room)
+    return plate_title_fit::no_ident;
+  return plate_title_fit::cut;
+}
+
+bool plate_tools_folded_cai(float room, int tools, float tool_w, float title_min_w)
+{
+  return room - static_cast<float>(tools) * tool_w < title_min_w;
+}
+
 float plate_card_scale_cai(float ppd, float fitted_ppd, double min_zoom, bool scaled)
 {
   if (!scaled)
@@ -1714,10 +1734,14 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   const bool  scaled = cards_scale_cai();
   // build 63: the cards shrink as the map zooms out (normal size at the fitted zoom and closer)
   // build 81 fix2: and never full size below m_card_min_zoom (a fit in a small map)
-  const float scale    = plate_card_scale_cai(ppd, m_ref_ppd, m_card_min_zoom, scaled);
+  const float zoom_scale = plate_card_scale_cai(ppd, m_ref_ppd, m_card_min_zoom, scaled);
+  // 97 fix8: pinned, the cards keep the size they had (the procedure still zooms); never an outline
+  const bool  pinned = scaled && m_cards_pinned.has_value();
+  const float scale  = plate_cards_shown_scale_cai(zoom_scale, pinned ? std::optional<float>(m_cards_pinned->scale) : std::nullopt);
   const float fs     = base * scale;   // the cards' text size
-  const bool  tiny   = fs < k_plate_min_text_px;   // too small to read: only the cards' outlines
+  const bool  tiny   = !pinned && fs < k_plate_min_text_px;   // too small to read: only the cards' outlines
   m_card_scale       = scale;
+  m_zoom_scale_now   = zoom_scale;
   // build 63 fix3: the cards stay inside the whole map area; the airport panel (drawn later)
   // may cover them. The visible part (left of the airport panel) is used for their first place.
   const float vl     = o.x + view.inset_left_cai() + k_plate_card_margin_px;
@@ -1752,7 +1776,9 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   const ImGuiStyle& st     = ImGui::GetStyle();
   const float       pad    = st.WindowPadding.y * 2.0f;
   const float       row_h  = std::max(ImGui::GetFrameHeight(), base + 8.0f);   // the title row (reference size)
-  const float       fold_h = (row_h + pad + 2.0f) * scale;
+  // 97 fix9: the title row is never lower than its icons (they keep k_plate_icon_min_px)
+  const float       icon_row = std::max(fs + 8.0f, k_plate_icon_min_px + 8.0f);
+  const float       fold_h = std::max((row_h + pad + 2.0f) * scale, icon_row + pad + 2.0f);
   const ImVec4      bg(pp.bg.x, pp.bg.y, pp.bg.z, std::max(opacity_cai(), 0.85f));   // cards: text stays readable
   const ImU32       bg32   = ImGui::ColorConvertFloat4ToU32(bg);
   const ImU32       edge32 = ImGui::ColorConvertFloat4ToU32(ImVec4(pp.ink.x, pp.ink.y, pp.ink.z, 0.6f));
@@ -1835,7 +1861,9 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
 
   // rows: the top card above the box, the bottom card below it
   const float w_min    = base * k_plate_block_min_em * scale;   // build 63 fix4: max never below min (narrow map)
-  const float w        = std::clamp(se.x - nw.x, w_min, std::max(w_min, std::min(base * k_plate_block_max_em * scale, scaled ? 1e9f : vr - vl)));
+  const float w_zoom   = std::clamp(se.x - nw.x, w_min, std::max(w_min, std::min(base * k_plate_block_max_em * scale, scaled ? 1e9f : vr - vl)));
+  const float w        = pinned && m_cards_pinned->row_w > 0.0f ? m_cards_pinned->row_w : w_zoom;   // 97 fix8
+  m_row_w_now          = w;
   const bool  top_open = !m_fold_top;
   const float top_max  = base * k_plate_top_card_em;
   const float top_h    = top_open ? std::min(m_top_content > 0.0f ? m_top_content : top_max, top_max) * scale : fold_h;
@@ -1879,7 +1907,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     const float body_max  = base * k_plate_profile_height_em;
     // the profile keeps its height; a list fits its content
     const float body_h = m_bottom == bottom_card::profile ? body_max : std::min(m_bottom_content > 0.0f ? m_bottom_content : body_max, body_max);
-    const float ph     = prof_open ? (body_h + row_h + pad + 4.0f) * scale : fold_h;
+    const float ph     = prof_open ? std::max((body_h + row_h + pad + 4.0f) * scale, body_h * scale + icon_row + pad + 4.0f) : fold_h;
     const ImVec2 at    = lmbda_at(m_pin_profile, ImVec2(nw.x, se.y));
     m_card_rect[3]     = ImVec4(at.x, at.y, at.x + w, at.y + ph);   // fix3
     if (tiny)
@@ -1890,10 +1918,17 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
       ui_push_map_clip_cai();   // 97 fix4: cut at the map area (under the tool row), not moved
       if (ui_begin_floating_child_cai("##plate_profile", at, ImVec2(w, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))   // fix2
       {
+        ImGui::PushFont(nullptr, std::max(fs, k_plate_icon_min_px));   // 97 fix8: readable icons
         if (ui_icon_button_cai("##fold_profile", prof_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))
           m_fold_profile = !m_fold_profile;
         if (ImGui::IsItemHovered())
           ui_tooltip_cai(prof_open ? "Fold this card to one line" : "Open this card");
+        if (scaled)   // 97 fix8: the same pin as on the main card
+        {
+          ImGui::SameLine();
+          ui_cards_pin_button_cai("##pin_profile");
+        }
+        ImGui::PopFont();
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(bottom_title_cai(p));
@@ -1912,18 +1947,52 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
   ImGui::PopStyleColor();
 }
 
+// 97 fix8: the pin (shared by the main and profile cards): the cards keep the size they have now
+void procedure_layer_cai::toggle_cards_pin_cai()
+{
+  if (m_cards_pinned)
+  {
+    m_cards_pinned.reset();
+    LOG_TRACE(ui, "plate: the cards follow the zoom again");
+  }
+  else
+  {
+    m_cards_pinned = pinned_size{ m_zoom_scale_now, m_row_w_now };
+    LOG_TRACE(ui, "plate: the cards' size is pinned (scale {:.2f}, width {:.0f} px)", m_zoom_scale_now, m_row_w_now);
+  }
+}
+
+void procedure_layer_cai::ui_cards_pin_button_cai(const char* id)
+{
+  const bool on = m_cards_pinned.has_value();
+  if (ui_pin_size_button_cai(id, on))
+    toggle_cards_pin_cai();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(on ? "Pinned size. Click: follow the zoom again"
+                      : "Pin the cards' size: they stop shrinking or growing with the zoom (both cards)");
+}
+
 void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const shown& s, const nav::procedure& p)
 {
   (void)view;
   std::string title;
+  std::string short_title;   // 97 fix8: without the procedure id
   if (p.kind == nav::proc_kind::approach)
   {
     const auto rw = nav::runway_of_approach_cai(p.ident);
-    title = fmt::format("{}  {} {}  ({})", s.icao, nav::approach_type_text_cai(p.ident), rw.empty() ? std::string("circling") : rw, p.ident);
+    short_title   = fmt::format("{}  {} {}", s.icao, nav::approach_type_text_cai(p.ident), rw.empty() ? std::string("circling") : rw);
+    title         = fmt::format("{}  ({})", short_title, p.ident);
   }
   else
-    title = fmt::format("{}  {} {}", s.icao, p.ident, p.kind == nav::proc_kind::sid ? "SID" : "STAR");
-  if (map_mode_cai())   // build 56: fold the title block to this line
+  {
+    title       = fmt::format("{}  {} {}", s.icao, p.ident, p.kind == nav::proc_kind::sid ? "SID" : "STAR");
+    short_title = title;
+  }
+  const bool  on_map = map_mode_cai();
+  const float fs     = ImGui::GetFontSize();
+  const float icon_fs = std::max(fs, k_plate_icon_min_px);   // 97 fix8: the icons stay readable
+  ImGui::PushFont(nullptr, icon_fs);
+  if (on_map)   // build 56: fold the title block to this line
   {
     // build 59: the chevron shows what is on screen; opening always opens (zooming out for room)
     if (ui_icon_button_cai("##fold_top", m_top_shown_open ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_RIGHT, theme::k_button))
@@ -1932,95 +2001,159 @@ void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const sho
       ui_tooltip_cai(m_top_shown_open ? "Fold the plate to this line" : "Show the plate's details");
     ImGui::SameLine();
   }
+  const float sp      = ImGui::GetStyle().ItemSpacing.x;
+  const float tool_w  = ui_icon_button_width_cai(ICON_FA_LIST_UL) + sp;   // one icon and its gap
+  ImGui::PopFont();
+
+  // the tools, on the right: pin (on the map's cards), details, settings, fit (on the map), close.
+  // build 57: paper, opacity and mode are in one menu, so the tools fit on the title row
+  const bool  pin_ok  = m_in_sheet && cards_scale_cai();
+  const int   tools   = 2 + (pin_ok ? 1 : 0) + (m_settings != nullptr ? 1 : 0) + (on_map ? 1 : 0);
+  const float right   = ImGui::GetContentRegionMax().x;
+  const float title_x = ImGui::GetCursorPosX();
+  const float room    = right - title_x;
+  const bool  folded  = plate_tools_folded_cai(room, tools, tool_w, fs * k_plate_title_min_em);   // 97 fix8
+  const float tools_w = static_cast<float>(folded ? 2 : tools) * tool_w;
+  const float title_room = std::max(0.0f, room - tools_w);
+  std::string shown_title;
+  switch (plate_title_fit_cai(ImGui::CalcTextSize(title.c_str()).x, ImGui::CalcTextSize(short_title.c_str()).x, title_room))
+  {
+    case plate_title_fit::full:
+      shown_title = title;
+      break;
+    case plate_title_fit::no_ident:
+      shown_title = short_title;
+      break;
+    case plate_title_fit::cut:
+      shown_title = ui_fit_text_cai(short_title, title_room);
+      break;
+  }
   ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(color_cai(p.kind, false)));
   ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted(title.c_str());
+  ImGui::TextUnformatted(shown_title.c_str());
   ImGui::PopStyleColor();
   if (ImGui::IsItemHovered())
     ui_tooltip_cai(title.c_str());
+  // 97 fix8: after the title's end (the old code read the next line's start, so the tools could
+  // sit on the title)
+  const float title_end = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetScrollX() + sp;
+  ImGui::SameLine(std::max(title_end, right - tools_w + sp));
 
-  // the tools, on the right: settings (paper, opacity, mode), focus, close. build 57: paper,
-  // opacity and mode are in one menu, so the tools fit on the title row
-  const float fh     = ImGui::GetFrameHeight();
-  const float sp     = ImGui::GetStyle().ItemSpacing.x;
-  const bool  on_map = map_mode_cai();
-  // build 68: details, settings (with settings), fit (on the map), close
-  const float tools  = (fh + sp) * (2.0f + (m_settings != nullptr ? 1.0f : 0.0f) + (on_map ? 1.0f : 0.0f));
-  const float right  = ImGui::GetContentRegionMax().x;
-  ImGui::SameLine(std::max(ImGui::GetCursorPosX(), right - tools));
-  // build 68: the details shown (tags), one click away
-  if (ui_icon_button_cai("##plate_tags", ICON_FA_LIST_UL, theme::k_button))   // build 71: "Details" (list icon)
-    ImGui::OpenPopup("##plate_tags_menu");
-  if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Procedure details: what the plate shows (limits, courses, fix roles, MSA, briefing, ...). Also in the map's Details menu.");
-  if (ImGui::BeginPopup("##plate_tags_menu"))
-  {
-    ui_tags_menu_cai();
-    ImGui::EndPopup();
-  }
-  ImGui::SameLine();
-  if (m_settings != nullptr)
-  {
-    if (ui_icon_button_cai("##plate_cfg", ICON_FA_COG, theme::k_button))
-      ImGui::OpenPopup("##plate_cfg_menu");
-    if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Paper, opacity, and plate on the map or as a window");
-    if (ImGui::BeginPopup("##plate_cfg_menu"))
+  auto lmbda_cfg = [&]() {
+    const float fh = ImGui::GetFrameHeight();
+    struct swatch
     {
-      struct swatch
-      {
-        const char* key;
-        ImVec4      col;
-        const char* tip;
-      };
-      const swatch sw[] = { { "white", ImVec4(1, 1, 1, 1), "White" },
-                            { "yellow", ImVec4(1.0f, 0.98f, 0.82f, 1.0f), "Pale yellow (easy on the eyes)" },
-                            { "black", ImVec4(0.07f, 0.07f, 0.09f, 1.0f), "Black" } };
-      ImGui::TextUnformatted("Paper");
-      for (const auto& x : sw)
-      {
-        ImGui::SameLine();
-        ImGui::PushID(x.key);
-        if (ImGui::ColorButton("##paper", x.col, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoAlpha, ImVec2(fh, fh)))
-          m_settings->plate_paper = x.key;
-        if (ImGui::IsItemHovered())
-          ui_tooltip_cai(x.tip);
-        if (m_settings->plate_paper == x.key)
-          ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), color::u32_cai(color::mx_copied_yellow), 0.0f, 0, 2.0f);
-        ImGui::PopID();
-      }
-      ImGui::TextUnformatted("Opacity");
+      const char* key;
+      ImVec4      col;
+      const char* tip;
+    };
+    const swatch sw[] = { { "white", ImVec4(1, 1, 1, 1), "White" },
+                          { "yellow", ImVec4(1.0f, 0.98f, 0.82f, 1.0f), "Pale yellow (easy on the eyes)" },
+                          { "black", ImVec4(0.07f, 0.07f, 0.09f, 1.0f), "Black" } };
+    ImGui::TextUnformatted("Paper");
+    for (const auto& x : sw)
+    {
       ImGui::SameLine();
-      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
-      int pct = static_cast<int>(opacity_cai() * 100.0f + 0.5f);
-      if (ImGui::SliderInt("##plate_alpha", &pct, static_cast<int>(k_plate_min_alpha * 100.0f), 100, "%d%%"))
-        m_settings->plate_opacity = static_cast<float>(pct) / 100.0f;
-      if (ImGui::RadioButton("On the map (moves and zooms with it)", on_map))
-      {
-        m_settings->plate_mode = "map";
-        m_fit_sheet            = true;
-      }
-      if (ImGui::RadioButton("As a window (left side)", !on_map))
-        m_settings->plate_mode = "window";
-      // build 63
-      ImGui::Separator();
-      ImGui::Checkbox("Cards scale with the map", &m_settings->plate_cards_scale);
+      ImGui::PushID(x.key);
+      if (ImGui::ColorButton("##paper", x.col, ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoAlpha, ImVec2(fh, fh)))
+        m_settings->plate_paper = x.key;
       if (ImGui::IsItemHovered())
-        ui_tooltip_cai("On: like a printed plate, the cards get smaller as you zoom out (zoom in to read them). Off: the cards keep their size.");
+        ui_tooltip_cai(x.tip);
+      if (m_settings->plate_paper == x.key)
+        ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), color::u32_cai(color::mx_copied_yellow), 0.0f, 0, 2.0f);
+      ImGui::PopID();
+    }
+    ImGui::TextUnformatted("Opacity");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+    int pct = static_cast<int>(opacity_cai() * 100.0f + 0.5f);
+    if (ImGui::SliderInt("##plate_alpha", &pct, static_cast<int>(k_plate_min_alpha * 100.0f), 100, "%d%%"))
+      m_settings->plate_opacity = static_cast<float>(pct) / 100.0f;
+    if (ImGui::RadioButton("On the map (moves and zooms with it)", on_map))
+    {
+      m_settings->plate_mode = "map";
+      m_fit_sheet            = true;
+    }
+    if (ImGui::RadioButton("As a window (left side)", !on_map))
+      m_settings->plate_mode = "window";
+    // build 63
+    ImGui::Separator();
+    ImGui::Checkbox("Cards scale with the map", &m_settings->plate_cards_scale);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("On: like a printed plate, the cards get smaller as you zoom out (zoom in to read them). Off: the cards keep their size.");
+  };
+
+  ImGui::PushFont(nullptr, icon_fs);
+  if (folded)
+  {
+    // 97 fix8: a short row: the tools in one menu
+    if (ui_icon_button_cai("##plate_more", ICON_FA_ELLIPSIS_H, theme::k_button))
+      ImGui::OpenPopup("##plate_more_menu");
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("More: pin the size, details, paper, zoom to the plate");
+    if (ImGui::BeginPopup("##plate_more_menu"))
+    {
+      if (pin_ok && ImGui::MenuItem("Pin the cards' size", nullptr, m_cards_pinned.has_value()))
+        toggle_cards_pin_cai();
+      if (ImGui::BeginMenu("Procedure details"))
+      {
+        ui_tags_menu_cai();
+        ImGui::EndMenu();
+      }
+      if (m_settings != nullptr && ImGui::BeginMenu("Paper, opacity, mode"))
+      {
+        lmbda_cfg();
+        ImGui::EndMenu();
+      }
+      if (on_map && ImGui::MenuItem("Zoom to the plate"))
+        m_fit_sheet = true;
       ImGui::EndPopup();
     }
     ImGui::SameLine();
   }
-  if (on_map)
+  else
   {
-    if (ui_icon_button_cai("##plate_fit", ICON_FA_CROSSHAIRS, theme::k_button))
-      m_fit_sheet = true;
+    if (pin_ok)
+    {
+      ui_cards_pin_button_cai("##pin_main");
+      ImGui::SameLine();
+    }
+    // build 68: the details shown (tags), one click away
+    if (ui_icon_button_cai("##plate_tags", ICON_FA_LIST_UL, theme::k_button))   // build 71: "Details" (list icon)
+      ImGui::OpenPopup("##plate_tags_menu");
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Zoom the map to the plate (the route, and its details beside it)");
+      ui_tooltip_cai("Procedure details: what the plate shows (limits, courses, fix roles, MSA, briefing, ...). Also in the map's Details menu.");
+    if (ImGui::BeginPopup("##plate_tags_menu"))
+    {
+      ui_tags_menu_cai();
+      ImGui::EndPopup();
+    }
     ImGui::SameLine();
+    if (m_settings != nullptr)
+    {
+      if (ui_icon_button_cai("##plate_cfg", ICON_FA_COG, theme::k_button))
+        ImGui::OpenPopup("##plate_cfg_menu");
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Paper, opacity, and plate on the map or as a window");
+      if (ImGui::BeginPopup("##plate_cfg_menu"))
+      {
+        lmbda_cfg();
+        ImGui::EndPopup();
+      }
+      ImGui::SameLine();
+    }
+    if (on_map)
+    {
+      if (ui_icon_button_cai("##plate_fit", ICON_FA_CROSSHAIRS, theme::k_button))
+        m_fit_sheet = true;
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Zoom the map to the plate (the route, and its details beside it)");
+      ImGui::SameLine();
+    }
   }
   if (ui_icon_button_cai("##plate_close", ICON_FA_TIMES, theme::k_button))
     m_plate.reset();
+  ImGui::PopFont();
 }
 
 void procedure_layer_cai::ui_plate_choices_cai(const shown& s, const nav::procedure& p)

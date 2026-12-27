@@ -27,6 +27,9 @@ inline constexpr double k_default_land_radius_m    = 500.0;   // land_hover: lan
 inline constexpr double k_default_show_distance_m = 18520.0;   // 10 nm
 inline constexpr double k_show_distance_min_m     = 100.0;
 inline constexpr double k_show_distance_max_m     = 92600.0;   // 50 nm
+// build 98: target markers (a leg's markers and rings) without a designer's distance: the
+// pilot's setting (10, 5 or 2 nm; 2 nm by default)
+inline constexpr double k_default_marker_show_distance_m = 3704.0;   // 2 nm
 inline constexpr double k_default_hover_hold_sec   = 10.0;
 inline constexpr double k_default_land_hold_sec    = 5.0;
 inline constexpr double k_default_hover_agl_low_ft = 0.0;

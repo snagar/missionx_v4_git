@@ -102,6 +102,22 @@ inline constexpr double k_plate_flight_zoom          = 9.0;    // build 91: a pl
 // the cards' scale (0..1) at this zoom (ppd), for a fitted reference ppd and the lowest
 // normal-size zoom level; "scaled" off = always 1 (Settings: the cards keep their size)
 float plate_card_scale_cai(float ppd, float fitted_ppd, double min_zoom, bool scaled);
+// 97 fix8: the cards' scale: the pinned one, else the zoom's
+float plate_cards_shown_scale_cai(float zoom_scale, std::optional<float> pinned);
+// 97 fix8: the title row. The tools (icons) keep a readable size; when the row is short the title
+// gives way first (no procedure id, then cut with "..."); when even a short title has no room, the
+// tools (but close) go into a "..." menu.
+inline constexpr float k_plate_icon_min_px   = 12.0f;   // the title row's icons: never smaller
+inline constexpr float k_plate_title_min_em  = 5.0f;    // the title keeps at least this room, else the tools fold
+enum class plate_title_fit
+{
+  full,       // the whole title
+  no_ident,   // without "(I10R)"
+  cut         // the short title cut with "..."
+};
+plate_title_fit plate_title_fit_cai(float full_w, float short_w, float room);
+// true: the tools go into the "..." menu (room: the row after the fold button)
+bool plate_tools_folded_cai(float room, int tools, float tool_w, float title_min_w);
 
 class procedure_layer_cai
 {
@@ -288,6 +304,8 @@ private:
   void                       update_plate_path_cai(const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_window_cai(world_map_view_cai& view, const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_sheet_cai(world_map_view_cai& view, const shown& s, const mx::nav::procedure& p);
+  void                       toggle_cards_pin_cai();                // 97 fix8
+  void                       ui_cards_pin_button_cai(const char* id);   // 97 fix8: the shared pin button
   void                       ui_plate_title_cai(world_map_view_cai& view, const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_choices_cai(const shown& s, const mx::nav::procedure& p);
   void                       ui_plate_facts_cai(const shown& s, const mx::nav::procedure& p);
@@ -337,6 +355,16 @@ private:
   bool                          m_fold_profile{ false };  // build 56: the profile folded
   bool                          m_top_shown_open{ true }; // build 59: the title block / column is open on screen
   bool                          m_docked{ false };        // 97 fix3: cards in the corner, not pinned to the map
+  // 97 fix8: "pin the cards' size": the main (and top) card and the profile card keep the size they
+  // had (this plate only). Taken at the click: the scale and the rows' width.
+  struct pinned_size
+  {
+    float scale{ 1.0f };
+    float row_w{ 0.0f };
+  };
+  std::optional<pinned_size>    m_cards_pinned;
+  float                         m_zoom_scale_now{ 1.0f }; // 97 fix8: this frame's zoom scale (what a click pins)
+  float                         m_row_w_now{ 0.0f };      // 97 fix8: this frame's rows width
   bool                          m_column{ false };        // build 57: details in a column beside the route (a tall route)
   struct far_fix   // build 60: a fix beyond k_plate_box_max_nm: the box edge points to it
   {

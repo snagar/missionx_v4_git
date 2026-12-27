@@ -169,6 +169,22 @@ void settings_panel_cai::ui_general_cai()
   ui_help_marker_cai("Off (default): the windows stay hidden until you open them from the menu.\n"
                      "On: the windows that were open last time open again.");
 
+  // build 98: when the target markers show up (in X-Plane)
+  ui_separator_help_cai("Flying", nullptr, true);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Show target markers within");
+  for (const int nm : ms::k_marker_show_choices_nm)
+  {
+    ImGui::SameLine();
+    const std::string label = fmt::format("{} nm##marker_show", nm);
+    if (ImGui::RadioButton(label.c_str(), m_settings.marker_show_nm == nm))
+      m_settings.marker_show_nm = nm;
+  }
+  ImGui::SameLine();
+  ui_help_marker_cai("A leg's target markers and rings appear in X-Plane only when you are this close (2 nm by default). "
+                     "A mission's designer can set its own distance; that one wins. Other 3D objects keep their own distance "
+                     "(10 nm when none is set). Applies at once, also during a mission.");
+
   // build 42: the plane type the map uses for ramps (Mission info > plane type wins)
   ui_separator_help_cai("Plane type", nullptr, true);
   ImGui::AlignTextToFramePadding();

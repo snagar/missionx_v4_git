@@ -21,6 +21,7 @@
 //   The navigation data is made up (tests/nav_test_data.hpp, airport "XQTS").
 // =====================================================================================
 
+#include <optional>
 #include <doctest/doctest.h>
 
 #include <cmath>
@@ -832,4 +833,29 @@ TEST_CASE("plate cards: normal size near, smaller when zoomed out, also after a 
   CHECK(mx::ui::plate_card_scale_cai(ppd_at(8.5), ppd_at(6.0), mx::ui::k_plate_card_min_zoom, true) == doctest::Approx(1.0f).epsilon(0.01));
   // the setting "cards keep their size"
   CHECK(mx::ui::plate_card_scale_cai(ppd_at(6.0), ppd_at(11.0), flight, false) == doctest::Approx(1.0f));
+}
+
+// 97 fix8: pinned, the cards keep their scale whatever the zoom; free again, they follow the zoom
+TEST_CASE("plate: pinned cards keep their size (97 fix8)")
+{
+  const float fitted = 500.0f;
+  const float now    = mx::ui::plate_card_scale_cai(250.0f, fitted, 0.0, true);   // half the fitted zoom
+  CHECK(now == doctest::Approx(0.5f));
+  const std::optional<float> pinned = now;
+  CHECK(mx::ui::plate_cards_shown_scale_cai(mx::ui::plate_card_scale_cai(100.0f, fitted, 0.0, true), pinned) == doctest::Approx(0.5f));   // zoomed out
+  CHECK(mx::ui::plate_cards_shown_scale_cai(mx::ui::plate_card_scale_cai(500.0f, fitted, 0.0, true), pinned) == doctest::Approx(0.5f));   // zoomed in
+  CHECK(mx::ui::plate_cards_shown_scale_cai(mx::ui::plate_card_scale_cai(100.0f, fitted, 0.0, true), std::nullopt) == doctest::Approx(0.2f));   // free: the zoom's
+}
+
+// 97 fix8: the title gives way first (no id, then cut); the tools fold only when even that has no room
+TEST_CASE("plate: the title row fits its tools (97 fix8)")
+{
+  using mx::ui::plate_title_fit;
+  CHECK(mx::ui::plate_title_fit_cai(150.0f, 110.0f, 200.0f) == plate_title_fit::full);
+  CHECK(mx::ui::plate_title_fit_cai(150.0f, 110.0f, 120.0f) == plate_title_fit::no_ident);
+  CHECK(mx::ui::plate_title_fit_cai(150.0f, 110.0f, 60.0f) == plate_title_fit::cut);
+  // 5 tools of 24 px: 120 px; the title keeps 60 px
+  CHECK_FALSE(mx::ui::plate_tools_folded_cai(300.0f, 5, 24.0f, 60.0f));
+  CHECK_FALSE(mx::ui::plate_tools_folded_cai(180.0f, 5, 24.0f, 60.0f));
+  CHECK(mx::ui::plate_tools_folded_cai(170.0f, 5, 24.0f, 60.0f));
 }

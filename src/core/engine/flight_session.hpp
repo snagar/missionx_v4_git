@@ -64,6 +64,7 @@ public:
   // build 97: reading messages aloud (the host's speech, and the pilot's setting)
   std::function<void(const std::string& text)> speak;
   std::function<bool()>                        read_aloud;
+  std::function<double()>                      marker_show_m;   // build 98: the setting (metres)
 
   // "mission_file": for checkpoints (empty = <folder>/mission.json).
   void start_cai(const mx::mission::mission& m, const std::filesystem::path& mission_folder, bool is_test,
@@ -186,7 +187,15 @@ public:
     if (m_runner)
       m_runner->update_cai();
     if (m_scene)
+    {
+      if (marker_show_m)
+      {
+        m_scene->set_marker_show_distance_cai(marker_show_m());   // build 98: a change applies at once
+        if (m_runner)
+          m_runner->update_search_hint_cai(marker_show_m());       // build 98: "start looking"
+      }
       m_scene->update_cai();
+    }
     if (m_player)
       m_player->update_cai();
   }

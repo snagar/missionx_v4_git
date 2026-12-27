@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "core/engine/runner.hpp"
+#include "core/mission/defaults.hpp"
 #include "core/mission/io/paths.hpp"
 #include "core/sim/object_backend.hpp"
 
@@ -89,6 +90,9 @@ public:
   // Markers on / off (the pilot's "hide markers" button).
   void set_markers_visible_cai(bool visible);
   bool markers_visible_cai() const { return m_markers_visible; }
+  // build 98: target markers without a designer's distance are shown within this (the setting)
+  void   set_marker_show_distance_cai(double metres);
+  double marker_show_distance_cai() const { return m_marker_show_m; }
 
   // For the UI and tests.
   int                             shown_count_cai() const;
@@ -108,6 +112,7 @@ private:
     mx::sim::world_pose   pose;
     std::optional<double> above_ground_m;   // set = the height comes from the ground probe
     double                show_m{ 0.0 };    // shown within this distance
+    bool                  own_show{ false };   // build 98: the designer set it (the instance's or the object's)
     int                   instance{ 0 };
     bool                  failed{ false };
     bool                  in_range{ false };
@@ -126,7 +131,8 @@ private:
   void add_ring_cai(const std::string& leg, const std::string& object_id, const geo_point& center, double radius_m, int count,
                     std::optional<double> above_ground_ft, bool leg_only = true);
   // The show distance: the instance's, else the object's, else the default.
-  double show_distance_cai(const std::string& object_id, std::optional<double> own_m) const;
+  // build 98: a marker without one: the pilot's setting. own: set when the designer gave one.
+  double show_distance_cai(const std::string& object_id, std::optional<double> own_m, bool is_marker = false, bool* own = nullptr) const;
   void   check_ranges_cai();
   // The ground height for an item that needs it; false (and the wait noted) on a miss.
   bool   probe_ground_cai(item& it);
@@ -138,6 +144,7 @@ private:
 
   mx::sim::object_backend_cai&              m_backend;
   const mx::mission::io::object_finder_cai* m_finder;
+  double                                    m_marker_show_m{ mx::mission::k_default_marker_show_distance_m };   // build 98
   mx::mission::io::mission_folders          m_folders;
   mission_runner_cai&                       m_runner;
   std::vector<item>                         m_items;

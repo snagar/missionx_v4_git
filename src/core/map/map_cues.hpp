@@ -55,6 +55,7 @@ enum class cue_kind
   trigger_area,   // a trigger's circle or polygon (Designer only)
   instance,       // a scenery instance (a point)
   task_line,      // from the plane to a task that can be done now
+  search_area,    // build 98: a hand-drawn search area (an open stroke; dim = the lighter second pass)
 };
 
 enum class cue_mode { designer, pilot };

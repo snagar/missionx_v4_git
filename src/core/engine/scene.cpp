@@ -107,14 +107,35 @@ double scene_cai::heading_base_cai(const std::string& leg) const
 
 // ---- items -----------------------------------------------------------------------------
 
-double scene_cai::show_distance_cai(const std::string& object_id, std::optional<double> own_m) const
+double scene_cai::show_distance_cai(const std::string& object_id, std::optional<double> own_m, bool is_marker, bool* own) const
 {
+  if (own != nullptr)
+    *own = true;
   if (own_m)
     return std::clamp(*own_m, mm::k_show_distance_min_m, mm::k_show_distance_max_m);
   for (const auto& o : m_runner.mission_cai().objects)
     if (o.id == object_id && o.show_distance_m)
       return std::clamp(*o.show_distance_m, mm::k_show_distance_min_m, mm::k_show_distance_max_m);
-  return mm::k_default_show_distance_m;
+  if (own != nullptr)
+    *own = false;
+  return is_marker ? m_marker_show_m : mm::k_default_show_distance_m;   // build 98
+}
+
+void scene_cai::set_marker_show_distance_cai(double metres)
+{
+  metres = std::clamp(metres, mm::k_show_distance_min_m, mm::k_show_distance_max_m);
+  if (std::abs(metres - m_marker_show_m) < 1.0)
+    return;
+  m_marker_show_m = metres;
+  int changed = 0;
+  for (auto& it : m_items)
+    if (it.is_marker && !it.own_show)
+    {
+      it.show_m = metres;
+      ++changed;
+    }
+  m_last_range_check = -1.0e9;   // check the ranges in the next update
+  LOG_INFO("scene: target markers are shown within {:.0f} m ({} markers)", metres, changed);
 }
 
 void scene_cai::add_item_cai(const std::string& leg, bool is_marker, const std::string& object_id, const geo_point& where,
@@ -130,7 +151,7 @@ void scene_cai::add_item_cai(const std::string& leg, bool is_marker, const std::
   it.file      = file_for_cai(object_id);
   it.failed    = it.file.empty();
   it.pose      = { where.lat, where.lon, 0.0, std::fmod(heading + 360.0, 360.0), pitch, roll };
-  it.show_m    = show_distance_cai(object_id, show_distance_m);
+  it.show_m    = show_distance_cai(object_id, show_distance_m, is_marker, &it.own_show);
   if (elev_ft)
     it.pose.elev_m = *elev_ft * k_m_per_ft;   // a fixed height: never probed
   else

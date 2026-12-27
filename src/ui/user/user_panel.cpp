@@ -136,6 +136,7 @@ namespace
 constexpr float k_rail_width_em        = 5.8f;    // the rail with labels (x the font size; fix3: was 5.2)
 constexpr float k_rail_narrow_width_em = 2.9f;    // icons only
 constexpr float k_rail_version_scale   = 0.7f;    // build 84: the build at the rail's foot (x the font size)
+constexpr float k_rail_running_outline_px = 1.5f;   // 97 fix9: "Flight" outlined in green while a mission runs
 constexpr float k_rail_narrow_below_em = 30.0f;   // a narrower window: icons only (fix1: was 36)
 constexpr float k_tile_height_em       = 6.2f;
 constexpr int   k_back_history_max     = 20;
@@ -492,6 +493,11 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
         draw->AddRectFilled(at, end, ImGui::GetColorU32(overlay ? theme::k_saved : pal.rail_active), font * 0.5f);
       else if (hovered && !locked)
         draw->AddRectFilled(at, end, ImGui::GetColorU32(ImVec4(pal.rail_text.x, pal.rail_text.y, pal.rail_text.z, 0.12f)), font * 0.5f);
+      // 97 fix9: a mission is running: a thin green outline around "Flight" (also when chosen)
+      if (std::string_view(label) == "Flight" && m_flight.runner_cai() != nullptr &&
+          m_flight.runner_cai()->state_cai() == mx::engine::run_state::running)
+        draw->AddRect(ImVec2(at.x + 1.0f, at.y + 1.0f), ImVec2(end.x - 1.0f, end.y - 1.0f), ImGui::GetColorU32(theme::k_saved), font * 0.5f, 0,
+                      k_rail_running_outline_px);
       const ImU32  ink       = ImGui::GetColorU32(active ? pal.rail_active_text : locked ? pal.rail_off : pal.rail_text);
       const float  icon_size = font * 1.15f;
       const ImVec2 icon_dim  = ImGui::GetFont()->CalcTextSizeA(icon_size, FLT_MAX, 0.0f, icon);

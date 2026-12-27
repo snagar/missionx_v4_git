@@ -101,3 +101,4 @@ TEST_CASE("status bar: as many lines as there are messages, at most three (build
   board.end_job_cai(job, true);
 }
 
+

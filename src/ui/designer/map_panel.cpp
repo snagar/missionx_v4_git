@@ -71,6 +71,7 @@ std::vector<map_overlay_item> overlay_from_cues_cai(const std::vector<mx::map::c
     {
       case mm::cue_kind::route:
       case mm::cue_kind::task_line:
+      case mm::cue_kind::search_area:   // build 98
         it.kind   = map_overlay_kind::line;
         it.points = to_pts(s);
         break;
@@ -370,40 +371,6 @@ void map_panel_cai::update_plane_cai()
 
 // build 92: "End this leg here" on the airport card: in a flight of a generated mission, with a
 // leg running, while the plane is on the ground at this airport (two clicks)
-void map_panel_cai::ui_end_leg_here_cai(const airport_details& details, const mx::sim::plane_state& plane)
-{
-  if (!m_flight_mode || m_session == nullptr)
-    return;
-  auto* flight = m_session->flight_cai();
-  auto* runner = flight != nullptr ? flight->runner_cai() : nullptr;
-  if (runner == nullptr || runner->state_cai() != mx::engine::run_state::running || runner->active_leg_cai() == nullptr ||
-      !mx::generate::mission_is_generated_cai(runner->mission_cai()))
-    return;
-  const auto& row  = details.row;
-  const bool  here = plane.on_ground && mx::map::plane_at_airport_cai(plane.lat, plane.lon, row.lat, row.lon, details.runways, details.ramps);
-  const bool  armed = here && ImGui::GetTime() - m_end_here_armed_at < k_end_here_arm_sec;
-  ImGui::BeginDisabled(!here);
-  const char* label = armed ? ICON_FA_FLAG_CHECKERED " End this leg here? click again##end_leg_here" : ICON_FA_FLAG_CHECKERED " End this leg here##end_leg_here";
-  if (ui_color_button_cai(label, ImVec2(0.0f, 0.0f), armed ? theme::k_warn_yellow : theme::k_changed))
-  {
-    if (armed)
-    {
-      m_end_here_armed_at = -100.0;
-      const std::string where = row.icao + (row.name.empty() ? "" : " " + row.name);
-      LOG_INFO("ui: map: \"End this leg here\" at {}", where);
-      if (runner->end_leg_here_cai(where))
-        m_session->set_status_cai(fmt::format("The leg ended here, at {}.", where), false);
-    }
-    else
-      m_end_here_armed_at = ImGui::GetTime();
-  }
-  ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(!here  ? "Land and stay on the ground at this airport first."
-                   : armed ? "Click again to end the leg here"
-                           : "The leg is done here, at this airport (the next leg starts; after the last leg the mission is a success). Click twice.");
-}
-
 // build 91: "Flight" (the start colour) at the start of the tool row, while a mission runs
 void map_panel_cai::ui_back_to_flight_cai()
 {
@@ -456,8 +423,12 @@ void map_panel_cai::ui_plane_tools_cai()
     if (ImGui::IsItemHovered())
       ui_tooltip_cai(s.map_targets_visible ? "Hide the mission's targets" : "Show the mission's targets");
   }
-  ImGui::SameLine();
-  ui_toolbar_separator_cai();
+  // 97 fix10: the Designer's group (focus, fit) has its divider only when it is shown
+  if (!m_flight_mode)
+  {
+    ImGui::SameLine();
+    ui_toolbar_separator_cai();
+  }
   // build 45: focus on the node selected in the outline (fix1: Designer only)
   if (!m_flight_mode)
   {
@@ -514,8 +485,12 @@ void map_panel_cai::ui_plane_tools_cai()
     ui_tooltip_cai(s.map_show_labels ? "Hide the labels (every layer)" : "Show the labels (every layer)");
   ImGui::SameLine();
   // build 55: the layers (airports, procedures, mission, plane): on / off, opacity, order, options
-  notes_cai().ui_toggle_button_cai(id_cai(), true);   // build 79
-  ImGui::SameLine();
+  // 97 fix9: in the Mission-X window the header has Notes; only the map's own window keeps one
+  if (!m_flight_mode)
+  {
+    notes_cai().ui_toggle_button_cai(id_cai(), true);   // build 79
+    ImGui::SameLine();
+  }
   // build 71: "Details" (the plate's button has the same name): what the map shows
   if (ui_button_cai(ICON_FA_LAYER_GROUP " Details " ICON_FA_CARET_DOWN))
     ImGui::OpenPopup("##layers_menu");
@@ -1916,7 +1891,7 @@ void map_panel_cai::ui_airport_panel_cai()
       const auto p = m_sim->plane_cai();
       ImGui::TextColored(theme::k_text_dim, "%.1f nm, %03.0f\xC2\xB0 from the plane", mx::db::sql_distance_cai(p.lat, p.lon, a.lat, a.lon, 3440.065),
                          mx::db::sql_bearing_cai(p.lat, p.lon, a.lat, a.lon));
-      ui_end_leg_here_cai(d, p);   // build 92
+      // 97 fix9: no "End this leg here" on the airport card (the deck has End now)
     }
 
     // the Designer buttons (build 48): they follow the node selected in the outline

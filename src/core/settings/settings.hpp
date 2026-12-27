@@ -30,6 +30,9 @@
 namespace mx::settings
 {
 
+// build 98: "Show target markers within": the choices (nm) and the default
+inline constexpr int k_marker_show_choices_nm[] = { 2, 5, 10 };
+inline constexpr int k_default_marker_show_nm   = 2;
 inline constexpr std::size_t k_recent_limit = 10;
 
 // How numbers are shown in the Designer. The file always keeps its own unit.
@@ -219,6 +222,7 @@ struct settings_data
   bool                                   sound_on_com{ false };      // messages on the COM1 radio bus instead of the UI bus
   double                                 sound_volume{ 1.0 };        // 0..1, on top of X-Plane's own volume
   bool                                   read_messages_aloud{ true }; // build 97: messages without a sound file (X-Plane's speech)
+  int                                    marker_show_nm{ k_default_marker_show_nm };   // build 98: target markers shown within (2, 5 or 10 nm)
 
   // Reads the file. A missing file is fine (defaults). False + "error" on a broken file.
   bool load_cai(const std::filesystem::path& file, std::string& error);

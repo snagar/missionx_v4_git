@@ -91,12 +91,12 @@ std::vector<mx::engine::geo_point> box_stroke_cai(const search_sketch& sketch, s
 
 } // namespace
 
-search_sketch make_search_sketch_cai(const mx::engine::geo_point& spot, std::uint32_t seed)
+search_sketch make_search_sketch_cai(const mx::engine::geo_point& spot, std::uint32_t seed, const sketch_size& size)
 {
   std::mt19937                           rng(seed);
-  std::uniform_real_distribution<double> radius_nm(k_sketch_min_radius_nm, k_sketch_max_radius_nm);
+  std::uniform_real_distribution<double> radius_nm(size.min_radius_nm, size.max_radius_nm);
   std::uniform_real_distribution<double> bearing(0.0, 360.0);
-  std::uniform_real_distribution<double> offset(0.15, k_sketch_max_offset_part);
+  std::uniform_real_distribution<double> offset(size.min_offset_part, size.max_offset_part);
   std::bernoulli_distribution            box(0.35);
   search_sketch                          sketch;
   sketch.radius_m = radius_nm(rng) * mx::engine::k_m_per_nm;
@@ -106,6 +106,28 @@ search_sketch make_search_sketch_cai(const mx::engine::geo_point& spot, std::uin
   sketch.stroke  = sketch.box ? box_stroke_cai(sketch, rng) : circle_stroke_cai(sketch, rng);
   sketch.stroke2 = sketch.box ? box_stroke_cai(sketch, rng) : circle_stroke_cai(sketch, rng);
   return sketch;
+}
+
+// build 98: an "unknown location" leg's readout: rounded far away, none within k_search_assist_off_nm
+search_readout search_readout_cai(double distance_nm, double magnetic_bearing_deg)
+{
+  search_readout out;
+  out.assist      = distance_nm > k_search_assist_off_nm;
+  out.distance_nm = std::round(distance_nm);
+  double rounded  = std::round(magnetic_bearing_deg / k_search_bearing_step_deg) * k_search_bearing_step_deg;
+  if (rounded < 0.5)
+    rounded = 360.0;
+  out.bearing_deg = rounded;
+  return out;
+}
+
+search_sketch flight_search_sketch_cai(const mx::engine::geo_point& search_marker)
+{
+  // a seed from the place (1e-5 degrees, about a metre)
+  const auto lat  = static_cast<std::uint32_t>(static_cast<std::int64_t>(std::llround(search_marker.lat * 1.0e5)) & 0xFFFFFFFF);
+  const auto lon  = static_cast<std::uint32_t>(static_cast<std::int64_t>(std::llround(search_marker.lon * 1.0e5)) & 0xFFFFFFFF);
+  const auto seed = lat * 2654435761u ^ lon;
+  return make_search_sketch_cai(search_marker, seed, k_flight_sketch_size);
 }
 
 } // namespace mx::map
