@@ -283,6 +283,23 @@ public:
   [[nodiscard]] std::optional<countdown_info> countdown_cai() const;
   void                                        skip_countdown_cai();
 
+  // build 102: every timer that runs now, the soonest first (the toolbar and the nav bar show
+  // the first): a task holding ("stay landed"), parked at the finish ramp, the wait after a leg,
+  // the time left on a timed leg.
+  enum class timer_kind
+  {
+    hold,        // a task (or the finish ramp) is being held
+    wait,        // the wait after a leg (countdown_cai)
+    time_left    // a timed leg
+  };
+  struct running_timer
+  {
+    timer_kind  kind{ timer_kind::hold };
+    double      left_sec{ 0.0 };
+    std::string text;   // "Landed: stay", "Loading the patient", "Time left on this leg"
+  };
+  [[nodiscard]] std::vector<running_timer> running_timers_cai() const;
+
   // Hooks (optional): a leg started or ended; a message started; anything happened.
   std::function<void(const std::string& leg, bool started)> on_leg_change;
   std::function<void(const shown_message&)>                 on_message;

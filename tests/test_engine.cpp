@@ -821,3 +821,40 @@ TEST_CASE("runner: the descriptions for the deck's card (build 99)")
   CHECK(runner.leg_description_cai("leg_b").empty());
   CHECK(runner.leg_description_cai("nope").empty());
 }
+
+// build 102: the running timers, the soonest first: a task holding, then the wait after the leg
+TEST_CASE("runner: the running timers, the soonest first (build 102)")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 0, 90, 0, true };
+  mm::mission m;
+  auto        leg_a = make_leg_cai("leg_a", 32.0, 34.8);
+  push_task_cai(leg_a, location_task_cai("reach", 300, 10));   // the plane is inside: holding 10 s
+  auto        leg_b = make_leg_cai("leg_b", 32.5, 34.8);
+  push_task_cai(leg_b, location_task_cai("far", 300, 0));
+  m.flight_plan.legs = { leg_a, leg_b };
+  mx::engine::mission_runner_cai runner(m, sim);
+  runner.leg_countdown = [](const std::string&) { return mx::engine::mission_runner_cai::countdown_ask{ 8.0, "Loading the patient" }; };
+  CHECK(runner.running_timers_cai().empty());   // not started
+  runner.start_cai();
+  runner.update_cai();
+  sim.m_time_sec += 3.0;
+  runner.update_cai();
+  auto timers = runner.running_timers_cai();
+  REQUIRE(timers.size() == 1);
+  CHECK(timers[0].kind == mx::engine::mission_runner_cai::timer_kind::hold);
+  CHECK(timers[0].left_sec == doctest::Approx(7.0));
+  CHECK(timers[0].text == "Inside: stay");
+  // the hold ends: the leg is done, the wait after it runs
+  for (int step = 0; step < 9; ++step)
+  {
+    sim.m_time_sec += 1.0;
+    runner.update_cai();
+  }
+  timers = runner.running_timers_cai();
+  REQUIRE_FALSE(timers.empty());
+  CHECK(timers[0].kind == mx::engine::mission_runner_cai::timer_kind::wait);
+  CHECK(timers[0].text == "Loading the patient");
+  CHECK(timers[0].left_sec <= 8.0);
+  CHECK(timers[0].left_sec > 0.0);
+}

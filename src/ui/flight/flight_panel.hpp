@@ -81,8 +81,17 @@ struct nav_readout
   bool        arrow{ false };
   double      relative_deg{ 0.0 }; // the target from the nose (true)
   std::string distance, bearing, ete, time_left;   // "" = not shown
+  std::optional<mx::engine::mission_runner_cai::running_timer> timer;   // build 102: the soonest running timer
 };
 nav_readout nav_readout_cai(const mx::engine::mission_runner_cai& runner);
+// build 102: a running timer as shown (the header's chip, the nav bar): its icon, colour and words
+inline constexpr double k_timer_green_sec     = 4.0;     // hold / wait: green from here down
+inline constexpr double k_timer_amber_sec     = 300.0;   // time left: amber below 5 min
+inline constexpr double k_timer_red_sec       = 60.0;    // time left: red below 1 min
+const char*  timer_icon_cai(mx::engine::mission_runner_cai::timer_kind kind);
+ImVec4       timer_colour_cai(const mx::engine::mission_runner_cai::running_timer& timer);   // a strong colour (white text on it)
+std::string  timer_text_cai(const mx::engine::mission_runner_cai::running_timer& timer);     // "Landed: stay 0:06"
+std::string  timer_clock_cai(const mx::engine::mission_runner_cai::running_timer& timer);    // "0:06"
 // The Flight page's bar (full width, under the header); the fold button sets "folded".
 void ui_nav_bar_cai(const nav_readout& nav, bool& folded);
 // The chip on a map at "at" (screen). True when clicked; "rect" gets its place.

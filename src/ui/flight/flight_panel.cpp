@@ -213,9 +213,16 @@ void flight_panel_cai::ui_leg_strip_cai(const mx::engine::mission_runner_cai& ru
 nav_readout nav_readout_cai(const mx::engine::mission_runner_cai& runner)
 {
   nav_readout out;
-  const auto* leg = runner.active_leg_cai();
-  if (leg == nullptr || runner.state_cai() != mx::engine::run_state::running)
+  if (runner.state_cai() != mx::engine::run_state::running)
     return out;
+  if (const auto timers = runner.running_timers_cai(); !timers.empty())   // build 102: the soonest timer
+    out.timer = timers.front();
+  const auto* leg = runner.active_leg_cai();
+  if (leg == nullptr)   // between legs: the timer alone (the wait after a leg)
+  {
+    out.show = out.timer.has_value();
+    return out;
+  }
   const auto target  = runner.shown_target_cai(leg->id);   // build 95: the search marker when the spot is not known
   const bool unknown = runner.leg_is_unknown_cai(leg->id);   // build 98: rough, then no help
   const auto plane   = runner.sim_cai().plane_cai();
@@ -223,7 +230,7 @@ nav_readout nav_readout_cai(const mx::engine::mission_runner_cai& runner)
     out.time_left = clock_text_cai(*left);
   if (!target)
   {
-    out.show = !out.time_left.empty();
+    out.show = !out.time_left.empty() || out.timer.has_value();
     return out;
   }
   out.show                 = true;
@@ -254,6 +261,38 @@ nav_readout nav_readout_cai(const mx::engine::mission_runner_cai& runner)
   out.arrow        = true;
   out.relative_deg = bearing - plane.heading_deg;
   return out;
+}
+
+const char* timer_icon_cai(mx::engine::mission_runner_cai::timer_kind kind)
+{
+  using kind_t = mx::engine::mission_runner_cai::timer_kind;
+  return kind == kind_t::hold ? ICON_FA_HOURGLASS_HALF : kind == kind_t::wait ? ICON_FA_STOPWATCH : ICON_FA_HOURGLASS_END;
+}
+
+ImVec4 timer_colour_cai(const mx::engine::mission_runner_cai::running_timer& timer)
+{
+  using kind_t = mx::engine::mission_runner_cai::timer_kind;
+  const ImVec4 green(0.18f, 0.62f, 0.30f, 1.0f);
+  switch (timer.kind)
+  {
+    case kind_t::hold: return timer.left_sec <= k_timer_green_sec ? green : ImVec4(0.16f, 0.45f, 0.85f, 1.0f);   // blue
+    case kind_t::wait: return timer.left_sec <= k_timer_green_sec ? green : ImVec4(0.09f, 0.55f, 0.52f, 1.0f);   // teal
+    case kind_t::time_left:
+      return timer.left_sec < k_timer_red_sec     ? ImVec4(0.80f, 0.16f, 0.14f, 1.0f)    // red
+             : timer.left_sec < k_timer_amber_sec ? ImVec4(0.85f, 0.52f, 0.06f, 1.0f)    // amber
+                                                  : ImVec4(0.30f, 0.34f, 0.40f, 1.0f);   // grey
+  }
+  return green;
+}
+
+std::string timer_clock_cai(const mx::engine::mission_runner_cai::running_timer& timer)
+{
+  return clock_text_cai(std::ceil(timer.left_sec));
+}
+
+std::string timer_text_cai(const mx::engine::mission_runner_cai::running_timer& timer)
+{
+  return timer.text + " " + clock_text_cai(std::ceil(timer.left_sec));
 }
 
 namespace
@@ -343,6 +382,36 @@ void ui_nav_bar_cai(const nav_readout& nav, bool& folded)
       x += name_w + font * 0.35f + text_w + font * 1.6f;
     }
   }
+  // build 102: the soonest timer right after (its icon is the spacer), in its colour; cut to fit
+  if (nav.timer)
+  {
+    // lighter on the dark bar
+    const ImVec4      strong = timer_colour_cai(*nav.timer);
+    const ImU32       colour = ImGui::GetColorU32(ImVec4(strong.x + (1.0f - strong.x) * 0.4f, strong.y + (1.0f - strong.y) * 0.4f,
+                                                         strong.z + (1.0f - strong.z) * 0.4f, 1.0f));
+    const std::string clock  = clock_text_cai(std::ceil(nav.timer->left_sec));
+    const char*       icon   = timer_icon_cai(nav.timer->kind);
+    const float       icon_w = ImGui::CalcTextSize(icon).x;
+    const float       clock_w = bold->CalcTextSizeA(value_fs, FLT_MAX, 0.0f, clock.c_str()).x;
+    const float       room   = at.x + width - font * 0.5f - x;
+    if (room > icon_w + clock_w + font * 0.6f)
+    {
+      draw->AddText(ImVec2(x, at.y + (height - font) * 0.5f), colour, icon);
+      x += icon_w + font * 0.4f;
+      const float words_room = room - icon_w - clock_w - font * 1.0f;
+      std::string words      = nav.timer->text;
+      while (!words.empty() && ImGui::GetFont()->CalcTextSizeA(label_fs, FLT_MAX, 0.0f, (words + "...").c_str()).x > words_room)
+        words.pop_back();
+      if (words != nav.timer->text && !words.empty())
+        words += "...";
+      if (!words.empty())
+      {
+        draw->AddText(ImGui::GetFont(), label_fs, ImVec2(x, at.y + (height - label_fs) * 0.55f), colour, words.c_str());
+        x += ImGui::GetFont()->CalcTextSizeA(label_fs, FLT_MAX, 0.0f, words.c_str()).x + font * 0.35f;
+      }
+      draw->AddText(bold, value_fs, ImVec2(x, at.y + (height - value_fs) * 0.5f), colour, clock.c_str());
+    }
+  }
   ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + height + ImGui::GetStyle().ItemSpacing.y));
   ImGui::Dummy(ImVec2(width, 0.0f));
 }
@@ -370,6 +439,8 @@ bool ui_nav_chip_cai(const nav_readout& nav, ImVec2 at, bool folded, ImVec4& rec
       if (!part->empty())
         text += (text.empty() ? "" : "  \xC2\xB7  ") + *part;
   }
+  if (text.empty() && nav.timer)   // build 102: between legs: the timer alone
+    text = timer_text_cai(*nav.timer);
   const char*  chevron   = folded ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_UP;
   const float  chevron_w = ImGui::CalcTextSize(chevron).x;
   const float  text_w    = bold->CalcTextSizeA(value_fs, FLT_MAX, 0.0f, text.c_str()).x;

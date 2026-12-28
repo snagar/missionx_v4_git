@@ -139,6 +139,23 @@ constexpr float k_rail_width_em        = 5.8f;    // the rail with labels (x the
 constexpr float k_rail_narrow_width_em = 2.9f;    // icons only
 constexpr float k_rail_version_scale   = 0.7f;    // build 84: the build at the rail's foot (x the font size)
 constexpr float k_rail_running_outline_px = 1.5f;
+// build 102: the room between the clock and Settings / About
+float font_spacer_cai()
+{
+  return ImGui::GetFontSize() * 0.9f;
+}
+
+// build 102: the header's timer chip: its icon and time on its colour (the words in the tooltip)
+void ui_timer_chip_cai(const mx::engine::mission_runner_cai::running_timer& timer)
+{
+  const std::string label = fmt::format("{} {}##header_timer", timer_icon_cai(timer.kind), timer_clock_cai(timer));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+  ui_color_button_cai(label.c_str(), ImVec2(0, 0), timer_colour_cai(timer));
+  ImGui::PopStyleColor();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(timer_text_cai(timer).c_str());
+}
+
 constexpr const char* k_cheat_word = "shadow";   // build 101: the cheat code (About: the "X")
 constexpr float k_header_pad_part        = 0.6f;   // 98 fix1: the header's buttons: this part of the normal vertical padding
 constexpr float k_header_title_plus_px   = 2.0f;   // 98 fix1: the page title, larger than the text by this   // 97 fix9: "Flight" outlined in green while a mission runs
@@ -457,10 +474,8 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
   const float  font   = ImGui::GetFontSize();
   const bool   narrow = !floating_at && ImGui::GetContentRegionAvail().x < font * k_rail_narrow_below_em;
   const float  width  = font * (narrow ? k_rail_narrow_width_em : k_rail_width_em);
-  const bool   flying = m_flight.runner_cai() != nullptr;
+  // build 102: Flight, Settings and About are on the header's tool row (on every page)
   std::vector<rail_item> items;
-  if (flying)
-    items.push_back({ nav::flight, ICON_FA_PLANE, "Flight" });
   items.push_back({ nav::home, ICON_FA_HOME, "Home" });
   if (draw_map)
     items.push_back({ nav::map, ICON_FA_MAP_MARKED_ALT, "Map" });   // build 81: also during a flight
@@ -535,10 +550,6 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
         m_rail_peek     = false;
       }
     // build 93: Notes moved to the window's header (next to the clock)
-    if (lmbda_item(ICON_FA_COG, "Settings", m_nav == nav::settings, m_settings_page == nullptr, nullptr))
-      go_cai(nav::settings);
-    if (lmbda_item(ICON_FA_INFO_CIRCLE, "About", m_nav == nav::about, false, nullptr))
-      go_cai(nav::about);
 
     // build 84: the running build at the rail's foot (small; the full text in the tooltip)
     {
@@ -600,24 +611,70 @@ void user_panel_cai::ui_page_header_row_cai()
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted(nav_title_cai(m_nav));
   ImGui::PopFont();
+  // build 102: Flight (while a mission runs or shows its result) and the soonest timer
+  const auto* runner = m_flight.runner_cai();
+  if (runner != nullptr && runner->state_cai() != mx::engine::run_state::not_started)
+  {
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
+    const bool here = m_nav == nav::flight;
+    if (here ? ui_color_button_cai(ICON_FA_PLANE " Flight##header_flight", ImVec2(0, 0), theme::k_button)
+             : ui_button_cai(ICON_FA_PLANE " Flight##header_flight"))
+      if (!here)
+        go_cai(nav::flight);
+    if (runner->state_cai() == mx::engine::run_state::running)   // the green outline: a mission runs
+      ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetColorU32(theme::k_saved),
+                                          ImGui::GetStyle().FrameRounding, 0, k_rail_running_outline_px);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(here ? "The flight (this page)" : "The flight: the deck, its map and the mission's progress");
+    if (const auto timers = runner->running_timers_cai(); !timers.empty())
+    {
+      ImGui::SameLine();
+      ui_timer_chip_cai(timers.front());
+    }
+  }
   // fix1: the clock and Reset keep the minimize button's corner free (ui_top_right_reserve_cai)
   // fix4: SameLine(x) counts from the group's start (after the rail): place it with SetCursorPosX
   // (window-local) on the same line, from the window's own right edge
   set_clock_parts_cai(m_settings.header_show_fps, m_settings.header_show_pc_time, m_settings.header_show_sim_time);   // 100 fix1
-  const float clock_w = ui_clock_text_cai(true);
-  const float reset_w = reset_window ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x : 0.0f;
+  float       clock_w = ui_clock_text_cai(true);
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+  const float reset_w = reset_window ? ImGui::GetFrameHeight() + spacing : 0.0f;
   // build 93: Notes in the header (was on the rail), left of the clock
-  const float notes_w = ImGui::CalcTextSize(ICON_FA_STICKY_NOTE).x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+  const float notes_w = ImGui::CalcTextSize(ICON_FA_STICKY_NOTE).x + ImGui::GetStyle().FramePadding.x * 2.0f + spacing * 2.0f;
+  // build 102: a spacer, Settings and About (the rightmost tool), right of the clock
+  const float tools_w = font_spacer_cai() + (ImGui::GetFrameHeight() + spacing) * 2.0f;
   const float right   = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
   ImGui::SameLine();
-  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - notes_w - clock_w - reset_w - ui_top_right_reserve_cai()));
+  // a narrow window: the clock gives way first (the buttons always stay)
+  if (ImGui::GetCursorPosX() > right - notes_w - clock_w - tools_w - reset_w - ui_top_right_reserve_cai())
+    clock_w = 0.0f;
+  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - notes_w - clock_w - tools_w - reset_w - ui_top_right_reserve_cai()));
   notes_cai().ui_toggle_button_cai(id_cai(), true);
   if (clock_w > 0.0f)   // 100 fix1: all three parts can be off
   {
-    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
+    ImGui::SameLine(0.0f, spacing * 2.0f);
     ImGui::AlignTextToFramePadding();
     ui_clock_text_cai();
   }
+  // build 102: Settings and About, lit on their page
+  ImGui::SameLine(0.0f, font_spacer_cai());
+  auto lmbda_tool = [&](const char* id, const char* icon, nav target_page, const char* tip) {
+    const bool here = m_nav == target_page;
+    if (here)
+      ImGui::PushStyleColor(ImGuiCol_Button, theme::k_saved);
+    if (ui_centered_icon_button_cai(id, icon) && !here)
+      go_cai(target_page);
+    if (here)
+      ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(tip);
+  };
+  if (m_settings_page != nullptr)
+  {
+    lmbda_tool("##header_settings", ICON_FA_COG, nav::settings, "Settings");
+    ImGui::SameLine();
+  }
+  lmbda_tool("##header_about", ICON_FA_INFO_CIRCLE, nav::about, "About Mission-X (Designer access, Donate, the libraries, the log)");
   if (reset_window)
   {
     ImGui::SameLine();

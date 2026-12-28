@@ -237,6 +237,49 @@ void mission_runner_cai::last_leg_done_cai()
                         park->lat, park->lon));
 }
 
+std::vector<mission_runner_cai::running_timer> mission_runner_cai::running_timers_cai() const
+{
+  std::vector<running_timer> timers;
+  if (m_state != run_state::running)
+    return timers;
+  const double now = now_cai();
+  auto lmbda_add = [&](timer_kind kind, double left, std::string text) {
+    timers.push_back(running_timer{ kind, std::max(0.0, left), std::move(text) });
+  };
+  // the active leg's tasks that are holding
+  if (const auto* status = active_leg_cai())
+    if (const auto* def = leg_def_cai(status->id))
+      for (const auto& ts : status->tasks)
+      {
+        if (ts.state != task_state::holding)
+          continue;
+        const auto found = std::find_if(def->tasks.begin(), def->tasks.end(), [&](const mm::task& t) { return t.id == ts.id; });
+        if (found == def->tasks.end())
+          continue;
+        if (const auto* loc = std::get_if<mm::task_location>(&found->kind); loc != nullptr && ts.hold_start)
+          lmbda_add(timer_kind::hold, loc->hold_sec.value_or(0.0) - (now - *ts.hold_start),
+                    loc->on_ground.value_or(false) ? "On the ground: stay" : "Inside: stay");
+        else if (const auto* lh = std::get_if<mm::task_land_hover>(&found->kind))
+        {
+          if (ts.land_start)
+            lmbda_add(timer_kind::hold, (lh->land && lh->land->hold_sec ? *lh->land->hold_sec : mm::k_default_land_hold_sec) - (now - *ts.land_start),
+                      "Landed: stay");
+          if (ts.hold_start)
+            lmbda_add(timer_kind::hold, (lh->hover && lh->hover->hold_sec ? *lh->hover->hold_sec : mm::k_default_hover_hold_sec) - (now - *ts.hold_start),
+                      "Hover: stay");
+        }
+      }
+  // parked at the finish ramp
+  if (m_choosing_finish && m_park_since)
+    lmbda_add(timer_kind::hold, k_park_hold_sec - (now - *m_park_since), "Parked: stay");
+  if (const auto countdown = countdown_cai())
+    lmbda_add(timer_kind::wait, countdown->left_sec, countdown->text.empty() ? std::string("Next leg in") : countdown->text);
+  if (const auto left = leg_time_left_sec_cai())
+    lmbda_add(timer_kind::time_left, *left, "Time left on this leg");
+  std::stable_sort(timers.begin(), timers.end(), [](const running_timer& a, const running_timer& b) { return a.left_sec < b.left_sec; });
+  return timers;
+}
+
 std::optional<mission_runner_cai::park_progress> mission_runner_cai::park_progress_cai() const
 {
   const auto* park = finish_park_cai();
