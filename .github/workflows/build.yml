@@ -137,6 +137,14 @@ jobs:
           sudo apt-get $APT_OPTS update
           sudo apt-get $APT_OPTS install -y --no-install-recommends cmake libgl-dev file unzip binutils
 
+      - name: Check Linux Stats
+        shell: bash
+        run: |
+          echo -e "\n---->\nnproc:"
+          nproc
+          echo -e "\nlscpu:"
+          lscpu
+
       - uses: actions/checkout@v6
       - name: ImgWindow
         shell: bash
@@ -210,7 +218,7 @@ jobs:
   # --- Windows -----------------------------------------------------------------------
   # Visual Studio 2022 (MSVC), 64-bit; the C++ runtime is linked into the plugin (/MT).
   build-win:
-    if: (1 == 2)
+    # if: (1 == 2)
     needs: [pre-build]
     runs-on: windows-2022
     strategy:
@@ -219,6 +227,17 @@ jobs:
         build_type: ${{ fromJSON(needs.pre-build.outputs.build_types) }}
     steps:
       - uses: actions/checkout@v6
+
+      - name: Check Windows Stats
+        shell: cmd
+        run: |
+          systeminfo
+          wmic cpu get Name, NumberOfCores, MaxClockSpeed
+          REM wmic NumberOfCores
+          REM echo "core-count=$( wmic NumberOfCores )" >> "$GITHUB_OUTPUT"
+          echo "Workspace: ${{ github.workspace }} "
+          DIR ${{ github.workspace }}
+
 
       - name: ImgWindow
         shell: bash
@@ -284,7 +303,7 @@ jobs:
   # One plugin file for Apple Silicon and Intel (Universal 2, CMakeLists: CMAKE_OSX_ARCHITECTURES).
   # Signed ad hoc (no Apple Developer account): users may need to allow it.
   build-mac:
-    if: (1 == 2)
+    # if: (1 == 2)
     needs: [pre-build]
     runs-on: macos-15
     strategy:
@@ -293,6 +312,18 @@ jobs:
         build_type: ${{ fromJSON(needs.pre-build.outputs.build_types) }}
     steps:
       - uses: actions/checkout@v6
+
+      - name: Check MacOS Stats
+        shell: bash
+        run: |
+          echo -e "\n---->\nhw.physicalcpu:"
+          sysctl -n hw.physicalcpu
+          echo -e "\nhw.logicalcpu:"
+          sysctl -n hw.logicalcpu
+          echo -e "\nSystem Profiler - Hardware:"
+          system_profiler SPHardwareDataType
+          echo -e "\n---------------------\n"
+
 
       - name: ImgWindow
         shell: bash
