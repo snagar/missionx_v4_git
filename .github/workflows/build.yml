@@ -35,6 +35,9 @@
 #   missionx_v4/mac_x64/missionx_v4.xpl   (Universal 2: Apple Silicon + Intel, signed ad hoc)
 #   missionx_v4/assets/...  (schema, fonts, world map, random pack, generate data, certificates)
 #   missionx_v4/build.txt
+
+#    https://github.com/slgoldberg/ImgWindow.git  // slgoldberg
+
 name: build - Linux, Windows and macOS
 
 on:
@@ -48,7 +51,7 @@ permissions:
 
 env:
   PLUGIN_NAME: missionx_v4
-  IMGWINDOW_REPO: ''          # empty: use libs/ImgWindow from the repository
+  IMGWINDOW_REPO: 'https://github.com/slgoldberg/ImgWindow.git'          # empty: use libs/ImgWindow from the repository
   IMGWINDOW_REF: ''
   # The options every plugin build uses. MX_INTERNAL=OFF on purpose (see the top).
   MX_CMAKE_OPTIONS: >-
