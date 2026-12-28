@@ -120,10 +120,10 @@ jobs:
           echo "### \`$kind\` build (ref $tag, Mission-X $version, $build_types)" >> "$GITHUB_STEP_SUMMARY"
 
   # --- Linux -------------------------------------------------------------------------
-  # Ubuntu 22.04, so the plugin also loads on older distributions (glibc 2.35 or newer).
+  # Ubuntu 24.04, so the plugin also loads on older distributions (glibc 2.35 or newer).
   build-lin:
     needs: [pre-build]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -232,9 +232,10 @@ jobs:
         shell: cmd
         run: |
           systeminfo
-          wmic cpu get Name, NumberOfCores, MaxClockSpeed
+          REM wmic cpu get Name, NumberOfCores, MaxClockSpeed
           REM wmic NumberOfCores
           REM echo "core-count=$( wmic NumberOfCores )" >> "$GITHUB_OUTPUT"
+          powershell -Command "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,MaxClockSpeed"
           echo "Workspace: ${{ github.workspace }} "
           DIR ${{ github.workspace }}
 
