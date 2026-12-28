@@ -530,7 +530,7 @@ private:
         {
           const double hover_m = lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : k_default_hover_radius_m;
           const double land_m  = lh->land && lh->land->radius_m ? *lh->land->radius_m : k_default_land_radius_m;
-          if (hover_m >= land_m)
+          if (hover_allowed_cai(*lh) && hover_m >= land_m)   // 102 fix7: landing only: no hover area
             m_report.add_error(tp, "hover radius (" + std::to_string(static_cast<int>(hover_m)) +
                                      " m) must be smaller than the landing radius (" +
                                      std::to_string(static_cast<int>(land_m)) + " m)");

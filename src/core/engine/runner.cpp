@@ -124,11 +124,16 @@ const char* task_state_name_cai(task_state s)
 mission_runner_cai::mission_runner_cai(mm::mission m, const mx::sim::sim_interface_cai& sim, std::filesystem::path mission_folder)
   : m_mission(std::move(m)), m_sim(sim), m_folder(std::move(mission_folder))
 {
+  // 102 fix2: "legs_shown": "one_by_one": each leg is shown when it starts (generated or hand-made
+  // alike); a leg's "hidden" too. A checkpoint restores what was shown.
+  const bool generated = mission_shows_legs_one_by_one_cai(m_mission);
+  std::size_t index    = 0;
   for (const auto& l : m_mission.flight_plan.legs)
   {
     leg_status ls;
     ls.id       = l.id;
-    ls.revealed = !l.hidden.value_or(false);
+    ls.revealed = !l.hidden.value_or(false) && !(generated && index > 0);
+    ++index;
     for (const auto& t : l.tasks)
       ls.tasks.push_back(task_status{ t.id, task_state::waiting, std::nullopt, std::nullopt, 0.0 });
     m_legs.push_back(ls);
@@ -235,6 +240,11 @@ void mission_runner_cai::last_leg_done_cai()
   m_park_since.reset();
   event_cai(fmt::format("the last leg is done: park at {} ({:.6f}, {:.6f}), or End now", park->name ? "ramp " + *park->name : std::string("the ramp"),
                         park->lat, park->lon));
+}
+
+bool mission_shows_legs_one_by_one_cai(const mm::mission& m)
+{
+  return m.flight_plan.legs_shown.value_or(mm::k_legs_shown_all) == mm::k_legs_shown_one_by_one;   // 102 fix2: the file says so
 }
 
 std::vector<mission_runner_cai::running_timer> mission_runner_cai::running_timers_cai() const
@@ -855,7 +865,7 @@ bool mission_runner_cai::task_condition_cai(const mm::task& t, task_status& ts, 
     agl_high = lh->hover->agl_ft->high;
   }
   const double agl_ft     = plane.agl_m / k_m_per_ft;
-  const bool   hovering   = !plane.on_ground && dist <= hover_r && agl_ft >= agl_low && agl_ft <= agl_high;
+  const bool   hovering   = mm::hover_allowed_cai(*lh) && !plane.on_ground && dist <= hover_r && agl_ft >= agl_low && agl_ft <= agl_high;   // 102 fix7: allowed
 
   const double land_r     = lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m;
   const double land_hold  = lh->land && lh->land->hold_sec ? *lh->land->hold_sec : mm::k_default_land_hold_sec;

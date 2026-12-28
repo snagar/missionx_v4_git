@@ -186,7 +186,7 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "plate_tags", plate_tags);
     read_if_cai(root, "metar_internet", metar_internet);
     read_if_cai(root, "theme", theme);
-    read_if_cai(root, "main_window_size", main_window_size);
+    // 102 fix1: the window's size is for one X-Plane run: every start is "normal" (the saved value is not read)
     read_if_cai(root, "deck_auto_hide", deck_auto_hide);
     read_if_cai(root, "deck_opacity", deck_opacity);   // build 88
     read_if_cai(root, "pause_at_mission_end", pause_at_mission_end);   // build 91

@@ -96,7 +96,18 @@ void next_leg_service_cai::run_cai(next_leg_request request, std::uint64_t job_i
   auto         lmbda_cancel = [this, job_id]() { return m_cancel.load() || m_board.job_cancelled_cai(job_id) || util::http_stopping_cai(); };
   auto         lmbda_stage  = [this, job_id](const std::string& stage) { m_board.job_stage_cai(job_id, stage); };
 
-  target_result found = find_leg_target_cai(request.step, request.state, m_sources, rng, lmbda_stage, lmbda_cancel, m_terrain);
+  // 102 fix5: a hospital has a helipad: OSM's, or X-Plane's near it
+  pad_check_fn lmbda_has_pad;
+  if (m_features)
+    lmbda_has_pad = [this](const place& hospital) {
+      if (hospital.pad_at)
+        return true;
+      const auto around = m_features(hospital.lat, hospital.lon, k_hospital_pad_search_m);
+      return std::any_of(around.helipads.begin(), around.helipads.end(), [&](const helipad_area& pad) {
+        return engine::distance_m_cai({ hospital.lat, hospital.lon }, pad.at) <= k_hospital_pad_search_m;
+      });
+    };
+  target_result found = find_leg_target_cai(request.step, request.state, m_sources, rng, lmbda_stage, lmbda_cancel, m_terrain, lmbda_has_pad);
   // build 89: what the leg's scene must keep off (runways, helipads, ramps)
   if (found.target && !found.cancelled && m_features)
   {

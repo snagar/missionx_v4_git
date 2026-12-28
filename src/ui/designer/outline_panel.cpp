@@ -537,7 +537,7 @@ void outline_panel_cai::ui_tree_cai(float height)
     // order by row (FIXES D35): Mission info, Briefer / Variables, GPS options / Scoring
     // build 48: the Start is the first row of the flight plan (not here)
     const std::pair<const char*, item_kind> k_top[] = { { "Mission info", item_kind::mission_info }, { "Briefer", item_kind::briefer },
-                                                        { "Variables", item_kind::variables },       { "GPS options", item_kind::gps },
+                                                        { "Variables", item_kind::variables },       { "GPS, legs on the map", item_kind::gps },
                                                         { "Scoring", item_kind::scoring } };
     for (const auto& [label, kind] : k_top)
     {

@@ -8,6 +8,8 @@
 
 #include "core/designer/mission_list.hpp"
 
+#include "core/engine/checkpoint.hpp"
+
 #include "core/mission/io/paths.hpp"
 
 #include <algorithm>
@@ -104,6 +106,11 @@ void read_summary_cai(const nlohmann::json& doc, mission_entry& e)
       e.route.push_back(*point);
     }
   }
+  // 102 fix2: "legs_shown": "one_by_one": the first leg only (the others: "?"), as when flown
+  bool generated = false;
+  if (const auto plan = doc.find("flight_plan"); plan != doc.end() && plan->is_object())
+    generated = text_or_empty_cai(*plan, "legs_shown") == "one_by_one";
+  std::size_t leg_index = 0;
   if (const auto plan = doc.find("flight_plan"); plan != doc.end() && plan->is_object())
     if (const auto legs = plan->find("legs"); legs != plan->end() && legs->is_array())
       for (const auto& leg : *legs)
@@ -111,7 +118,22 @@ void read_summary_cai(const nlohmann::json& doc, mission_entry& e)
         if (!leg.is_object())
           continue;
         route_point point;
-        const bool  hidden = leg.contains("hidden") && leg["hidden"].is_boolean() && leg["hidden"].get<bool>();
+        bool        hidden = leg.contains("hidden") && leg["hidden"].is_boolean() && leg["hidden"].get<bool>();
+        hidden             = hidden || (generated && leg_index > 0);
+        ++leg_index;
+        // 102 fix1: an "unknown location" leg: never its scene: the search marker (the first marker)
+        if (!hidden && leg.contains("unknown_location"))
+        {
+          if (const auto markers = leg.find("markers"); markers != leg.end() && markers->is_array() && !markers->empty() && (*markers)[0].is_object())
+            if (const auto at = (*markers)[0].find("at"); at != (*markers)[0].end())
+              if (auto found = point_of_cai(*at))
+              {
+                point       = *found;
+                point.label = "Search area";
+              }
+          e.route.push_back(point);   // no marker: a "?"
+          continue;
+        }
         if (!hidden)   // a hidden leg stays a "?" (it is revealed when it starts)
           if (auto found = leg_target_point_cai(leg))
             point = *found;
@@ -188,6 +210,11 @@ bool is_mission_file_cai(const std::filesystem::path& p)
 
 
 // <X-Plane>/Custom Scenery/missionx_v4. See mission_list.hpp.
+std::filesystem::path saves_folder_cai(const std::filesystem::path& missions_folder)
+{
+  return missions_folder / k_saves_folder_name;
+}
+
 std::filesystem::path default_missions_folder_cai(const std::filesystem::path& xplane_root)
 {
   return xplane_root / "Custom Scenery" / "missionx_v4";
@@ -252,7 +279,7 @@ std::vector<std::string> list_folders_cai(const std::filesystem::path& folder)
 std::string folder_name_problem_cai(const std::string& name)
 {
   // build 93: "temp" too (the virtual pack of a mission file outside the missions folder)
-  static const char* const k_reserved[] = { "random", "temp", "generated", "saves", "templates" };
+  static const char* const k_reserved[] = { "random", "temp", "tmp", "generated", "saves", "templates" };   // 102 fix4: "tmp" too
   if (name.empty())
     return "Type a folder name.";
   for (char c : name)
@@ -336,6 +363,19 @@ bool same_folder_cai(const std::filesystem::path& first, const std::filesystem::
 }
 } // namespace
 
+// 102 fix4: a deleted mission's checkpoints go too (<missions folder>/saves/<mission id>/)
+void delete_mission_checkpoints_cai(const std::string& mission_id, const std::filesystem::path& missions_folder)
+{
+  if (mission_id.empty())
+    return;
+  const auto      folder = missions_folder / k_saves_folder_name / mx::engine::checkpoint_folder_name_cai(mission_id);
+  std::error_code error;
+  if (!std::filesystem::is_directory(folder, error))
+    return;
+  const auto removed = std::filesystem::remove_all(folder, error);
+  LOG_INFO("missions: deleted the checkpoints of {} ({} files{})", mission_id, static_cast<long long>(removed), error ? ", " + error.message() : "");
+}
+
 delete_result delete_generated_cai(const mission_entry& entry, const std::filesystem::path& missions_folder)
 {
   delete_result result;
@@ -355,6 +395,8 @@ delete_result delete_generated_cai(const mission_entry& entry, const std::filesy
     std::filesystem::remove(entry.file, error);
     std::filesystem::remove(std::filesystem::path(entry.file).replace_extension(k_generated_plan_extension_text), error);
     result.ok   = !std::filesystem::exists(entry.file);
+    if (result.ok)
+      delete_mission_checkpoints_cai(now.id, missions_folder);   // 102 fix4
     result.text = result.ok ? fmt::format("Deleted the generated mission {}", now.title.empty() ? now.id : now.title)
                             : fmt::format("Could not delete {}", mx::util::to_utf8_cai(entry.file));
     LOG_INFO("missions: {} ({})", result.text, mx::util::to_utf8_cai(entry.file));
@@ -369,6 +411,8 @@ delete_result delete_generated_cai(const mission_entry& entry, const std::filesy
   }
   const auto removed = std::filesystem::remove_all(pack, error);
   result.ok          = !error && !std::filesystem::exists(pack);
+  if (result.ok)
+    delete_mission_checkpoints_cai(now.id, missions_folder);   // 102 fix4
   result.text        = result.ok ? fmt::format("Deleted the generated mission pack {}", mx::util::to_utf8_cai(pack.filename()))
                                  : fmt::format("Could not delete {}: {}", mx::util::to_utf8_cai(pack), error.message());
   LOG_INFO("missions: {} ({} files, {})", result.text, static_cast<long long>(removed), mx::util::to_utf8_cai(pack));
@@ -379,14 +423,15 @@ delete_result delete_checkpoint_cai(const std::filesystem::path& checkpoint_file
 {
   delete_result   result;
   std::error_code error;
-  if (!same_folder_cai(checkpoint_file.parent_path(), saves_folder) || checkpoint_file.extension() != ".json")
+  // 102 fix4: a slot file in a mission's folder of the saves folder
+  if (!same_folder_cai(checkpoint_file.parent_path().parent_path(), saves_folder) || checkpoint_file.extension() != ".json")
   {
     result.text = fmt::format("Not deleted: {} is not a checkpoint of the saves folder", mx::util::to_utf8_cai(checkpoint_file));
     LOG_WARN("missions: {}", result.text);
     return result;
   }
   std::filesystem::remove(checkpoint_file, error);
-  const auto copy = saves_folder / checkpoint_file.stem();   // its own copy of a generated mission
+  const auto copy = checkpoint_file.parent_path() / checkpoint_file.stem();   // its own copy of a generated mission
   if (std::filesystem::is_directory(copy, error))
     std::filesystem::remove_all(copy, error);
   result.ok   = !std::filesystem::exists(checkpoint_file);

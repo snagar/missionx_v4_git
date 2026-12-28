@@ -29,6 +29,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
+#include <map>
 
 #include <fmt/format.h>
 
@@ -205,6 +207,11 @@ public:
     char sys[2048] = {};
     XPLMGetSystemPath(sys);
     const auto xplane_fonts = mx::util::from_utf8_cai(sys) / "Resources" / "fonts";
+    // 102 fix4: the checkpoints: <missions folder>/saves/<mission id>/ (out of the plugin folder:
+    // they survive a plugin update)
+    const auto saves_folder = mx::designer::saves_folder_cai(m_settings.missions_folder.empty()
+                                                               ? mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys))
+                                                               : mx::util::from_utf8_cai(m_settings.missions_folder));
     LOG_INFO("fonts: {}", mx::ui::initialize_xp_fonts_cai(mx::util::asset_path_cai(m_plugin_dir, "fonts"), xplane_fonts));   // M1a-2: assets/fonts
 
     // step 3: windows (created hidden; shown when they were open last time)
@@ -274,7 +281,7 @@ public:
       m_settings_panel->set_overpass_cai(overpass.get(), m_overpass_tester.get(),
                                          mx::util::from_utf8_cai(prefs_path).parent_path() / mx::generate::k_v3_preferences_file);
       m_generate = std::make_unique<mx::generate::generated_session_cai>(sources, mx::util::status_board_instance_cai(),
-                                                                         mx::generate::main_thread_terrain_cai(m_main_queue, *m_sim), m_plugin_dir / "saves");
+                                                                         mx::generate::main_thread_terrain_cai(m_main_queue, *m_sim), saves_folder);
       if (m_db_service)   // build 89: the scenes keep off runways, helipads and ramps
         m_generate->set_features_cai(mx::generate::db_airport_features_cai(m_db_service->db_file_cai()));
       load_generate_data_cai();
@@ -283,7 +290,7 @@ public:
     // build 26: a page inside the Missions window and the Designer's outline (no window)
     m_user_panel->set_settings_page_cai(m_settings_panel.get());
     m_outline_panel->set_settings_page_cai(m_settings_panel.get());
-    m_user_panel->set_checkpoints_cai(m_plugin_dir / "saves", m_dataref_registry.get());
+    m_user_panel->set_checkpoints_cai(saves_folder, m_dataref_registry.get());
     m_user_window = std::make_unique<mx::ui::xp_window_cai>(*m_user_panel, m_settings);
     if (m_settings.show_windows_on_start && m_settings.window_cai("user").open)   // opt-in (default: hidden)
       m_user_window->show_cai();
@@ -292,7 +299,7 @@ public:
     // build 80: the flight deck: a small window at the top right (the first time), hidden until
     // a mission runs; it hides itself and comes back when something needs the pilot
     m_flight_panel  = std::make_unique<mx::ui::flight_panel_cai>(*m_flight, m_settings);
-    m_flight_panel->set_checkpoints_cai(m_plugin_dir / "saves", m_dataref_registry.get());
+    m_flight_panel->set_checkpoints_cai(saves_folder, m_dataref_registry.get());
     m_flight_window = std::make_unique<mx::ui::xp_window_cai>(*m_flight_panel, m_settings);   // the top right (first_place_cai)
     m_flight_window->hide_cai();   // shown when a mission starts
     m_flight_panel->show_main  = [this] { m_user_window->show_cai(); };
@@ -477,6 +484,23 @@ public:
     const auto  file = mx::generate::scenario_data_file_cai(mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_medevac_data_file));
     m_generate_data  = mx::generate::load_scenario_data_cai(file, data_error);
     m_generate->set_scenario_data_cai(m_generate_data ? &*m_generate_data : nullptr);
+    // 102 fix7: a pool's object that X-Plane's library lacks (a library not installed): another one.
+    // The answers are kept for the session; asked on the main thread only (else: taken as there).
+    {
+      auto       known       = std::make_shared<std::map<std::string, bool>>();
+      const auto main_thread = std::this_thread::get_id();
+      m_generate->set_object_exists_cai([this, known, main_thread](const std::string& object_file) {
+        if (const auto found = known->find(object_file); found != known->end())
+          return found->second;
+        if (!m_sim || std::this_thread::get_id() != main_thread)
+          return true;
+        const bool there = m_sim->find_virtual_cai(object_file);
+        known->emplace(object_file, there);
+        if (!there)
+          LOG_INFO("generate: object \"{}\" is not in X-Plane's library", object_file);
+        return there;
+      });
+    }
     if (m_user_panel)
       m_user_panel->set_generate_cai(m_generate.get(), m_generate_data ? &*m_generate_data : nullptr);
     mx::util::status_board_instance_cai().post_cai(m_generate_data ? mx::util::status_kind::info : mx::util::status_kind::warning,

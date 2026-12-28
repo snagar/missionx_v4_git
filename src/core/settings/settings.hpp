@@ -131,13 +131,17 @@ struct overpass_server
 inline constexpr int k_default_overpass_tries              = 2;    // per server
 inline constexpr int k_default_overpass_retry_wait_sec     = 5;    // after "429 too many requests"
 inline constexpr int k_default_overpass_search_limit_sec   = 30;   // one search, every server and try
-// v3's servers, in v3's order
+// 102 fix3: the public servers that answer best (the OSM wiki's list, Dec 2026): the main one,
+// VK Maps; kumi.systems and private.coffee kept as backups (not ticked)
 inline std::vector<overpass_server> default_overpass_servers_cai()
 {
-  return { { "https://overpass.kumi.systems/api/interpreter", true },
-           { "https://overpass-api.de/api/interpreter", true },
-           { "https://overpass.private.coffee/api/interpreter", true } };
+  return { { "https://overpass-api.de/api/interpreter", true },
+           { "https://maps.mail.ru/osm/tools/overpass/api/interpreter", true },
+           { "https://overpass.kumi.systems/api/interpreter", false },
+           { "https://overpass.private.coffee/api/interpreter", false } };
 }
+// 102 fix3: shown under the list (a paid service; others may need a free registration)
+inline constexpr const char* k_overpass_paid_example_url = "https://overpass.geofabrik.de/YOUR_API_KEY/api/interpreter";
 
 struct settings_data
 {

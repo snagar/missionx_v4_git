@@ -49,6 +49,9 @@
 namespace mx::engine
 {
 
+// 102 fix2: the mission's flight_plan.legs_shown is "one_by_one": its legs are shown one at a time
+bool mission_shows_legs_one_by_one_cai(const mx::mission::mission& m);
+
 enum class run_state { not_started, running, success, fail, stopped, ended_early };   // build 86: ended_early (the pilot's "End now")
 enum class leg_state { waiting, active, success, fail, skipped };
 

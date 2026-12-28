@@ -307,6 +307,9 @@ bool generated_session_cai::begin_cai(const generate_choices& choices, const pla
 
   m_mission          = new_generated_mission_cai(used, m_plan.start, story);
   m_mission->info.id = m_plan.mission_id;
+  // 102 fix2: the Generate choice, written in the mission (its saved copy keeps it)
+  if (choices.reveal_one_at_a_time)
+    m_mission->flight_plan.legs_shown = mission::k_legs_shown_one_by_one;
   m_mission_file     = m_output_folder / k_generated_mission_file;   // fix4: one slot, replaced by each Generate
   LOG_INFO("generate: new {} mission {}: {} steps, legs {}{}, seed {}, from {} {:.5f},{:.5f}{}", mission_type_key_cai(choices.type), m_plan.mission_id,
            m_plan.leg_count, legs_plan_key_cai(choices.legs), choices.reveal_one_at_a_time ? " (revealed one at a time)" : "", m_plan.choices.seed,
@@ -457,7 +460,14 @@ void generated_session_cai::add_leg_cai(leg_role role, const place& target, int 
   wish.category       = plane;
   wish.use            = map::default_ramp_use_cai(plane);
   input.park_wish     = wish;
+  input.object_exists = m_object_exists;   // 102 fix7
   built_leg built     = build_leg_cai(input);
+  // 101 fix1: a hospital without a known helipad: in the leg's note and on the status bar
+  if (!built.land_warning.empty())
+  {
+    note += (note.empty() ? "" : " ") + built.land_warning;
+    m_board.warn_cai(fmt::format("Leg {}: {}", leg_index + 1, built.land_warning));
+  }
   // build 89: the scene moved aside or left out: in the leg's note (the review) and on the status bar
   if (!built.scene_note.empty())
   {

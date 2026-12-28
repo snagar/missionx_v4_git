@@ -196,6 +196,8 @@ private:
   std::string           text_of_cai(const mx::mission::text_block& tb) const;
 
   mx::settings::settings_data&              m_settings;
+  std::string                               m_save_delete_file;   // 102 fix1: the checkpoint armed for deleting ("" = none)
+  double                                    m_save_delete_at{ -100.0 };
   std::string                               m_cheat_input;   // build 101: the cheat card (never saved, never logged)
   mx::engine::flight_session_cai&           m_flight;
   mx::sim::sim_interface_cai&               m_sim;

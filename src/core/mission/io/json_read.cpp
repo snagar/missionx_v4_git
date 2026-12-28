@@ -589,6 +589,7 @@ std::optional<hover_rule> read_hover_cai(const json& j, const std::string& path,
   if (!expect_object_cai(j, path, rep))
     return std::nullopt;
   hover_rule h;
+  h.allowed  = opt_bool_cai(j, "allowed", path, rep);   // 102 fix7
   h.radius_m = opt_number_cai(j, "radius_m", path, rep);
   h.agl_ft   = opt_range_cai(j, "agl_ft", path, rep);
   h.hold_sec = opt_number_cai(j, "hold_sec", path, rep);
@@ -1128,6 +1129,7 @@ bool read_mission_cai(const nlohmann::ordered_json& root, mission& out, load_rep
       g.comments         = read_comments_cai(*git);
       out.flight_plan.gps = std::move(g);
     }
+    out.flight_plan.legs_shown = opt_string_cai(*it, "legs_shown", "/flight_plan", report);   // 102 fix2 (the schema checks the value)
     out.flight_plan.legs     = read_list_cai<leg>(*it, "legs", "/flight_plan", report, read_leg_cai);
     out.flight_plan.comments = read_comments_cai(*it);
   }

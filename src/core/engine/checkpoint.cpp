@@ -266,21 +266,89 @@ bool load_checkpoint_cai(const std::filesystem::path& file, checkpoint_file& c, 
   return true;
 }
 
-std::vector<checkpoint_entry> list_checkpoints_cai(const std::filesystem::path& folder, const std::string& mission_id)
+std::string checkpoint_folder_name_cai(const std::string& mission_id)
 {
-  std::vector<checkpoint_entry> out;
-  std::error_code               ec;
+  std::string name = mission_id.empty() ? std::string("mission") : mission_id;
+  for (auto& letter : name)
+    if (!std::isalnum(static_cast<unsigned char>(letter)) && letter != '_' && letter != '-' && letter != '.')
+      letter = '_';
+  return name;
+}
+
+std::filesystem::path checkpoint_slot_file_cai(const std::filesystem::path& saves_folder, const std::string& mission_id, int slot)
+{
+  return saves_folder / checkpoint_folder_name_cai(mission_id) / fmt::format("slot{}.json", slot);
+}
+
+namespace
+{
+// the slot of "slot<N>.json" (0: not a slot file)
+int slot_of_cai(const std::filesystem::path& file)
+{
+  const std::string stem = file.stem().string();
+  if (file.extension() != ".json" || stem.size() != 5 || stem.rfind("slot", 0) != 0)
+    return 0;
+  const int slot = stem[4] - '0';
+  return slot >= 1 && slot <= k_checkpoint_slots ? slot : 0;
+}
+
+void list_folder_cai(const std::filesystem::path& folder, std::vector<checkpoint_entry>& out)
+{
+  std::error_code ec;
   for (const auto& f : std::filesystem::directory_iterator(folder, ec))
   {
-    if (!f.is_regular_file() || f.path().extension() != ".json")
+    const int slot = slot_of_cai(f.path());
+    if (!f.is_regular_file() || slot == 0)
       continue;
     checkpoint_file c;
     std::string     error;
     if (!load_checkpoint_cai(f.path(), c, error))
       continue;
-    if (!mission_id.empty() && c.mission_id != mission_id)
-      continue;
-    out.push_back({ f.path(), c.mission_id, c.mission_title, c.saved_at, c.runner.elapsed_sec, c.runner.active_leg });
+    out.push_back({ f.path(), c.mission_id, c.mission_title, c.saved_at, c.runner.elapsed_sec, c.runner.active_leg, slot });
+  }
+}
+} // namespace
+
+std::string save_slot_mark_cai(int last_slot)
+{
+  return last_slot >= 1 && last_slot <= k_checkpoint_slots ? fmt::format("[{}]", last_slot) : std::string("[ ]");
+}
+
+int next_checkpoint_slot_cai(const std::filesystem::path& saves_folder, const std::string& mission_id)
+{
+  // an empty slot first, else the oldest one
+  int         oldest_slot = 1;
+  std::string oldest_at;
+  for (int slot = 1; slot <= k_checkpoint_slots; ++slot)
+  {
+    const auto      file = checkpoint_slot_file_cai(saves_folder, mission_id, slot);
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec))
+      return slot;
+    checkpoint_file c;
+    std::string     error;
+    if (!load_checkpoint_cai(file, c, error))
+      return slot;   // unreadable: use it
+    if (oldest_at.empty() || c.saved_at < oldest_at)
+    {
+      oldest_at   = c.saved_at;
+      oldest_slot = slot;
+    }
+  }
+  return oldest_slot;
+}
+
+std::vector<checkpoint_entry> list_checkpoints_cai(const std::filesystem::path& folder, const std::string& mission_id)
+{
+  std::vector<checkpoint_entry> out;
+  if (!mission_id.empty())
+    list_folder_cai(folder / checkpoint_folder_name_cai(mission_id), out);
+  else
+  {
+    std::error_code ec;
+    for (const auto& f : std::filesystem::directory_iterator(folder, ec))
+      if (f.is_directory())
+        list_folder_cai(f.path(), out);
   }
   std::sort(out.begin(), out.end(), [](const checkpoint_entry& a, const checkpoint_entry& b) { return a.saved_at > b.saved_at; });
   return out;

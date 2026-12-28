@@ -82,7 +82,13 @@ inline constexpr int k_max_spot_checks = 6;   // build 83: spots tried per answe
 
 // terrain (build 83): when set, a landing step's OSM spots are checked (flat, dry); a spot that
 // fails is dropped and another is picked from the same answer.
+// 102 fix5: true when a hospital has a helipad (X-Plane's near it, or OSM's): a hospital without
+// one is skipped, up to k_hospital_pad_tries hospitals (the last one tried is then used anyway)
+using pad_check_fn = std::function<bool(const place& hospital)>;
+inline constexpr int k_hospital_pad_tries = 2;
+
 target_result find_leg_target_cai(const leg_step& step, const build_state& state, const place_sources& sources, std::mt19937& rng,
-                                  const progress_fn& progress, const cancel_check& cancel, const terrain_fn& terrain = {});
+                                  const progress_fn& progress, const cancel_check& cancel, const terrain_fn& terrain = {},
+                                  const pad_check_fn& has_pad = {});
 
 } // namespace mx::generate

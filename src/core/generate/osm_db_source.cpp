@@ -102,7 +102,7 @@ source_result osm_db_source_cai::find_cai(const place_query& query, const cancel
     // build 84: a scenario may ask for roads or trails only
     if (query.way_kind.empty() || query.way_kind == "road")
       runs.push_back({ k_text_osmdb_roads, "road" });
-    if (query.way_kind.empty() || query.way_kind == "trail")
+    if (query.way_kind.empty() || query.way_kind == "trail" || query.way_kind == "piste")   // 102 fix7: pistes are in "trails"
       runs.push_back({ k_text_osmdb_trails, "trail" });
   }
   // build 84: the scenario's OSM classes (v3's db_tag filters): "and c.name in ('primary', ...)"
@@ -116,6 +116,14 @@ source_result osm_db_source_cai::find_cai(const place_query& query, const cancel
       for (const auto& name : classes)
         quoted.push_back(fmt::format("'{}'", name));
       designer_filter = fmt::format("and c.name in ({})", fmt::join(quoted, ", "));
+    }
+    // 102 fix7: pistes: the trails marked as one, by their piste type
+    if (query.way_kind == "piste")
+    {
+      std::vector<std::string> quoted;
+      for (const auto& name : classes)
+        quoted.push_back(fmt::format("'{}'", name));
+      designer_filter = quoted.empty() ? std::string("and t.piste") : fmt::format("and t.piste and pt.name in ({})", fmt::join(quoted, ", "));
     }
   }
 

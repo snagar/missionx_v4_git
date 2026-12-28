@@ -77,6 +77,9 @@ struct size_weights
 };
 std::optional<size_weights> airport_size_weights_cai(std::optional<db::plane_category> plane);
 
+// 101 fix1: a hospital's helipad: this near the hospital's point (OSM, or X-Plane's helipads)
+inline constexpr double k_hospital_pad_search_m = 250.0;
+
 struct place
 {
   place_kind  kind{ place_kind::airport };
@@ -93,6 +96,8 @@ struct place
   std::optional<airport_size> size;        // build 94: an airport from the database: its size class
   // build 95: Medevac "unknown exact location": the search marker (lat, lon), 0.4-0.6 nm away
   std::optional<std::pair<double, double>> search_at;
+  // 101 fix1: a hospital's helipad (lat, lon), when OpenStreetMap has one near it (Overpass)
+  std::optional<std::pair<double, double>> pad_at;
   double      distance_nm{ 0.0 };   // from the query's point (place_pick fills it)
   double      bearing_deg{ 0.0 };
 };

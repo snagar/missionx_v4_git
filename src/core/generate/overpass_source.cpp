@@ -140,6 +140,20 @@ std::vector<place> parse_overpass_places_cai(std::string_view body, const place_
   }
 
   const engine::geo_point from{ query.from_lat, query.from_lon };
+  // 101 fix1: hospitals: the helipads in the answer (aeroway=helipad), given to the nearest hospital
+  std::vector<engine::geo_point> helipads;
+  auto lmbda_centre = [](const nlohmann::json& element) -> std::optional<engine::geo_point> {
+    if (element.contains("lat") && element.contains("lon"))
+      return engine::geo_point{ element.value("lat", 0.0), element.value("lon", 0.0) };
+    if (element.contains("center") && element["center"].is_object())
+      return engine::geo_point{ element["center"].value("lat", 0.0), element["center"].value("lon", 0.0) };
+    return std::nullopt;
+  };
+  if (query.kind == place_kind::hospital)
+    for (const auto& element : *elements)
+      if (element.is_object() && element.contains("tags") && element["tags"].is_object() && element["tags"].value("aeroway", std::string{}) == "helipad")
+        if (const auto pad = lmbda_centre(element))
+          helipads.push_back(*pad);
   for (const auto& element : *elements)
   {
     if (!element.is_object())
@@ -157,6 +171,8 @@ std::vector<place> parse_overpass_places_cai(std::string_view body, const place_
 
     if (query.kind == place_kind::hospital)
     {
+      if (tag_text_cai(tag_set, "aeroway") == "helipad")
+        continue;   // 101 fix1: a helipad, not a hospital (read above)
       if (element.contains("lat") && element.contains("lon"))
       {
         found.lat = element.value("lat", 0.0);
@@ -181,6 +197,16 @@ std::vector<place> parse_overpass_places_cai(std::string_view body, const place_
         found.detail += ", " + street + (tag_text_cai(tag_set, "addr:housenumber").empty() ? "" : " " + tag_text_cai(tag_set, "addr:housenumber"));
       if (emergency == "yes")
         found.detail += " (emergency room)";
+      // 101 fix1: its helipad: the nearest one within k_hospital_pad_search_m
+      double nearest_m = k_hospital_pad_search_m;
+      for (const auto& pad : helipads)
+        if (const double away_m = engine::distance_m_cai({ found.lat, found.lon }, pad); away_m <= nearest_m)
+        {
+          nearest_m    = away_m;
+          found.pad_at = std::make_pair(pad.lat, pad.lon);
+        }
+      if (found.pad_at)
+        found.detail += " (helipad)";
       places.push_back(std::move(found));
       continue;
     }
@@ -216,7 +242,8 @@ std::vector<place> parse_overpass_places_cai(std::string_view body, const place_
     found.name                                         = tag_text_cai(tag_set, "name");
     if (found.name.empty())
       found.name = tag_text_cai(tag_set, "ref");
-    found.detail = highway.empty() ? std::string("road") : highway;
+    const std::string piste = tag_text_cai(tag_set, "piste:type");   // 102 fix7
+    found.detail = !highway.empty() ? highway : !piste.empty() ? "ski piste " + piste : std::string("road");
     if (!surface.empty())
       found.detail += " (" + surface + ")";
     if (found.name.empty())
@@ -292,13 +319,18 @@ source_result overpass_source_cai::find_cai(const place_query& query, const canc
     return result;
   }
 
-  const char*       text_name = query.kind == place_kind::hospital ? k_text_overpass_hospital : k_text_overpass_roads;
+  const char*       text_name = query.kind == place_kind::hospital ? k_text_overpass_hospital
+                                : query.way_kind == "piste"         ? k_text_overpass_pistes   // 102 fix7
+                                                                    : k_text_overpass_roads;
   const geo_box     box       = box_on_grid_cai(box_around_cai(query.from_lat, query.from_lon, query.max_nm * k_overpass_box_margin), k_overpass_grid_deg);
   const std::string bbox      = fmt::format("{:.4f},{:.4f},{:.4f},{:.4f}", box.south, box.west, box.north, box.east);
   // build 84: the OSM classes of the search (a scenario's), else the defaults for roads / trails
   const auto        classes   = safe_class_names_cai(query.way_classes);
   const std::string class_text =
-    !classes.empty() ? fmt::format("{}", fmt::join(classes, "|")) : std::string(query.way_kind == "trail" ? k_default_trail_classes : k_default_road_classes);
+    !classes.empty()            ? fmt::format("{}", fmt::join(classes, "|"))
+    : query.way_kind == "trail" ? std::string(k_default_trail_classes)
+    : query.way_kind == "piste" ? std::string(k_default_piste_classes)
+                                : std::string(k_default_road_classes);
   const std::string filled =
     fill_text_cai(query_text_cai(text_name), { { "bbox", bbox }, { "limit", std::to_string(k_overpass_limit) }, { "classes", class_text } });
   const std::filesystem::path cache_file =

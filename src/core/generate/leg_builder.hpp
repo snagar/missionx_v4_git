@@ -43,10 +43,48 @@
 namespace mx::generate
 {
 
-inline constexpr double k_pickup_land_radius_m   = 150.0;    // a road / trail spot: land close to the scene
-inline constexpr double k_helipad_land_radius_m  = 300.0;    // a hospital, a heliport
-inline constexpr double k_airport_land_radius_m  = 1000.0;   // a helicopter at an airport
-inline constexpr double k_plane_area_radius_m    = 1500.0;   // a plane: on the ground this close to the airport's centre
+// 101 fix1: a helicopter's landing radius by what is known about the spot
+inline constexpr double k_precise_land_radius_m   = 20.0;     // on a known pad: a helipad, a ramp, a runway point, the start spot
+inline constexpr double k_osm_pad_land_radius_m   = 50.0;     // 102 fix5: a helipad only in OpenStreetMap (with the ring and a warning)
+inline constexpr double k_hospital_no_pad_radius_m = 100.0;   // a hospital without a known helipad (the last try; with a warning)
+inline constexpr double k_scene_land_radius_m     = 300.0;    // 102 fix7: a road / trail / piste scene: land within this
+inline constexpr double k_area_land_radius_m      = 500.0;    // nothing better is known (an airport without its data)
+inline constexpr double k_land_radius_min_m       = 20.0;     // every landing radius: at least this
+inline constexpr double k_land_radius_max_m       = 500.0;    // and at most this
+inline constexpr double k_runway_point_in_m       = 150.0;    // a runway point "start" / "end": this far in from the threshold
+inline constexpr double k_pad_scene_min_m         = 25.0;     // 102 fix5: a hospital's ambulance: this far from its helipad ..
+inline constexpr double k_pad_scene_max_m         = 40.0;     // .. up to this (off the pad)
+// 102 fix7: a hover (wilderness scenes only, never on a pad): a 20 m zone beside the scene, on
+// the side away from its objects (the rotor wash off the people)
+inline constexpr double k_hover_radius_m          = 20.0;
+inline constexpr double k_hover_offset_m          = 35.0;
+inline constexpr double k_hover_spread_limit      = 0.3;      // the objects' mean direction is weaker than this: all around (use the way)
+// 102 fix7: generated scenes: the farthest an object may stand from the spot (pulled back when farther)
+inline constexpr double k_road_people_max_m       = 100.0;
+inline constexpr double k_road_vehicle_max_m      = 100.0;
+inline constexpr double k_fire_truck_max_m        = 50.0;
+inline constexpr double k_wild_people_max_m       = 50.0;
+inline constexpr double k_wild_vehicle_max_m      = 80.0;
+// 101 fix1: a plane: on the ground inside the airport: its boundary (apt.dat), else its runways'
+// outline grown by this; a circle of k_plane_area_radius_m when neither is known
+inline constexpr double k_plane_area_grace_m      = 150.0;
+inline constexpr double k_plane_area_radius_m     = 1500.0;
+double clamp_land_radius_cai(double radius_m);
+
+// 101 fix1: where a helicopter lands and how precisely
+struct land_plan
+{
+  engine::geo_point at;
+  double            radius_m{ k_scene_land_radius_m };
+  bool              rings{ true };   // false: the target marker only
+  bool              on_pad{ false }; // 102 fix5: "at" is a helipad (X-Plane's or OSM's): a hospital's scene stands beside it
+  std::string       why;             // for the log
+  std::string       warning;         // for the pilot ("" = none): a hospital without a known helipad
+};
+land_plan helicopter_land_plan_cai(const place& target, leg_role role, const airport_features* features,
+                                   const std::optional<mission::park_spot>& park, std::uint32_t seed);
+// 101 fix1: a plane's area at an airport (lat, lon points; empty: none known, use the circle)
+std::vector<engine::geo_point> plane_airport_area_cai(const airport_features& features, std::string& why);
 inline constexpr double k_plane_hold_sec         = 10.0;
 inline constexpr double k_near_message_nm        = 2.0;      // v3: the "2 nm" message
 // build 88: a Medevac pick-up at an airport / heliport (no road was found): no accident scene,
@@ -67,7 +105,20 @@ struct leg_build_input
   // build 92: a leg at an airport (or a heliport, or back to a ramp start) gets a ramp to park
   // at, picked for this wish (none = no ramp)
   std::optional<map::ramp_wish> park_wish;
+  object_exists_fn              object_exists;   // 102 fix7: a pool's object that X-Plane lacks: another one
 };
+
+// 102 fix7: a pick-up hovers? The scenario's hint ("land" / "land_hover"), else the way: a trail
+// or a piste may hover, a road lands. Hospitals, pads and airports never hover.
+bool pickup_hovers_cai(const place& target, const scenario* used);
+// 102 fix7: the hover spot: k_hover_offset_m from the spot, away from the objects (the way's side
+// when they stand all around or there are none; else south)
+engine::geo_point hover_spot_cai(const engine::geo_point& spot, const std::vector<placed_object>& objects, std::optional<double> way_bearing_deg);
+// 102 fix7: an object's kind by its file: "fire" (a fire truck), "vehicle" (vehicles/), else "people"
+std::string scene_object_kind_cai(const std::string& file);
+// 102 fix7: objects farther than their limit are pulled back toward the spot; one that lands on
+// something (runway, pad, ramp) is left out. The note says what changed ("" = nothing).
+std::string cap_scene_cai(std::vector<placed_object>& objects, const engine::geo_point& spot, bool wilderness, const airport_features* features);
 
 // build 95: the search marker's object (v3's random/obj); the hint's wording by the spot: a road, a
 // trail, or a place ("trail" when the spot's detail names a path, track, footway, bridleway or trail)
@@ -102,6 +153,7 @@ struct built_leg
   std::vector<mission::object_file> objects;
   std::string                       summary;   // for the log
   std::string                       scene_note;   // build 89: "the scene was moved 20 m (it was on runway 09/27)" ("" = none)
+  std::string                       land_warning; // 101 fix1: for the pilot ("No helipad is known at ...": "" = none)
 };
 
 // build 88: a pick-up whose place is not a road / trail spot (an airport, a heliport)

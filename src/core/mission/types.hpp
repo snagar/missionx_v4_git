@@ -365,6 +365,7 @@ struct task_location
 // Role: the small (hover) area of a land_hover task.
 struct hover_rule
 {
+  std::optional<bool>        allowed;    // 102 fix7: false = landing only (default true)
   std::optional<double>      radius_m;   // default 40, applied by the engine
   std::optional<value_range> agl_ft;
   std::optional<double>      hold_sec;
@@ -389,6 +390,12 @@ struct task_land_hover
   std::optional<land_rule>  land;
   std::optional<bool>       rings;   // build 47: the ring markers around the areas (default true; false = opt out)
 };
+
+// 102 fix7: a hover can finish the task (no "hover" rule: yes, the default 40 m)
+inline bool hover_allowed_cai(const task_land_hover& lh)
+{
+  return !lh.hover || lh.hover->allowed.value_or(true);
+}
 
 using task_kind_var = std::variant<task_location, task_land_hover>;
 
@@ -652,9 +659,15 @@ struct gps_options
 
 // flight_plan_info
 // Role: the ordered list of legs.
+// 102 fix2: how the legs are shown on the maps (flight_plan.legs_shown); a leg's "hidden" and the
+// "reveal_leg" action still apply
+inline constexpr const char* k_legs_shown_all        = "all";          // every leg from the start (the default)
+inline constexpr const char* k_legs_shown_one_by_one = "one_by_one";   // each leg when it starts (done legs stay)
+
 struct flight_plan_info
 {
   std::optional<gps_options> gps;
+  std::optional<std::string> legs_shown;   // 102 fix2: k_legs_shown_all (none) or k_legs_shown_one_by_one
   std::vector<leg>           legs;
   comment_list               comments;
 };

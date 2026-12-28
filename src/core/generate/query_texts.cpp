@@ -23,20 +23,28 @@ struct builtin_text
   const char* text;
 };
 
-// v3 (mxconst.h): the Overpass servers in v3's order; v3's road classes (its query was XML, {{bbox}} there)
+// the Overpass servers (102 fix3: as Settings' defaults: the ones that answer best first); v3's
+// road classes (its query was XML, {{bbox}} there)
 constexpr builtin_text k_builtin_texts[] = {
   { k_text_overpass_servers,
-    "https://overpass.kumi.systems/api/interpreter\n"
     "https://overpass-api.de/api/interpreter\n"
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter\n"
+    "https://overpass.kumi.systems/api/interpreter\n"
     "https://overpass.private.coffee/api/interpreter" },
   // v3's road query (classes from the search, k_default_road_classes when none); JSON with each way's points
   { k_text_overpass_roads,
     "[out:json][timeout:25];"
     "way[\"highway\"~\"^({classes})$\"]({bbox});"
     "out geom {limit};" },
+  // 102 fix7: ski pistes (piste:type), the same way
+  { k_text_overpass_pistes,
+    "[out:json][timeout:25];"
+    "way[\"piste:type\"~\"^({classes})$\"]({bbox});"
+    "out geom {limit};" },
   { k_text_overpass_hospital,
     "[out:json][timeout:25];"
-    "(node[\"amenity\"=\"hospital\"]({bbox});way[\"amenity\"=\"hospital\"]({bbox});relation[\"amenity\"=\"hospital\"]({bbox}););"
+    "(node[\"amenity\"=\"hospital\"]({bbox});way[\"amenity\"=\"hospital\"]({bbox});relation[\"amenity\"=\"hospital\"]({bbox});"
+    "node[\"aeroway\"=\"helipad\"]({bbox});way[\"aeroway\"=\"helipad\"]({bbox}););"
     "out center tags {limit};" },
   // build 88: the "Test" button: one node near 0,0 at most (answers fast, tiny)
   { k_text_overpass_test, "[out:json][timeout:5];node(0,0,0.01,0.01);out 1;" },

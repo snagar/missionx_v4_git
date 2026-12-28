@@ -151,8 +151,16 @@ features_fn db_airport_features_cai(std::filesystem::path db_file)
       else
         features.ramps.push_back({ { ramp.lat, ramp.lon }, ramp.heading_deg, ramp.name });
     }
-    LOG_INFO("generate: around {:.5f},{:.5f} ({:.0f} m): {} runways, {} helipads, {} ramps in {:.0f} ms", lat, lon, radius_m, features.runways.size(),
-             features.helipads.size(), features.ramps.size(),
+    // 101 fix1: the airport at the point: its boundary and runways (a plane's area)
+    if (const auto at = queries.airport_at_cai(lat, lon))
+    {
+      features.airport_id      = at->row.id;
+      features.boundary        = queries.boundary_cai(at->row.id);
+      features.airport_runways = queries.runways_cai(at->row.id);
+    }
+    LOG_INFO("generate: around {:.5f},{:.5f} ({:.0f} m): {} runways, {} helipads, {} ramps, airport {} ({} runways, boundary {}) in {:.0f} ms", lat, lon,
+             radius_m, features.runways.size(), features.helipads.size(), features.ramps.size(), features.airport_id, features.airport_runways.size(),
+             features.boundary.empty() ? "no" : "yes",
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
     return features;
   };

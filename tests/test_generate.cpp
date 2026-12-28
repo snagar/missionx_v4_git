@@ -538,7 +538,8 @@ place_query query_at_cai(place_kind kind, double min_nm, double max_nm)
 const char* k_overpass_hospitals_json = R"({"version":0.6,"elements":[
   {"type":"node","id":1,"lat":32.1,"lon":35.0,"tags":{"amenity":"hospital","name":"North Hospital","emergency":"yes","addr:street":"Main St","addr:housenumber":"5"}},
   {"type":"way","id":2,"center":{"lat":32.0,"lon":35.1},"tags":{"amenity":"hospital"}},
-  {"type":"relation","id":3,"tags":{"amenity":"hospital","name":"No position"}}
+  {"type":"relation","id":3,"tags":{"amenity":"hospital","name":"No position"}},
+  {"type":"node","id":4,"lat":32.0012,"lon":35.1,"tags":{"aeroway":"helipad"}}
 ]})";
 
 const char* k_overpass_roads_json = R"({"elements":[
@@ -585,6 +586,11 @@ TEST_CASE("generate: Overpass answers become places")
   CHECK(hospitals[0].detail == "hospital, Main St 5 (emergency room)");
   CHECK(hospitals[1].name == "Hospital");
   CHECK(hospitals[1].lon == doctest::Approx(35.1));
+  // 101 fix1: the helipad (about 130 m away) is the second hospital's, not a place of its own
+  CHECK_FALSE(hospitals[0].pad_at.has_value());
+  REQUIRE(hospitals[1].pad_at.has_value());
+  CHECK(hospitals[1].pad_at->first == doctest::Approx(32.0012));
+  CHECK(hospitals[1].detail == "hospital (helipad)");
 
   const auto roads = parse_overpass_places_cai(k_overpass_roads_json, query_at_cai(place_kind::osm_spot, 5.0, 20.0), error);
   REQUIRE(roads.size() == 1);   // the track is 60 nm away
@@ -667,8 +673,11 @@ TEST_CASE("generate: the Overpass settings: servers, tries, 429, v3 import")
 {
   clear_query_text_overrides_cai();
   mx::settings::settings_data settings;
-  CHECK(settings.overpass_servers.size() == 3);
+  CHECK(settings.overpass_servers.size() == 4);   // 102 fix3: two ticked, two backups
+  CHECK(settings.overpass_servers[0].url == "https://overpass-api.de/api/interpreter");
+  CHECK_FALSE(settings.overpass_servers[3].use);
   settings.overpass_servers[1].use = false;
+  settings.overpass_servers[2].use = true;
   auto options = options_from_settings_cai(settings);
   CHECK(options.from_settings);
   REQUIRE(options.servers.size() == 2);
@@ -951,7 +960,7 @@ const mx::generate::scenario_data& medevac_data_cai()
 TEST_CASE("generate: the Medevac data from v3: scenarios, filters, scenes, pools")
 {
   const auto& data = medevac_data_cai();
-  REQUIRE(data.scenarios.size() == 6);
+  REQUIRE(data.scenarios.size() == 7);   // 102 fix7: + ski_rescue
   CHECK(data.filters.at("main_road") == std::vector<std::string>{ "motorway", "trunk", "primary", "secondary" });
   CHECK(data.filters.at("trail") == std::vector<std::string>{ "path", "footway", "bridleway" });
   for (const auto& candidate : data.scenarios)
@@ -1117,7 +1126,9 @@ TEST_CASE("generate: legs built from their places make a mission that passes the
   CHECK_FALSE(pickup.objects.empty());
   REQUIRE(pickup.triggers.size() == 1);
   const auto& land = std::get<mx::mission::task_land_hover>(pickup.leg.tasks[0].kind);
-  CHECK(land.land->radius_m == doctest::Approx(k_pickup_land_radius_m));
+  CHECK(land.land->radius_m == doctest::Approx(k_scene_land_radius_m));
+  REQUIRE(land.hover.has_value());   // 102 fix7: a road accident: land only
+  CHECK_FALSE(mx::mission::hover_allowed_cai(land));
   add_built_leg_cai(generated, pickup);
 
   place hospital = make_place_cai(place_kind::hospital, "osm:node/1", 32.1, 35.0);
@@ -1129,7 +1140,11 @@ TEST_CASE("generate: legs built from their places make a mission that passes the
   input.data     = &data;
   input.seed     = 7;
   built_leg to_hospital = build_leg_cai(input);
-  CHECK(to_hospital.messages[0].text.lines[0] == "Take the patient to North Hospital.");
+  CHECK(to_hospital.messages[0].text.lines[0].rfind("Take the patient to North Hospital.", 0) == 0);
+  // 101 fix1: no helipad known: 100 m with the rings, and a warning (in the start message too)
+  CHECK(std::get<mx::mission::task_land_hover>(to_hospital.leg.tasks[0].kind).land->radius_m == doctest::Approx(k_hospital_no_pad_radius_m));
+  CHECK(to_hospital.land_warning.find("No helipad is known at North Hospital") != std::string::npos);
+  CHECK(to_hospital.messages[0].text.lines[0].find("No helipad is known") != std::string::npos);
   CHECK(to_hospital.leg.instances.size() == 1);   // the ambulance
   add_built_leg_cai(generated, to_hospital);
 
@@ -1158,7 +1173,7 @@ TEST_CASE("generate: legs built from their places make a mission that passes the
   input.role       = leg_role::hospital;
   input.target     = hospital;
   input.leg_index  = 1;
-  CHECK(build_leg_cai(input).messages[0].text.lines[0] == "Hospital: North Hospital!");
+  CHECK(build_leg_cai(input).messages[0].text.lines[0].rfind("Hospital: North Hospital!", 0) == 0);
   clear_query_text_overrides_cai();
 
   // the whole mission: the schema and checks 3-7 (no files: the file check is skipped)
@@ -1863,7 +1878,7 @@ TEST_CASE("generate: one slot, a checkpoint keeps its own copy, a mission pack c
   mx::engine::checkpoint_file checkpoint;
   REQUIRE(mx::engine::load_checkpoint_cai(checkpoint_path, checkpoint, error));
   const auto copied = mx::util::from_utf8_cai(checkpoint.mission_file);
-  CHECK(copied.parent_path() == saves / checkpoint_path.stem());
+  CHECK(copied.parent_path() == checkpoint_path.parent_path() / checkpoint_path.stem());   // 102 fix4: <saves>/<id>/slot1/
   CHECK(std::filesystem::exists(copied));
   CHECK(std::filesystem::exists(std::filesystem::path(copied).replace_extension(".plan")));
 
@@ -2344,4 +2359,260 @@ TEST_CASE("generate: the landing target off the runway (build 96)")
   REQUIRE(made.start.heading_deg.has_value());
   start.heading_deg.reset();
   CHECK_FALSE(new_generated_mission_cai(recipe_for_cai(mission_type::ga_explore), start, "").start.heading_deg.has_value());
+}
+
+
+// ======================================================================================
+// 101 fix1: where a helicopter lands, and how precisely; a plane's airport area
+// ======================================================================================
+TEST_CASE("generate: a helicopter's landing: precise on a known pad, else a ring (101 fix1)")
+{
+  CHECK(clamp_land_radius_cai(5.0) == doctest::Approx(k_land_radius_min_m));
+  CHECK(clamp_land_radius_cai(1500.0) == doctest::Approx(k_land_radius_max_m));
+  CHECK(clamp_land_radius_cai(150.0) == doctest::Approx(150.0));
+
+  // a road pick-up: 300 m with the rings (102 fix7)
+  place spot = make_place_cai(place_kind::osm_spot, "osm:way/1", 32.0, 35.0);
+  auto  plan = helicopter_land_plan_cai(spot, leg_role::pickup, nullptr, std::nullopt, 1);
+  CHECK(plan.radius_m == doctest::Approx(k_scene_land_radius_m));
+  CHECK(plan.rings);
+
+  // 102 fix5: a hospital: X-Plane's helipad first (20 m, no ring), else OSM's (50 m, the ring, a
+  // warning), else 100 m and a warning
+  place hospital  = make_place_cai(place_kind::hospital, "osm:node/2", 32.0, 35.0);
+  hospital.name   = "Bay Hospital";
+  hospital.pad_at = std::make_pair(32.0005, 35.0);
+  airport_features features;
+  features.helipads.push_back({ { 32.001, 35.0 }, 20.0, "H1" });   // about 110 m away
+  plan = helicopter_land_plan_cai(hospital, leg_role::hospital, &features, std::nullopt, 1);   // X-Plane's wins over OSM's
+  CHECK(plan.radius_m == doctest::Approx(k_precise_land_radius_m));
+  CHECK_FALSE(plan.rings);
+  CHECK(plan.on_pad);
+  CHECK(plan.at.lat == doctest::Approx(32.001));
+  CHECK(plan.warning.empty());
+  plan = helicopter_land_plan_cai(hospital, leg_role::hospital, nullptr, std::nullopt, 1);   // OSM's only
+  CHECK(plan.radius_m == doctest::Approx(k_osm_pad_land_radius_m));
+  CHECK(plan.rings);
+  CHECK(plan.on_pad);
+  CHECK(plan.at.lat == doctest::Approx(32.0005));
+  CHECK(plan.warning.find("OpenStreetMap") != std::string::npos);
+  hospital.pad_at.reset();
+  features.helipads.front().at = { 32.01, 35.0 };   // 1.1 km: not the hospital's
+  plan = helicopter_land_plan_cai(hospital, leg_role::hospital, &features, std::nullopt, 1);
+  CHECK(plan.radius_m == doctest::Approx(k_hospital_no_pad_radius_m));
+  CHECK(plan.rings);
+  CHECK(plan.warning.find("Bay Hospital") != std::string::npos);
+
+  // an airport: the picked ramp / helipad; none: a runway point; nothing known: the area (500 m)
+  place airport = make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0);
+  mx::mission::park_spot ramp;
+  ramp.lat  = 32.002;
+  ramp.lon  = 35.001;
+  ramp.name = "A1";
+  plan = helicopter_land_plan_cai(airport, leg_role::landing, nullptr, ramp, 1);
+  CHECK(plan.radius_m == doctest::Approx(k_precise_land_radius_m));
+  CHECK_FALSE(plan.rings);
+  CHECK(plan.at.lat == doctest::Approx(32.002));
+  airport_features runways;
+  runways.runways.push_back({ { 32.0, 34.99 }, { 32.0, 35.01 }, 30.0, "09/27" });   // about 1.9 km
+  for (std::uint32_t seed = 1; seed < 7; ++seed)
+  {
+    plan = helicopter_land_plan_cai(airport, leg_role::landing, &runways, std::nullopt, seed);
+    CHECK(plan.radius_m == doctest::Approx(k_precise_land_radius_m));
+    CHECK(plan.at.lat == doctest::Approx(32.0).epsilon(1e-4));            // on the centreline
+    CHECK(plan.at.lon >= 34.99);
+    CHECK(plan.at.lon <= 35.01);
+    CHECK(plan.why.find("runway 09/27") != std::string::npos);
+  }
+  plan = helicopter_land_plan_cai(airport, leg_role::landing, nullptr, std::nullopt, 1);
+  CHECK(plan.radius_m == doctest::Approx(k_area_land_radius_m));
+
+  // back to base: the ramp when one was picked, else the start spot itself (precise either way)
+  place home = make_place_cai(place_kind::start_point, "start", 32.0, 35.0);
+  plan       = helicopter_land_plan_cai(home, leg_role::return_home, &runways, ramp, 1);
+  CHECK(plan.at.lat == doctest::Approx(32.002));
+  plan = helicopter_land_plan_cai(home, leg_role::return_home, &runways, std::nullopt, 1);
+  CHECK(plan.radius_m == doctest::Approx(k_precise_land_radius_m));
+  CHECK(plan.at.lat == doctest::Approx(32.0));
+  CHECK(plan.at.lon == doctest::Approx(35.0));
+}
+
+TEST_CASE("generate: a plane's airport area: the boundary, else the runways' outline (101 fix1)")
+{
+  airport_features features;
+  mx::db::runway_row runway;
+  runway.lat1    = 32.0;
+  runway.lon1    = 34.99;
+  runway.lat2    = 32.0;
+  runway.lon2    = 35.01;
+  runway.width_m = 30.0;
+  features.airport_runways = { runway };
+  std::string why;
+  // no boundary: the runway's outline grown by k_plane_area_grace_m (a ramp 120 m beside it is in)
+  auto area = plane_airport_area_cai(features, why);
+  REQUIRE(area.size() >= 4);
+  CHECK(why.find("outline") != std::string::npos);
+  CHECK(mx::engine::inside_polygon_cai({ 32.0011, 35.0 }, area));
+  CHECK_FALSE(mx::engine::inside_polygon_cai({ 32.003, 35.0 }, area));   // 330 m away: out
+  // a boundary that holds the runway: used as it is
+  features.boundary = "31.99,34.98|31.99,35.02|32.01,35.02|32.01,34.98";
+  area              = plane_airport_area_cai(features, why);
+  CHECK(area.size() == 4);
+  CHECK(why.find("boundary") != std::string::npos);
+  // a boundary round the terminal only (the runway's middle is outside): the outline instead
+  features.boundary = "32.005,35.005|32.005,35.008|32.008,35.008|32.008,35.005";
+  area              = plane_airport_area_cai(features, why);
+  CHECK(why.find("outline") != std::string::npos);
+  // a plane's leg at the airport uses the area (a polygon), not the 1500 m circle
+  features.boundary.clear();
+  place           airport = make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0);
+  leg_build_input input;
+  input.role       = leg_role::landing;
+  input.target     = airport;
+  input.helicopter = false;
+  input.features   = &features;
+  const auto built = build_leg_cai(input);
+  const auto& on_ground = std::get<mx::mission::task_location>(built.leg.tasks[0].kind);
+  CHECK(std::holds_alternative<mx::mission::area_polygon>(on_ground.where.shape));
+}
+
+
+// 102 fix5: a hospital without a helipad is skipped, at most k_hospital_pad_tries hospitals
+TEST_CASE("generate: a hospital without a helipad: another one, then it is used anyway (102 fix5)")
+{
+  auto hospitals = std::make_shared<fixed_place_source_cai>(
+    "hospitals", std::vector<place>{ make_place_cai(place_kind::hospital, "no_pad_1", 32.1, 35.0), make_place_cai(place_kind::hospital, "no_pad_2", 32.1, 35.01),
+                                     make_place_cai(place_kind::hospital, "with_pad", 32.1, 35.02) });
+  const place_sources sources = { hospitals };
+  build_state         state;
+  state.lat       = 32.0;
+  state.lon       = 35.0;
+  state.leg_index = 1;
+  state.leg_count = 3;
+  const leg_step hospital = medevac_recipe_cai().step_for_leg_cai(1, 3);
+  int            asked    = 0;
+  // only "with_pad" has a helipad
+  auto lmbda_pad = [&](const place& found) {
+    ++asked;
+    return found.id == "with_pad";
+  };
+  // at most 2 hospitals are looked at: the second is kept when it has no pad either
+  for (std::uint32_t seed = 1; seed < 20; ++seed)
+  {
+    std::mt19937 rng(seed);
+    asked                     = 0;
+    const target_result found = find_leg_target_cai(hospital, state, sources, rng, {}, {}, {}, lmbda_pad);
+    REQUIRE(found.target.has_value());
+    CHECK(asked <= k_hospital_pad_tries);
+    if (found.target->id != "with_pad")
+      CHECK(asked == k_hospital_pad_tries);   // two without a pad: the last one is used
+  }
+}
+
+
+// 102 fix7: who hovers, where the hover spot is, the scene's limits, a pool's missing object
+TEST_CASE("generate: Medevac land / hover rules, the hover spot, the scene limits (102 fix7)")
+{
+  const auto& data = medevac_data_cai();
+  const auto  lmbda_scenario = [&data](const char* id) {
+    const auto found = std::find_if(data.scenarios.begin(), data.scenarios.end(), [id](const scenario& item) { return item.id == id; });
+    REQUIRE(found != data.scenarios.end());
+    return &*found;
+  };
+  place road = make_place_cai(place_kind::osm_spot, "osm:way/1", 32.0, 35.0);
+  road.detail = "primary";
+  place trail = make_place_cai(place_kind::osm_spot, "osm:way/2", 32.0, 35.0);
+  trail.detail = "path";
+  // our rules: a road lands, a trail may hover; the hint wins; hospitals never hover
+  CHECK_FALSE(pickup_hovers_cai(road, nullptr));
+  CHECK(pickup_hovers_cai(trail, nullptr));
+  CHECK_FALSE(pickup_hovers_cai(road, lmbda_scenario("main_road")));
+  CHECK(pickup_hovers_cai(trail, lmbda_scenario("mountain_rescue")));
+  CHECK(lmbda_scenario("ski_rescue")->pickup.way == "piste");
+  CHECK(pickup_hovers_cai(trail, lmbda_scenario("ski_rescue")));
+  scenario hinted = *lmbda_scenario("main_road");
+  hinted.pickup.task = k_pickup_task_land_hover;
+  CHECK(pickup_hovers_cai(road, &hinted));
+  hinted = *lmbda_scenario("mountain_rescue");
+  hinted.pickup.task = k_pickup_task_land;
+  CHECK_FALSE(pickup_hovers_cai(trail, &hinted));
+  CHECK_FALSE(pickup_hovers_cai(make_place_cai(place_kind::hospital, "osm:node/3", 32.0, 35.0), lmbda_scenario("mountain_rescue")));
+  // an unknown hint: our rules
+  std::string error;
+  const auto  parsed = parse_scenario_data_cai(R"({"format":1,"scenarios":[{"id":"x","weight":1,"story":"s","pickup":{"way":"trail","task":"swim"}}]})", error);
+  REQUIRE_MESSAGE(parsed.has_value(), error);
+  CHECK(parsed->scenarios[0].pickup.task.empty());
+
+  // the hover spot: away from the objects (all north of the spot: the spot is south)
+  const mx::engine::geo_point spot{ 32.0, 35.0 };
+  std::vector<placed_object>  north_side;
+  for (const double bearing : { 350.0, 0.0, 10.0 })
+  {
+    const auto at = mx::engine::destination_cai(spot, bearing, 25.0);
+    north_side.push_back({ "p", "mx_library/people/men/man_stand.obj", at.lat, at.lon, 0.0, std::nullopt });
+  }
+  const auto hover = hover_spot_cai(spot, north_side, 90.0);
+  CHECK(mx::engine::distance_m_cai(spot, hover) == doctest::Approx(k_hover_offset_m).epsilon(0.01));
+  CHECK(mx::engine::bearing_deg_cai(spot, hover) == doctest::Approx(180.0).epsilon(0.01));
+  // no objects: beside the way
+  CHECK(mx::engine::bearing_deg_cai(spot, hover_spot_cai(spot, {}, 90.0)) == doctest::Approx(180.0).epsilon(0.01));
+  CHECK(mx::engine::bearing_deg_cai(spot, hover_spot_cai(spot, {}, 0.0)) == doctest::Approx(90.0).epsilon(0.01));
+
+  // a trail pick-up: land 300 m around the hover spot, hover 20 m; the hover spot 35 m from the scene
+  leg_build_input input;
+  input.role          = leg_role::pickup;
+  input.target        = trail;
+  input.scenario_used = lmbda_scenario("mountain_rescue");
+  input.data          = &data;
+  input.seed          = 7;
+  const built_leg built = build_leg_cai(input);
+  const auto&     task  = std::get<mx::mission::task_land_hover>(built.leg.tasks[0].kind);
+  REQUIRE(task.hover.has_value());
+  CHECK(mx::mission::hover_allowed_cai(task));
+  CHECK(task.hover->radius_m == doctest::Approx(k_hover_radius_m));
+  CHECK(task.land->radius_m == doctest::Approx(k_scene_land_radius_m));
+  // a pad: no hover (a landing challenge)
+  place hospital = make_place_cai(place_kind::hospital, "osm:node/4", 32.0, 35.0);
+  hospital.pad_at = std::make_pair(32.0002, 35.0);
+  input               = leg_build_input{};
+  input.role          = leg_role::hospital;
+  input.target        = hospital;
+  input.data          = &data;
+  const built_leg to_hospital = build_leg_cai(input);
+  CHECK_FALSE(mx::mission::hover_allowed_cai(std::get<mx::mission::task_land_hover>(to_hospital.leg.tasks[0].kind)));
+
+  // the limits: kinds by file; far objects brought back (road: 100 m, a fire truck 50 m; wilderness 50 / 80 m)
+  CHECK(scene_object_kind_cai("mx_library/vehicles/civil_service/firetruck.obj") == "fire");
+  CHECK(scene_object_kind_cai("mx_library/crashed/vehicles/suv_left_hit.obj") == "vehicle");
+  CHECK(scene_object_kind_cai("RescueX/cars/RTW_ASB_1.obj") == "vehicle");
+  CHECK(scene_object_kind_cai("mx_library/people/men/man_stand.obj") == "people");
+  const auto lmbda_at = [&spot](const char* file, double away_m) {
+    const auto at = mx::engine::destination_cai(spot, 45.0, away_m);
+    return placed_object{ "o", file, at.lat, at.lon, 0.0, std::nullopt };
+  };
+  std::vector<placed_object> road_scene = { lmbda_at("mx_library/people/men/man_stand.obj", 150.0),
+                                            lmbda_at("mx_library/vehicles/civil_service/firetruck.obj", 70.0),
+                                            lmbda_at("mx_library/vehicles/cars/suv.obj", 60.0) };
+  CHECK_FALSE(cap_scene_cai(road_scene, spot, false, nullptr).empty());
+  REQUIRE(road_scene.size() == 3);
+  CHECK(mx::engine::distance_m_cai(spot, { road_scene[0].lat, road_scene[0].lon }) == doctest::Approx(k_road_people_max_m).epsilon(0.01));
+  CHECK(mx::engine::distance_m_cai(spot, { road_scene[1].lat, road_scene[1].lon }) == doctest::Approx(k_fire_truck_max_m).epsilon(0.01));
+  CHECK(mx::engine::distance_m_cai(spot, { road_scene[2].lat, road_scene[2].lon }) == doctest::Approx(60.0).epsilon(0.01));   // inside its limit
+  std::vector<placed_object> wild_scene = { lmbda_at("mx_library/people/men/man_stand.obj", 70.0), lmbda_at("mx_library/vehicles/cars/suv.obj", 90.0) };
+  cap_scene_cai(wild_scene, spot, true, nullptr);
+  CHECK(mx::engine::distance_m_cai(spot, { wild_scene[0].lat, wild_scene[0].lon }) == doctest::Approx(k_wild_people_max_m).epsilon(0.01));
+  CHECK(mx::engine::distance_m_cai(spot, { wild_scene[1].lat, wild_scene[1].lon }) == doctest::Approx(k_wild_vehicle_max_m).epsilon(0.01));
+  std::vector<placed_object> near_scene = { lmbda_at("mx_library/people/men/man_stand.obj", 20.0) };
+  CHECK(cap_scene_cai(near_scene, spot, true, nullptr).empty());   // nothing to change
+
+  // a pool's object that X-Plane lacks: the next one; none: left out
+  const std::vector<std::string> pool = { "RescueX/a.obj", "RescueX/b.obj", "mx_library/c.obj" };
+  std::mt19937 rng(3);
+  const auto   lmbda_mx_only = [](const std::string& file) { return file.rfind("mx_library/", 0) == 0; };
+  for (int round = 0; round < 10; ++round)
+    CHECK(pick_pool_object_cai(pool, rng, lmbda_mx_only) == "mx_library/c.obj");
+  CHECK(pick_pool_object_cai(pool, rng, [](const std::string&) { return false; }).empty());
+  CHECK_FALSE(pick_pool_object_cai(pool, rng, {}).empty());   // no check: any
+  // the hospital's ambulance pool: mx_library first in the file, RescueX as more choices
+  CHECK(data.pools.at("ambulance_select").front().rfind("mx_library/", 0) == 0);
 }

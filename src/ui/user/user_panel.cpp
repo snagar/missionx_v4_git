@@ -156,6 +156,7 @@ void ui_timer_chip_cai(const mx::engine::mission_runner_cai::running_timer& time
     ui_tooltip_cai(timer_text_cai(timer).c_str());
 }
 
+constexpr double k_save_delete_arm_sec = 4.0;   // 102 fix1: a checkpoint's Delete needs a second click within this
 constexpr const char* k_cheat_word = "shadow";   // build 101: the cheat code (About: the "X")
 constexpr float k_header_pad_part        = 0.6f;   // 98 fix1: the header's buttons: this part of the normal vertical padding
 constexpr float k_header_title_plus_px   = 2.0f;   // 98 fix1: the page title, larger than the text by this   // 97 fix9: "Flight" outlined in green while a mission runs
@@ -200,7 +201,7 @@ bool ui_centered_icon_button_cai(const char* id, const char* icon)
   const ImVec2 rect_max = ImGui::GetItemRectMax();
   const ImVec2 glyph    = ImGui::CalcTextSize(icon);
   ImGui::GetWindowDrawList()->AddText(ImVec2(std::floor((rect_min.x + rect_max.x - glyph.x) * 0.5f), std::floor((rect_min.y + rect_max.y - glyph.y) * 0.5f)),
-                                      ImGui::GetColorU32(ImGuiCol_Text), icon);
+                                      ImGui::GetColorU32(theme::k_text_on_color), icon);   // 102 fix1: white on the button colour
   return clicked;
 }
 
@@ -682,15 +683,20 @@ void user_panel_cai::ui_page_header_row_cai()
     // Appearance) and puts the window there, centred; the icon shows where it goes
     const bool smaller = m_settings.main_window_size == "smaller";
     // build 86 fix3: plain expand / compress arrows, drawn in the middle of a square button
-    // (the "arrows-alt" glyphs sat off centre)
-    if (ui_centered_icon_button_cai("##size_toggle", smaller ? ICON_FA_EXPAND : ICON_FA_COMPRESS))
+    // (the "arrows-alt" glyphs sat off centre). 102 fix1: lit (amber) while smaller
+    if (smaller)
+      ImGui::PushStyleColor(ImGuiCol_Button, theme::k_changed);
+    const bool size_clicked = ui_centered_icon_button_cai("##size_toggle", smaller ? ICON_FA_EXPAND : ICON_FA_COMPRESS);
+    if (smaller)
+      ImGui::PopStyleColor();
+    if (size_clicked)
     {
       m_settings.main_window_size = smaller ? "normal" : "smaller";
       LOG_INFO("ui: Mission-X window size: {}", m_settings.main_window_size);
       reset_window();
     }
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai(smaller ? "Normal size (centred)" : "Smaller size: two thirds (centred)");
+      ui_tooltip_cai(smaller ? "Smaller size (this X-Plane run). Click: the normal size" : "Normal size. Click: smaller, two thirds (this X-Plane run only)");
   }
   // 98 fix1: no extra space under the row (the separator follows)
 }
@@ -1467,7 +1473,7 @@ void user_panel_cai::ui_briefing_cai()
       {
         ImGui::PushID(mx::util::to_utf8_cai(e.file).c_str());
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("%s   %d min   %s", e.saved_at.c_str(), static_cast<int>(e.elapsed_sec / 60), e.active_leg.c_str());
+        ImGui::Text("#%d   %s   %d min   %s", e.slot, e.saved_at.c_str(), static_cast<int>(e.elapsed_sec / 60), e.active_leg.c_str());   // 102 fix4: its slot
         ImGui::SameLine();
         if (ui_button_cai(ICON_FA_PLAY " Go on from here", ImVec2(0, 0), !report.has_errors()))
         {
@@ -1482,7 +1488,32 @@ void user_panel_cai::ui_briefing_cai()
           else
             m_note = "Could not read the checkpoint: " + error;
         }
+        // 102 fix1: delete this checkpoint (two clicks: the first arms it). Inside this row's
+        // PushID (its file), so every row's button has its own ID.
+        ImGui::SameLine();
+        const std::string key   = mx::util::to_utf8_cai(e.file);
+        const bool        armed = m_save_delete_file == key && ImGui::GetTime() - m_save_delete_at < k_save_delete_arm_sec;
+        if (armed ? ui_color_button_cai(ICON_FA_TRASH " Delete?##delete_save", ImVec2(0, 0), theme::k_error)
+                  : ui_button_cai(ICON_FA_TRASH "##delete_save"))
+        {
+          if (armed)
+          {
+            const auto done = mx::designer::delete_checkpoint_cai(e.file, m_saves_folder);   // 102 fix4: with the slot's copy
+            mx::util::status_board_instance_cai().post_cai(done.ok ? mx::util::status_kind::info : mx::util::status_kind::warning, done.text);
+            m_save_delete_file.clear();
+            m_saves_listed = false;   // listed again next frame
+          }
+          else
+          {
+            m_save_delete_file = key;
+            m_save_delete_at   = ImGui::GetTime();
+          }
+        }
+        if (ImGui::IsItemHovered())
+          ui_tooltip_cai(armed ? "Click again to delete this checkpoint" : "Delete this checkpoint (click twice)");
         ImGui::PopID();
+        if (!m_saves_listed)
+          break;   // the list changed: drawn again next frame
       }
     }
   }
@@ -2352,12 +2383,12 @@ void user_panel_cai::ui_generated_saves_cai()
   {
     ImGui::PushID(mx::util::to_utf8_cai(entry.file).c_str());
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("%s   %s   %d min   %s", entry.mission_title.c_str(), entry.saved_at.c_str(), static_cast<int>(entry.elapsed_sec / 60),
+    ImGui::Text("%s   #%d   %s   %d min   %s", entry.mission_title.c_str(), entry.slot, entry.saved_at.c_str(), static_cast<int>(entry.elapsed_sec / 60),
                 entry.active_leg.c_str());
     ImGui::SameLine();
     // build 89 fix1: delete this checkpoint and its own copy of the mission
     {
-      const auto        copy = m_saves_folder / entry.file.stem();
+      const auto        copy = entry.file.parent_path() / entry.file.stem();   // 102 fix4: the slot's copy
       const std::string why  = m_flight.flies_from_cai(copy) ? "It is being flown: stop it first" : std::string{};
       if (ui_delete_button_cai(mx::util::to_utf8_cai(entry.file), m_delete_armed, m_delete_armed_at, why))
       {

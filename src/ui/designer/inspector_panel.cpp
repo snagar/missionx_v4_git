@@ -728,6 +728,20 @@ void inspector_panel_cai::ui_gps_cai(const form_ctx& ctx)
       const bool empty   = !g.add_waypoints && !g.auto_load_to_fms && g.comments.empty();
       x.flight_plan.gps  = empty ? std::nullopt : std::optional<mm::gps_options>(g);
     });
+  // 102 fix2: how the legs are shown on the maps
+  ImGui::Spacing();
+  ui_header_cai("Legs on the map", "");
+  const bool one_by_one = ctx.mission.flight_plan.legs_shown.value_or(mm::k_legs_shown_all) == mm::k_legs_shown_one_by_one;
+  ui_label_cai("shown", "All: every leg from the start. One by one: each leg when it starts (legs done stay on the map). "
+                        "A leg marked hidden stays hidden until a reveal_leg action, either way.");
+  int choice = one_by_one ? 1 : 0;
+  bool shown_changed = ImGui::RadioButton("All##legs_shown_all", &choice, 0);
+  ImGui::SameLine();
+  shown_changed |= ImGui::RadioButton("One by one##legs_shown_one", &choice, 1);
+  if (shown_changed && (choice == 1) != one_by_one)
+    m_session.doc_cai().apply_cai("edit legs on the map", [&](mm::mission& x) {
+      x.flight_plan.legs_shown = choice == 1 ? std::optional<std::string>(mm::k_legs_shown_one_by_one) : std::nullopt;
+    });
 }
 
 void inspector_panel_cai::ui_leg_cai(const form_ctx& ctx)
@@ -1250,9 +1264,23 @@ void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
                           "a task's area center or a trigger's area center), with an optional offset.");
     ImGui::NewLine();
     ch |= ui_center_ref_cai("##lhat", lh->at, ctx, false, false);
-    ui_wrapped_text_cai(fmt::format("Done when the plane hovers within {:.0f} m of this position, or lands within {:.0f} m of it.",
-                                    lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : mm::k_default_hover_radius_m,
-                                    lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m));
+    const double land_shown = lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m;
+    if (mm::hover_allowed_cai(*lh))
+      ui_wrapped_text_cai(fmt::format("Done when the plane hovers within {:.0f} m of this position, or lands within {:.0f} m of it.",
+                                      lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : mm::k_default_hover_radius_m, land_shown));
+    else
+      ui_wrapped_text_cai(fmt::format("Done when the plane lands within {:.0f} m of this position (no hover).", land_shown));
+    // 102 fix7: landing only (a hover does not count)
+    bool land_only = !mm::hover_allowed_cai(*lh);
+    if (ImGui::Checkbox("Landing only (no hover)", &land_only))
+    {
+      if (!lh->hover)
+        lh->hover = mm::hover_rule{};
+      lh->hover->allowed = land_only ? std::optional<bool>(false) : std::nullopt;
+      ch = true;
+    }
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("On: only a landing finishes this task. Off: a hover in the small area does too.");
     bool use_hover = lh->hover.has_value();
     if (ImGui::Checkbox("Change the hover rule", &use_hover))
     {
@@ -1262,7 +1290,7 @@ void inspector_panel_cai::ui_task_cai(const form_ctx& ctx)
         lh->hover.reset();
       ch = true;
     }
-    if (lh->hover)
+    if (lh->hover && mm::hover_allowed_cai(*lh))
     {
       ImGui::Indent();
       ui_label_cai("radius");

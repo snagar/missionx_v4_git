@@ -191,6 +191,230 @@ std::optional<mission::park_spot> park_for_target_cai(const place& target, const
   return park;
 }
 
+double clamp_land_radius_cai(double radius_m)
+{
+  return std::clamp(radius_m, k_land_radius_min_m, k_land_radius_max_m);
+}
+
+land_plan helicopter_land_plan_cai(const place& target, leg_role role, const airport_features* features,
+                                   const std::optional<mission::park_spot>& park, std::uint32_t seed)
+{
+  land_plan plan;
+  plan.at = { target.lat, target.lon };
+  auto lmbda_precise = [&plan](const engine::geo_point& at, std::string why) {
+    plan.at       = at;
+    plan.radius_m = k_precise_land_radius_m;
+    plan.rings    = false;
+    plan.why      = std::move(why);
+  };
+  // a road / trail pick-up: close to the scene
+  if (target.kind == place_kind::osm_spot)
+  {
+    plan.radius_m = k_scene_land_radius_m;
+    plan.why      = "a road / trail / piste scene";
+    return plan;
+  }
+  // a hospital: its helipad (OpenStreetMap, else X-Plane's helipads near it), else near the building
+  if (target.kind == place_kind::hospital)
+  {
+    // 102 fix5: X-Plane's helipad first (the one the pilot sees), the nearest to the hospital
+    if (features != nullptr)
+    {
+      const helipad_area* nearest   = nullptr;
+      double              nearest_m = k_hospital_pad_search_m;
+      for (const auto& pad : features->helipads)
+        if (const double away_m = engine::distance_m_cai(plan.at, pad.at); away_m <= nearest_m)
+        {
+          nearest_m = away_m;
+          nearest   = &pad;
+        }
+      if (nearest != nullptr)
+      {
+        lmbda_precise(nearest->at, fmt::format("the hospital's helipad {} (X-Plane, {:.0f} m from the hospital)",
+                                               nearest->name.empty() ? "(no name)" : nearest->name, nearest_m));
+        plan.on_pad = true;
+        return plan;
+      }
+    }
+    // OpenStreetMap's helipad (X-Plane has none there): a landing zone with the ring
+    if (target.pad_at)
+    {
+      plan.at       = { target.pad_at->first, target.pad_at->second };
+      plan.radius_m = k_osm_pad_land_radius_m;
+      plan.why      = "the hospital's helipad from OpenStreetMap (none in X-Plane)";
+      plan.on_pad   = true;
+      plan.warning  = fmt::format("This helipad comes from OpenStreetMap and may not be in X-Plane's scenery: land within {:.0f} m.",
+                                  k_osm_pad_land_radius_m);
+      return plan;
+    }
+    plan.radius_m = k_hospital_no_pad_radius_m;
+    plan.why      = "a hospital without a known helipad";
+    plan.warning  = fmt::format("No helipad is known at {}: land close to the building (within {:.0f} m), wherever the scenery allows.",
+                                target.name, k_hospital_no_pad_radius_m);
+    return plan;
+  }
+  // an airport, a heliport, an oil rig, back to base: the ramp picked for a helicopter (a helipad,
+  // else a ramp up to turboprops)
+  if (park)
+  {
+    lmbda_precise({ park->lat, park->lon }, fmt::format("{} {}", target.kind == place_kind::start_point ? "back to base:" : "the ramp / helipad",
+                                                        park->name.value_or("(no name)")));
+    return plan;
+  }
+  // back to base without a ramp: the start spot itself
+  if (target.kind == place_kind::start_point)
+  {
+    lmbda_precise(plan.at, "back to base: the start spot");
+    return plan;
+  }
+  // no ramp: a point on the airport's longest runway (start, centre or end), else the area
+  if (features != nullptr)
+  {
+    const runway_strip* longest   = nullptr;
+    double              longest_m = 0.0;
+    for (const auto& runway : features->runways)
+    {
+      const engine::geo_point middle{ (runway.end1.lat + runway.end2.lat) * 0.5, (runway.end1.lon + runway.end2.lon) * 0.5 };
+      const double            length = engine::distance_m_cai(runway.end1, runway.end2);
+      if (engine::distance_m_cai(plan.at, middle) <= k_park_search_m && length > longest_m)
+      {
+        longest_m = length;
+        longest   = &runway;
+      }
+    }
+    if (longest != nullptr)
+    {
+      std::mt19937                    rng(seed);
+      std::uniform_int_distribution<> which(0, 2);
+      const int                       part    = which(rng);
+      const double                    bearing = engine::bearing_deg_cai(longest->end1, longest->end2);
+      const double                    in_m    = std::min(k_runway_point_in_m, longest_m * 0.5);
+      const engine::geo_point         spot    = part == 0   ? engine::destination_cai(longest->end1, bearing, in_m)
+                                                : part == 1 ? engine::destination_cai(longest->end1, bearing, longest_m * 0.5)
+                                                            : engine::destination_cai(longest->end2, bearing + 180.0, in_m);
+      lmbda_precise(spot, fmt::format("runway {}: its {}", longest->name, part == 0 ? "start" : part == 1 ? "centre" : "end"));
+      return plan;
+    }
+  }
+  (void)role;
+  plan.radius_m = k_area_land_radius_m;
+  plan.why      = "nothing known at the place: its area";
+  return plan;
+}
+
+std::vector<engine::geo_point> plane_airport_area_cai(const airport_features& features, std::string& why)
+{
+  std::vector<engine::geo_point> area;
+  const auto                     boundary = map::parse_boundary_cai(features.boundary);
+  if (!boundary.empty())
+  {
+    for (const auto& [lat, lon] : boundary)
+      area.push_back({ lat, lon });
+    // a boundary that leaves out a runway's middle is not trusted (drawn round the terminal only)
+    const bool holds_runways = std::all_of(features.airport_runways.begin(), features.airport_runways.end(), [&](const db::runway_row& runway) {
+      return engine::inside_polygon_cai({ (runway.lat1 + runway.lat2) * 0.5, (runway.lon1 + runway.lon2) * 0.5 }, area);
+    });
+    if (holds_runways)
+    {
+      why = fmt::format("the airport's boundary ({} points)", area.size());
+      return area;
+    }
+    LOG_INFO("generate: airport {}: its boundary leaves out a runway: the runways' outline is used", features.airport_id);
+    area.clear();
+  }
+  for (const auto& [lat, lon] : map::land_area_cai("", features.airport_runways, k_plane_area_grace_m))
+    area.push_back({ lat, lon });
+  if (!area.empty())
+    why = fmt::format("the runways' outline + {:.0f} m ({} runways)", k_plane_area_grace_m, features.airport_runways.size());
+  return area;
+}
+
+namespace
+{
+constexpr double k_deg_to_rad = 3.14159265358979323846 / 180.0;
+} // namespace
+
+bool pickup_hovers_cai(const place& target, const scenario* used)
+{
+  if (target.kind != place_kind::osm_spot)
+    return false;
+  if (used != nullptr)
+  {
+    if (used->pickup.task == k_pickup_task_land)
+      return false;
+    if (used->pickup.task == k_pickup_task_land_hover)
+      return true;
+    if (!used->pickup.way.empty())
+      return used->pickup.way == "trail" || used->pickup.way == "piste";
+  }
+  return search_hint_kind_cai(target) == "trail";
+}
+
+engine::geo_point hover_spot_cai(const engine::geo_point& spot, const std::vector<placed_object>& objects, std::optional<double> way_bearing_deg)
+{
+  // the objects' mean direction from the spot (unit vectors: a cluster gives a strong mean)
+  double east = 0.0;
+  double north = 0.0;
+  for (const auto& object : objects)
+  {
+    const double bearing = engine::bearing_deg_cai(spot, { object.lat, object.lon }) * k_deg_to_rad;
+    east += std::sin(bearing);
+    north += std::cos(bearing);
+  }
+  double away_deg = 180.0;
+  const double strength = objects.empty() ? 0.0 : std::hypot(east, north) / static_cast<double>(objects.size());
+  if (strength >= k_hover_spread_limit)
+    away_deg = std::fmod(std::atan2(east, north) / k_deg_to_rad + 180.0 + 360.0, 360.0);
+  else if (way_bearing_deg)
+    away_deg = std::fmod(*way_bearing_deg + 90.0, 360.0);   // beside the way
+  return engine::destination_cai(spot, away_deg, k_hover_offset_m);
+}
+
+std::string scene_object_kind_cai(const std::string& file)
+{
+  std::string lower = file;
+  std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+  if (lower.find("firetruck") != std::string::npos || lower.find("fire_truck") != std::string::npos)
+    return "fire";
+  if (lower.find("vehicles/") != std::string::npos || lower.find("/cars/") != std::string::npos)
+    return "vehicle";
+  return "people";
+}
+
+std::string cap_scene_cai(std::vector<placed_object>& objects, const engine::geo_point& spot, bool wilderness, const airport_features* features)
+{
+  int pulled = 0;
+  int dropped = 0;
+  std::vector<placed_object> kept;
+  kept.reserve(objects.size());
+  for (auto& object : objects)
+  {
+    const std::string kind  = scene_object_kind_cai(object.file);
+    const double      limit = kind == "fire"      ? (wilderness ? std::min(k_fire_truck_max_m, k_wild_vehicle_max_m) : k_fire_truck_max_m)
+                              : kind == "vehicle" ? (wilderness ? k_wild_vehicle_max_m : k_road_vehicle_max_m)
+                                                  : (wilderness ? k_wild_people_max_m : k_road_people_max_m);
+    const double      away  = engine::distance_m_cai(spot, { object.lat, object.lon });
+    if (away > limit)
+    {
+      const auto to = engine::destination_cai(spot, engine::bearing_deg_cai(spot, { object.lat, object.lon }), limit);
+      if (features != nullptr && !blocked_by_cai(*features, to).empty())
+      {
+        ++dropped;
+        continue;
+      }
+      object.lat = to.lat;
+      object.lon = to.lon;
+      ++pulled;
+    }
+    kept.push_back(std::move(object));
+  }
+  objects = std::move(kept);
+  if (pulled == 0 && dropped == 0)
+    return {};
+  return fmt::format("{} scene object(s) brought closer to the spot{}", pulled + dropped,
+                     dropped > 0 ? fmt::format(", {} left out (no clear place)", dropped) : std::string{});
+}
+
 built_leg build_leg_cai(const leg_build_input& input)
 {
   built_leg   built;
@@ -204,24 +428,65 @@ built_leg build_leg_cai(const leg_build_input& input)
   // step 1: the task (the leg's target)
   mission::task task;
   task.id = leg_id + "_arrive";
+  bool                             wants_hover = false;   // 102 fix7: the hover spot is set after the scene
+  std::optional<engine::geo_point> pad_spot;   // 102 fix5: a hospital's helipad (the scene stands beside it)
+  // build 92 / 101 fix1: the ramp to park at (a helicopter's: a helipad, else a ramp up to turboprops)
+  std::optional<mission::park_spot> park;
+  if (input.park_wish && input.features != nullptr)
+  {
+    std::string    why;
+    map::ramp_wish wish = *input.park_wish;
+    if (input.helicopter)
+      wish.category = db::plane_category::helos;
+    park = park_for_target_cai(target, *input.features, wish, input.seed + 7u, why);
+    if (!why.empty())
+      LOG_INFO("generate: {} parks at {}", leg_id, park ? why : "no ramp (" + why + ")");
+  }
   if (input.helicopter)
   {
-    // build 93: the land / hover rings use "ring_marker": the mission gets it only with such a task
-    mission::object_file ring;
-    ring.id   = mission::k_default_ring_object;
-    ring.file = mission::io::k_default_ring_file;
-    built.objects.push_back(ring);
+    // 101 fix1: precise on a known pad (the target marker only), else a ring at the radius
+    const bool at_pad_place = target.kind != place_kind::osm_spot && target.kind != place_kind::hospital;
+    const land_plan plan    = helicopter_land_plan_cai(target, input.role, input.features, at_pad_place ? park : std::nullopt, input.seed + 11u);
+    if (plan.on_pad)
+      pad_spot = plan.at;
+    if (plan.rings)
+    {
+      // build 93: the land / hover rings use "ring_marker": the mission gets it only with such a task
+      mission::object_file ring;
+      ring.id   = mission::k_default_ring_object;
+      ring.file = mission::io::k_default_ring_file;
+      built.objects.push_back(ring);
+    }
     mission::task_land_hover land_hover;
-    land_hover.at.at = point_cai(target.lat, target.lon);
+    land_hover.at.at = point_cai(plan.at.lat, plan.at.lon);
     mission::land_rule land;
-    if (input.role == leg_role::pickup && target.kind == place_kind::osm_spot)
-      land.radius_m = k_pickup_land_radius_m;
-    else if (target.kind == place_kind::airport || target.kind == place_kind::start_point)
-      land.radius_m = k_airport_land_radius_m;
-    else
-      land.radius_m = k_helipad_land_radius_m;
+    land.radius_m   = clamp_land_radius_cai(plan.radius_m);
     land_hover.land = land;
-    task.kind       = land_hover;
+    if (!plan.rings)
+      land_hover.rings = false;   // 102 fix7: a pad: a landing challenge (no hover)
+    // 102 fix7: a wilderness scene (or the scenario's hint): a hover beside it may do too (its spot
+    // is set once the scene is placed)
+    if (input.role == leg_role::pickup && target.kind == place_kind::osm_spot && pickup_hovers_cai(target, input.scenario_used))
+    {
+      mission::hover_rule hover;
+      hover.radius_m   = k_hover_radius_m;
+      land_hover.hover = hover;
+      wants_hover      = true;
+    }
+    else
+    {
+      mission::hover_rule no_hover;   // landing only (a hover does not count)
+      no_hover.allowed = false;
+      land_hover.hover = no_hover;
+    }
+    task.kind = land_hover;
+    LOG_INFO("generate: {} lands at {}: {:.0f} m{}{}", leg_id, plan.why, *land.radius_m, plan.rings ? " (rings)" : " (the marker only)",
+             wants_hover ? fmt::format(", or hovers within {:.0f} m beside the scene", k_hover_radius_m) : std::string{});
+    if (!plan.warning.empty())
+    {
+      built.land_warning = plan.warning;
+      LOG_WARN("generate: {}: {}", leg_id, plan.warning);
+    }
   }
   else
   {
@@ -232,6 +497,20 @@ built_leg build_leg_cai(const leg_build_input& input)
     circle.center    = centre;
     circle.radius_m  = k_plane_area_radius_m;
     on_ground.where.shape = circle;
+    // 101 fix1: at an airport: inside its boundary, else its runways' outline (+ k_plane_area_grace_m)
+    const bool plane_at_airport = target.kind == place_kind::airport || (target.kind == place_kind::start_point && !target.icao.empty());
+    if (plane_at_airport && input.features != nullptr)
+    {
+      std::string why;
+      if (const auto area = plane_airport_area_cai(*input.features, why); area.size() >= 3)
+      {
+        mission::area_polygon polygon;
+        for (const auto& corner : area)
+          polygon.points.push_back(point_cai(corner.lat, corner.lon));
+        on_ground.where.shape = polygon;
+        LOG_INFO("generate: {} is done on the ground inside {}", leg_id, why);
+      }
+    }
     on_ground.on_ground   = true;
     on_ground.hold_sec    = k_plane_hold_sec;
     task.kind             = on_ground;
@@ -246,14 +525,8 @@ built_leg build_leg_cai(const leg_build_input& input)
   }
   leg.target.task = task.id;
   leg.target.name = target.name;
-  // build 92: the ramp to park at
-  if (input.park_wish && input.features != nullptr)
-  {
-    std::string why;
-    leg.target.park = park_for_target_cai(target, *input.features, *input.park_wish, input.seed + 7u, why);
-    if (!why.empty())
-      LOG_INFO("generate: {} parks at {}", leg_id, leg.target.park ? why : "no ramp (" + why + ")");
-  }
+  // build 92: the ramp to park at (read above)
+  leg.target.park = park;
   if (!target.icao.empty())
     leg.target.icao = target.icao;
   // build 96: a plane's target is never on the runway: over the ramp to park at, else beside the runway
@@ -269,6 +542,13 @@ built_leg build_leg_cai(const leg_build_input& input)
     }
     else if (input.features != nullptr)
       spot = off_runway_target_cai({ target.lat, target.lon }, *input.features, why);
+    // 101 fix1: an airport's area (a polygon): its marker stands over the spot
+    if (spot)
+      if (auto* on_ground = std::get_if<mission::task_location>(&leg.tasks.front().kind);
+          on_ground != nullptr && std::holds_alternative<mission::area_polygon>(on_ground->where.shape))
+        for (auto& marker : leg.markers)
+          if (auto* single = std::get_if<mission::marker_single>(&marker.kind); single != nullptr && single->at.is_own_target())
+            single->at.at = point_cai(spot->lat, spot->lon);
     if (spot)
       if (auto* on_ground = std::get_if<mission::task_location>(&leg.tasks.front().kind))
         if (auto* circle = std::get_if<mission::area_circle>(&on_ground->where.shape))
@@ -322,6 +602,9 @@ built_leg build_leg_cai(const leg_build_input& input)
     std::string text = fill_text_cai(query_text_cai(text_name), values);
     // an empty {story} leaves a space at the front
     text.erase(0, text.find_first_not_of(' '));
+    // 101 fix1: a hospital without a known helipad: said at the start
+    if (std::string_view(when) == "start" && !built.land_warning.empty())
+      text += " " + built.land_warning;
     made.text = text_cai(std::move(text));
     return made;
   };
@@ -354,7 +637,7 @@ built_leg build_leg_cai(const leg_build_input& input)
     {
       // build 88: no accident scene at an airport: the ambulance waits beside the pad
       const auto beside = engine::destination_cai({ target.lat, target.lon }, k_fallback_ambulance_deg, k_fallback_ambulance_m);
-      placed = place_scene_cai(input.data->hospital_scene, *input.data, beside.lat, beside.lon, std::nullopt, scene_rng);
+      placed = place_scene_cai(input.data->hospital_scene, *input.data, beside.lat, beside.lon, std::nullopt, scene_rng, input.object_exists);
       built.summary = "no scene (an airport), an ambulance";
     }
     else if (input.role == leg_role::pickup && input.scenario_used != nullptr && !input.scenario_used->pickup.scenes.empty())
@@ -363,13 +646,24 @@ built_leg build_leg_cai(const leg_build_input& input)
       std::uniform_int_distribution<std::size_t> pick_name(0, names.size() - 1);
       const std::string&                         scene_name = names[pick_name(scene_rng)];
       if (const auto found = input.data->scenes.find(scene_name); found != input.data->scenes.end())
-        placed = place_scene_cai(found->second, *input.data, target.lat, target.lon, target.way_bearing_deg, scene_rng);
+        placed = place_scene_cai(found->second, *input.data, target.lat, target.lon, target.way_bearing_deg, scene_rng, input.object_exists);
       else
         LOG_WARN("generate: leg {}: no scene \"{}\" in the Medevac data", leg_id, scene_name);
       built.summary = fmt::format("scene {}", scene_name);
     }
     else if (input.role == leg_role::hospital)
-      placed = place_scene_cai(input.data->hospital_scene, *input.data, target.lat, target.lon, std::nullopt, scene_rng);
+    {
+      // 102 fix5: beside the helipad (off it) when there is one, else at the hospital
+      engine::geo_point at{ target.lat, target.lon };
+      if (pad_spot)
+      {
+        std::uniform_real_distribution<double> bearing(0.0, 360.0);
+        std::uniform_real_distribution<double> away(k_pad_scene_min_m, k_pad_scene_max_m);
+        at = engine::destination_cai(*pad_spot, bearing(scene_rng), away(scene_rng));
+        LOG_INFO("generate: {}: the hospital's scene {:.0f} m from the helipad", leg_id, engine::distance_m_cai(at, *pad_spot));
+      }
+      placed = place_scene_cai(input.data->hospital_scene, *input.data, at.lat, at.lon, std::nullopt, scene_rng, input.object_exists);
+    }
   }
   // build 89: off runways, helipads and ramps
   if (input.features != nullptr && !placed.empty())
@@ -380,6 +674,27 @@ built_leg build_leg_cai(const leg_build_input& input)
     if (!safe.note.empty())
       LOG_INFO("generate: {}: {}", leg_id, safe.note);
   }
+  // 102 fix7: a generated accident scene stays near its spot (people and vehicles within their limits)
+  if (input.role == leg_role::pickup && !fell_back && target.kind == place_kind::osm_spot && !placed.empty())
+  {
+    const bool        wild = input.scenario_used != nullptr ? (input.scenario_used->pickup.way == "trail" || input.scenario_used->pickup.way == "piste")
+                                                            : search_hint_kind_cai(target) == "trail";
+    const std::string cap_note = cap_scene_cai(placed, { target.lat, target.lon }, wild, input.features);
+    if (!cap_note.empty())
+    {
+      LOG_INFO("generate: {}: {}", leg_id, cap_note);
+      built.scene_note += (built.scene_note.empty() ? "" : "; ") + cap_note;
+    }
+  }
+  // 102 fix7: the hover spot: beside the scene, away from its objects
+  if (wants_hover && !leg.tasks.empty())
+    if (auto* land_hover = std::get_if<mission::task_land_hover>(&leg.tasks.front().kind))
+    {
+      const auto spot = hover_spot_cai({ target.lat, target.lon }, placed, target.way_bearing_deg);
+      land_hover->at.at = point_cai(spot.lat, spot.lon);
+      LOG_INFO("generate: {}: the hover spot {:.0f} m from the scene, bearing {:.0f}", leg_id, k_hover_offset_m,
+               engine::bearing_deg_cai({ target.lat, target.lon }, spot));
+    }
   for (const auto& object : placed)
   {
     const std::string object_id = object_id_for_file_cai(object.file);

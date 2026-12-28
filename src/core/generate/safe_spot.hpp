@@ -74,6 +74,11 @@ struct airport_features
   std::vector<helipad_area> helipads;
   std::vector<ramp_place>   ramps;
   std::vector<db::ramp_row> ramp_rows;   // build 92: the ramps and helipads as read (for the planned ramp)
+  // 101 fix1: the airport at the point (when there is one): its boundary ("lat,lon|..."; "" = none)
+  // and its own runways, for a plane's "inside the airport" area
+  std::int64_t                airport_id{ 0 };
+  std::string                 boundary;
+  std::vector<db::runway_row> airport_runways;
   [[nodiscard]] bool empty() const { return runways.empty() && helipads.empty() && ramps.empty(); }
 };
 

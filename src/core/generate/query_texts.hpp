@@ -31,6 +31,7 @@ namespace mx::generate
 // names of the built-in texts
 inline constexpr const char* k_text_overpass_servers  = "overpass_servers";    // one URL per line, tried in order
 inline constexpr const char* k_text_overpass_roads    = "overpass_roads";      // {bbox}: south,west,north,east; {limit}; {classes}: "primary|path" (build 84)
+inline constexpr const char* k_text_overpass_pistes   = "overpass_pistes";     // 102 fix7: ski pistes: {bbox}, {limit}, {classes}: "downhill|nordic"
 inline constexpr const char* k_text_overpass_hospital = "overpass_hospitals";  // {bbox}, {limit}
 inline constexpr const char* k_text_overpass_test     = "overpass_test";       // build 88: Settings > Generate "Test" (a tiny query)
 // build 83: the local OSM database (v3's "OSM v2" files in {plugin}/db/osm, sql.xml's db2_ queries).
@@ -48,6 +49,7 @@ inline constexpr const char* k_text_osmdb_places    = "osmdb_places";
 // build 84: the OSM classes when a search names none (v3's road query; v3's trail filter)
 inline constexpr const char* k_default_road_classes  = "primary|secondary|tertiary|residential|living_street|track|unclassified";
 inline constexpr const char* k_default_trail_classes = "path|footway|bridleway";
+inline constexpr const char* k_default_piste_classes = "downhill|nordic";   // 102 fix7: piste:type
 
 // build 84: the leg messages: "leg_<role>_<when>" (role: pickup, hospital, landing, return_home;
 // when: start, near, done). Values: {name}, {detail}, {icao}, {story}, {scenario}.

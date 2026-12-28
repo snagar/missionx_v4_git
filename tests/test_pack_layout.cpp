@@ -324,13 +324,14 @@ TEST_CASE("missions: delete a generated mission, never a hand-made one")
   CHECK(fs::exists(root / "elsewhere" / "generated_x"));
 
   // a checkpoint and its own copy; not one outside the saves folder
+  // 102 fix4: <saves>/<mission id>/slot2.json and its copy slot2/
   const auto saves = root / "saves";
-  fs::create_directories(saves / "generated_medevac_1_20261225" );
-  { std::ofstream(saves / "generated_medevac_1_20261225.json") << "{}"; }
-  { std::ofstream(saves / "generated_medevac_1_20261225" / "generated.json") << "{}"; }
-  CHECK(mx::designer::delete_checkpoint_cai(saves / "generated_medevac_1_20261225.json", saves).ok);
-  CHECK_FALSE(fs::exists(saves / "generated_medevac_1_20261225.json"));
-  CHECK_FALSE(fs::exists(saves / "generated_medevac_1_20261225"));
+  fs::create_directories(saves / "generated_medevac_1" / "slot2");
+  { std::ofstream(saves / "generated_medevac_1" / "slot2.json") << "{}"; }
+  { std::ofstream(saves / "generated_medevac_1" / "slot2" / "generated.json") << "{}"; }
+  CHECK(mx::designer::delete_checkpoint_cai(saves / "generated_medevac_1" / "slot2.json", saves).ok);
+  CHECK_FALSE(fs::exists(saves / "generated_medevac_1" / "slot2.json"));
+  CHECK_FALSE(fs::exists(saves / "generated_medevac_1" / "slot2"));
   CHECK_FALSE(mx::designer::delete_checkpoint_cai(missions / "my_rescue" / "mission" / "my_rescue.json", saves).ok);
   CHECK(fs::exists(missions / "my_rescue" / "mission" / "my_rescue.json"));
   fs::remove_all(root, error);

@@ -289,6 +289,23 @@ TEST_CASE("mission checks: task rules")
   CHECK(has_cai(res.report, severity::error, "/flight_plan/legs/0/tasks/4", "smaller than the landing radius"));
 }
 
+// 102 fix7: "hover": { "allowed": false }: landing only (the schema knows it; no hover-vs-land rule)
+TEST_CASE("mission checks: a land_hover with landing only")
+{
+  auto  doc   = base_mission_cai();
+  auto& tasks = doc["flight_plan"]["legs"][0]["tasks"];
+  tasks.push_back(ordered_json::parse(R"({ "id": "lh", "type": "land_hover", "at": { "lat": 35.1, "lon": -85.1 },
+                                          "hover": { "allowed": false }, "land": { "radius_m": 20 } })"));
+  auto res = load_json_cai("land_only", doc);
+  INFO(dump_cai(res.report));
+  CHECK_FALSE(res.report.has_errors());
+  REQUIRE(res.parsed);
+  const auto& task = res.data.flight_plan.legs[0].tasks.back();
+  const auto* lh   = std::get_if<mx::mission::task_land_hover>(&task.kind);
+  REQUIRE(lh != nullptr);
+  CHECK_FALSE(mx::mission::hover_allowed_cai(*lh));
+}
+
 TEST_CASE("mission checks: success rule and task use")
 {
   auto  doc   = base_mission_cai();
@@ -643,4 +660,21 @@ TEST_CASE("mission checks: a long leg title (build 99)")
   doc["flight_plan"]["legs"][0]["title"] = "Fly to the river field";
   auto res2 = load_json_cai("short_title", doc);
   CHECK_FALSE(has_cai(res2.report, severity::warning, "/flight_plan/legs/0/title", "one line"));
+}
+
+
+// 102 fix2: flight_plan.legs_shown: read, written back, and checked by the schema
+TEST_CASE("mission io: flight_plan.legs_shown (102 fix2)")
+{
+  auto doc = base_mission_cai();
+  doc["flight_plan"]["legs_shown"] = "one_by_one";
+  auto res = load_json_cai("legs_shown", doc);
+  INFO(dump_cai(res.report));
+  REQUIRE(res.parsed);
+  CHECK(res.data.flight_plan.legs_shown.value_or("") == "one_by_one");
+  const fs::path out = temp_dir_cai("legs_shown_out") / "mission.json";
+  CHECK_FALSE(save_mission_cai(res.data, out).has_errors());
+  CHECK(slurp_cai(out).find("\"legs_shown\": \"one_by_one\"") != std::string::npos);
+  doc["flight_plan"]["legs_shown"] = "sometimes";
+  CHECK(load_json_cai("legs_shown_bad", doc).report.has_errors());
 }

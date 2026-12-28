@@ -376,6 +376,7 @@ json task_cai(const task& t)
     if (lh->hover)
     {
       object_writer_cai hw;
+      put_opt_cai(hw, "allowed", lh->hover->allowed);   // 102 fix7
       put_opt_cai(hw, "radius_m", lh->hover->radius_m);
       put_opt_cai(hw, "agl_ft", lh->hover->agl_ft);
       put_opt_cai(hw, "hold_sec", lh->hover->hold_sec);
@@ -658,6 +659,7 @@ nlohmann::ordered_json write_mission_cai(const mission& m)
       put_opt_cai(gw, "auto_load_to_fms", m.flight_plan.gps->auto_load_to_fms);
       fw.put_cai("gps", gw.finish_cai(m.flight_plan.gps->comments));
     }
+    put_opt_cai(fw, "legs_shown", m.flight_plan.legs_shown);   // 102 fix2
     fw.put_cai("legs", list_cai(m.flight_plan.legs, leg_cai));
     w.put_cai("flight_plan", fw.finish_cai(m.flight_plan.comments));
   }

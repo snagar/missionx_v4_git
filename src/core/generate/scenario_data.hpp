@@ -19,6 +19,7 @@
 // =====================================================================================
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <random>
@@ -52,10 +53,14 @@ using scene_variant = std::vector<scene_object>;
 
 struct pickup_rule
 {
-  std::string              way;      // "road", "trail"
+  std::string              way;      // "road", "trail", "piste" (102 fix7)
   std::string              filter;   // a name in scenario_data::filters
   std::vector<std::string> scenes;   // names in scenario_data::scenes (one is drawn)
+  // 102 fix7: a hint: "land" or "land_hover" ("" = our rules: a road lands, a trail / piste may hover)
+  std::string              task;
 };
+inline constexpr const char* k_pickup_task_land       = "land";
+inline constexpr const char* k_pickup_task_land_hover = "land_hover";
 
 struct scenario
 {
@@ -101,9 +106,16 @@ struct placed_object
   std::optional<double> roll_deg;
 };
 
+// 102 fix7: is this object (a library path) in X-Plane? (none: every object is taken as there)
+using object_exists_fn = std::function<bool(const std::string& file)>;
+
+// 102 fix7: one object from a pool: the pool shuffled (rng), the first one that exists ("" = none)
+std::string pick_pool_object_cai(const std::vector<std::string>& pool, std::mt19937& rng, const object_exists_fn& exists);
+
 // One variant of one of the scene names, placed around the spot. road_bearing_deg: the
-// way's direction (none: north). Objects whose pool is empty or missing are left out.
+// way's direction (none: north). Objects whose pool is empty or missing, or none of whose
+// objects exists (102 fix7), are left out.
 std::vector<placed_object> place_scene_cai(const std::vector<scene_variant>& variants, const scenario_data& data, double lat, double lon,
-                                           std::optional<double> road_bearing_deg, std::mt19937& rng);
+                                           std::optional<double> road_bearing_deg, std::mt19937& rng, const object_exists_fn& exists = {});
 
 } // namespace mx::generate

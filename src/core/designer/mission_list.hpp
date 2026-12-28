@@ -23,7 +23,7 @@
 //                                   "limit" (the Designer's start page, build 26).
 //   folder_name_problem_cai()     - why a name cannot be a mission folder ("" = it can):
 //                                   lowercase letters, digits and _ only; not a reserved
-//                                   name (random, generated, saves, templates) and not
+//                                   name (random, temp, tmp, generated, saves, templates) and not
 //                                   starting with _ (_recovery and other plugin folders).
 // =====================================================================================
 
@@ -34,6 +34,11 @@
 
 namespace mx::designer
 {
+
+// 102 fix4: the checkpoints folder in the missions folder (a reserved pack name)
+inline constexpr const char* k_saves_folder_name = "saves";
+std::filesystem::path saves_folder_cai(const std::filesystem::path& missions_folder);
+
 
 // mission_entry
 // Role: one mission file found in the missions folder.

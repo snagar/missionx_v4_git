@@ -122,6 +122,13 @@ std::optional<scenario_data> parse_scenario_data_cai(std::string_view json_text,
         made.pickup.way    = pickup.value("way", std::string("road"));
         made.pickup.filter = pickup.value("filter", std::string{});
         made.pickup.scenes = strings_of_cai(pickup.value("scenes", nlohmann::json::array()));
+        // 102 fix7: the land / hover hint (an unknown one: our rules)
+        made.pickup.task = pickup.value("task", std::string{});
+        if (!made.pickup.task.empty() && made.pickup.task != k_pickup_task_land && made.pickup.task != k_pickup_task_land_hover)
+        {
+          LOG_WARN("generate: scenario \"{}\": pickup task \"{}\" is not \"land\" or \"land_hover\": the usual rules", made.id, made.pickup.task);
+          made.pickup.task.clear();
+        }
       }
       if (item.contains("calls") && item["calls"].is_array() && item["calls"].size() == 2 && item["calls"][0].is_number_integer()
           && item["calls"][1].is_number_integer())
@@ -211,9 +218,20 @@ void apply_scenario_cai(leg_step& step, const scenario& chosen, const scenario_d
     step.way_classes.clear();
 }
 
-std::vector<placed_object> place_scene_cai(const std::vector<scene_variant>& variants, const scenario_data& data, double lat, double lon,
-                                           std::optional<double> road_bearing_deg, std::mt19937& rng)
+std::string pick_pool_object_cai(const std::vector<std::string>& pool, std::mt19937& rng, const object_exists_fn& exists)
 {
+  std::vector<std::string> shuffled = pool;
+  std::shuffle(shuffled.begin(), shuffled.end(), rng);
+  for (const auto& file : shuffled)
+    if (!exists || exists(file))
+      return file;
+  return {};
+}
+
+std::vector<placed_object> place_scene_cai(const std::vector<scene_variant>& variants, const scenario_data& data, double lat, double lon,
+                                           std::optional<double> road_bearing_deg, std::mt19937& rng, const object_exists_fn& exists)
+{
+  std::vector<std::string> pools_missing;   // logged once per pool
   std::vector<placed_object> placed;
   if (variants.empty())
     return placed;
@@ -229,11 +247,21 @@ std::vector<placed_object> place_scene_cai(const std::vector<scene_variant>& var
     const auto pool = data.pools.find(object.pool);
     if (pool == data.pools.end() || pool->second.empty())
       continue;
-    std::uniform_int_distribution<std::size_t> pick_file(0, pool->second.size() - 1);
-    const engine::geo_point                     at = engine::destination_cai({ lat, lon }, wrap_deg_cai(road + object.bearing_deg), object.distance_m);
-    placed_object                               made;
+    // 102 fix7: the first of the shuffled pool that X-Plane has
+    std::string file = pick_pool_object_cai(pool->second, rng, exists);
+    if (file.empty())
+    {
+      if (std::find(pools_missing.begin(), pools_missing.end(), object.pool) == pools_missing.end())
+      {
+        pools_missing.push_back(object.pool);
+        LOG_WARN("generate: pool \"{}\": no object found ({} tried)", object.pool, pool->second.size());
+      }
+      continue;
+    }
+    const engine::geo_point at = engine::destination_cai({ lat, lon }, wrap_deg_cai(road + object.bearing_deg), object.distance_m);
+    placed_object           made;
     made.name        = object.name;
-    made.file        = pool->second[pick_file(rng)];
+    made.file        = std::move(file);
     made.lat         = at.lat;
     made.lon         = at.lon;
     made.heading_deg = wrap_deg_cai(road + object.heading_deg.value_or(0.0) + unit(rng) * object.heading_spread_deg);

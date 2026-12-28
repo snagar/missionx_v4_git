@@ -117,6 +117,7 @@ private:
   mx::generate::overpass_server_tester_cai* m_overpass_tester{ nullptr };
   std::filesystem::path                     m_v3_preferences;
   std::string                               m_new_server;
+  double      m_servers_reset_at{ -100.0 };   // 102 fix3: "Use the default list" armed (ImGui time)
   std::string                               m_generate_note;   // e.g. Copied 4 servers from v3
 };
 

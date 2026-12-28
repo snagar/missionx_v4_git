@@ -171,7 +171,8 @@ struct builder
           const double hover_m = lh->hover && lh->hover->radius_m ? *lh->hover->radius_m : mm::k_default_hover_radius_m;
           const double land_m  = lh->land && lh->land->radius_m ? *lh->land->radius_m : mm::k_default_land_radius_m;
           add_cai(cue_kind::land_ring, circle_points_cai(*at, land_m), true, dim, done, t.id);
-          add_cai(cue_kind::hover_ring, circle_points_cai(*at, hover_m), true, dim, done, "");
+          if (mm::hover_allowed_cai(*lh))   // 102 fix7: landing only: no hover ring
+            add_cai(cue_kind::hover_ring, circle_points_cai(*at, hover_m), true, dim, done, "");
         }
       }
 

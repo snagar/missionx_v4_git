@@ -70,6 +70,7 @@ public:
   void start_cai(const mx::mission::mission& m, const std::filesystem::path& mission_folder, bool is_test,
                  const std::filesystem::path& mission_file = {})
   {
+    m_last_slot = 0;   // 102 fix4: no Save yet in this flight
     prepare_cai(m, mission_folder, is_test, mission_file);
     LOG_INFO("flight: start '{}'{}", m.info.id, is_test ? " (test fly)" : "");
     m_runner->start_cai();
@@ -78,6 +79,8 @@ public:
   }
 
   // Writes a checkpoint. Returns the file ("" + "error" on failure).
+  // 102 fix4: the slot the last Save wrote (0: none since this flight started)
+  int last_checkpoint_slot_cai() const { return m_last_slot; }
   std::filesystem::path save_checkpoint_cai(const std::filesystem::path& saves_folder, mx::sim::dataref_registry_cai* datarefs, std::string& error)
   {
     if (!m_runner)
@@ -96,14 +99,23 @@ public:
       for (const auto& name : k_plane_datarefs)
         if (auto* d = datarefs->get_cai(name); d != nullptr && d->is_found_cai())
           c.datarefs[name] = d->numbers_cai();
-    const auto file = saves_folder / checkpoint_name_cai(c.mission_id);
+    // 102 fix4: the mission's next slot (an empty one, else the oldest)
+    const int  slot = next_checkpoint_slot_cai(saves_folder, c.mission_id);
+    const auto file = checkpoint_slot_file_cai(saves_folder, c.mission_id, slot);
+    {
+      std::error_code folder_error;
+      std::filesystem::create_directories(file.parent_path(), folder_error);
+    }
+    m_last_slot = slot;
     // build 86 fix4: a generated mission (its plan "generate.json" next to it) is one slot that
     // the next Generate replaces: the checkpoint keeps its own copy of both, in a folder named
-    // after the checkpoint (unique), and points at that copy
+    // after the checkpoint's slot (replaced with it), and points at that copy
     if (const auto plan = std::filesystem::path(m_mission_file).replace_extension(k_generated_plan_extension); std::filesystem::is_regular_file(plan))
     {
       std::error_code copy_error;
-      const auto      copy_folder = saves_folder / file.stem();
+      const auto      copy_folder = file.parent_path() / file.stem();
+      std::filesystem::remove_all(copy_folder, copy_error);   // the slot's old copy
+      copy_error.clear();
       std::filesystem::create_directories(copy_folder, copy_error);
       std::filesystem::copy_file(m_mission_file, copy_folder / m_mission_file.filename(), std::filesystem::copy_options::overwrite_existing, copy_error);
       if (!copy_error)
@@ -126,6 +138,7 @@ public:
   void restore_cai(const mx::mission::mission& m, const std::filesystem::path& mission_file, const checkpoint_file& c,
                    mx::sim::dataref_registry_cai* datarefs)
   {
+    m_last_slot = 0;   // 102 fix4: no Save yet in this flight
     const auto& p = c.plane;
     m_sim.place_plane_cai(p.lat, p.lon, p.on_ground ? std::nullopt : std::optional<double>(p.elev_m), p.heading_deg, p.ground_speed_mps);
     if (datarefs != nullptr)
@@ -177,6 +190,7 @@ public:
 
   void clear_cai()
   {
+    m_last_slot = 0;   // 102 fix4: no Save yet in this flight
     m_player.reset();  // before the runner: both hold references to it
     m_scene.reset();
     m_runner.reset();
@@ -231,6 +245,7 @@ private:
   mx::sim::object_backend_cai*              m_objects{ nullptr };
   const mx::mission::io::object_finder_cai* m_finder{ nullptr };
   std::unique_ptr<mission_runner_cai>       m_runner;
+  int m_last_slot{ 0 };   // 102 fix4
   std::filesystem::path                     m_mission_file;
   std::unique_ptr<scene_cai>                m_scene;
   mx::sound::sound_backend_cai*             m_sound{ nullptr };

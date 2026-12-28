@@ -29,6 +29,7 @@ namespace mx::ui
 {
 namespace
 {
+constexpr double k_servers_reset_arm_sec = 4.0;   // 102 fix3: "Use the default list" needs a second click within this
 
 namespace ms = mx::settings;
 
@@ -123,19 +124,19 @@ void settings_panel_cai::ui_draw_cai()
     ui_appearance_cai();
     ImGui::EndTabItem();
   }
-  if (ImGui::BeginTabItem("Map cues"))
-  {
-    ui_map_cues_cai();
-    ImGui::EndTabItem();
-  }
-  if (ImGui::BeginTabItem("Mission map"))   // build 87
-  {
-    ui_mission_map_cai();
-    ImGui::EndTabItem();
-  }
-  if (ImGui::BeginTabItem("External sources"))   // build 88; 100 fix1: was "Generate"
+  if (ImGui::BeginTabItem("External sources"))   // build 88; 100 fix1: was "Generate"; 102 fix1: after Appearance
   {
     ui_generate_cai();
+    ImGui::EndTabItem();
+  }
+  // 102 fix1: "Map cues" and "Mission map" in one tab
+  if (ImGui::BeginTabItem("Maps"))
+  {
+    ui_separator_help_cai("Mission map", "The Map page and the Flight page's map: layers, details, the weather card.", true);
+    ui_mission_map_cai();
+    ImGui::Spacing();
+    ui_separator_help_cai("Map cues", "What a mission draws on the maps: routes, targets, task areas (the Pilot and the Designer).", true);
+    ui_map_cues_cai();
     ImGui::EndTabItem();
   }
   if (ImGui::BeginTabItem("Sound"))
@@ -301,21 +302,17 @@ void settings_panel_cai::ui_appearance_cai()
   // the Mission-X window's default size (the first time, Reset, and in VR)
   ui_separator_help_cai("Mission-X window", nullptr, true);
   {
+    // 102 fix1: no size choice here: every X-Plane start is the normal size; the header's size
+    // button makes it smaller for this run only (lit amber while smaller)
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Size");
+    ImGui::TextUnformatted(m_settings.main_window_size == "smaller" ? "Size: smaller (this X-Plane run)" : "Size: normal");
     ImGui::SameLine();
-    if (ImGui::RadioButton("Normal", m_settings.main_window_size != "smaller"))
-      m_settings.main_window_size = "normal";
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Smaller (two thirds)", m_settings.main_window_size == "smaller"))
-      m_settings.main_window_size = "smaller";
-    ImGui::SameLine();
-    ui_help_marker_cai("Normal: about three quarters of the screen (never the whole screen).\n"
-                       "Smaller: two thirds of that. Used the first time, on Reset and when the window goes to VR.");
+    ui_help_marker_cai("Normal: about three quarters of the screen (never the whole screen); every X-Plane start.\n"
+                       "Smaller (two thirds): the size button in the window's header, for this X-Plane run only.");
     if (reset_main_window)
     {
       ImGui::SameLine();
-      if (ui_button_cai("Apply now"))
+      if (ui_button_cai("Reset the window"))
         reset_main_window();
     }
     // 100 fix1: what the header shows beside Notes
@@ -562,6 +559,43 @@ void settings_panel_cai::ui_generate_cai()
   changed |= ImGui::Checkbox("Use only the first ticked server", &m_settings.overpass_only_first);
   ImGui::SameLine();
   ui_help_marker_cai("For example your own local server: the others are not asked when it fails (v3: lock to my pick).");
+
+  // 102 fix3: back to the default list (two clicks)
+  const bool reset_armed = ImGui::GetTime() - m_servers_reset_at < k_servers_reset_arm_sec;
+  if (reset_armed ? ui_color_button_cai(ICON_FA_UNDO " Use the default list?##servers_default", ImVec2(0, 0), theme::k_changed)
+                  : ui_button_cai(ICON_FA_UNDO " Use the default list##servers_default"))
+  {
+    if (reset_armed)
+    {
+      servers            = ms::default_overpass_servers_cai();
+      m_servers_reset_at = -100.0;
+      changed            = true;
+      LOG_INFO("settings: Overpass servers: the default list");
+    }
+    else
+      m_servers_reset_at = ImGui::GetTime();
+  }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(reset_armed ? "Click again: the list above is replaced by Mission-X's default list"
+                               : "Replace the list above with Mission-X's default list (click twice). Your own servers are removed.");
+
+  // 102 fix3: other services (in a box)
+  ImGui::Spacing();
+  if (ImGui::BeginChild("##overpass_more", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding))
+  {
+    ImGui::TextUnformatted(ICON_FA_INFO_CIRCLE " More Overpass services");
+    ui_wrapped_text_cai("The public servers above are free but busy, and some may not answer. A paid service with your own key answers "
+                        "more reliably, for example Geofabrik Overpass:", &theme::k_text_dim);
+    ImGui::TextUnformatted(ms::k_overpass_paid_example_url);
+    ImGui::SameLine();
+    if (ui_button_cai(ICON_FA_COPY "##copy_geofabrik"))
+      ImGui::SetClipboardText(ms::k_overpass_paid_example_url);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Copy (replace YOUR_API_KEY with your key, then Add it above)");
+    ui_wrapped_text_cai("Other services may need no payment, only a free registration (an API key) to work well. "
+                        "The OpenStreetMap wiki lists them: search for \"Overpass API public instances\".", &theme::k_text_dim);
+  }
+  ImGui::EndChild();
 
   ImGui::Separator();
   ImGui::TextUnformatted("When a server does not answer");

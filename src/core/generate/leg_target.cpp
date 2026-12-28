@@ -77,7 +77,7 @@ std::string target_note_cai(const target_result& result)
 }
 
 target_result find_leg_target_cai(const leg_step& step, const build_state& state, const place_sources& sources, std::mt19937& rng,
-                                  const progress_fn& progress, const cancel_check& cancel, const terrain_fn& terrain)
+                                  const progress_fn& progress, const cancel_check& cancel, const terrain_fn& terrain, const pad_check_fn& has_pad)
 {
   const auto    started = std::chrono::steady_clock::now();
   target_result result;
@@ -189,6 +189,24 @@ target_result find_leg_target_cai(const leg_step& step, const build_state& state
         if (spot_check == k_max_spot_checks)
           pick.chosen.reset();   // too many tries on this answer: the next source or kind
       }
+      // 102 fix5: a hospital without a helipad: another one (k_hospital_pad_tries in all; the last is kept)
+      if (pick.chosen && attempt.kind == place_kind::hospital && has_pad)
+        for (int pad_try = 1; pad_try <= k_hospital_pad_tries; ++pad_try)
+        {
+          if (has_pad(*pick.chosen))
+            break;
+          const std::string pad_line = fmt::format("{} \"{}\": no helipad (X-Plane or OpenStreetMap){}", pick.chosen->id, pick.chosen->name,
+                                                   pad_try < k_hospital_pad_tries ? ": another hospital" : ": used anyway (the last try)");
+          LOG_INFO("generate: helipad: {}", pad_line);
+          result.tries.push_back("helipad: " + pad_line);
+          if (pad_try == k_hospital_pad_tries)
+            break;
+          recheck.used_ids.push_back(pick.chosen->id);
+          auto other = pick_place_cai(answer.places, recheck, rng);
+          if (!other.chosen)
+            break;   // no other hospital: this one
+          pick = std::move(other);
+        }
       if (pick.chosen)
       {
         // build 95: the exact spot is not known: a search marker near it

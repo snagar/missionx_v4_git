@@ -83,6 +83,9 @@ std::size_t flight_panel_cai::activity_signature_cai() const
       lmbda_mix(std::hash<std::string>{}(asked->text));
   lmbda_mix(runner->countdown_cai() ? 7u : 0u);
   lmbda_mix(runner->choosing_finish_cai() ? 11u : 0u);   // build 92: the last stop: the deck comes back
+  // 102 fix6: a timer starts (or another one becomes the soonest): the deck comes back
+  if (const auto timers = runner->running_timers_cai(); !timers.empty())
+    lmbda_mix(std::hash<std::string>{}(timers.front().text) ^ (static_cast<std::size_t>(timers.front().kind) + 13u));
   return signature;
 }
 
@@ -391,12 +394,13 @@ void ui_nav_bar_cai(const nav_readout& nav, bool& folded)
                                                          strong.z + (1.0f - strong.z) * 0.4f, 1.0f));
     const std::string clock  = clock_text_cai(std::ceil(nav.timer->left_sec));
     const char*       icon   = timer_icon_cai(nav.timer->kind);
+    const ImU32       label_colour = ImGui::GetColorU32(k_timer_label_colour);   // 102 fix6: the icon and words in yellow
     const float       icon_w = ImGui::CalcTextSize(icon).x;
     const float       clock_w = bold->CalcTextSizeA(value_fs, FLT_MAX, 0.0f, clock.c_str()).x;
     const float       room   = at.x + width - font * 0.5f - x;
     if (room > icon_w + clock_w + font * 0.6f)
     {
-      draw->AddText(ImVec2(x, at.y + (height - font) * 0.5f), colour, icon);
+      draw->AddText(ImVec2(x, at.y + (height - font) * 0.5f), label_colour, icon);
       x += icon_w + font * 0.4f;
       const float words_room = room - icon_w - clock_w - font * 1.0f;
       std::string words      = nav.timer->text;
@@ -406,7 +410,7 @@ void ui_nav_bar_cai(const nav_readout& nav, bool& folded)
         words += "...";
       if (!words.empty())
       {
-        draw->AddText(ImGui::GetFont(), label_fs, ImVec2(x, at.y + (height - label_fs) * 0.55f), colour, words.c_str());
+        draw->AddText(ImGui::GetFont(), label_fs, ImVec2(x, at.y + (height - label_fs) * 0.55f), label_colour, words.c_str());
         x += ImGui::GetFont()->CalcTextSizeA(label_fs, FLT_MAX, 0.0f, words.c_str()).x + font * 0.35f;
       }
       draw->AddText(bold, value_fs, ImVec2(x, at.y + (height - value_fs) * 0.5f), colour, clock.c_str());
@@ -414,6 +418,46 @@ void ui_nav_bar_cai(const nav_readout& nav, bool& folded)
   }
   ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + height + ImGui::GetStyle().ItemSpacing.y));
   ImGui::Dummy(ImVec2(width, 0.0f));
+}
+
+// 102 fix6: the floating deck's timer: a dark strip, icon and words in yellow, the time in the
+// timer's colour (lighter, as on the nav bar), larger than the text
+void ui_deck_timer_strip_cai(const mx::engine::mission_runner_cai::running_timer& timer, bool big)
+{
+  const auto&  pal    = theme::palette_cai();
+  const float  font   = ImGui::GetFontSize();
+  ImFont*      bold   = fonts::font_or_regular_cai(fonts::bold);
+  const float  clock_fs = font * (big ? 1.6f : 1.25f);
+  const float  height = clock_fs + font * 0.6f;
+  const float  width  = ImGui::GetContentRegionAvail().x;
+  const ImVec2 at     = ImGui::GetCursorScreenPos();
+  ImDrawList*  draw   = ImGui::GetWindowDrawList();
+  draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), instrument_u32_cai(pal.instrument_bg), font * 0.35f);
+  const ImVec4      strong = timer_colour_cai(timer);
+  const ImU32       clock_colour = ImGui::GetColorU32(ImVec4(strong.x + (1.0f - strong.x) * 0.4f, strong.y + (1.0f - strong.y) * 0.4f,
+                                                             strong.z + (1.0f - strong.z) * 0.4f, 1.0f));
+  const ImU32       label_colour = ImGui::GetColorU32(k_timer_label_colour);
+  const std::string clock   = timer_clock_cai(timer);
+  const char*       icon    = timer_icon_cai(timer.kind);
+  const float       pad     = font * 0.5f;
+  const float       clock_w = bold->CalcTextSizeA(clock_fs, FLT_MAX, 0.0f, clock.c_str()).x;
+  const float       icon_w  = ImGui::CalcTextSize(icon).x;
+  float             x       = at.x + pad;
+  draw->AddText(ImVec2(x, at.y + (height - font) * 0.5f), label_colour, icon);
+  x += icon_w + pad * 0.7f;
+  // the words: cut to fit; the time always stays
+  const float words_room = at.x + width - pad - clock_w - pad - x;
+  std::string words      = timer.text;
+  while (!words.empty() && ImGui::CalcTextSize((words + "...").c_str()).x > words_room)
+    words.pop_back();
+  if (words != timer.text && !words.empty())
+    words += "...";
+  if (!words.empty())
+    draw->AddText(ImVec2(x, at.y + (height - font) * 0.5f), label_colour, words.c_str());
+  draw->AddText(bold, clock_fs, ImVec2(at.x + width - pad - clock_w, at.y + (height - clock_fs) * 0.5f), clock_colour, clock.c_str());
+  ImGui::Dummy(ImVec2(width, height));
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(timer_text_cai(timer).c_str());
 }
 
 // 98 fix2: the chip on a map (top-left): open: arrow, distance, bearing, ETE; folded: arrow and
@@ -600,6 +644,11 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     }
     ImGui::EndChild();
   }
+  // 102 fix6: the floating deck: the soonest timer on a dark strip (the yellow words read on any
+  // deck colour); the Mission-X window has it in the nav bar. Not with the countdown (the same wait).
+  if (!in_main && !runner->countdown_cai())
+    if (const auto timers = runner->running_timers_cai(); !timers.empty())
+      ui_deck_timer_strip_cai(timers.front(), big);
   if (const auto& message = runner->message_cai())
   {
     if (ImGui::BeginChild("##deck_message", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding))
@@ -823,17 +872,30 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   // group 3: Save
   if (!m_saves_folder.empty() && !m_flight.is_test_cai())
   {
-    const char* save_label = in_main ? ICON_FA_SAVE " Save##deck_save" : ICON_FA_SAVE "##deck_save";
-    lmbda_group(lmbda_w(save_label));
-    if (ui_button_cai(save_label, button))
+    // 102 fix4: the slot written last: "Save [ ]", "Save [1]" .. "[3]", then "[1]" again
+    const std::string mark       = mx::engine::save_slot_mark_cai(m_flight.last_checkpoint_slot_cai());
+    const std::string save_label = in_main ? fmt::format(ICON_FA_SAVE " Save {}##deck_save", mark) : fmt::format(ICON_FA_SAVE " {}##deck_save", mark);
+    lmbda_group(lmbda_w(save_label.c_str()));
+    if (ui_button_cai(save_label.c_str(), button))
     {
       std::string error;
       const auto  file = m_flight.save_checkpoint_cai(m_saves_folder, m_datarefs, error);
-      m_saved_note     = file.empty() ? "Not saved: " + error : "Checkpoint saved: " + file.filename().string();
+      m_saved_note     = file.empty() ? "Not saved: " + error : fmt::format("Checkpoint saved in slot {}", m_flight.last_checkpoint_slot_cai());
       mx::util::status_board_instance_cai().post_cai(file.empty() ? mx::util::status_kind::warning : mx::util::status_kind::info, m_saved_note);
     }
-    if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Save a checkpoint (load it later from Load a mission)");
+    if (ImGui::IsItemHovered() && runner != nullptr)
+    {
+      // where the next Save goes (read only while pointed at)
+      const auto& id   = runner->mission_cai().info.id;
+      const int   next = mx::engine::next_checkpoint_slot_cai(m_saves_folder, id);
+      std::string what = "empty";
+      mx::engine::checkpoint_file old;
+      std::string                 error;
+      if (mx::engine::load_checkpoint_cai(mx::engine::checkpoint_slot_file_cai(m_saves_folder, id, next), old, error))
+        what = "replaces the checkpoint of " + old.saved_at;
+      ui_tooltip_cai(fmt::format("Save a checkpoint ({} slots per mission, cycled; load it from the Missions page).\nNext: slot {} ({})",
+                                 mx::engine::k_checkpoint_slots, next, what).c_str());
+    }
     ImGui::SameLine();
     line_has_item = true;
   }

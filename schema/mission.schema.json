@@ -196,6 +196,13 @@
           },
           "additionalProperties": false
         },
+        "legs_shown": {
+          "description": "102 fix2: how the legs are shown on the maps: all from the start (the default), or one by one (each leg when it starts).",
+          "enum": [
+            "all",
+            "one_by_one"
+          ]
+        },
         "legs": {
           "type": "array",
           "minItems": 1,
@@ -1030,6 +1037,10 @@
         "hover": {
           "type": "object",
           "properties": {
+            "allowed": {
+              "description": "102 fix7: false = landing only, a hover does not finish the task (default true).",
+              "type": "boolean"
+            },
             "radius_m": {
               "type": "number",
               "exclusiveMinimum": 0

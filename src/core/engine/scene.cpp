@@ -265,7 +265,8 @@ void scene_cai::place_leg_items_cai(const std::string& leg_id)
       {
         add_ring_cai(leg_id, ring_object, *target, radius, radius > mm::k_land_ring_big_m ? mm::k_land_ring_count_big : mm::k_land_hover_ring_count,
                      std::nullopt);
-        add_ring_cai(leg_id, ring_object, *target, hover, mm::k_hover_ring_count, std::nullopt);
+        if (mm::hover_allowed_cai(*lh))   // 102 fix7: landing only: no hover ring
+          add_ring_cai(leg_id, ring_object, *target, hover, mm::k_hover_ring_count, std::nullopt);
       }
     }
   }

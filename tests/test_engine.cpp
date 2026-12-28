@@ -519,6 +519,23 @@ TEST_CASE("checkpoint: save in flight, load, go on where it was")
   REQUIRE_MESSAGE(!file.empty(), error);
   CHECK(mx::engine::list_checkpoints_cai(saves, "ck").size() == 1);
   CHECK(mx::engine::list_checkpoints_cai(saves, "other").empty());
+  // 102 fix4: slots: 1, 2, 3, then the oldest (1) again; the mark on the Save button
+  CHECK(file == mx::engine::checkpoint_slot_file_cai(saves, "ck", 1));
+  CHECK(mx::engine::save_slot_mark_cai(flight.last_checkpoint_slot_cai()) == "[1]");
+  CHECK(mx::engine::save_slot_mark_cai(0) == "[ ]");
+  for (int slot = 2; slot <= 3; ++slot)
+  {
+    sim.m_time_sec += 1.0;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));   // the save time has seconds
+    CHECK(flight.save_checkpoint_cai(saves, &reg, error) == mx::engine::checkpoint_slot_file_cai(saves, "ck", slot));
+    CHECK(flight.last_checkpoint_slot_cai() == slot);
+  }
+  CHECK(mx::engine::list_checkpoints_cai(saves, "ck").size() == 3);
+  CHECK(mx::engine::list_checkpoints_cai(saves, "").size() == 3);
+  CHECK(mx::engine::next_checkpoint_slot_cai(saves, "ck") == 1);   // the oldest
+  fs::remove(mx::engine::checkpoint_slot_file_cai(saves, "ck", 2));
+  CHECK(mx::engine::next_checkpoint_slot_cai(saves, "ck") == 2);   // an empty one first
+  CHECK(mx::engine::checkpoint_folder_name_cai("a b/c") == "a_b_c");
 
   // somewhere else, other fuel, a much later clock
   flight.clear_cai();
@@ -857,4 +874,65 @@ TEST_CASE("runner: the running timers, the soonest first (build 102)")
   CHECK(timers[0].text == "Loading the patient");
   CHECK(timers[0].left_sec <= 8.0);
   CHECK(timers[0].left_sec > 0.0);
+}
+
+// 102 fix1: a generated mission flown again shows its legs one at a time; a hand-made one shows
+// them all unless the designer hid them
+TEST_CASE("runner: legs_shown one_by_one: later legs hidden until they start (102 fix2)")
+{
+  mx::sim::fake_sim_cai sim;
+  mm::mission m;
+  auto        leg_a = make_leg_cai("leg_a", 32.0, 34.8);
+  push_task_cai(leg_a, location_task_cai("reach", 300, 0));
+  auto        leg_b = make_leg_cai("leg_b", 32.5, 34.8);
+  push_task_cai(leg_b, location_task_cai("far", 300, 0));
+  m.flight_plan.legs = { leg_a, leg_b };
+  {
+    mx::engine::mission_runner_cai runner(m, sim);   // hand-made: all shown
+    CHECK(runner.legs_cai()[1].revealed);
+  }
+  m.info.id = "generated_medevac_20261227_222009";   // 102 fix2: where it came from does not matter
+  CHECK_FALSE(mx::engine::mission_shows_legs_one_by_one_cai(m));
+  m.flight_plan.legs_shown = mm::k_legs_shown_one_by_one;   // the file says so
+  CHECK(mx::engine::mission_shows_legs_one_by_one_cai(m));
+  mx::engine::mission_runner_cai runner(m, sim);
+  CHECK(runner.legs_cai()[0].revealed);
+  CHECK_FALSE(runner.legs_cai()[1].revealed);
+  // leg_a is done at once (the plane is there): leg_b starts and is shown
+  sim.m_plane = { 32.0, 34.8, 100, 0, 90, 0, false };
+  runner.start_cai();
+  for (int step = 0; step < 5; ++step)
+  {
+    sim.m_time_sec += 1.0;
+    runner.update_cai();
+  }
+  CHECK(runner.legs_cai()[1].revealed);
+  mm::mission hand_made;   // a hand-made mission can ask for it too
+  hand_made.flight_plan.legs_shown = mm::k_legs_shown_one_by_one;
+  CHECK(mx::engine::mission_shows_legs_one_by_one_cai(hand_made));
+}
+
+// 102 fix7: "hover": { "allowed": false }: a hover does not finish the task, a landing does
+TEST_CASE("engine: land_hover with landing only (102 fix7)")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+  mm::mission m;
+  m.info.id = "t";
+  auto leg  = make_leg_cai("leg_a", 32.2, 34.8);
+  mm::task            lh;
+  mm::task_land_hover kind;
+  mm::hover_rule      no_hover;
+  no_hover.allowed = false;
+  kind.hover       = no_hover;
+  lh.id            = "land_a";
+  lh.kind          = kind;
+  push_task_cai(leg, lh);
+  m.flight_plan.legs = { leg };
+  mission_runner_cai r(m, sim);
+  r.start_cai();
+  fly_cai(sim, r, 32.2, 34.8, 15, false, 6.0);   // a hover over it: not done
+  CHECK(r.state_cai() == run_state::running);
+  fly_cai(sim, r, 32.2, 34.8, 15, true, 0.0);    // landed: done
+  CHECK(r.state_cai() == run_state::success);
 }

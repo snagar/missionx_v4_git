@@ -179,6 +179,8 @@ public:
 
   // The Medevac data (scenarios, scenes); nullptr = no scenarios (plain pick-ups).
   void set_scenario_data_cai(const scenario_data* data) { m_data = data; }
+  // 102 fix7: is an object in X-Plane's library (a pool's missing object: another one)
+  void set_object_exists_cai(object_exists_fn exists) { m_object_exists = std::move(exists); }
 
   // Starts a new mission (a mission in progress here is dropped). False while one is building.
   bool begin_cai(const generate_choices& choices, const place& start, bool air_start = false);
@@ -232,6 +234,7 @@ private:
   next_leg_service_cai               m_service;
   std::filesystem::path              m_output_folder;
   const scenario_data*               m_data{ nullptr };
+  object_exists_fn                   m_object_exists;   // 102 fix7
   generate_phase                     m_phase{ generate_phase::idle };
   generate_plan                      m_plan;
   std::optional<mission::mission>    m_mission;
