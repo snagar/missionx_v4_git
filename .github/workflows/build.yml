@@ -138,16 +138,18 @@ jobs:
           sudo apt-get $APT_OPTS install -y --no-install-recommends cmake libgl-dev file unzip binutils
 
       - uses: actions/checkout@v6
-
       - name: ImgWindow
         shell: bash
         run: |
           set -euo pipefail
           if [[ -n "$IMGWINDOW_REPO" ]]; then
             rm -rf libs/ImgWindow
-            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            #git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            git clone --recursive ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
           fi
           test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+          test -f libs/ImgWindow/contrib/ImGee/extensions/TimedTooltip/imgui_tooltip_ext.h || { echo "::error::ImgWindow's contrib/ImGee is missing (a submodule: clone with --recurse-submodules)"; exit 1; }
+          test -d libs/ImgWindow/contrib/ImGee/extensions/Markdown || { echo "::error::ImgWindow's contrib/ImGee/extensions/Markdown is missing"; exit 1; }
 
       - name: X-Plane SDK
         shell: bash
@@ -224,9 +226,12 @@ jobs:
           set -euo pipefail
           if [[ -n "$IMGWINDOW_REPO" ]]; then
             rm -rf libs/ImgWindow
-            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            # git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            git clone --recursive ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
           fi
           test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+          test -f libs/ImgWindow/contrib/ImGee/extensions/TimedTooltip/imgui_tooltip_ext.h || { echo "::error::ImgWindow's contrib/ImGee is missing (a submodule: clone with --recurse-submodules)"; exit 1; }
+          test -d libs/ImgWindow/contrib/ImGee/extensions/Markdown || { echo "::error::ImgWindow's contrib/ImGee/extensions/Markdown is missing"; exit 1; }
 
       - name: X-Plane SDK
         shell: pwsh
@@ -295,9 +300,12 @@ jobs:
           set -euo pipefail
           if [[ -n "$IMGWINDOW_REPO" ]]; then
             rm -rf libs/ImgWindow
-            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            # git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            git clone --recursive ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
           fi
           test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+          test -f libs/ImgWindow/contrib/ImGee/extensions/TimedTooltip/imgui_tooltip_ext.h || { echo "::error::ImgWindow's contrib/ImGee is missing (a submodule: clone with --recurse-submodules)"; exit 1; }
+          test -d libs/ImgWindow/contrib/ImGee/extensions/Markdown || { echo "::error::ImgWindow's contrib/ImGee/extensions/Markdown is missing"; exit 1; }
 
       - name: X-Plane SDK
         shell: bash
