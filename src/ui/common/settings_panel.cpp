@@ -186,6 +186,23 @@ void settings_panel_cai::ui_general_cai()
                      "A mission's designer can set its own distance; that one wins. Other 3D objects keep their own distance "
                      "(10 nm when none is set). Applies at once, also during a mission.");
 
+  // 102 fix11: Generate's distance step
+  ui_separator_help_cai("Generate", nullptr, true);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Distance step");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+  if (ImGui::BeginCombo("##generate_step", fmt::format("{} nm", m_settings.generate_step_nm).c_str()))
+  {
+    for (const int step_nm : ms::k_generate_step_choices_nm)
+      if (ImGui::Selectable(fmt::format("{} nm##generate_step_{}", step_nm, step_nm).c_str(), step_nm == m_settings.generate_step_nm))
+        m_settings.generate_step_nm = step_nm;
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  ui_help_marker_cai("How much the - and + buttons change the distances on the Generate page (5 nm by default). "
+                     "The step you pick there is kept until the mission or plane type changes.");
+
   // build 42: the plane type the map uses for ramps (Mission info > plane type wins)
   ui_separator_help_cai("Plane type", nullptr, true);
   ImGui::AlignTextToFramePadding();
@@ -305,10 +322,10 @@ void settings_panel_cai::ui_appearance_cai()
     // 102 fix1: no size choice here: every X-Plane start is the normal size; the header's size
     // button makes it smaller for this run only (lit amber while smaller)
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(m_settings.main_window_size == "smaller" ? "Size: smaller (this X-Plane run)" : "Size: normal");
+    ImGui::TextUnformatted(m_settings.main_window_size == "smaller" ? "Size: smaller" : "Size: normal");
     ImGui::SameLine();
     ui_help_marker_cai("Normal: about three quarters of the screen (never the whole screen); every X-Plane start.\n"
-                       "Smaller (two thirds): the size button in the window's header, for this X-Plane run only.");
+                       "Smaller (two thirds): the size button in the window's header (kept for the next start).");
     if (reset_main_window)
     {
       ImGui::SameLine();

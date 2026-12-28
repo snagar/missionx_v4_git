@@ -35,6 +35,8 @@
 #include "core/nav/procedures.hpp"
 #include "nav_test_data.hpp"
 #include "ui/common/navaid_layer.hpp"
+#include "core/settings/settings.hpp"
+#include "core/util/status_board.hpp"
 #include "ui/common/procedure_layer.hpp"
 #include "ui/common/weather_layer.hpp"
 #include "ui/common/widgets.hpp"
@@ -858,4 +860,69 @@ TEST_CASE("plate: the title row fits its tools (97 fix8)")
   CHECK_FALSE(mx::ui::plate_tools_folded_cai(300.0f, 5, 24.0f, 60.0f));
   CHECK_FALSE(mx::ui::plate_tools_folded_cai(180.0f, 5, 24.0f, 60.0f));
   CHECK(mx::ui::plate_tools_folded_cai(170.0f, 5, 24.0f, 60.0f));
+}
+
+// 102 fix13 / fix15: a plate opens on its airport at zoom 9: the ppd for a zoom level (one level = x2)
+TEST_CASE("plate: opens at zoom 9 (102 fix13, fix15)")
+{
+  CHECK(mx::ui::k_plate_open_zoom == doctest::Approx(9.0));
+  CHECK(mx::ui::plate_ppd_for_zoom_cai(100.0, 7.0, 8.0) == doctest::Approx(200.0));
+  CHECK(mx::ui::plate_ppd_for_zoom_cai(100.0, 12.0, 9.6) == doctest::Approx(100.0 * std::pow(2.0, -2.4)));   // closer in: back out to 9.6
+}
+
+// 102 fix14: a plate opens with its airport in the middle of the map's free part (left of the
+// airport card), at zoom 9.6, wherever the map was before
+TEST_CASE("plate: opens with its airport in the middle of the free map, zoom 9 (102 fix14, fix15)")
+{
+  plate_scene        sc(true);
+  mx::ui::map_view_state st = sc.view.state_cai();
+  st.center_lat = 10.6;   // the map somewhere else first
+  st.center_lon = 20.9;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  sc.open_cai(proc_kind::approach, "I09");
+  CHECK(sc.view.zoom_level_cai() == doctest::Approx(mx::ui::k_plate_open_zoom).epsilon(0.01));
+  const ImVec2 airport = sc.airport_screen_cai();
+  const ImVec2 o       = sc.view.origin_cai();
+  const ImVec2 sz      = sc.view.size_cai();
+  const float  free_w  = sz.x - (k_test_airport_w + 12.0f);
+  CHECK(airport.x == doctest::Approx(o.x + free_w * 0.5f).epsilon(0.02));
+  CHECK(airport.y == doctest::Approx(o.y + sc.view.visible_height_cai() * 0.5f).epsilon(0.05));
+}
+
+
+// 102 fix15: "Centre and zoom on the airport when a plate opens" off: the map stays; the main card
+// keeps its own place on the paper, even outside the view (a note says to zoom out)
+TEST_CASE("plate: auto zoom off leaves the map; the cards keep their own place (102 fix15)")
+{
+  mx::settings::settings_data settings;
+  settings.plate_auto_zoom = false;
+  plate_scene sc(true);
+  sc.procs.set_settings_cai(&settings);
+  mx::ui::map_view_state st = sc.view.state_cai();
+  st.center_lat = 10.5;   // far from the airport, zoomed in close: the plate is off screen
+  st.center_lon = 20.5;
+  st.ppd        = static_cast<float>(mx::ui::plate_ppd_for_zoom_cai(st.ppd, sc.view.zoom_level_cai(), 13.0));
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  const auto before = sc.view.state_cai();
+  mx::util::status_board_instance_cai().clear_cai();
+  sc.open_cai(proc_kind::approach, "I09");
+  CHECK(sc.view.state_cai().center_lat == doctest::Approx(before.center_lat));   // the map stayed
+  CHECK(sc.view.state_cai().center_lon == doctest::Approx(before.center_lon));
+  CHECK(sc.view.state_cai().ppd == doctest::Approx(before.ppd));
+  // the main card was not pushed into the view: it is off screen with its paper
+  const ImVec2 o  = sc.view.origin_cai();
+  const ImVec2 sz = sc.view.size_cai();
+  bool any_seen   = false;
+  for (const auto& card : sc.cards_cai())
+    any_seen = any_seen || (card.z > o.x && card.x < o.x + sz.x && card.w > o.y && card.y < o.y + sz.y);
+  CHECK_FALSE(any_seen);
+  const auto status = mx::util::status_board_instance_cai().view_cai();
+  REQUIRE(status.info.has_value());
+  CHECK(status.info->text.find("zoom out") != std::string::npos);
+  // "Zoom to the plate" (forced) moves the map even so
+  settings.plate_auto_zoom = true;
+  sc.open_cai(proc_kind::approach, "I09");
+  CHECK(sc.view.zoom_level_cai() == doctest::Approx(mx::ui::k_plate_open_zoom).epsilon(0.01));
 }

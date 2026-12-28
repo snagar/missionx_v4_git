@@ -334,6 +334,12 @@ public:
         m_generate->choose_cai(m_generate->offer_cai()->options[static_cast<std::size_t>(index)]);
     };
     m_user_panel->reset_window = [this] { m_user_window->reset_geometry_cai(); };
+    m_user_panel->window_width = [this](float& width, ImVec2& screen, float& scale) {   // 102 fix12
+      if (!m_user_window)
+        return false;
+      width = m_user_window->width_now_cai(screen, scale);
+      return true;
+    };
     m_settings_panel->reset_main_window = [this] { m_user_window->reset_geometry_cai(); };
     m_settings_panel->on_deck_opacity_changed = [this] {   // 88 fix2: show the change at once
       if (m_flight_panel)

@@ -115,17 +115,10 @@ std::optional<legs_plan> legs_plan_from_key_cai(std::string_view key)
 
 // --- generate.json --------------------------------------------------------------------
 
-std::string plan_to_json_cai(const generate_plan& plan)
+// 102 fix10: the choices as JSON (generate.json, and the settings: the last Generate's choices)
+nlohmann::json choices_to_json_cai(const generate_choices& choices)
 {
-  nlohmann::json targets = nlohmann::json::array();
-  for (const auto& target : plan.targets)
-    targets.push_back(place_to_json_cai(target));
-  const auto&    choices = plan.choices;
-  nlohmann::json doc     = {
-    { "format", k_generate_plan_format },
-    { "mission_id", plan.mission_id },
-    { "choices",
-          { { "type", mission_type_key_cai(choices.type) },
+  return { { "type", mission_type_key_cai(choices.type) },
             { "scenario_id", choices.scenario_id },
             { "ga_landings", choices.ga_landings },
             { "ga_max_leg_nm", choices.ga_max_leg_nm },
@@ -139,7 +132,49 @@ std::string plan_to_json_cai(const generate_plan& plan)
             { "route_shape", route_shape_key_cai(choices.shape) },   // build 93
             { "ga_landings_random", choices.ga_landings_random },     // build 94
             { "unknown_location", choices.unknown_location },         // build 95
-            { "route_weights", { choices.custom_weights.straight, choices.custom_weights.turn, choices.custom_weights.back } } } },
+            { "route_weights", { choices.custom_weights.straight, choices.custom_weights.turn, choices.custom_weights.back } } };
+}
+
+generate_choices choices_from_json_cai(const nlohmann::json& in)
+{
+  generate_choices choices;
+  if (!in.is_object())
+    return choices;
+  choices.type         = mission_type_from_key_cai(in.value("type", std::string("medevac"))).value_or(mission_type::medevac);
+  choices.scenario_id  = in.value("scenario_id", std::string(k_scenario_any));
+  choices.ga_landings   = in.value("ga_landings", in.value("cargo_legs", k_ga_default_landings));
+  choices.ga_max_leg_nm = in.value("ga_max_leg_nm", k_ga_default_max_leg_nm);
+  // build 89: older plans: the shortest leg was two thirds of the longest
+  choices.ga_min_leg_nm = in.value("ga_min_leg_nm", choices.ga_max_leg_nm * k_ga_shortest_leg_part);
+  choices.call_min_nm   = in.value("call_min_nm", k_medevac_pickup_min_nm);
+  choices.call_max_nm   = in.value("call_max_nm", k_medevac_pickup_max_nm);
+  choices.plane_type   = in.value("plane_type", std::string{});
+  choices.legs         = legs_plan_from_key_cai(in.value("legs", std::string("full"))).value_or(legs_plan::full);
+  choices.reveal_one_at_a_time = in.value("reveal_one_at_a_time", false);
+  choices.seed         = in.value("seed", static_cast<std::uint32_t>(0));
+  choices.ga_landings_random = in.value("ga_landings_random", false);   // build 94: older plans: as set
+  choices.unknown_location   = in.value("unknown_location", false);     // build 95
+  // build 93: older plans: wander
+  choices.shape = route_shape_from_key_cai(in.value("route_shape", std::string(route_shape_key_cai(k_default_route_shape)))).value_or(k_default_route_shape);
+  if (in.contains("route_weights") && in["route_weights"].is_array() && in["route_weights"].size() == 3)
+  {
+    const auto& weights            = in["route_weights"];
+    choices.custom_weights.straight = weights[0].is_number_integer() ? weights[0].get<int>() : choices.custom_weights.straight;
+    choices.custom_weights.turn     = weights[1].is_number_integer() ? weights[1].get<int>() : choices.custom_weights.turn;
+    choices.custom_weights.back     = weights[2].is_number_integer() ? weights[2].get<int>() : choices.custom_weights.back;
+  }
+  return choices;
+}
+
+std::string plan_to_json_cai(const generate_plan& plan)
+{
+  nlohmann::json targets = nlohmann::json::array();
+  for (const auto& target : plan.targets)
+    targets.push_back(place_to_json_cai(target));
+  nlohmann::json doc     = {
+    { "format", k_generate_plan_format },
+    { "mission_id", plan.mission_id },
+    { "choices", choices_to_json_cai(plan.choices) },
     { "start", place_to_json_cai(plan.start) },
     { "air_start", plan.air_start },
     { "leg_count", plan.leg_count },
@@ -174,33 +209,7 @@ std::optional<generate_plan> plan_from_json_cai(std::string_view text, std::stri
   generate_plan plan;
   plan.mission_id = doc.value("mission_id", std::string{});
   if (doc.contains("choices") && doc["choices"].is_object())
-  {
-    const auto& in       = doc["choices"];
-    auto&       choices  = plan.choices;
-    choices.type         = mission_type_from_key_cai(in.value("type", std::string("medevac"))).value_or(mission_type::medevac);
-    choices.scenario_id  = in.value("scenario_id", std::string(k_scenario_any));
-    choices.ga_landings   = in.value("ga_landings", in.value("cargo_legs", k_ga_default_landings));
-    choices.ga_max_leg_nm = in.value("ga_max_leg_nm", k_ga_default_max_leg_nm);
-    // build 89: older plans: the shortest leg was two thirds of the longest
-    choices.ga_min_leg_nm = in.value("ga_min_leg_nm", choices.ga_max_leg_nm * k_ga_shortest_leg_part);
-    choices.call_min_nm   = in.value("call_min_nm", k_medevac_pickup_min_nm);
-    choices.call_max_nm   = in.value("call_max_nm", k_medevac_pickup_max_nm);
-    choices.plane_type   = in.value("plane_type", std::string{});
-    choices.legs         = legs_plan_from_key_cai(in.value("legs", std::string("full"))).value_or(legs_plan::full);
-    choices.reveal_one_at_a_time = in.value("reveal_one_at_a_time", false);
-    choices.seed         = in.value("seed", static_cast<std::uint32_t>(0));
-    choices.ga_landings_random = in.value("ga_landings_random", false);   // build 94: older plans: as set
-    choices.unknown_location   = in.value("unknown_location", false);     // build 95
-    // build 93: older plans: wander
-    choices.shape = route_shape_from_key_cai(in.value("route_shape", std::string(route_shape_key_cai(k_default_route_shape)))).value_or(k_default_route_shape);
-    if (in.contains("route_weights") && in["route_weights"].is_array() && in["route_weights"].size() == 3)
-    {
-      const auto& weights            = in["route_weights"];
-      choices.custom_weights.straight = weights[0].is_number_integer() ? weights[0].get<int>() : choices.custom_weights.straight;
-      choices.custom_weights.turn     = weights[1].is_number_integer() ? weights[1].get<int>() : choices.custom_weights.turn;
-      choices.custom_weights.back     = weights[2].is_number_integer() ? weights[2].get<int>() : choices.custom_weights.back;
-    }
-  }
+    plan.choices = choices_from_json_cai(doc["choices"]);
   if (doc.contains("start"))
     plan.start = place_from_json_cai(doc["start"]);
   plan.air_start = doc.value("air_start", false);

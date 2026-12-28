@@ -107,6 +107,27 @@ xp_window_cai::xp_window_cai(panel_cai& panel, mx::settings::settings_data& sett
     toggle_minimized_cai();
 }
 
+// 102 fix12: see xp_window.hpp
+float xp_window_cai::width_now_cai(ImVec2& screen, float& scale) const
+{
+  int screen_left = 0, screen_top = 0, screen_right = 0, screen_bottom = 0;
+  XPLMGetScreenBoundsGlobal(&screen_left, &screen_top, &screen_right, &screen_bottom);
+  screen = ImVec2(static_cast<float>(screen_right - screen_left), static_cast<float>(screen_top - screen_bottom));
+  scale  = theme::layout_scale_cai(m_text_size);
+  int left = 0, top = 0, right = 0, bottom = 0;
+  if (IsInVR())
+  {
+    int width = 0, height = 0;
+    GetWindowGeometryVR(width, height);
+    return static_cast<float>(width);
+  }
+  if (IsPoppedOut())
+    GetWindowGeometryOS(left, top, right, bottom);
+  else
+    GetWindowGeometry(left, top, right, bottom);
+  return static_cast<float>(right - left);
+}
+
 // build 80 fix1: the panel's default size and place. See xp_window.hpp.
 void xp_window_cai::reset_geometry_cai()
 {

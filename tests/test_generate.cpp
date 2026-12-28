@@ -2571,6 +2571,8 @@ TEST_CASE("generate: Medevac land / hover rules, the hover spot, the scene limit
   const auto&     task  = std::get<mx::mission::task_land_hover>(built.leg.tasks[0].kind);
   REQUIRE(task.hover.has_value());
   CHECK(mx::mission::hover_allowed_cai(task));
+  REQUIRE(built.leg.target.no_help_within_nm.has_value());   // 102 fix12: a scene: no help in the last 5 nm
+  CHECK(*built.leg.target.no_help_within_nm == doctest::Approx(k_scene_no_help_nm));
   CHECK(task.hover->radius_m == doctest::Approx(k_hover_radius_m));
   CHECK(task.land->radius_m == doctest::Approx(k_scene_land_radius_m));
   // a pad: no hover (a landing challenge)
@@ -2582,6 +2584,7 @@ TEST_CASE("generate: Medevac land / hover rules, the hover spot, the scene limit
   input.data          = &data;
   const built_leg to_hospital = build_leg_cai(input);
   CHECK_FALSE(mx::mission::hover_allowed_cai(std::get<mx::mission::task_land_hover>(to_hospital.leg.tasks[0].kind)));
+  CHECK_FALSE(to_hospital.leg.target.no_help_within_nm.has_value());   // 102 fix12: a hospital: help to the end
 
   // the limits: kinds by file; far objects brought back (road: 100 m, a fire truck 50 m; wilderness 50 / 80 m)
   CHECK(scene_object_kind_cai("mx_library/vehicles/civil_service/firetruck.obj") == "fire");
@@ -2617,4 +2620,29 @@ TEST_CASE("generate: Medevac land / hover rules, the hover spot, the scene limit
   CHECK_FALSE(pick_pool_object_cai(pool, rng, {}).empty());   // no check: any
   // the hospital's ambulance pool: mx_library first in the file, RescueX as more choices
   CHECK(data.pools.at("ambulance_select").front().rfind("mx_library/", 0) == 0);
+}
+
+// 102 fix10: the last Generate's choices are kept (the settings) and read back
+TEST_CASE("generate: the choices to JSON and back (102 fix10)")
+{
+  generate_choices chosen;
+  chosen.type                 = mission_type::medevac;
+  chosen.legs                 = legs_plan::full;
+  chosen.reveal_one_at_a_time = true;
+  chosen.unknown_location     = true;
+  chosen.call_min_nm          = 7.0;
+  chosen.call_max_nm          = 22.0;
+  chosen.scenario_id          = "mountain_rescue";
+  const auto back = choices_from_json_cai(nlohmann::json::parse(choices_to_json_cai(chosen).dump()));
+  CHECK(back.type == mission_type::medevac);
+  CHECK(back.legs == legs_plan::full);
+  CHECK(back.reveal_one_at_a_time);
+  CHECK(back.unknown_location);
+  CHECK(back.call_min_nm == doctest::Approx(7.0));
+  CHECK(back.call_max_nm == doctest::Approx(22.0));
+  CHECK(back.scenario_id == "mountain_rescue");
+  // not an object, or missing values: the defaults
+  const auto empty = choices_from_json_cai(nlohmann::json::array());
+  CHECK_FALSE(empty.reveal_one_at_a_time);
+  CHECK(empty.legs == legs_plan::full);
 }

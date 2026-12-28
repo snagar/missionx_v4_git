@@ -27,6 +27,7 @@
 // =====================================================================================
 
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -89,6 +90,7 @@ inline constexpr float  k_plate_scale_max         = 1.0f;    // build 63 fix1: z
 inline constexpr float  k_plate_min_text_px       = 6.0f;    // build 63: smaller text: only the cards' outlines
 inline constexpr float  k_proc_fix_hit_px         = 9.0f;    // build 63 fix3: a click this close to a fix shows its note
 inline constexpr float  k_plate_card_margin_px    = 6.0f;    // build 63 fix3: cards stay this far inside the map area
+inline constexpr float  k_plate_card_seen_px      = 60.0f;   // 102 fix15: a card's corner this far past the view's edge: still seen
 inline constexpr float  k_plate_wheel_lines       = 3.0f;    // build 64: Ctrl+wheel over a card scrolls this many lines a step
 
 // build 81 fix2: the cards have their normal size at the fitted zoom, but never below this zoom
@@ -97,7 +99,13 @@ inline constexpr float  k_plate_wheel_lines       = 3.0f;    // build 64: Ctrl+w
 // window uses the first, the Mission-X window's map (smaller) the second.
 inline constexpr double k_plate_card_min_zoom        = 8.5;
 inline constexpr double k_plate_card_min_zoom_flight = 10.3;
-inline constexpr double k_plate_flight_zoom          = 9.0;    // build 91: a plate opened in flight: this zoom, on the plane
+inline constexpr double k_plate_open_zoom            = 9.0;    // 102 fix13 / fix15: a plate opens on its airport at this zoom (every map)
+
+// 102 fix13: the map's ppd for a zoom level, from the ppd at the level now (one level = x2)
+[[nodiscard]] inline double plate_ppd_for_zoom_cai(double ppd_now, double zoom_now, double zoom_wanted)
+{
+  return ppd_now * std::pow(2.0, zoom_wanted - zoom_now);
+}
 
 // the cards' scale (0..1) at this zoom (ppd), for a fitted reference ppd and the lowest
 // normal-size zoom level; "scaled" off = always 1 (Settings: the cards keep their size)
@@ -170,10 +178,10 @@ public:
   [[nodiscard]] const void* plate_identity_cai() const { return plate_shown_cai(); }
   // build 81 fix2: the lowest zoom level at which the cards have their normal size
   void set_card_min_zoom_cai(double zoom) { m_card_min_zoom = zoom; }
-  void set_cards_docked_cai(bool docked) { m_docked = docked; }   // 97 fix3: the Flight page's map
-  // build 91: during a flight a plate opens at k_plate_flight_zoom centred on the plane
-  // (nullopt = fit the whole plate, as before)
-  void set_flight_focus_cai(std::optional<std::pair<double, double>> plane) { m_flight_focus = plane; }
+  void set_cards_docked_cai(bool docked) { m_docked = docked; }
+  // 102 fix15: a plate's opening moves the map (centre on its airport, zoom 9): the setting
+  // plate_auto_zoom (on when there are no settings)
+  [[nodiscard]] bool auto_zoom_cai() const;   // 97 fix3: the Flight page's map
   [[nodiscard]] const std::optional<hit>& selected_cai() const { return m_selected; }
   [[nodiscard]] bool                      is_shown_cai(const std::string& icao, mx::nav::proc_kind kind, const std::string& ident) const;
   void                                    show_cai(const std::shared_ptr<const mx::nav::airport_procedures>& ap, const mx::nav::procedure& p);
@@ -351,6 +359,10 @@ private:
   mx::engine::geo_point         m_sheet_max;
   bool                          m_fit_sheet{ false };   // zoom the map to the sheet (next frame)
   bool                          m_fit_again{ false };     // build 56: the second fit is pending
+  bool                          m_fit_forced{ false };    // 102 fix15: "Zoom to the plate" moves the map even with auto zoom off
+  int                           m_pins_placed{ 0 };       // 102 fix15: the cards pinned for this plate ..
+  int                           m_pins_outside{ 0 };      // .. and those outside the view (a note when all are)
+  bool                          m_pins_noted{ false };    // .. said once
   bool                          m_fold_top{ false };      // build 56: the title block folded to its title line
   bool                          m_fold_profile{ false };  // build 56: the profile folded
   bool                          m_top_shown_open{ true }; // build 59: the title block / column is open on screen
@@ -381,7 +393,6 @@ private:
   // build 63: cards that scale with the map, and fit their content
   float                         m_ref_ppd{ 0.0f };        // the zoom at which the cards have their normal size (the fit)
   double                        m_card_min_zoom{ k_plate_card_min_zoom };   // fix2
-  std::optional<std::pair<double, double>> m_flight_focus;   // build 91: the plane (lat, lon) during a flight
   float                         m_card_scale{ 1.0f };     // this frame's
   float                         m_top_content{ 0.0f };    // content heights, in reference pixels (last frame)
   float                         m_side_content{ 0.0f };

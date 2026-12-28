@@ -143,6 +143,10 @@ inline std::vector<overpass_server> default_overpass_servers_cai()
 // 102 fix3: shown under the list (a paid service; others may need a free registration)
 inline constexpr const char* k_overpass_paid_example_url = "https://overpass.geofabrik.de/YOUR_API_KEY/api/interpreter";
 
+// 102 fix11: Generate's distance steps (the - / + of the distances) and the default one
+inline constexpr int k_generate_step_choices_nm[] = { 1, 5, 10, 25, 50, 100, 500 };
+inline constexpr int k_default_generate_step_nm   = 5;
+
 struct settings_data
 {
   bool                                   designer_mode{ false };
@@ -179,6 +183,7 @@ struct settings_data
   std::string                            plate_paper{ "white" };   // build 53: "white", "yellow" (pale), "black"
   float                                  plate_opacity{ 0.5f };
   bool                                   plate_cards_scale{ true };   // build 63: the plate's cards scale with the map (like a printed plate)
+  bool                                   plate_auto_zoom{ true };     // 102 fix15: a plate opens centred on its airport at zoom 9 (off: the map stays)
   std::string                            plate_tags{ k_default_plate_tags };
   bool                                   metar_internet{ k_default_metar_internet };   // build 69   // build 65: the plate details shown (see k_default_plate_tags)
   std::string                            theme{ "slate" };
@@ -208,6 +213,11 @@ struct settings_data
   // and the custom weights: straight on, turn, back (0..100 each)
   std::string                            generate_route_shape{ "wander" };
   std::vector<int>                       generate_route_weights{ 25, 70, 5 };
+  // 102 fix10: the last Generate's choices (the mission type, the flight plan, the distances, the
+  // start ...) as JSON text, so they come back after a restart ("" = the defaults)
+  std::string                            generate_last_choices;
+  // 102 fix11: Generate's distance step (the - / + of the distances), for every mission type
+  int                                    generate_step_nm{ k_default_generate_step_nm };
   std::string                            notes_views;
   bool                                   notes_sync_scroll{ true };   // build 79 fix2: the editor and preview scroll together   // build 79: the Notes card view per host: "designer=both;map=preview"
   std::string                            tooltip_time{ "normal" };   // build 77: short / normal / longer / long (5 / 8 / 12 / 20 s)

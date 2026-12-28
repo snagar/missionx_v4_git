@@ -273,6 +273,7 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
     const float move_y = pan_mouse->y - m_pan_last->y;
     if (move_x != 0.0f || move_y != 0.0f)
     {
+      ++m_hand_moves;   // 102 fix11
       if (on_user_moved)
         on_user_moved();   // build 39: a pan by hand stops following the plane
       const double   kx    = kx_cai();
@@ -286,9 +287,15 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   if (pan_mouse || !active)
     m_pan_last = pan_mouse;
   if (hovered && io.MouseWheel != 0.0f)
+  {
+    ++m_hand_moves;   // 102 fix11
     zoom_at_cai(io.MousePos, io.MouseWheel > 0.0f ? k_map_wheel_zoom : 1.0f / k_map_wheel_zoom);
+  }
   if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+  {
+    ++m_hand_moves;
     zoom_at_cai(io.MousePos, k_map_button_zoom);
+  }
   m_mouse.reset();
   if (hovered)
     m_mouse = to_lat_lon_cai(io.MousePos);

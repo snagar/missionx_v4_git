@@ -38,6 +38,8 @@
 #include <string>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "core/engine/runner.hpp"
 #include "core/generate/leg_builder.hpp"
 #include "core/generate/next_leg_service.hpp"
@@ -121,6 +123,10 @@ struct generate_plan
 
 std::string   plan_to_json_cai(const generate_plan& plan);
 std::optional<generate_plan> plan_from_json_cai(std::string_view text, std::string& error);
+// 102 fix10: the choices alone (generate.json's "choices"; the settings keep the last Generate's,
+// without its seed). Missing or wrong values: the defaults.
+nlohmann::json   choices_to_json_cai(const generate_choices& choices);
+generate_choices choices_from_json_cai(const nlohmann::json& in);
 
 // build 88: when a leg built in flight (dynamic plans) has no place, or a place that is not the
 // one wanted, the deck asks the pilot. The worst case is always "End here".

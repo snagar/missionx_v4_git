@@ -79,7 +79,8 @@ struct nav_readout
   bool        show{ false };       // a leg with a target (or a time limit)
   bool        inactive{ false };   // an "unknown location" leg, close in: no help
   bool        arrow{ false };
-  double      relative_deg{ 0.0 }; // the target from the nose (true)
+  double      relative_deg{ 0.0 }; // the target from the nose (true): the Flight bar's turn arrow
+  double      bearing_true_deg{ 0.0 };   // 102 fix12: the target's direction (true, north up): the maps' arrow
   std::string distance, bearing, ete, time_left;   // "" = not shown
   std::optional<mx::engine::mission_runner_cai::running_timer> timer;   // build 102: the soonest running timer
 };

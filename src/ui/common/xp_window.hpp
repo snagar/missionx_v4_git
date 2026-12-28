@@ -81,6 +81,9 @@ public:
   // build 80 fix1: back to the panel's default size and place (centred, or the top right),
   // restored from minimized. In VR: the default size; popped out: the default size in place.
   void reset_geometry_cai();
+  // 102 fix12: the window's width now (VR, popped out or in X-Plane), and the screen and text scale
+  // its default size is worked out from
+  float width_now_cai(ImVec2& screen, float& scale) const;
 
 protected:
   // ImgWindow: no scroll bar on the window itself (panels scroll their own parts).

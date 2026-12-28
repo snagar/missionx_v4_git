@@ -18,6 +18,7 @@
 
 #include <cmath>
 
+#include "core/info.hpp"
 #include "core/mission/defaults.hpp"
 #include <string>
 #include <utility>
@@ -300,6 +301,7 @@ json target_cai(const target_info& t)
     put_opt_cai(park, "name", t.park->name);
     w.put_cai("park", park.finish_cai(t.park->comments));
   }
+  put_opt_cai(w, "no_help_within_nm", t.no_help_within_nm);   // 102 fix12
   return w.finish_cai(t.comments);
 }
 
@@ -548,6 +550,7 @@ json info_cai(const mission_info& i)
   put_opt_cai(w, "estimate_time", i.estimate_time);
   put_opt_cai(w, "image", i.image);
   put_opt_cai(w, "based_on", i.based_on);
+  w.put_cai("made_with", mx::info::short_version_text_cai());   // 102 fix10: this build wrote it (Designer and Generate)
   if (i.start_time)
   {
     object_writer_cai sw;

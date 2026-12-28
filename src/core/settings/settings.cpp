@@ -25,7 +25,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "map_show_navaids", "map_navaids_detail", "map_show_status_bar", "map_show_ils", "map_show_weather", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "plate_tags", "metar_internet", "theme", "main_window_size", "deck_auto_hide", "deck_opacity", "pause_at_mission_end", "generate_route_shape", "generate_route_weights", "tooltip_style", "tooltip_time", "focus_follows_mouse", "map_flight_targets", "map_targets_visible", "map_move_plane", "move_approach_agl_ft_plane", "move_approach_agl_ft_helo", "overpass_servers", "overpass_only_first", "overpass_tries", "overpass_retry_wait_sec", "overpass_search_limit_sec", "overpass_v3_import_asked", "notes_views", "notes_sync_scroll", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "map_show_navaids", "map_navaids_detail", "map_show_status_bar", "map_show_ils", "map_show_weather", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "plate_auto_zoom", "plate_tags", "metar_internet", "theme", "main_window_size", "deck_auto_hide", "deck_opacity", "pause_at_mission_end", "generate_route_shape", "generate_route_weights", "generate_last_choices", "generate_step_nm", "tooltip_style", "tooltip_time", "focus_follows_mouse", "map_flight_targets", "map_targets_visible", "map_move_plane", "move_approach_agl_ft_plane", "move_approach_agl_ft_helo", "overpass_servers", "overpass_only_first", "overpass_tries", "overpass_retry_wait_sec", "overpass_search_limit_sec", "overpass_v3_import_asked", "notes_views", "notes_sync_scroll", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
                                      "sound_backend", "sound_on_com", "sound_volume", "read_messages_aloud", "marker_show_nm", "nav_bar_folded", "nav_chip_folded", "header_show_fps", "header_show_pc_time", "header_show_sim_time", "designer_email", "designer_code" };
 
 // True when "key" is one this version reads.
@@ -183,14 +183,23 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "plate_paper", plate_paper);
     read_if_cai(root, "plate_opacity", plate_opacity);
     read_if_cai(root, "plate_cards_scale", plate_cards_scale);
+    read_if_cai(root, "plate_auto_zoom", plate_auto_zoom);   // 102 fix15
     read_if_cai(root, "plate_tags", plate_tags);
     read_if_cai(root, "metar_internet", metar_internet);
     read_if_cai(root, "theme", theme);
-    // 102 fix1: the window's size is for one X-Plane run: every start is "normal" (the saved value is not read)
+    // 102 fix12: read again (X-Plane brings the window back at its last size); the header's button
+    // also follows the window's real width
+    read_if_cai(root, "main_window_size", main_window_size);
+    if (main_window_size != "smaller")
+      main_window_size = "normal";
     read_if_cai(root, "deck_auto_hide", deck_auto_hide);
     read_if_cai(root, "deck_opacity", deck_opacity);   // build 88
     read_if_cai(root, "pause_at_mission_end", pause_at_mission_end);   // build 91
     read_if_cai(root, "generate_route_shape", generate_route_shape);   // build 93
+    read_if_cai(root, "generate_last_choices", generate_last_choices);   // 102 fix10
+    read_if_cai(root, "generate_step_nm", generate_step_nm);             // 102 fix11
+    if (std::find(std::begin(k_generate_step_choices_nm), std::end(k_generate_step_choices_nm), generate_step_nm) == std::end(k_generate_step_choices_nm))
+      generate_step_nm = k_default_generate_step_nm;
     read_if_cai(root, "generate_route_weights", generate_route_weights);
     if (generate_route_weights.size() != 3)
       generate_route_weights = { 25, 70, 5 };
@@ -367,6 +376,7 @@ bool settings_data::save_cai(std::string& error) const
     root["plate_paper"]            = plate_paper;
     root["plate_opacity"]          = plate_opacity;
     root["plate_cards_scale"]      = plate_cards_scale;
+    root["plate_auto_zoom"]        = plate_auto_zoom;   // 102 fix15
     root["plate_tags"]             = plate_tags;
     root["metar_internet"]         = metar_internet;
     root["theme"]                  = theme;
@@ -375,6 +385,8 @@ bool settings_data::save_cai(std::string& error) const
     root["deck_opacity"]           = deck_opacity;
     root["pause_at_mission_end"]   = pause_at_mission_end;   // build 91
     root["generate_route_shape"]   = generate_route_shape;   // build 93
+    root["generate_last_choices"]  = generate_last_choices;  // 102 fix10
+    root["generate_step_nm"]       = generate_step_nm;       // 102 fix11
     root["generate_route_weights"] = generate_route_weights;
     root["tooltip_style"]          = tooltip_style;
     root["tooltip_time"] = tooltip_time;

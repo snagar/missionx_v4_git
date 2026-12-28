@@ -13,6 +13,8 @@
 
 #include "ui/common/status_bar.hpp"
 #include "ui/common/theme.hpp"
+#include "ui/designer/map_panel.hpp"
+#include "ui/user/user_panel.hpp"
 #include "ui_harness.hpp"
 
 TEST_CASE("theme: the colour names follow the chosen theme (build 80)")
@@ -102,3 +104,28 @@ TEST_CASE("status bar: as many lines as there are messages, at most three (build
 }
 
 
+
+// 102 fix11: the airport card steps aside only during a mission, after a pan or zoom by hand,
+// never with the mouse inside it
+TEST_CASE("map: the airport card's stepping aside (102 fix11)")
+{
+  using mx::ui::card_steps_aside_cai;
+  const double far_px = mx::ui::k_card_tuck_pan_px + 50.0;
+  CHECK_FALSE(card_steps_aside_cai(false, false, far_px, 1.0));   // no mission: never
+  CHECK_FALSE(card_steps_aside_cai(false, false, 0.0, 4.0));
+  CHECK(card_steps_aside_cai(true, false, far_px, 1.0));          // a mission: a real pan
+  CHECK(card_steps_aside_cai(true, false, 0.0, 4.0));             // a zoom step in
+  CHECK(card_steps_aside_cai(true, false, 0.0, 0.25));            // or out
+  CHECK_FALSE(card_steps_aside_cai(true, true, far_px, 4.0));     // the mouse inside: stays
+  CHECK_FALSE(card_steps_aside_cai(true, false, 20.0, 1.2));      // a small nudge: stays
+}
+
+// 102 fix12: the size button follows the window's real width (the closer of the two sizes)
+TEST_CASE("window: smaller or normal by its real width (102 fix12)")
+{
+  using mx::ui::window_is_smaller_cai;
+  CHECK(window_is_smaller_cai(800.0f, 1200.0f, 800.0f));     // at the smaller size
+  CHECK_FALSE(window_is_smaller_cai(1200.0f, 1200.0f, 800.0f));
+  CHECK(window_is_smaller_cai(900.0f, 1200.0f, 800.0f));     // resized by hand, closer to smaller
+  CHECK_FALSE(window_is_smaller_cai(1100.0f, 1200.0f, 800.0f));
+}

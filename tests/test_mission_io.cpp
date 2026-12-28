@@ -20,6 +20,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/info.hpp"
+#include "core/mission/io/json_write.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/util/utf8_path.hpp"
 
@@ -156,6 +158,27 @@ TEST_CASE("mission io: schema loads from file, built-in copy is the fallback")
   CHECK(has_cai(r, severity::warning, "/", "schema file not found"));
 }
 
+// 102 fix10: every save writes "made_with" (this build): left out when comparing with the source
+std::string without_made_with_cai(const std::string& text)
+{
+  std::istringstream lines(text);
+  std::string        line;
+  std::string        kept;
+  while (std::getline(lines, line))
+    if (line.find("\"made_with\":") == std::string::npos)
+      kept += line + "\n";
+  if (!text.empty() && text.back() != '\n' && !kept.empty())
+    kept.pop_back();
+  return kept;
+}
+
+ordered_json without_made_with_cai(ordered_json doc)
+{
+  if (doc.contains("mission") && doc["mission"].is_object())
+    doc["mission"].erase("made_with");
+  return doc;
+}
+
 TEST_CASE("mission io: examples load without errors and save back unchanged")
 {
   for (const char* name : { "random", "rescue_hidden_leg" })
@@ -171,7 +194,7 @@ TEST_CASE("mission io: examples load without errors and save back unchanged")
 
     auto sr = save_mission_cai(res.data, out);
     CHECK_FALSE(sr.has_errors());
-    CHECK(slurp_cai(in) == slurp_cai(out));  // byte for byte, "//" comments included
+    CHECK(slurp_cai(in) == without_made_with_cai(slurp_cai(out)));  // byte for byte, "//" comments included (102 fix10: but made_with)
   }
 }
 
@@ -556,7 +579,7 @@ TEST_CASE("mission io: every field type comes back unchanged after a save")
   // step 3: save and compare the whole document
   const fs::path out = temp_dir_cai("all_fields_out") / "mission.json";
   CHECK_FALSE(save_mission_cai(res.data, out).has_errors());
-  CHECK(ordered_json::parse(slurp_cai(out)) == doc);
+  CHECK(without_made_with_cai(ordered_json::parse(slurp_cai(out))) == doc);
 }
 
 TEST_CASE("mission io: an external schema for another format falls back to the built-in copy")
@@ -623,7 +646,7 @@ TEST_CASE("mission io: UTF-8 text and a non-ASCII file name")
   const std::string text = slurp_cai(out);
   CHECK(text.find("Z\xC3\xBCrich \xE2\x9C\x88") != std::string::npos);
   CHECK(text.find("\\u") == std::string::npos);
-  CHECK(ordered_json::parse(text) == doc);
+  CHECK(without_made_with_cai(ordered_json::parse(text)) == doc);
 }
 
 TEST_CASE("mission io: saving to a folder that does not exist returns an error")
@@ -677,4 +700,36 @@ TEST_CASE("mission io: flight_plan.legs_shown (102 fix2)")
   CHECK(slurp_cai(out).find("\"legs_shown\": \"one_by_one\"") != std::string::npos);
   doc["flight_plan"]["legs_shown"] = "sometimes";
   CHECK(load_json_cai("legs_shown_bad", doc).report.has_errors());
+}
+
+
+// 102 fix10: every written mission says which build wrote it; the reader keeps it
+TEST_CASE("mission io: made_with is written and read")
+{
+  auto doc = base_mission_cai();
+  doc["mission"]["made_with"] = "v4.0.0 build 1";
+  auto res = load_json_cai("made_with", doc);
+  INFO(dump_cai(res.report));
+  CHECK_FALSE(res.report.has_errors());
+  REQUIRE(res.parsed);
+  REQUIRE(res.data.info.made_with.has_value());
+  CHECK(*res.data.info.made_with == "v4.0.0 build 1");
+  const auto written = mx::mission::io::write_mission_cai(res.data);
+  CHECK(written["mission"]["made_with"] == mx::info::short_version_text_cai());
+}
+
+
+// 102 fix12: a target's "no_help_within_nm" is read and written
+TEST_CASE("mission io: a target's no_help_within_nm")
+{
+  auto doc = base_mission_cai();
+  doc["flight_plan"]["legs"][0]["target"]["no_help_within_nm"] = 5;
+  auto res = load_json_cai("no_help", doc);
+  INFO(dump_cai(res.report));
+  CHECK_FALSE(res.report.has_errors());
+  REQUIRE(res.parsed);
+  REQUIRE(res.data.flight_plan.legs[0].target.no_help_within_nm.has_value());
+  CHECK(*res.data.flight_plan.legs[0].target.no_help_within_nm == doctest::Approx(5.0));
+  const auto written = mx::mission::io::write_mission_cai(res.data);
+  CHECK(written["flight_plan"]["legs"][0]["target"]["no_help_within_nm"] == 5.0);
 }

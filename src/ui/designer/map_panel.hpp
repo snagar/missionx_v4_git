@@ -65,7 +65,16 @@ inline constexpr float  k_card_max_em      = 20.0f;
 inline constexpr double k_card_tuck_pan_px = 150.0;   // a real pan (not a small nudge)
 inline constexpr double k_card_tuck_zoom   = 1.9;     // about one zoom step
 inline constexpr double k_card_pop_sec     = 0.35;    // rest on the tab
-inline constexpr double k_card_away_sec    = 1.0;     // with a plate open: after the mouse left the card
+
+// 102 fix11: the airport card steps aside only during a mission, when the map was panned or
+// zoomed by hand (moved_px, zoom_ratio: since the card came out, the plugin's own moves left out),
+// never while the mouse is inside it. No timer.
+[[nodiscard]] inline bool card_steps_aside_cai(bool mission_active, bool mouse_in, double moved_px, double zoom_ratio)
+{
+  if (!mission_active || mouse_in)
+    return false;
+  return moved_px > k_card_tuck_pan_px || zoom_ratio > k_card_tuck_zoom || zoom_ratio < 1.0 / k_card_tuck_zoom;
+}
 inline constexpr double k_zoom_to_plane_level   = 11.0;   // build 87: "Zoom to the plane" zooms in to this when further out
 inline constexpr double k_flight_target_ring_nm = 2.0;    // build 87: the ring around the active target (the "2 nm" message)
 inline constexpr float  k_flight_target_click_px = 14.0f; // build 87: a click this close to a target opens its move card
@@ -266,7 +275,7 @@ private:
   map_view_state            m_card_anchor;             // the map when the card came out
   const void*               m_card_plate{ nullptr };   // the plate shown last frame
   decltype(mx::db::airport_row::id) m_card_airport{};  // the airport whose card is out
-  double                    m_card_mouse_left_at{ -1.0 };
+  std::uint64_t             m_card_hand_moves{ 0 };   // 102 fix11: the view's hand moves seen
   double                    m_card_tab_hover_at{ -1.0 };
   std::pair<ImVec2, ImVec2> m_card_rect{ ImVec2(0, 0), ImVec2(0, 0) };
 };

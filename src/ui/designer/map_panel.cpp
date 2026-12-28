@@ -987,14 +987,6 @@ void map_panel_cai::ui_draw_cai()
   m_view.show_clock = !m_flight_mode;   // fix1: the Mission-X window's header shows the clock
   m_procs.set_card_min_zoom_cai(m_flight_mode ? k_plate_card_min_zoom_flight : k_plate_card_min_zoom);   // fix2
   m_procs.set_cards_docked_cai(false);   // 97 fix6: the Flight page's map as the Map page (pinned, cut at the map area)
-  // build 91: in flight a plate opens on the plane (zoom 9), not fitted
-  {
-    std::optional<std::pair<double, double>> plane;
-    if (m_flight_mode && m_sim != nullptr && m_sim->is_ready_cai() && m_session != nullptr && m_session->flight_cai() != nullptr &&
-        m_session->flight_cai()->runner_cai() != nullptr)
-      plane = std::make_pair(m_sim->plane_cai().lat, m_sim->plane_cai().lon);
-    m_procs.set_flight_focus_cai(plane);
-  }
   // build 40: Esc ends picking or closes the airport panel
   if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape))
   {
@@ -1124,12 +1116,12 @@ void map_panel_cai::on_map_click_cai(double lat, double lon)
     m_scroll_to_selected = true;
     return;
   }
+  // 102 fix11: a click on empty map does nothing (before: it closed the airport card; now only
+  // its X or Esc close it)
   if (const auto& hovered = m_airports.hovered_cai())
     open_airport_cai(*hovered);
   else if (const auto ap = airport_at_mark_cai(lat, lon))
     open_airport_cai(*ap, false);   // build 45: a mission marker at an airport (the star moved to a ramp)
-  else
-    m_details.reset();   // a click on empty map closes the panel
 }
 
 // build 42: Mission info > plane type, else Settings > Force plane type, else the plane in
@@ -1666,11 +1658,12 @@ void map_panel_cai::set_target_park_cai(const mx::db::airport_row& row, std::opt
   apply_target_cai(row, area, what);
 }
 
-// build 81 fix1: the airport card steps aside for a plate card or a real pan, and pops back.
-//   tucks:   a new plate card is shown, or the map moved more than k_card_tuck_pan_px (or the zoom
-//            changed about a step) since the card came out; never while the mouse is inside it
+// build 81 fix1 / 102 fix11: the airport card steps aside, and pops back.
+//   tucks:   only during a mission: the map was panned by hand more than k_card_tuck_pan_px (or
+//            zoomed about a step) since the card came out; never while the mouse is inside it.
+//            The plugin's own moves (a plate's fit, centre on, following the plane) do not count,
+//            and there is no timer (card_steps_aside_cai)
 //   pops:    the mouse rests k_card_pop_sec on its tab, or a click on the tab (VR)
-//   again:   with a plate open, k_card_away_sec after the mouse left the card
 // Returns true when tucked (the tab was drawn instead of the card).
 bool map_panel_cai::update_card_tuck_cai(ImVec2 origin, ImVec2 size)
 {
@@ -1680,6 +1673,13 @@ bool map_panel_cai::update_card_tuck_cai(ImVec2 origin, ImVec2 size)
                           mouse.y <= m_card_rect.second.y;
   const auto&  state    = m_view.state_cai();
   const void*  plate    = m_procs.plate_identity_cai();
+  // 102 fix11: a move by the plugin (no hand move this frame) moves the anchor along with it
+  if (m_view.hand_moves_cai() == m_card_hand_moves)
+    m_card_anchor = state;
+  m_card_hand_moves = m_view.hand_moves_cai();
+  auto*        flight_now     = m_session != nullptr ? m_session->flight_cai() : nullptr;
+  const auto*  runner_now     = flight_now != nullptr ? flight_now->runner_cai() : nullptr;
+  const bool   mission_active = runner_now != nullptr && runner_now->state_cai() == mx::engine::run_state::running;
   if (m_card_pop_pending)   // 90 fix2: its airport was clicked again
   {
     m_card_pop_pending = false;
@@ -1691,22 +1691,15 @@ bool map_panel_cai::update_card_tuck_cai(ImVec2 origin, ImVec2 size)
     pop_card_cai();
     m_card_plate = plate;
   }
-  if (mouse_in)
-    m_card_mouse_left_at = -1.0;
-  else if (m_card_mouse_left_at < 0.0)
-    m_card_mouse_left_at = now;
-  if (!m_card_tucked && !mouse_in)
+  if (!m_card_tucked)
   {
-    const double moved_px  = std::hypot((state.center_lon - m_card_anchor.center_lon) * m_view.px_per_lon_deg_cai(),
-                                        (state.center_lat - m_card_anchor.center_lat) * static_cast<double>(state.ppd));
-    const double zoom      = static_cast<double>(state.ppd) / std::max(1.0, static_cast<double>(m_card_anchor.ppd));
-    const bool   new_plate = plate != nullptr && plate != m_card_plate;
-    const bool   panned    = moved_px > k_card_tuck_pan_px || zoom > k_card_tuck_zoom || zoom < 1.0 / k_card_tuck_zoom;
-    const bool   idle      = plate != nullptr && m_card_mouse_left_at >= 0.0 && now - m_card_mouse_left_at > k_card_away_sec;
-    if (new_plate || panned || idle)
+    const double moved_px = std::hypot((state.center_lon - m_card_anchor.center_lon) * m_view.px_per_lon_deg_cai(),
+                                       (state.center_lat - m_card_anchor.center_lat) * static_cast<double>(state.ppd));
+    const double zoom     = static_cast<double>(state.ppd) / std::max(1.0, static_cast<double>(m_card_anchor.ppd));
+    if (card_steps_aside_cai(mission_active, mouse_in, moved_px, zoom))
     {
       m_card_tucked = true;
-      LOG_TRACE(ui, "map: the airport card steps aside ({})", new_plate ? "a plate" : panned ? "the map moved" : "the mouse left it");
+      LOG_TRACE(ui, "map: the airport card steps aside (the map was moved by hand)");
     }
   }
   m_card_plate = plate;
@@ -1757,7 +1750,7 @@ void map_panel_cai::pop_card_cai()
 {
   m_card_tucked        = false;
   m_card_anchor        = m_view.state_cai();
-  m_card_mouse_left_at = -1.0;
+  m_card_hand_moves    = m_view.hand_moves_cai();
   m_card_tab_hover_at  = -1.0;
 }
 

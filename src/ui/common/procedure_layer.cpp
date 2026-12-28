@@ -16,6 +16,7 @@
 #include <fmt/format.h>
 
 #include "core/engine/geo.hpp"
+#include "core/util/status_board.hpp"
 #include "core/log/log.hpp"
 #include "core/settings/settings.hpp"
 #include "core/sim/sim_interface.hpp"
@@ -1361,6 +1362,12 @@ float procedure_layer_cai::opacity_cai() const
   return std::clamp(a, k_plate_min_alpha, 1.0f);
 }
 
+// 102 fix15: see procedure_layer.hpp
+bool procedure_layer_cai::auto_zoom_cai() const
+{
+  return m_settings == nullptr || m_settings->plate_auto_zoom;
+}
+
 // build 63: the plate's cards scale with the map (the default), or keep their size
 bool procedure_layer_cai::cards_scale_cai() const
 {
@@ -1507,23 +1514,29 @@ void procedure_layer_cai::fit_sheet_cai(world_map_view_cai& view)
   const double ppd_col = std::min((vis_w - col_w - 16.0) * 0.95 / span_x, (vis_h - 16.0) * 0.95 / span_y);
   const double ppd_row = std::min((vis_w - 16.0) * 0.95 / span_x, (vis_h - top - bot - 16.0) * 0.95 / span_y);
   m_column             = ppd_col >= ppd_row;
-  const double ppd     = std::max(1.0, m_column ? ppd_col : ppd_row);
-  m_ref_ppd            = static_cast<float>(ppd);   // build 63: the cards' normal size at this zoom
-  if (m_flight_focus)
+  // 102 fix13 / fix15: the plate's airport in the middle of the map's free part, at
+  // k_plate_open_zoom (a new plate resets the zoom); with auto zoom off (the "..." menu) the map
+  // stays where it is, unless "Zoom to the plate" asked
+  const bool   move_map = auto_zoom_cai() || m_fit_forced;
+  m_fit_forced          = false;
+  m_pins_placed         = 0;
+  m_pins_outside        = 0;
+  m_pins_noted          = false;
+  if (!move_map)
   {
-    // build 91: in flight: the plane at the centre, the zoom at k_plate_flight_zoom (the plate
-    // lies where it is; fitting it all could zoom far out)
-    const double flight_ppd = static_cast<double>(view.state_cai().ppd) * std::pow(2.0, k_plate_flight_zoom - view.zoom_level_cai());
-    view.center_on_cai(m_flight_focus->first, m_flight_focus->second, static_cast<float>(flight_ppd));
-    LOG_TRACE(ui, "plate: in flight: zoom {:.1f} on the plane", k_plate_flight_zoom);
+    m_ref_ppd = view.state_cai().ppd;   // the cards' normal size at the zoom it is
+    LOG_TRACE(ui, "plate: fit #{} ({}), the map stays (auto zoom off)", m_fit_count, m_column ? "column" : "rows");
+    return;
   }
-  else if (m_column)
-    // the column goes on the right: the route's middle moves left by half its width
-    view.center_on_cai(c_lat, c_lon + (col_w * 0.5) / (ppd * kx), static_cast<float>(ppd));
-  else
-    // the title above and the profile below: the route's middle moves down / up for them
-    view.center_on_cai(c_lat + ((top - bot) * 0.5) / ppd, c_lon, static_cast<float>(ppd));
-  LOG_TRACE(ui, "plate: fit #{} ({}), zoom {:.0f} px/deg", m_fit_count, m_column ? "column" : "rows", ppd);
+  const shown* opened  = plate_shown_cai();
+  const double ap_lat  = opened != nullptr && opened->ap ? opened->ap->lat : c_lat;
+  const double ap_lon  = opened != nullptr && opened->ap ? opened->ap->lon : c_lon;
+  const double ppd     = std::max(1.0, plate_ppd_for_zoom_cai(static_cast<double>(view.state_cai().ppd), view.zoom_level_cai(), k_plate_open_zoom));
+  m_ref_ppd            = static_cast<float>(ppd);   // build 63: the cards' normal size at the zoom it opens at
+  // 102 fix14: the airport itself in the middle (centre_on keeps it clear of the airport card's
+  // side); no shift for the plate's cards
+  view.center_on_cai(ap_lat, ap_lon, static_cast<float>(ppd));
+  LOG_TRACE(ui, "plate: fit #{} ({}), on the airport at zoom {:.1f}", m_fit_count, m_column ? "column" : "rows", k_plate_open_zoom);
 }
 
 void procedure_layer_cai::ui_plate_cai(world_map_view_cai& view)
@@ -1714,6 +1727,12 @@ float plate_card_scale_cai(float ppd, float fitted_ppd, double min_zoom, bool sc
 
 void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const shown& s, const nav::procedure& p)
 {
+  // 102 fix15: every card of the new plate was placed outside the view (last frame): say so once
+  if (!m_pins_noted && m_pins_placed > 0 && m_pins_placed == m_pins_outside)
+  {
+    m_pins_noted = true;
+    mx::util::status_board_instance_cai().info_cai("The plate's cards are outside the view: zoom out to see them");
+  }
   struct in_sheet_guard   // build 64: m_in_sheet while the cards are drawn
   {
     bool& f;
@@ -1763,9 +1782,11 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     }
     if (!pin.at && !m_fit_sheet)   // pinned once the fit is done (its second frame)
     {
-      // its first place: inside the visible part (left of the airport panel)
-      dflt.x    = std::clamp(dflt.x, vl, std::max(vl, vr - 40.0f));
-      dflt.y    = std::clamp(dflt.y, vt, std::max(vt, vb - 40.0f));
+      // 102 fix15: its first place is its own place on the paper, even outside the view (zoom
+      // out to see it); before, it was pushed into the view (over the airport)
+      ++m_pins_placed;
+      if (dflt.x > vr || dflt.y > vb || dflt.x + k_plate_card_seen_px < vl || dflt.y + k_plate_card_seen_px < vt)
+        ++m_pins_outside;
       const auto [lat, lon] = view.to_lat_lon_cai(dflt);
       pin.at    = card_pin::geo{ lat, lon };
       pin.first = pin.at;
@@ -2106,7 +2127,13 @@ void procedure_layer_cai::ui_plate_title_cai(world_map_view_cai& view, const sho
         ImGui::EndMenu();
       }
       if (on_map && ImGui::MenuItem("Zoom to the plate"))
-        m_fit_sheet = true;
+      {
+        m_fit_sheet  = true;
+        m_fit_forced = true;   // 102 fix15: asked for: the map moves even with auto zoom off
+      }
+      // 102 fix15: opt-out: a new plate leaves the map where it is
+      if (m_settings != nullptr && on_map)
+        ImGui::MenuItem("Centre and zoom on the airport when a plate opens", nullptr, &m_settings->plate_auto_zoom);
       ImGui::EndPopup();
     }
     ImGui::SameLine();

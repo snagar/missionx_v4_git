@@ -25,6 +25,7 @@
 // =====================================================================================
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -124,6 +125,9 @@ public:
   // build 39: called when the user moves the map by hand (a pan, the World button). The
   // host stops following the plane. Zooming (wheel, buttons) keeps following.
   std::function<void()> on_user_moved;
+  // 102 fix11: counts the frames the map was moved or zoomed by hand (drag, wheel, double-click);
+  // a move made by the plugin (centre on, a plate's fit, following the plane) does not count
+  [[nodiscard]] std::uint64_t hand_moves_cai() const { return m_hand_moves; }
 
   // build 40: a short click on the map (no pan, no long press), with its position.
   std::function<void(double lat, double lon)> on_click;
@@ -206,6 +210,7 @@ public:
   void zoom_at_cai(ImVec2 screen, float factor);
 
 private:
+  std::uint64_t m_hand_moves{ 0 };   // 102 fix11
   void   draw_lines_cai(ImDrawList* dl, const mx::map::world_data& data);
   void   draw_overlay_cai(ImDrawList* dl);
   double kx_cai() const;   // pixels per degree of longitude

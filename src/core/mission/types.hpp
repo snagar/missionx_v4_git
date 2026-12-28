@@ -276,6 +276,9 @@ struct target_info
   std::optional<std::string> name;    // shown to the pilot
   std::optional<std::string> icao;    // an airport target: shown, and used for the GPS
   std::optional<park_spot>   park;    // build 92: the ramp to park at ("park": { lat, lon, heading_deg, name })
+  // 102 fix12: closer than this, the distance, bearing and arrow stop helping (find the scene by
+  // eye); none: they help to the end
+  std::optional<double>      no_help_within_nm;
   comment_list               comments;
 
   bool has_task() const { return !task.empty(); }
@@ -576,6 +579,7 @@ struct mission_info
   std::string                    id;
   std::string                    title;
   std::optional<std::string>     written_by;
+  std::optional<std::string>     made_with;   // 102 fix10: the plugin build that last wrote the file ("v4.0.0 build 102 fix 10")
   std::optional<std::string>     plane_type;
   std::optional<std::string>     difficulty;
   std::optional<std::string>     estimate_time;

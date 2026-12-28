@@ -525,6 +525,10 @@ built_leg build_leg_cai(const leg_build_input& input)
   }
   leg.target.task = task.id;
   leg.target.name = target.name;
+  // 102 fix12: a Medevac scene (a road, a trail, a piste): no navigation help in the last
+  // k_scene_no_help_nm (find it by eye); hospitals, helipads and airports: help to the end
+  if (input.role == leg_role::pickup && target.kind == place_kind::osm_spot)
+    leg.target.no_help_within_nm = k_scene_no_help_nm;
   // build 92: the ramp to park at (read above)
   leg.target.park = park;
   if (!target.icao.empty())

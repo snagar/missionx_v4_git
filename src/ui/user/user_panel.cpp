@@ -283,10 +283,15 @@ std::string in_missions_text_cai(const std::filesystem::path& file, const std::f
 
 ImVec2 user_panel_cai::default_pixels_cai(ImVec2 screen, float scale) const
 {
+  return window_pixels_cai(screen, scale, m_settings.main_window_size == "smaller");
+}
+
+ImVec2 user_panel_cai::window_pixels_cai(ImVec2 screen, float scale, bool smaller) const
+{
   // a part of the screen, within the limits (never the whole screen), x the text scale
   const float width  = std::clamp(screen.x * k_main_screen_part_x, k_main_min_width * scale, std::max(k_main_min_width * scale, std::min(k_main_max_width * scale, screen.x * 0.95f)));
   const float height = std::clamp(screen.y * k_main_screen_part_y, k_main_min_height * scale, std::max(k_main_min_height * scale, std::min(k_main_max_height * scale, screen.y * 0.95f)));
-  if (m_settings.main_window_size == "smaller")
+  if (smaller)
     return ImVec2(std::max(min_size_cai().x * scale, width * k_main_smaller_part), std::max(min_size_cai().y * scale, height * k_main_smaller_part));
   return ImVec2(width, height);
 }
@@ -681,6 +686,23 @@ void user_panel_cai::ui_page_header_row_cai()
     ImGui::SameLine();
     // build 81: the button switches between the two sizes (Normal and Smaller, Settings >
     // Appearance) and puts the window there, centred; the icon shows where it goes
+    // 102 fix12: the state comes from the window's real width (X-Plane restores the last size; a
+    // window resized by hand too), so the icon, the colour and the click always agree
+    {
+      float  width_now = 0.0f;
+      ImVec2 screen;
+      float  scale = 1.0f;
+      if (window_width && window_width(width_now, screen, scale) && width_now > 0.0f)
+      {
+        const bool        real_smaller = window_is_smaller_cai(width_now, window_pixels_cai(screen, scale, false).x, window_pixels_cai(screen, scale, true).x);
+        const std::string real_size    = real_smaller ? "smaller" : "normal";
+        if (m_settings.main_window_size != real_size)
+        {
+          LOG_INFO("ui: Mission-X window: {:.0f} px wide: {}", width_now, real_size);
+          m_settings.main_window_size = real_size;
+        }
+      }
+    }
     const bool smaller = m_settings.main_window_size == "smaller";
     // build 86 fix3: plain expand / compress arrows, drawn in the middle of a square button
     // (the "arrows-alt" glyphs sat off centre). 102 fix1: lit (amber) while smaller
@@ -696,7 +718,7 @@ void user_panel_cai::ui_page_header_row_cai()
       reset_window();
     }
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai(smaller ? "Smaller size (this X-Plane run). Click: the normal size" : "Normal size. Click: smaller, two thirds (this X-Plane run only)");
+      ui_tooltip_cai(smaller ? "Smaller size. Click: the normal size" : "Normal size. Click: smaller (two thirds)");
   }
   // 98 fix1: no extra space under the row (the separator follows)
 }
@@ -1588,6 +1610,28 @@ void user_panel_cai::ui_generate_cai()
     ui_wrapped_text_cai("Generate is not available here.");
     return;
   }
+  // 102 fix10: the last Generate's choices (kept in the settings) come back after a restart
+  if (!m_gen_choices_restored)
+  {
+    m_gen_choices_restored = true;
+    if (!m_settings.generate_last_choices.empty())
+    {
+      const auto saved = nlohmann::json::parse(m_settings.generate_last_choices, nullptr, false);
+      if (saved.is_object())
+      {
+        m_gen_choices      = mg::choices_from_json_cai(saved);
+        m_gen_choices.seed = 0;
+        if (const auto kind = mg::start_kind_from_key_cai(saved.value("start_kind", std::string{})))
+          m_gen_start_kind = *kind;
+        m_gen_icao = saved.value("start_icao", std::string{});
+        // 102 fix11: the distance step picked last (for the same mission / plane type)
+        m_gen_step_for = saved.value("step_for", std::string{});
+        m_gen_step_nm  = saved.value("step_nm", m_settings.generate_step_nm);
+        LOG_INFO("ui: generate: the last choices are back ({}, legs {}{})", mg::mission_type_key_cai(m_gen_choices.type),
+                 mg::legs_plan_key_cai(m_gen_choices.legs), m_gen_choices.reveal_one_at_a_time ? ", one at a time" : "");
+      }
+    }
+  }
   const float font  = ImGui::GetFontSize();
   const auto  phase = m_generate->phase_cai();
   // build 93: a new result: show it, and mark its mission "new" in the Missions list
@@ -1862,13 +1906,14 @@ bool user_panel_cai::ui_range_steps_cai(const char* id, double& low, double& hig
 void user_panel_cai::ui_generate_choices_cai()
 {
   namespace mg      = mx::generate;
-  // build 94: the - / + step: the default for the plane type (or Medevac), until the pilot picks one;
-  // a new plane type brings its default back
-  auto lmbda_step_for = [this](const std::string& kind, int default_nm) {
+  // build 94: the - / + step until the pilot picks one; a new mission or plane type brings the
+  // default back. 102 fix11: the default is the setting (5 nm), for every type; the pick is kept
+  // with the last choices (a restart keeps it)
+  auto lmbda_step_for = [this](const std::string& kind, int /*type_default_nm*/) {
     if (kind != m_gen_step_for)
     {
       m_gen_step_for = kind;
-      m_gen_step_nm  = default_nm;
+      m_gen_step_nm  = m_settings.generate_step_nm;
     }
   };
   const float font  = ImGui::GetFontSize();
@@ -2112,6 +2157,16 @@ void user_panel_cai::start_generate_cai()
   m_gen_pack_note.clear();
   // fix4: one slot in the missions folder, as v3 (random/mission/generated.json)
   m_generate->set_output_folder_cai(missions_folder_cai() / mx::util::from_utf8_cai(mg::k_generated_folder));
+  // 102 fix10: these choices are the next session's too (without the seed)
+  {
+    auto kept = mg::choices_to_json_cai(choices);
+    kept.erase("seed");
+    kept["start_kind"]               = mg::start_kind_key_cai(m_gen_start_kind);
+    kept["start_icao"]               = m_gen_icao;
+    kept["step_nm"]                  = m_gen_step_nm;    // 102 fix11
+    kept["step_for"]                 = m_gen_step_for;
+    m_settings.generate_last_choices = kept.dump();
+  }
   if (m_generate->begin_cai(choices, *found.start, found.air))
     mx::util::status_board_instance_cai().info_cai(fmt::format("Generate: {} from {}", mg::recipe_for_cai(choices.type).title, found.text));
 }

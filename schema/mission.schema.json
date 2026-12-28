@@ -36,6 +36,10 @@
         "based_on": {
           "type": "string"
         },
+        "made_with": {
+          "description": "102 fix10: the Mission-X build that last wrote the file (written by the plugin; informative only).",
+          "type": "string"
+        },
         "start_time": {
           "type": "object",
           "properties": {
@@ -711,6 +715,11 @@
         },
         "icao": {
           "type": "string"
+        },
+        "no_help_within_nm": {
+          "description": "102 fix12: closer than this (nm), the distance, bearing and arrow stop helping: the pilot finds the place by eye. Left out: they help to the end.",
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "park": {
           "description": "build 92: the ramp to park at (Generate writes it for a leg at an airport). The last leg's ramp gives the ways to finish: park there, or End now.",

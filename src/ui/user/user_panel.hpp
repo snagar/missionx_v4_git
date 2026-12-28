@@ -28,6 +28,7 @@
 //   on_sound_changed - called after a sound setting changed (the plugin makes a new backend).
 // =====================================================================================
 
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -51,7 +52,8 @@
 namespace mx::ui
 {
 
-inline constexpr int k_gen_step_choices_nm[] = { 1, 5, 10, 25, 50, 100, 500 };   // build 94: the - / + steps
+// build 94: the - / + steps (102 fix11: the settings' list)
+inline constexpr const auto& k_gen_step_choices_nm = mx::settings::k_generate_step_choices_nm;
 inline constexpr float k_flight_map_min_em    = 10.0f;   // build 97: the Flight page's map: only with this much room (x the font size)
 
 // build 80 fix1: the Mission-X window's default size ("normal": a part of the screen within
@@ -74,6 +76,13 @@ inline constexpr double k_start_close_m     = 20.0;   // fix4: the plane this cl
 
 // user_panel_cai
 // Role: the pilot's window (see the file comment).
+// 102 fix12: is the window at its "smaller" size? The closer of the two widths (a window resized
+// by hand too); X-Plane brings the window back at its last size, so this is read from the window
+[[nodiscard]] inline bool window_is_smaller_cai(float width_now, float normal_width, float smaller_width)
+{
+  return std::abs(width_now - smaller_width) < std::abs(width_now - normal_width);
+}
+
 class user_panel_cai : public panel_cai
 {
 public:
@@ -127,6 +136,10 @@ public:
   std::function<void()> reload_generate_data;
   // build 80 fix1: puts this window back to its default size and place
   std::function<void()> reset_window;
+  // 102 fix12: the window's width now, and the screen and scale (false: not known, as in the test app)
+  std::function<bool(float& width, ImVec2& screen, float& scale)> window_width;
+  // the window's size for "normal" or "smaller" (default_pixels_cai picks by the setting)
+  [[nodiscard]] ImVec2 window_pixels_cai(ImVec2 screen, float scale, bool smaller) const;
 
   // build 85: Generate (nullptr = the page says it is not available here); data may be nullptr
   void set_generate_cai(mx::generate::generated_session_cai* session, const mx::generate::scenario_data* data)
@@ -246,6 +259,7 @@ private:
   std::string                                m_gen_note;
   mx::generate::start_kind                   m_gen_start_kind{ mx::generate::start_kind::plane_position };   // build 86
   std::string                                m_gen_icao;            // build 86: "a chosen airport"
+  bool                                       m_gen_choices_restored{ false };   // 102 fix10: the last Generate's choices read once
   std::string                                m_gen_start_text;      // build 86: the review's "Starts at"
   bool                                       m_gen_air{ false };    // build 86: an air start
   bool                                       m_gen_type_chosen{ false };   // fix1: step 1 done (what to fly)

@@ -10,11 +10,15 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 #include "core/engine/geo.hpp"
 #include "core/map/map_cue_source.hpp"
 #include "core/map/map_cues.hpp"
 #include "core/map/search_sketch.hpp"
+#include "core/settings/settings.hpp"
 #include "core/sim/fake/fake_sim.hpp"
 
 namespace mm = mx::mission;
@@ -283,4 +287,39 @@ TEST_CASE("map: the deck's search readout (build 98)")
   CHECK(search_readout_cai(8.0, 356.0).bearing_deg == doctest::Approx(360.0));
   CHECK_FALSE(search_readout_cai(5.0, 87.0).assist);   // 5 nm and closer: "Navigation assistance is inactive"
   CHECK_FALSE(search_readout_cai(0.3, 87.0).assist);
+}
+
+// 102 fix11: Generate's distance step: 5 nm by default, kept by the settings file, a wrong value
+// back to the default
+TEST_CASE("settings: the Generate distance step (102 fix11)")
+{
+  namespace fs = std::filesystem;
+  mx::settings::settings_data fresh;
+  CHECK(fresh.generate_step_nm == mx::settings::k_default_generate_step_nm);
+  CHECK(fresh.plate_auto_zoom);
+  CHECK(mx::settings::k_default_generate_step_nm == 5);
+  const fs::path folder = fs::temp_directory_path() / "mx_test_step_setting";
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+  const fs::path file = folder / "settings.json";
+  std::string    error;
+  {
+    mx::settings::settings_data saved;
+    REQUIRE(saved.load_cai(file, error));
+    saved.generate_step_nm = 25;
+    saved.plate_auto_zoom  = false;   // 102 fix15
+    REQUIRE(saved.save_cai(error));
+  }
+  mx::settings::settings_data back;
+  REQUIRE(back.load_cai(file, error));
+  CHECK(back.generate_step_nm == 25);
+  CHECK_FALSE(back.plate_auto_zoom);
+  {
+    std::ofstream out(file);
+    out << R"({ "generate_step_nm": 7 })";
+  }
+  mx::settings::settings_data wrong;
+  REQUIRE(wrong.load_cai(file, error));
+  CHECK(wrong.generate_step_nm == mx::settings::k_default_generate_step_nm);
+  fs::remove_all(folder);
 }

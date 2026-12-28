@@ -477,6 +477,7 @@ target_info read_target_cai(const json& j, const std::string& path, load_report&
   t.task     = opt_string_cai(j, "task", path, rep).value_or("");
   t.name     = opt_string_cai(j, "name", path, rep);
   t.icao     = icao_upper_cai(opt_string_cai(j, "icao", path, rep));   // FIXES D61
+  t.no_help_within_nm = opt_number_cai(j, "no_help_within_nm", path, rep);   // 102 fix12
   // build 92: the ramp to park at
   if (const auto it = j.find("park"); it != j.end())
   {
@@ -974,6 +975,7 @@ void read_info_cai(const json& j, const std::string& path, mission_info& info, l
   info.estimate_time = opt_string_cai(j, "estimate_time", path, rep);
   info.image         = opt_string_cai(j, "image", path, rep);
   info.based_on      = opt_string_cai(j, "based_on", path, rep);
+  info.made_with     = opt_string_cai(j, "made_with", path, rep);   // 102 fix10
 
   if (auto it = j.find("start_time"); it != j.end())
   {

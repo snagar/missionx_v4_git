@@ -248,6 +248,13 @@ nav_readout nav_readout_cai(const mx::engine::mission_runner_cai& runner)
     out.inactive = true;
     return out;
   }
+  // 102 fix12: the leg's target says how close the help goes (a Medevac scene: 5 nm)
+  for (const auto& definition : runner.mission_cai().flight_plan.legs)
+    if (definition.id == leg->id && definition.target.no_help_within_nm && distance_nm < *definition.target.no_help_within_nm)
+    {
+      out.inactive = true;
+      return out;
+    }
   if (unknown)   // build 98: far: rounded, like a dispatcher ("about 090, 12 nm")
   {
     out.distance = fmt::format("~{:.0f} nm", rough.distance_nm);
@@ -263,6 +270,15 @@ nav_readout nav_readout_cai(const mx::engine::mission_runner_cai& runner)
   }
   out.arrow        = true;
   out.relative_deg = bearing - plane.heading_deg;
+  out.bearing_true_deg = bearing;   // 102 fix12: the maps' arrow (north up)
+  // 102 fix12: once a leg (to check the arrow against the map): the true and magnetic bearing, the heading
+  static std::string logged_leg;   // the last leg logged (UI thread only)
+  if (logged_leg != leg->id)
+  {
+    logged_leg = leg->id;
+    LOG_INFO("flight: {}: the target at {:.0f}\u00b0 true ({:.0f}\u00b0 magnetic), {:.1f} nm; the plane heads {:.0f}\u00b0 true", leg->id, bearing,
+             shown_brg, distance_nm, plane.heading_deg);
+  }
   return out;
 }
 
@@ -504,13 +520,15 @@ bool ui_nav_chip_cai(const nav_readout& nav, ImVec2 at, bool folded, ImVec4& rec
     x += chevron_w + pad;
     if (arrow > 0.0f)
     {
-      draw_turn_arrow_cai(draw, ImVec2(x + arrow * 0.5f, at.y + height * 0.5f), arrow, nav.relative_deg, instrument_u32_cai(pal.instrument_value));
+      // 102 fix12: on a map (north up) the arrow points the way the line goes, not the turn
+      draw_turn_arrow_cai(draw, ImVec2(x + arrow * 0.5f, at.y + height * 0.5f), arrow, nav.bearing_true_deg, instrument_u32_cai(pal.instrument_value));
       x += arrow + pad;
     }
     draw->AddText(bold, value_fs, ImVec2(x, at.y + (height - value_fs) * 0.5f), instrument_u32_cai(nav.inactive ? pal.instrument_warn : pal.instrument_value), text.c_str());
     if (hovered)
-      ui_tooltip_cai(folded ? "Distance to the target. Click: distance, bearing (magnetic), ETE"
-                            : "Distance  \xC2\xB7  bearing (magnetic)  \xC2\xB7  ETE (time to get there)  \xC2\xB7  time left. Click: fold");
+      ui_tooltip_cai(folded ? "Distance to the target. The arrow: its direction on the map (north up). Click: distance, bearing (magnetic), ETE"
+                            : "The arrow: the target's direction on the map (north up)  \xC2\xB7  distance  \xC2\xB7  bearing (magnetic)  \xC2\xB7  ETE (time to "
+                              "get there)  \xC2\xB7  time left. Click: fold");
   }
   ImGui::EndChild();
   return clicked;

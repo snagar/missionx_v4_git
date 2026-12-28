@@ -57,6 +57,7 @@ inline constexpr double k_pad_scene_max_m         = 40.0;     // .. up to this (
 // 102 fix7: a hover (wilderness scenes only, never on a pad): a 20 m zone beside the scene, on
 // the side away from its objects (the rotor wash off the people)
 inline constexpr double k_hover_radius_m          = 20.0;
+inline constexpr double k_scene_no_help_nm        = 5.0;      // 102 fix12: a scene: no distance / bearing / arrow closer in
 inline constexpr double k_hover_offset_m          = 35.0;
 inline constexpr double k_hover_spread_limit      = 0.3;      // the objects' mean direction is weaker than this: all around (use the way)
 // 102 fix7: generated scenes: the farthest an object may stand from the spot (pulled back when farther)
