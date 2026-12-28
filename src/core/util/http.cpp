@@ -62,6 +62,7 @@ std::size_t write_cb_cai(char* data, std::size_t size, std::size_t count, void* 
   return bytes;
 }
 
+#if !defined(_WIN32) && !defined(__APPLE__)   // 102 fix9: Linux only (an unused function elsewhere)
 // Linux: the static curl's OpenSSL may not know where this system keeps its certificates
 const char* linux_ca_file_cai()
 {
@@ -73,6 +74,7 @@ const char* linux_ca_file_cai()
       return ca_file;
   return nullptr;
 }
+#endif
 
 // build 69 fix5: one place to take certificates from ("" file = the system's store / default)
 struct cert_source

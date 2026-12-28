@@ -1512,8 +1512,10 @@ TEST_CASE("generate: the full flight plan: every leg at Generate, revealed one a
   session.flight_started_cai(runner);
   CHECK_FALSE(runner.more_legs_coming_cai());
   runner.start_cai();
+  // 102 fix8: long enough for the countdown after the pick-up (40 s in a Release build, 10 s in Debug)
+  const double stay_sec = std::max(12.0, k_pickup_countdown_sec + 2.0);
   for (const auto& target : session.plan_cai().targets)
-    fly_generated_cai(sim, runner, &session, target.lat, target.lon, 12, true);
+    fly_generated_cai(sim, runner, &session, target.lat, target.lon, stay_sec, true);
   CHECK_FALSE(session.building_cai());
   CHECK(runner.state_cai() == mx::engine::run_state::success);
 

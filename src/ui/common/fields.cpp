@@ -14,8 +14,8 @@
 #include "ui/common/fields.hpp"
 
 #include "core/mission/types.hpp"
+#include "core/util/number_parse.hpp"
 
-#include <charconv>
 #include <cmath>
 #include <map>
 
@@ -63,9 +63,11 @@ std::optional<double> parse_number_cai(const std::string& text)
       t += (c == ',' ? '.' : c);   // accept a decimal comma too
   if (t.empty())
     return std::nullopt;
-  double v = 0.0;
-  const auto res = std::from_chars(t.data(), t.data() + t.size(), v);
-  if (res.ec != std::errc() || res.ptr != t.data() + t.size())
+  // 102 fix9: our own parser (Apple's C++ library has no std::from_chars for double)
+  double      v     = 0.0;
+  const char* p     = t.data();
+  const char* end   = t.data() + t.size();
+  if (!mx::util::parse_double_cai(p, end, v) || p != end)
     return std::nullopt;
   return v;
 }
