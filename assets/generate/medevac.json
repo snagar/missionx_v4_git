@@ -1,0 +1,2514 @@
+{
+ "format": 1,
+ "about": "Mission-X v4 Medevac data, made from the v3 template by tools/convert_v3_medevac.py",
+ "hospital_scene": [
+  [
+   {
+    "name": "ambulance",
+    "pool": "ambulance_select",
+    "bearing": 180.0,
+    "distance_m": 25.0,
+    "heading": 0.0,
+    "heading_spread": 20.0
+   }
+  ]
+ ],
+ "scenarios": [
+  {
+   "id": "main_road",
+   "title": "Main road crash",
+   "weight": 30,
+   "plane_types": [
+    "helos"
+   ],
+   "story": "A car crash was reported on a main road. Police closed the road and the paramedics are on scene. Land as close as you safely can, pick up the injured and fly them to the hospital.",
+   "pickup": {
+    "way": "road",
+    "filter": "main_road",
+    "scenes": [
+     "acc_head_on",
+     "acc_highway_closed",
+     "acc_rollover",
+     "acc_car_on_side",
+     "acc_van_off_road"
+    ]
+   },
+   "calls": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "truck_crash",
+   "title": "Truck accident",
+   "weight": 15,
+   "plane_types": [
+    "helos"
+   ],
+   "story": "A truck lost control on a main road. The fire crew is working on the scene and the driver needs a medevac. Watch for vehicles and people around the landing point.",
+   "pickup": {
+    "way": "road",
+    "filter": "main_road",
+    "scenes": [
+     "acc_truck_off_road",
+     "acc_semi_trailer",
+     "acc_highway_debris"
+    ]
+   },
+   "calls": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "rural_road",
+   "title": "Rural road accident",
+   "weight": 25,
+   "plane_types": [
+    "helos"
+   ],
+   "story": "An accident on a rural road, far from the nearest hospital. The ground crew asked for a helicopter. Expect trees and wires near the road.",
+   "pickup": {
+    "way": "road",
+    "filter": "rural_road",
+    "scenes": [
+     "acc_rural_line",
+     "acc_minor_collision",
+     "acc_roadside_crew"
+    ]
+   },
+   "calls": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "school_bus",
+   "title": "School bus accident",
+   "weight": 10,
+   "plane_types": [
+    "helos"
+   ],
+   "story": "A school bus hit a car. The children are waiting with their teacher at the side of the road, one of them is injured. Land carefully, there are many people on the scene.",
+   "pickup": {
+    "way": "road",
+    "filter": "town_road",
+    "scenes": [
+     "acc_school_bus"
+    ]
+   },
+   "calls": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "mountain_rescue",
+   "title": "Mountain trail rescue",
+   "weight": 20,
+   "plane_types": [
+    "helos"
+   ],
+   "story": "A hiker was hurt on a mountain trail. The rescue team carries the patient to an open spot on the trail. The ground may not be level, be ready to hover.",
+   "pickup": {
+    "way": "trail",
+    "filter": "trail",
+    "scenes": [
+     "acc_mountain_trail"
+    ],
+    "task": "land_hover"
+   },
+   "calls": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "ski_rescue",
+   "title": "Ski slope rescue",
+   "weight": 5,
+   "plane_types": [
+    "helos"
+   ],
+   "story": "A skier was badly hurt on a ski slope. The ski patrol is with the patient on the slope. The snow may not be level: land nearby or hover beside the scene.",
+   "pickup": {
+    "way": "piste",
+    "filter": "piste",
+    "task": "land_hover",
+    "scenes": [
+     "acc_mountain_trail"
+    ]
+   },
+   "calls": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "busy_shift",
+   "title": "Busy shift (2-3 calls)",
+   "weight": 10,
+   "plane_types": [
+    "helos"
+   ],
+   "story": "A busy shift: more than one accident call is waiting for you today. Fly to each scene, pick up the injured and take them to the hospital. The next call comes in once you deliver the patient.",
+   "pickup": {
+    "way": "road",
+    "filter": "main_road",
+    "scenes": [
+     "acc_head_on",
+     "acc_highway_closed",
+     "acc_rollover",
+     "acc_car_on_side",
+     "acc_van_off_road",
+     "acc_highway_debris"
+    ]
+   },
+   "calls": [
+    2,
+    3
+   ]
+  }
+ ],
+ "filters": {
+  "main_road": [
+   "motorway",
+   "trunk",
+   "primary",
+   "secondary"
+  ],
+  "rural_road": [
+   "tertiary",
+   "unclassified",
+   "track"
+  ],
+  "town_road": [
+   "secondary",
+   "tertiary",
+   "residential"
+  ],
+  "trail": [
+   "path",
+   "footway",
+   "bridleway"
+  ],
+  "piste": [
+   "downhill",
+   "nordic"
+  ]
+ },
+ "scenes": {
+  "acc_head_on": [
+   [
+    {
+     "name": "wreck_a",
+     "pool": "osm_accident_cars",
+     "bearing": 0.0,
+     "distance_m": 30.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "wreck_b",
+     "pool": "osm_offroad_cars",
+     "bearing": 359.0,
+     "distance_m": 36.0,
+     "heading": 180.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "care",
+     "pool": "osm_cpr_scene",
+     "bearing": 8.0,
+     "distance_m": 27.0,
+     "heading": 90.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "trooper_1",
+     "pool": "osm_policeman",
+     "bearing": 6.0,
+     "distance_m": 31.0,
+     "heading": 270.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "trooper_2",
+     "pool": "osm_policeman",
+     "bearing": 6.0,
+     "distance_m": 33.0,
+     "heading": 250.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "paramedic",
+     "pool": "osm_paramedics",
+     "bearing": 13.0,
+     "distance_m": 27.0,
+     "heading": 300.0,
+     "heading_spread": 40.0,
+     "chance": 50
+    },
+    {
+     "name": "debris",
+     "pool": "osm_debris",
+     "bearing": 356.0,
+     "distance_m": 33.0,
+     "chance": 60
+    },
+    {
+     "name": "rescue_trk",
+     "pool": "osm_civil_services",
+     "bearing": 2.0,
+     "distance_m": 46.0,
+     "heading": 180.0,
+     "heading_spread": 10.0,
+     "chance": 70
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 357.0,
+     "distance_m": 50.0,
+     "heading": 180.0,
+     "heading_spread": 10.0,
+     "chance": 60
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 354.0,
+     "distance_m": 20.0,
+     "heading": 35.0,
+     "heading_spread": 15.0
+    },
+    {
+     "name": "onlooker",
+     "pool": "osm_onlookers",
+     "bearing": 23.0,
+     "distance_m": 26.0,
+     "heading": 200.0,
+     "heading_spread": 40.0,
+     "chance": 50
+    },
+    {
+     "name": "waver",
+     "pool": "osm_women_gestures",
+     "bearing": 28.0,
+     "distance_m": 15.0,
+     "heading": 180.0,
+     "heading_spread": 20.0,
+     "chance": 40
+    }
+   ]
+  ],
+  "acc_highway_closed": [
+   [
+    {
+     "name": "wreck",
+     "pool": "osm_accident_cars",
+     "bearing": 66.0,
+     "distance_m": 24.0,
+     "heading": 60.0,
+     "heading_spread": 40.0
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 56.0,
+     "distance_m": 22.0,
+     "heading": 120.0,
+     "heading_spread": 60.0
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 55.0,
+     "distance_m": 23.0,
+     "heading": 250.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "paramedic",
+     "pool": "osm_paramedics",
+     "bearing": 49.0,
+     "distance_m": 22.0,
+     "heading": 220.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 22.0,
+     "distance_m": 22.0,
+     "heading": 20.0,
+     "heading_spread": 15.0
+    },
+    {
+     "name": "police_1",
+     "pool": "osm_police_cars",
+     "bearing": 7.0,
+     "distance_m": 24.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "police_2",
+     "pool": "osm_police_cars",
+     "bearing": 10.0,
+     "distance_m": 29.0,
+     "heading": 10.0,
+     "heading_spread": 15.0,
+     "chance": 70
+    },
+    {
+     "name": "police_3",
+     "pool": "osm_police_cars",
+     "bearing": 3.0,
+     "distance_m": 34.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 50
+    },
+    {
+     "name": "officer_1",
+     "pool": "osm_policeman",
+     "bearing": 15.0,
+     "distance_m": 22.0,
+     "heading": 180.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "officer_2",
+     "pool": "osm_policeman",
+     "bearing": 16.0,
+     "distance_m": 23.0,
+     "heading": 170.0,
+     "heading_spread": 30.0,
+     "chance": 70
+    },
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 180.0,
+     "distance_m": 38.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 60
+    },
+    {
+     "name": "block_car",
+     "pool": "osm_police_cars",
+     "bearing": 180.0,
+     "distance_m": 26.0,
+     "heading": 90.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "queue_1",
+     "pool": "osm_road_cars",
+     "bearing": 182.0,
+     "distance_m": 55.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 80
+    },
+    {
+     "name": "queue_2",
+     "pool": "osm_road_cars",
+     "bearing": 178.0,
+     "distance_m": 62.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 70
+    },
+    {
+     "name": "queue_3",
+     "pool": "osm_road_cars",
+     "bearing": 182.0,
+     "distance_m": 70.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 60
+    }
+   ],
+   [
+    {
+     "name": "wreck",
+     "pool": "osm_accident_cars",
+     "bearing": 294.0,
+     "distance_m": 24.0,
+     "heading": 300.0,
+     "heading_spread": 40.0
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 304.0,
+     "distance_m": 22.0,
+     "heading": 240.0,
+     "heading_spread": 60.0
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 305.0,
+     "distance_m": 23.0,
+     "heading": 110.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "paramedic",
+     "pool": "osm_paramedics",
+     "bearing": 311.0,
+     "distance_m": 22.0,
+     "heading": 140.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 338.0,
+     "distance_m": 22.0,
+     "heading": 340.0,
+     "heading_spread": 15.0
+    },
+    {
+     "name": "police_1",
+     "pool": "osm_police_cars",
+     "bearing": 353.0,
+     "distance_m": 24.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "police_2",
+     "pool": "osm_police_cars",
+     "bearing": 350.0,
+     "distance_m": 29.0,
+     "heading": 350.0,
+     "heading_spread": 15.0,
+     "chance": 70
+    },
+    {
+     "name": "police_3",
+     "pool": "osm_police_cars",
+     "bearing": 357.0,
+     "distance_m": 34.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 50
+    },
+    {
+     "name": "officer_1",
+     "pool": "osm_policeman",
+     "bearing": 345.0,
+     "distance_m": 22.0,
+     "heading": 180.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "officer_2",
+     "pool": "osm_policeman",
+     "bearing": 344.0,
+     "distance_m": 23.0,
+     "heading": 190.0,
+     "heading_spread": 30.0,
+     "chance": 70
+    },
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 180.0,
+     "distance_m": 38.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 60
+    },
+    {
+     "name": "block_car",
+     "pool": "osm_police_cars",
+     "bearing": 180.0,
+     "distance_m": 26.0,
+     "heading": 270.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "queue_1",
+     "pool": "osm_road_cars",
+     "bearing": 178.0,
+     "distance_m": 55.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 80
+    },
+    {
+     "name": "queue_2",
+     "pool": "osm_road_cars",
+     "bearing": 182.0,
+     "distance_m": 62.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 70
+    },
+    {
+     "name": "queue_3",
+     "pool": "osm_road_cars",
+     "bearing": 178.0,
+     "distance_m": 70.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 60
+    }
+   ]
+  ],
+  "acc_truck_off_road": [
+   [
+    {
+     "name": "truck",
+     "pool": "osm_small_trucks",
+     "bearing": 16.0,
+     "distance_m": 26.0,
+     "heading": 60.0,
+     "heading_spread": 15.0
+    },
+    {
+     "name": "debris_1",
+     "pool": "osm_debris",
+     "bearing": 9.0,
+     "distance_m": 24.0,
+     "chance": 70
+    },
+    {
+     "name": "debris_2",
+     "pool": "osm_debris",
+     "bearing": 6.0,
+     "distance_m": 28.0,
+     "chance": 50
+    },
+    {
+     "name": "driver",
+     "pool": "osm_casualty_ground",
+     "bearing": 22.0,
+     "distance_m": 24.0,
+     "heading": 90.0,
+     "heading_spread": 60.0,
+     "chance": 60
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 23.0,
+     "distance_m": 25.0,
+     "heading": 250.0,
+     "heading_spread": 20.0,
+     "chance": 60
+    },
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 359.0,
+     "distance_m": 40.0,
+     "heading": 180.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 3.0,
+     "distance_m": 34.0,
+     "heading": 120.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 5.0,
+     "distance_m": 36.0,
+     "heading": 300.0,
+     "heading_spread": 30.0,
+     "chance": 80
+    },
+    {
+     "name": "mechanic",
+     "pool": "osm_mechanic",
+     "bearing": 20.0,
+     "distance_m": 29.0,
+     "heading": 250.0,
+     "heading_spread": 40.0,
+     "chance": 50
+    },
+    {
+     "name": "utility_trk",
+     "pool": "osm_civil_services",
+     "bearing": 178.0,
+     "distance_m": 25.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 70
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 182.0,
+     "distance_m": 36.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 60
+    },
+    {
+     "name": "onlooker",
+     "pool": "osm_onlookers",
+     "bearing": 41.0,
+     "distance_m": 20.0,
+     "heading": 100.0,
+     "heading_spread": 40.0,
+     "chance": 40
+    }
+   ],
+   [
+    {
+     "name": "truck",
+     "pool": "osm_small_trucks",
+     "bearing": 344.0,
+     "distance_m": 26.0,
+     "heading": 300.0,
+     "heading_spread": 15.0
+    },
+    {
+     "name": "debris_1",
+     "pool": "osm_debris",
+     "bearing": 351.0,
+     "distance_m": 24.0,
+     "chance": 70
+    },
+    {
+     "name": "debris_2",
+     "pool": "osm_debris",
+     "bearing": 354.0,
+     "distance_m": 28.0,
+     "chance": 50
+    },
+    {
+     "name": "driver",
+     "pool": "osm_casualty_ground",
+     "bearing": 338.0,
+     "distance_m": 24.0,
+     "heading": 270.0,
+     "heading_spread": 60.0,
+     "chance": 60
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 337.0,
+     "distance_m": 25.0,
+     "heading": 110.0,
+     "heading_spread": 20.0,
+     "chance": 60
+    },
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 1.0,
+     "distance_m": 40.0,
+     "heading": 180.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 357.0,
+     "distance_m": 34.0,
+     "heading": 240.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 355.0,
+     "distance_m": 36.0,
+     "heading": 60.0,
+     "heading_spread": 30.0,
+     "chance": 80
+    },
+    {
+     "name": "mechanic",
+     "pool": "osm_mechanic",
+     "bearing": 340.0,
+     "distance_m": 29.0,
+     "heading": 110.0,
+     "heading_spread": 40.0,
+     "chance": 50
+    },
+    {
+     "name": "utility_trk",
+     "pool": "osm_civil_services",
+     "bearing": 182.0,
+     "distance_m": 25.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 70
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 178.0,
+     "distance_m": 36.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 60
+    },
+    {
+     "name": "onlooker",
+     "pool": "osm_onlookers",
+     "bearing": 319.0,
+     "distance_m": 20.0,
+     "heading": 260.0,
+     "heading_spread": 40.0,
+     "chance": 40
+    }
+   ]
+  ],
+  "acc_rural_line": [
+   [
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 7.0,
+     "distance_m": 25.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "stretcher",
+     "pool": "osm_stretcher_scene",
+     "bearing": 10.0,
+     "distance_m": 19.0,
+     "heading": 180.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "police_1",
+     "pool": "osm_police_cars",
+     "bearing": 5.0,
+     "distance_m": 33.0,
+     "heading": 0.0,
+     "heading_spread": 8.0
+    },
+    {
+     "name": "police_2",
+     "pool": "osm_police_cars",
+     "bearing": 4.0,
+     "distance_m": 45.0,
+     "heading": 0.0,
+     "heading_spread": 8.0,
+     "chance": 70
+    },
+    {
+     "name": "medic_1",
+     "pool": "osm_paramedics",
+     "bearing": 15.0,
+     "distance_m": 23.0,
+     "heading": 270.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "medic_2",
+     "pool": "osm_paramedics",
+     "bearing": 14.0,
+     "distance_m": 27.0,
+     "heading": 260.0,
+     "heading_spread": 30.0,
+     "chance": 80
+    },
+    {
+     "name": "medic_3",
+     "pool": "osm_paramedics",
+     "bearing": 12.0,
+     "distance_m": 30.0,
+     "heading": 280.0,
+     "heading_spread": 30.0,
+     "chance": 50
+    },
+    {
+     "name": "officer_1",
+     "pool": "osm_policeman",
+     "bearing": 11.0,
+     "distance_m": 33.0,
+     "heading": 270.0,
+     "heading_spread": 30.0,
+     "chance": 80
+    },
+    {
+     "name": "officer_2",
+     "pool": "osm_policeman",
+     "bearing": 10.0,
+     "distance_m": 37.0,
+     "heading": 250.0,
+     "heading_spread": 30.0,
+     "chance": 50
+    },
+    {
+     "name": "waver",
+     "pool": "osm_women_gestures",
+     "bearing": 34.0,
+     "distance_m": 14.0,
+     "heading": 210.0,
+     "heading_spread": 20.0,
+     "chance": 40
+    }
+   ]
+  ],
+  "acc_rollover": [
+   [
+    {
+     "name": "overturned",
+     "pool": "osm_accident_cars",
+     "bearing": 70.0,
+     "distance_m": 23.0,
+     "heading": 45.0,
+     "heading_spread": 40.0,
+     "roll": 180.0
+    },
+    {
+     "name": "wreck_2",
+     "pool": "osm_accident_cars",
+     "bearing": 62.0,
+     "distance_m": 30.0,
+     "heading": 200.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 75.0,
+     "distance_m": 20.0,
+     "heading": 90.0,
+     "heading_spread": 60.0
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 74.0,
+     "distance_m": 20.0,
+     "heading": 250.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "paramedic",
+     "pool": "osm_paramedics",
+     "bearing": 81.0,
+     "distance_m": 21.0,
+     "heading": 60.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "stretcher",
+     "pool": "osm_medevac",
+     "bearing": 82.0,
+     "distance_m": 18.0,
+     "heading": 0.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 62.0,
+     "distance_m": 21.0,
+     "heading": 100.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 65.0,
+     "distance_m": 28.0,
+     "heading": 250.0,
+     "heading_spread": 30.0,
+     "chance": 80
+    },
+    {
+     "name": "crew_3",
+     "pool": "osm_rescue_kneel",
+     "bearing": 58.0,
+     "distance_m": 29.0,
+     "heading": 210.0,
+     "heading_spread": 30.0,
+     "chance": 60
+    },
+    {
+     "name": "officer",
+     "pool": "osm_policeman",
+     "bearing": 88.0,
+     "distance_m": 25.0,
+     "heading": 80.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "debris_1",
+     "pool": "osm_debris",
+     "bearing": 63.0,
+     "distance_m": 20.0,
+     "chance": 70
+    },
+    {
+     "name": "debris_2",
+     "pool": "osm_debris",
+     "bearing": 60.0,
+     "distance_m": 24.0,
+     "chance": 60
+    },
+    {
+     "name": "debris_3",
+     "pool": "osm_debris",
+     "bearing": 77.0,
+     "distance_m": 28.0,
+     "chance": 50
+    },
+    {
+     "name": "onlooker_1",
+     "pool": "osm_onlookers",
+     "bearing": 99.0,
+     "distance_m": 30.0,
+     "heading": 70.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "onlooker_2",
+     "pool": "osm_onlookers",
+     "bearing": 97.0,
+     "distance_m": 32.0,
+     "heading": 90.0,
+     "heading_spread": 40.0,
+     "chance": 50
+    },
+    {
+     "name": "onlooker_3",
+     "pool": "osm_onlookers",
+     "bearing": 101.0,
+     "distance_m": 33.0,
+     "heading": 60.0,
+     "heading_spread": 40.0,
+     "chance": 40
+    },
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 5.0,
+     "distance_m": 22.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 175.0,
+     "distance_m": 22.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 70
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 356.0,
+     "distance_m": 32.0,
+     "heading": 180.0,
+     "heading_spread": 15.0,
+     "chance": 60
+    }
+   ],
+   [
+    {
+     "name": "overturned",
+     "pool": "osm_accident_cars",
+     "bearing": 290.0,
+     "distance_m": 23.0,
+     "heading": 315.0,
+     "heading_spread": 40.0,
+     "roll": 180.0
+    },
+    {
+     "name": "wreck_2",
+     "pool": "osm_accident_cars",
+     "bearing": 298.0,
+     "distance_m": 30.0,
+     "heading": 160.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 285.0,
+     "distance_m": 20.0,
+     "heading": 270.0,
+     "heading_spread": 60.0
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 286.0,
+     "distance_m": 20.0,
+     "heading": 110.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "paramedic",
+     "pool": "osm_paramedics",
+     "bearing": 279.0,
+     "distance_m": 21.0,
+     "heading": 300.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "stretcher",
+     "pool": "osm_medevac",
+     "bearing": 278.0,
+     "distance_m": 18.0,
+     "heading": 0.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 298.0,
+     "distance_m": 21.0,
+     "heading": 260.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 295.0,
+     "distance_m": 28.0,
+     "heading": 110.0,
+     "heading_spread": 30.0,
+     "chance": 80
+    },
+    {
+     "name": "crew_3",
+     "pool": "osm_rescue_kneel",
+     "bearing": 302.0,
+     "distance_m": 29.0,
+     "heading": 150.0,
+     "heading_spread": 30.0,
+     "chance": 60
+    },
+    {
+     "name": "officer",
+     "pool": "osm_policeman",
+     "bearing": 272.0,
+     "distance_m": 25.0,
+     "heading": 280.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "debris_1",
+     "pool": "osm_debris",
+     "bearing": 297.0,
+     "distance_m": 20.0,
+     "chance": 70
+    },
+    {
+     "name": "debris_2",
+     "pool": "osm_debris",
+     "bearing": 300.0,
+     "distance_m": 24.0,
+     "chance": 60
+    },
+    {
+     "name": "debris_3",
+     "pool": "osm_debris",
+     "bearing": 283.0,
+     "distance_m": 28.0,
+     "chance": 50
+    },
+    {
+     "name": "onlooker_1",
+     "pool": "osm_onlookers",
+     "bearing": 261.0,
+     "distance_m": 30.0,
+     "heading": 290.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "onlooker_2",
+     "pool": "osm_onlookers",
+     "bearing": 263.0,
+     "distance_m": 32.0,
+     "heading": 270.0,
+     "heading_spread": 40.0,
+     "chance": 50
+    },
+    {
+     "name": "onlooker_3",
+     "pool": "osm_onlookers",
+     "bearing": 259.0,
+     "distance_m": 33.0,
+     "heading": 300.0,
+     "heading_spread": 40.0,
+     "chance": 40
+    },
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 355.0,
+     "distance_m": 22.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 185.0,
+     "distance_m": 22.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 70
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 4.0,
+     "distance_m": 32.0,
+     "heading": 180.0,
+     "heading_spread": 15.0,
+     "chance": 60
+    }
+   ]
+  ],
+  "acc_minor_collision": [
+   [
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 0.0,
+     "distance_m": 25.0,
+     "heading": 300.0,
+     "heading_spread": 15.0
+    },
+    {
+     "name": "pickup",
+     "pool": "osm_offroad_cars",
+     "bearing": 6.0,
+     "distance_m": 40.0,
+     "heading": 180.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "wreck",
+     "pool": "osm_accident_cars",
+     "bearing": 5.0,
+     "distance_m": 33.0,
+     "heading": 200.0,
+     "heading_spread": 20.0,
+     "chance": 60
+    },
+    {
+     "name": "driver",
+     "pool": "osm_onlookers",
+     "bearing": 10.0,
+     "distance_m": 38.0,
+     "heading": 250.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 351.0,
+     "distance_m": 20.0,
+     "heading": 0.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 349.0,
+     "distance_m": 22.0,
+     "heading": 20.0,
+     "heading_spread": 30.0,
+     "chance": 70
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 177.0,
+     "distance_m": 22.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "officer",
+     "pool": "osm_policeman",
+     "bearing": 169.0,
+     "distance_m": 18.0,
+     "heading": 20.0,
+     "heading_spread": 30.0,
+     "chance": 60
+    }
+   ]
+  ],
+  "acc_semi_trailer": [
+   [
+    {
+     "name": "trailer",
+     "pool": "osm_semi_trailers",
+     "bearing": 0.0,
+     "distance_m": 35.0,
+     "heading": 20.0,
+     "heading_spread": 10.0,
+     "roll": 90.0
+    },
+    {
+     "name": "spill_1",
+     "pool": "osm_debris",
+     "bearing": 354.0,
+     "distance_m": 30.0
+    },
+    {
+     "name": "spill_2",
+     "pool": "osm_debris",
+     "bearing": 7.0,
+     "distance_m": 33.0,
+     "chance": 80
+    },
+    {
+     "name": "spill_3",
+     "pool": "osm_debris",
+     "bearing": 4.0,
+     "distance_m": 39.0,
+     "chance": 60
+    },
+    {
+     "name": "worker_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 10.0,
+     "distance_m": 32.0,
+     "heading": 250.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "worker_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 354.0,
+     "distance_m": 37.0,
+     "heading": 120.0,
+     "heading_spread": 30.0,
+     "chance": 70
+    },
+    {
+     "name": "driver",
+     "pool": "osm_casualty_ground",
+     "bearing": 10.0,
+     "distance_m": 28.0,
+     "heading": 90.0,
+     "heading_spread": 60.0,
+     "chance": 50
+    },
+    {
+     "name": "tow_1",
+     "pool": "osm_car_lifter",
+     "bearing": 178.0,
+     "distance_m": 24.0,
+     "heading": 0.0,
+     "heading_spread": 5.0
+    },
+    {
+     "name": "tow_2",
+     "pool": "osm_car_lifter",
+     "bearing": 180.0,
+     "distance_m": 34.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 70
+    },
+    {
+     "name": "tow_3",
+     "pool": "osm_small_trucks",
+     "bearing": 179.0,
+     "distance_m": 44.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 50
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 0.0,
+     "distance_m": 52.0,
+     "heading": 180.0,
+     "heading_spread": 15.0,
+     "chance": 70
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 191.0,
+     "distance_m": 20.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 60
+    }
+   ]
+  ],
+  "acc_car_on_side": [
+   [
+    {
+     "name": "on_side",
+     "pool": "osm_accident_cars",
+     "bearing": 12.0,
+     "distance_m": 27.0,
+     "heading": 10.0,
+     "heading_spread": 20.0,
+     "roll": 90.0
+    },
+    {
+     "name": "spill_1",
+     "pool": "osm_debris",
+     "bearing": 7.0,
+     "distance_m": 24.0
+    },
+    {
+     "name": "spill_2",
+     "pool": "osm_debris",
+     "bearing": 5.0,
+     "distance_m": 29.0,
+     "chance": 60
+    },
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 3.0,
+     "distance_m": 42.0,
+     "heading": 180.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 358.0,
+     "distance_m": 38.0,
+     "heading": 180.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 359.0,
+     "distance_m": 36.0,
+     "heading": 300.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "crew_3",
+     "pool": "osm_rescue_crew",
+     "bearing": 356.0,
+     "distance_m": 36.0,
+     "heading": 60.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "officer",
+     "pool": "osm_policeman",
+     "bearing": 1.0,
+     "distance_m": 31.0,
+     "heading": 90.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 18.0,
+     "distance_m": 23.0,
+     "heading": 90.0,
+     "heading_spread": 60.0,
+     "chance": 50
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 175.0,
+     "distance_m": 22.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 70
+    }
+   ],
+   [
+    {
+     "name": "on_side",
+     "pool": "osm_accident_cars",
+     "bearing": 348.0,
+     "distance_m": 27.0,
+     "heading": 350.0,
+     "heading_spread": 20.0,
+     "roll": 90.0
+    },
+    {
+     "name": "spill_1",
+     "pool": "osm_debris",
+     "bearing": 353.0,
+     "distance_m": 24.0
+    },
+    {
+     "name": "spill_2",
+     "pool": "osm_debris",
+     "bearing": 355.0,
+     "distance_m": 29.0,
+     "chance": 60
+    },
+    {
+     "name": "fire_truck",
+     "pool": "osm_firetrucks",
+     "bearing": 357.0,
+     "distance_m": 42.0,
+     "heading": 180.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 2.0,
+     "distance_m": 38.0,
+     "heading": 180.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 1.0,
+     "distance_m": 36.0,
+     "heading": 60.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "crew_3",
+     "pool": "osm_rescue_crew",
+     "bearing": 4.0,
+     "distance_m": 36.0,
+     "heading": 300.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "officer",
+     "pool": "osm_policeman",
+     "bearing": 359.0,
+     "distance_m": 31.0,
+     "heading": 270.0,
+     "heading_spread": 40.0,
+     "chance": 60
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 342.0,
+     "distance_m": 23.0,
+     "heading": 270.0,
+     "heading_spread": 60.0,
+     "chance": 50
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 185.0,
+     "distance_m": 22.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 70
+    }
+   ]
+  ],
+  "acc_highway_debris": [
+   [
+    {
+     "name": "box_truck",
+     "pool": "osm_small_trucks",
+     "bearing": 2.0,
+     "distance_m": 40.0,
+     "heading": 0.0,
+     "heading_spread": 5.0
+    },
+    {
+     "name": "wreck",
+     "pool": "osm_accident_cars",
+     "bearing": 8.0,
+     "distance_m": 30.0,
+     "heading": 330.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "debris_1",
+     "pool": "osm_debris",
+     "bearing": 2.0,
+     "distance_m": 26.0
+    },
+    {
+     "name": "debris_2",
+     "pool": "osm_debris",
+     "bearing": 356.0,
+     "distance_m": 22.0,
+     "chance": 80
+    },
+    {
+     "name": "debris_3",
+     "pool": "osm_debris",
+     "bearing": 6.0,
+     "distance_m": 19.0,
+     "chance": 60
+    },
+    {
+     "name": "debris_4",
+     "pool": "osm_debris",
+     "bearing": 357.0,
+     "distance_m": 34.0,
+     "chance": 50
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 358.0,
+     "distance_m": 34.0,
+     "heading": 180.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 358.0,
+     "distance_m": 32.0,
+     "heading": 0.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 338.0,
+     "distance_m": 22.0,
+     "heading": 10.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "officer",
+     "pool": "osm_policeman",
+     "bearing": 347.0,
+     "distance_m": 22.0,
+     "heading": 60.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "queue_1",
+     "pool": "osm_road_cars",
+     "bearing": 178.0,
+     "distance_m": 45.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 70
+    },
+    {
+     "name": "queue_2",
+     "pool": "osm_road_cars",
+     "bearing": 182.0,
+     "distance_m": 53.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 50
+    }
+   ]
+  ],
+  "acc_van_off_road": [
+   [
+    {
+     "name": "van",
+     "pool": "osm_transport_cars",
+     "bearing": 18.0,
+     "distance_m": 29.0,
+     "heading": 30.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 16.0,
+     "distance_m": 25.0,
+     "heading": 90.0,
+     "heading_spread": 60.0
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 17.0,
+     "distance_m": 26.0,
+     "heading": 250.0,
+     "heading_spread": 20.0,
+     "chance": 70
+    },
+    {
+     "name": "ambulance_1",
+     "pool": "osm_ambulance",
+     "bearing": 177.0,
+     "distance_m": 20.0,
+     "heading": 0.0,
+     "heading_spread": 5.0
+    },
+    {
+     "name": "ambulance_2",
+     "pool": "osm_ambulance",
+     "bearing": 178.0,
+     "distance_m": 30.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 70
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_paramedics",
+     "bearing": 190.0,
+     "distance_m": 15.0,
+     "heading": 180.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_paramedics",
+     "bearing": 185.0,
+     "distance_m": 17.0,
+     "heading": 300.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "crew_3",
+     "pool": "osm_paramedics",
+     "bearing": 192.0,
+     "distance_m": 17.0,
+     "heading": 60.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "stretcher",
+     "pool": "osm_medevac",
+     "bearing": 13.0,
+     "distance_m": 23.0,
+     "heading": 0.0,
+     "heading_spread": 30.0,
+     "chance": 60
+    }
+   ],
+   [
+    {
+     "name": "van",
+     "pool": "osm_transport_cars",
+     "bearing": 342.0,
+     "distance_m": 29.0,
+     "heading": 330.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 344.0,
+     "distance_m": 25.0,
+     "heading": 270.0,
+     "heading_spread": 60.0
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 343.0,
+     "distance_m": 26.0,
+     "heading": 110.0,
+     "heading_spread": 20.0,
+     "chance": 70
+    },
+    {
+     "name": "ambulance_1",
+     "pool": "osm_ambulance",
+     "bearing": 183.0,
+     "distance_m": 20.0,
+     "heading": 0.0,
+     "heading_spread": 5.0
+    },
+    {
+     "name": "ambulance_2",
+     "pool": "osm_ambulance",
+     "bearing": 182.0,
+     "distance_m": 30.0,
+     "heading": 0.0,
+     "heading_spread": 5.0,
+     "chance": 70
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_paramedics",
+     "bearing": 170.0,
+     "distance_m": 15.0,
+     "heading": 180.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_paramedics",
+     "bearing": 175.0,
+     "distance_m": 17.0,
+     "heading": 60.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "crew_3",
+     "pool": "osm_paramedics",
+     "bearing": 168.0,
+     "distance_m": 17.0,
+     "heading": 300.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "stretcher",
+     "pool": "osm_medevac",
+     "bearing": 347.0,
+     "distance_m": 23.0,
+     "heading": 0.0,
+     "heading_spread": 30.0,
+     "chance": 60
+    }
+   ]
+  ],
+  "acc_school_bus": [
+   [
+    {
+     "name": "bus",
+     "pool": "osm_buses",
+     "bearing": 3.0,
+     "distance_m": 32.0,
+     "heading": 0.0,
+     "heading_spread": 5.0
+    },
+    {
+     "name": "car",
+     "pool": "osm_accident_cars",
+     "bearing": 1.0,
+     "distance_m": 42.0,
+     "heading": 160.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 10.0,
+     "distance_m": 20.0,
+     "heading": 0.0,
+     "heading_spread": 5.0
+    },
+    {
+     "name": "kids_1",
+     "pool": "osm_kids_standing",
+     "bearing": 18.0,
+     "distance_m": 33.0,
+     "heading": 180.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "kids_2",
+     "pool": "osm_kids_standing",
+     "bearing": 21.0,
+     "distance_m": 33.0,
+     "heading": 252.0,
+     "heading_spread": 25.0,
+     "chance": 90
+    },
+    {
+     "name": "kids_3",
+     "pool": "osm_kids_standing",
+     "bearing": 21.0,
+     "distance_m": 31.0,
+     "heading": 324.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "kids_4",
+     "pool": "osm_kids_standing",
+     "bearing": 18.0,
+     "distance_m": 30.0,
+     "heading": 36.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "kids_5",
+     "pool": "osm_kids_standing",
+     "bearing": 16.0,
+     "distance_m": 32.0,
+     "heading": 108.0,
+     "heading_spread": 25.0,
+     "chance": 40
+    },
+    {
+     "name": "teacher",
+     "pool": "osm_onlookers",
+     "bearing": 21.0,
+     "distance_m": 29.0,
+     "heading": 60.0,
+     "heading_spread": 30.0
+    },
+    {
+     "name": "paramedic",
+     "pool": "osm_paramedics",
+     "bearing": 14.0,
+     "distance_m": 34.0,
+     "heading": 150.0,
+     "heading_spread": 40.0,
+     "chance": 70
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 7.0,
+     "distance_m": 38.0,
+     "heading": 90.0,
+     "heading_spread": 60.0,
+     "chance": 60
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 8.0,
+     "distance_m": 39.0,
+     "heading": 250.0,
+     "heading_spread": 20.0,
+     "chance": 60
+    },
+    {
+     "name": "police_car",
+     "pool": "osm_police_cars",
+     "bearing": 0.0,
+     "distance_m": 52.0,
+     "heading": 180.0,
+     "heading_spread": 10.0,
+     "chance": 60
+    }
+   ]
+  ],
+  "acc_roadside_crew": [
+   [
+    {
+     "name": "wreck",
+     "pool": "osm_accident_cars",
+     "bearing": 29.0,
+     "distance_m": 25.0,
+     "heading": 250.0,
+     "heading_spread": 40.0
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 30.0,
+     "distance_m": 28.0,
+     "heading": 225.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 35.0,
+     "distance_m": 24.0,
+     "heading": 315.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "crew_3",
+     "pool": "osm_rescue_crew",
+     "bearing": 26.0,
+     "distance_m": 22.0,
+     "heading": 45.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "crew_4",
+     "pool": "osm_rescue_crew",
+     "bearing": 22.0,
+     "distance_m": 26.0,
+     "heading": 135.0,
+     "heading_spread": 25.0,
+     "chance": 45
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 37.0,
+     "distance_m": 24.0,
+     "heading": 90.0,
+     "heading_spread": 60.0
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 37.0,
+     "distance_m": 25.0,
+     "heading": 250.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "helpers_1",
+     "pool": "osm_onlookers",
+     "bearing": 46.0,
+     "distance_m": 22.0,
+     "heading": 180.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "helpers_2",
+     "pool": "osm_onlookers",
+     "bearing": 52.0,
+     "distance_m": 22.0,
+     "heading": 300.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "helpers_3",
+     "pool": "osm_onlookers",
+     "bearing": 48.0,
+     "distance_m": 20.0,
+     "heading": 60.0,
+     "heading_spread": 25.0,
+     "chance": 40
+    },
+    {
+     "name": "fire_1",
+     "pool": "osm_firetrucks",
+     "bearing": 4.0,
+     "distance_m": 30.0,
+     "heading": 180.0,
+     "heading_spread": 5.0
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 3.0,
+     "distance_m": 41.0,
+     "heading": 180.0,
+     "heading_spread": 5.0,
+     "chance": 80
+    },
+    {
+     "name": "fire_2",
+     "pool": "osm_civil_services",
+     "bearing": 2.0,
+     "distance_m": 52.0,
+     "heading": 180.0,
+     "heading_spread": 5.0,
+     "chance": 60
+    }
+   ],
+   [
+    {
+     "name": "wreck",
+     "pool": "osm_accident_cars",
+     "bearing": 331.0,
+     "distance_m": 25.0,
+     "heading": 110.0,
+     "heading_spread": 40.0
+    },
+    {
+     "name": "crew_1",
+     "pool": "osm_rescue_crew",
+     "bearing": 330.0,
+     "distance_m": 28.0,
+     "heading": 135.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "crew_2",
+     "pool": "osm_rescue_crew",
+     "bearing": 325.0,
+     "distance_m": 24.0,
+     "heading": 45.0,
+     "heading_spread": 25.0,
+     "chance": 80
+    },
+    {
+     "name": "crew_3",
+     "pool": "osm_rescue_crew",
+     "bearing": 334.0,
+     "distance_m": 22.0,
+     "heading": 315.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "crew_4",
+     "pool": "osm_rescue_crew",
+     "bearing": 338.0,
+     "distance_m": 26.0,
+     "heading": 225.0,
+     "heading_spread": 25.0,
+     "chance": 45
+    },
+    {
+     "name": "casualty",
+     "pool": "osm_casualty_ground",
+     "bearing": 323.0,
+     "distance_m": 24.0,
+     "heading": 270.0,
+     "heading_spread": 60.0
+    },
+    {
+     "name": "rescuer",
+     "pool": "osm_rescue_kneel",
+     "bearing": 323.0,
+     "distance_m": 25.0,
+     "heading": 110.0,
+     "heading_spread": 20.0
+    },
+    {
+     "name": "helpers_1",
+     "pool": "osm_onlookers",
+     "bearing": 314.0,
+     "distance_m": 22.0,
+     "heading": 180.0,
+     "heading_spread": 25.0
+    },
+    {
+     "name": "helpers_2",
+     "pool": "osm_onlookers",
+     "bearing": 308.0,
+     "distance_m": 22.0,
+     "heading": 60.0,
+     "heading_spread": 25.0,
+     "chance": 60
+    },
+    {
+     "name": "helpers_3",
+     "pool": "osm_onlookers",
+     "bearing": 312.0,
+     "distance_m": 20.0,
+     "heading": 300.0,
+     "heading_spread": 25.0,
+     "chance": 40
+    },
+    {
+     "name": "fire_1",
+     "pool": "osm_firetrucks",
+     "bearing": 356.0,
+     "distance_m": 30.0,
+     "heading": 180.0,
+     "heading_spread": 5.0
+    },
+    {
+     "name": "ambulance",
+     "pool": "osm_ambulance",
+     "bearing": 357.0,
+     "distance_m": 41.0,
+     "heading": 180.0,
+     "heading_spread": 5.0,
+     "chance": 80
+    },
+    {
+     "name": "fire_2",
+     "pool": "osm_civil_services",
+     "bearing": 358.0,
+     "distance_m": 52.0,
+     "heading": 180.0,
+     "heading_spread": 5.0,
+     "chance": 60
+    }
+   ]
+  ],
+  "acc_mountain_trail": [
+   [
+    {
+     "name": "stretcher",
+     "pool": "osm_medevac",
+     "bearing": 0.0,
+     "distance_m": 18.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "carrier_1",
+     "pool": "osm_rescue_walk",
+     "bearing": 2.0,
+     "distance_m": 19.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "carrier_2",
+     "pool": "osm_rescue_walk",
+     "bearing": 358.0,
+     "distance_m": 19.0,
+     "heading": 0.0,
+     "heading_spread": 10.0
+    },
+    {
+     "name": "carrier_3",
+     "pool": "osm_rescue_walk",
+     "bearing": 3.0,
+     "distance_m": 17.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 80
+    },
+    {
+     "name": "carrier_4",
+     "pool": "osm_rescue_walk",
+     "bearing": 357.0,
+     "distance_m": 17.0,
+     "heading": 0.0,
+     "heading_spread": 10.0,
+     "chance": 80
+    },
+    {
+     "name": "guide",
+     "pool": "osm_traveler",
+     "bearing": 9.0,
+     "distance_m": 15.0,
+     "heading": 180.0,
+     "heading_spread": 30.0,
+     "chance": 60
+    },
+    {
+     "name": "backpack",
+     "pool": "osm_debris",
+     "bearing": 4.0,
+     "distance_m": 24.0,
+     "chance": 50
+    },
+    {
+     "name": "hiker",
+     "pool": "osm_traveler",
+     "bearing": 356.0,
+     "distance_m": 28.0,
+     "heading": 180.0,
+     "heading_spread": 40.0,
+     "chance": 40
+    }
+   ]
+  ]
+ },
+ "pools": {
+  "osm_medevac": [
+   "mx_library/medevac/equipment/stretcher_extended.obj",
+   "mx_library/medevac/equipment/stretcher_retracted.obj",
+   "mx_library/medevac/equipment/stretcher01.obj",
+   "mx_library/medevac/equipment/stretcher02.obj"
+  ],
+  "osm_mechanic": [
+   "mx_library/people/mechanics/mechanic_girl_speak.obj",
+   "mx_library/people/mechanics/mechanic_girl_stand.obj",
+   "mx_library/people/mechanics/mechanic_girl_walk.obj",
+   "mx_library/people/mechanics/mechanic_speak.obj",
+   "mx_library/people/mechanics/mechanic_speak_hands.obj",
+   "mx_library/people/mechanics/mechanic_stand.obj",
+   "mx_library/people/mechanics/mechanic_walk.obj"
+  ],
+  "osm_policeman": [
+   "mx_library/people/policemen/police_idle_01.obj",
+   "mx_library/people/policemen/police_idle_04.obj",
+   "mx_library/people/policemen/police_01_kneeling.obj",
+   "mx_library/people/policemen/police_01_kneeling_left_90.obj",
+   "mx_library/people/policemen/police_01_kneeling_right_90.obj",
+   "mx_library/people/policemen/police_01_stand.obj",
+   "mx_library/people/policemen/police_walk_01.obj",
+   "mx_library/people/policemen/police_walk_02.obj",
+   "mx_library/people/policemen/police_walk_03.obj",
+   "mx_library/people/policemen/police_walk_04.obj",
+   "mx_library/people/policemen/policeman.obj",
+   "mx_library/people/policemen/policeman_speaks.obj"
+  ],
+  "osm_traveler": [
+   "mx_library/people/traveler/man_with_backpack_speaks.obj",
+   "mx_library/people/traveler/man_with_backpack_stands.obj",
+   "mx_library/people/traveler/man_with_backpack_wave.obj",
+   "mx_library/people/traveler/blake_stands.obj",
+   "mx_library/people/traveler/blake_wave_hands.obj",
+   "mx_library/people/traveler/traveler_look_up.obj",
+   "mx_library/people/traveler/traveler_stand.obj",
+   "mx_library/people/traveler/traveller02.obj",
+   "mx_library/people/traveler/traveler03_hands_crossed.obj",
+   "mx_library/people/traveler/traveler03_looks_up.obj",
+   "mx_library/people/traveler/traveler03_stand.obj"
+  ],
+  "osm_women_gestures": [
+   "mx_library/people/women/sofia_wave_hand.obj",
+   "mx_library/people/women/woman_01_hands_up.obj",
+   "mx_library/people/women/woman_01_hands_up_x.obj",
+   "mx_library/people/women/woman_01_left_hand_up.obj",
+   "mx_library/people/women/woman_01_right_hand_up.obj",
+   "mx_library/people/women/woman_1_short_hair_hands_up.obj",
+   "mx_library/people/women/woman_1_short_hair_left_hand_up.obj",
+   "mx_library/people/women/woman_1_short_hair_right_hand_up.obj",
+   "mx_library/people/women/woman_02_left_hand_up.obj",
+   "mx_library/people/women/woman_02_right_hand_up.obj",
+   "mx_library/people/women/woman_02_two_hands_up.obj",
+   "mx_library/people/women/woman_03_left_hand_up.obj",
+   "mx_library/people/women/woman_03_right_hand_up.obj",
+   "mx_library/people/women/woman_03_two_hands_up.obj",
+   "mx_library/people/women/woman_04_left_hand_up.obj",
+   "mx_library/people/women/woman_04_right_hand_up.obj",
+   "mx_library/people/women/woman_04_two_hands_up.obj",
+   "mx_library/people/women/woman_26_left_hand_up.obj",
+   "mx_library/people/women/woman_26_right_hand_up.obj",
+   "mx_library/people/women/woman_26_two_hands_up.obj",
+   "mx_library/people/women/woman_27_left_hand_up.obj",
+   "mx_library/people/women/woman_27_right_hand_up.obj",
+   "mx_library/people/women/woman_27_two_hands_up.obj",
+   "mx_library/people/women/woman_28_left_hand_up.obj",
+   "mx_library/people/women/woman_28_right_hand_up.obj",
+   "mx_library/people/women/woman_28_two_hands_up.obj"
+  ],
+  "osm_ambulance": [
+   "mx_library/vehicles/ambulances/ambulance.obj",
+   "mx_library/vehicles/civil_service/ambulance.obj"
+  ],
+  "osm_road_cars": [
+   "mx_library/vehicles/cars/bmw_m5.obj",
+   "mx_library/vehicles/cars/bmw_x3.obj",
+   "mx_library/vehicles/cars/compact_07.obj",
+   "mx_library/vehicles/cars/eugene_mk65.obj",
+   "mx_library/vehicles/cars/compact.obj",
+   "mx_library/vehicles/cars/coupe.obj",
+   "mx_library/vehicles/cars/hatchback.obj",
+   "mx_library/vehicles/cars/minivan.obj",
+   "mx_library/vehicles/cars/offroad.obj",
+   "mx_library/vehicles/cars/pickup.obj",
+   "mx_library/vehicles/cars/sportcar.obj",
+   "mx_library/vehicles/cars/station.obj",
+   "mx_library/vehicles/cars/suv.obj",
+   "mx_library/vehicles/cars/honda_integra.obj",
+   "mx_library/vehicles/cars/iveco_daily.obj",
+   "mx_library/vehicles/cars/kiri.obj",
+   "mx_library/vehicles/cars/lancia_delta_evo.obj",
+   "mx_library/vehicles/cars/land_rover_1997.obj",
+   "mx_library/vehicles/cars/rover_sport_2023.obj",
+   "mx_library/vehicles/cars/merc_benz_sl63.obj",
+   "mx_library/vehicles/cars/merc_benz_sl63_hd.obj",
+   "mx_library/vehicles/cars/polo_gti.obj",
+   "mx_library/vehicles/cars/ram.obj",
+   "mx_library/vehicles/cars/rancher_50.obj",
+   "mx_library/vehicles/cars/rancher_80.obj",
+   "mx_library/vehicles/cars/taxi.obj",
+   "mx_library/vehicles/cars/toyota_hilux.obj",
+   "mx_library/vehicles/cars/toyota_rav4.obj",
+   "mx_library/vehicles/cars/van_traveller.obj",
+   "mx_library/vehicles/vans/van011.obj",
+   "mx_library/vehicles/vans/van17.obj",
+   "mx_library/vehicles/vans/van18.obj",
+   "mx_library/vehicles/vans/van21.obj",
+   "mx_library/vehicles/vans/van22.obj"
+  ],
+  "osm_civil_services": [
+   "mx_library/vehicles/civil_service/firetruck.obj",
+   "mx_library/vehicles/civil_service/aidcar.obj",
+   "mx_library/vehicles/civil_service/sc.obj",
+   "mx_library/vehicles/civil_service/truck.obj",
+   "mx_library/vehicles/civil_service/taxi.obj",
+   "mx_library/vehicles/civil_service/towtruck.obj"
+  ],
+  "osm_firetrucks": [
+   "mx_library/vehicles/civil_service/firetruck.obj"
+  ],
+  "osm_offroad_cars": [
+   "mx_library/vehicles/cars/offroad.obj",
+   "mx_library/vehicles/cars/pickup.obj",
+   "mx_library/vehicles/cars/suv.obj",
+   "mx_library/vehicles/cars/land_rover_1997.obj",
+   "mx_library/vehicles/cars/rover_sport_2023.obj",
+   "mx_library/vehicles/cars/ram.obj",
+   "mx_library/vehicles/cars/rancher_50.obj",
+   "mx_library/vehicles/cars/rancher_80.obj",
+   "mx_library/vehicles/cars/toyota_hilux.obj",
+   "mx_library/vehicles/cars/toyota_rav4.obj",
+   "mx_library/vehicles/cars/van_traveller.obj"
+  ],
+  "osm_small_trucks": [
+   "mx_library/vehicles/trucks/flatbed_truck.obj",
+   "mx_library/vehicles/trucks/truck_lct_3000_95.obj",
+   "mx_library/vehicles/trucks/pickup_truck_blue.obj",
+   "mx_library/vehicles/trucks/tow_truck.obj",
+   "mx_library/vehicles/trucks/van002.obj",
+   "mx_library/vehicles/trucks/van006.obj",
+   "mx_library/vehicles/trucks/van007.obj",
+   "mx_library/vehicles/trucks/utility_truck.obj"
+  ],
+  "osm_car_lifter": [
+   "mx_library/vehicles/trucks/tow_truck.obj"
+  ],
+  "osm_semi_trailers": [
+   "mx_library/vehicles/semi/truck_mercedes_benz.obj",
+   "mx_library/vehicles/semi/truck_n_trailer.obj"
+  ],
+  "osm_transport_cars": [
+   "mx_library/vehicles/cars/iveco_daily.obj",
+   "mx_library/vehicles/vans/van011.obj",
+   "mx_library/vehicles/civil_service/citybus.obj",
+   "mx_library/vehicles/vans/van17.obj",
+   "mx_library/vehicles/civil_service/schoolbus.obj",
+   "mx_library/vehicles/vans/van18.obj",
+   "mx_library/vehicles/vans/van21.obj",
+   "mx_library/vehicles/vans/van22.obj"
+  ],
+  "osm_accident_cars": [
+   "mx_library/crashed/vehicles/compact_driver_hit.obj",
+   "mx_library/crashed/vehicles/compact_front_heavy_hit.obj",
+   "mx_library/crashed/vehicles/compact_rear_heavy_hit.obj",
+   "mx_library/crashed/vehicles/coupe_driver_hit.obj",
+   "mx_library/crashed/vehicles/coupe_front_heavy_hit.obj",
+   "mx_library/crashed/vehicles/coupe_rear_heavy_hit.obj",
+   "mx_library/crashed/vehicles/hatchback_driver_hit.obj",
+   "mx_library/crashed/vehicles/hatchback_front_heavy_hit.obj",
+   "mx_library/crashed/vehicles/hatchback_rear_heavy_hit.obj",
+   "mx_library/crashed/vehicles/minivan_driver_hit.obj",
+   "mx_library/crashed/vehicles/minivan_front_heavy_hit.obj",
+   "mx_library/crashed/vehicles/minivan_rear_heavy_hit.obj",
+   "mx_library/crashed/vehicles/pickup_front_hit.obj",
+   "mx_library/crashed/vehicles/pickup_left_hit.obj",
+   "mx_library/crashed/vehicles/pickup_right_hit.obj",
+   "mx_library/crashed/vehicles/pickup_right_strong_hit.obj",
+   "mx_library/crashed/vehicles/sportcar_driver_hit.obj",
+   "mx_library/crashed/vehicles/sportcar_front_hard_hit.obj",
+   "mx_library/crashed/vehicles/sportcar_rear_hard_hit.obj",
+   "mx_library/crashed/vehicles/station_driver_critical_hit.obj",
+   "mx_library/crashed/vehicles/station_front_critical_hit.obj",
+   "mx_library/crashed/vehicles/station_front_hit.obj",
+   "mx_library/crashed/vehicles/station_rear_massive_hit.obj",
+   "mx_library/crashed/vehicles/suv_front_huge_hit.obj",
+   "mx_library/crashed/vehicles/suv_left_hit.obj",
+   "mx_library/crashed/vehicles/suv_rear_harder_hit.obj"
+  ],
+  "osm_cpr_scene": [
+   "mx_library/medevac/mini_scene/scene_cpr_worker.obj"
+  ],
+  "osm_stretcher_scene": [
+   "mx_library/medevac/mini_scene/nathan_on_ambulance_extended_stretcher.obj",
+   "mx_library/medevac/mini_scene/nathan_on_ambulance_retracted_stretcher.obj",
+   "mx_library/medevac/mini_scene/nathan_on_ambulance_retracted_stretcher_2.obj"
+  ],
+  "osm_paramedics": [
+   "mx_library/people/medical/med_wm_crosshands.obj",
+   "mx_library/people/medical/med_wm_stand.obj",
+   "mx_library/people/medical/med_no_mask_crosshands.obj",
+   "mx_library/people/medical/med_no_mask_stand.obj"
+  ],
+  "osm_casualty_ground": [
+   "mx_library/people/men/nathan_lay_down_stretched.obj",
+   "mx_library/people/men/nathan_stretched_hand_on_head.obj",
+   "mx_library/people/teenagers/boy_lay_down_legs_up.obj",
+   "mx_library/people/teenagers/ind_boy_lay_down_legs_up.obj",
+   "mx_library/people/teenagers/ind_boy_lay_down_stretched.obj",
+   "mx_library/people/teenagers/ind_boy_seat_ground_leans_back.obj",
+   "mx_library/people/teenagers/ind_boy_seat_ground_legs_stretch.obj",
+   "mx_library/people/teenagers/indi_girl_laydown_legs_up.obj",
+   "mx_library/people/teenagers/indi_girl_laydown_stretched.obj",
+   "mx_library/people/teenagers/indi_girl_seat_on_ground_leans_back.obj",
+   "mx_library/people/teenagers/indi_girl_seat_on_ground_leg_stretched.obj",
+   "mx_library/people/teenagers/teen_boy_lay_down_stretched.obj",
+   "mx_library/people/teenagers/teen_half_lay_down.obj",
+   "mx_library/people/teenagers/teen_laydown_stretched.obj"
+  ],
+  "osm_rescue_kneel": [
+   "mx_library/people/workers/worker_01_kneel.obj",
+   "mx_library/people/workers/worker_02_kneel.obj",
+   "mx_library/people/workers/worker_03_kneel.obj",
+   "mx_library/people/workers/worker_04_kneel.obj",
+   "mx_library/people/policemen/police_01_kneeling.obj"
+  ],
+  "osm_rescue_crew": [
+   "mx_library/people/workers/worker_01_stand.obj",
+   "mx_library/people/workers/worker_02_stand.obj",
+   "mx_library/people/workers/worker_03_stand.obj",
+   "mx_library/people/workers/worker_04_stand.obj",
+   "mx_library/people/workers/worker_stands_01.obj",
+   "mx_library/people/workers/worker_with_respirator_01.obj",
+   "mx_library/people/workers/worker_speaks.obj",
+   "mx_library/people/workers/bald_worker_talk_phone_02.obj"
+  ],
+  "osm_onlookers": [
+   "mx_library/people/men/man_stand.obj",
+   "mx_library/people/men/man_speak_hands.obj",
+   "mx_library/people/men/elderly_stand.obj",
+   "mx_library/people/men/eric_stands.obj",
+   "mx_library/people/men/male_7_stand.obj",
+   "mx_library/people/women/sofia_stands_idle.obj",
+   "mx_library/people/women/woman_01_stand.obj",
+   "mx_library/people/women/woman_03_speak.obj",
+   "mx_library/people/women/woman_27_stand.obj",
+   "mx_library/people/teenagers/teen_boy_lstands_handscrossed.obj",
+   "mx_library/people/teenagers/teen_loose_stand.obj",
+   "mx_library/people/workers/bald_worker_on_phone.obj",
+   "mx_library/people/workers/female_watch_scan.obj"
+  ],
+  "osm_debris": [
+   "mx_library/staff/backpacks/backpack.obj",
+   "mx_library/staff/backpacks/schoolbag.obj"
+  ],
+  "osm_police_cars": [
+   "mx_library/vehicles/civil_service/pc5008.obj",
+   "mx_library/vehicles/civil_service/pcrusty.obj",
+   "mx_library/vehicles/civil_service/pcgta_lp.obj",
+   "mx_library/vehicles/civil_service/pc_lp.obj",
+   "mx_library/vehicles/civil_service/swat_lp.obj",
+   "mx_library/vehicles/civil_service/pc.obj",
+   "mx_library/vehicles/civil_service/pc2.obj",
+   "mx_library/vehicles/civil_service/dodge.obj"
+  ],
+  "osm_buses": [
+   "mx_library/vehicles/civil_service/schoolbus.obj",
+   "mx_library/vehicles/civil_service/citybus.obj"
+  ],
+  "osm_kids_standing": [
+   "mx_library/people/teenagers/boy_stands.obj",
+   "mx_library/people/teenagers/girl_lp_scan.obj",
+   "mx_library/people/teenagers/ind_boy.obj",
+   "mx_library/people/teenagers/indi_girl.obj",
+   "mx_library/people/teenagers/teen_boy_lstands_handscrossed.obj",
+   "mx_library/people/teenagers/teen_boy_stands.obj",
+   "mx_library/people/teenagers/teen_loose_stand.obj",
+   "mx_library/people/teenagers/teen_raise_hand.obj",
+   "mx_library/people/teenagers/teen_stand_strait.obj",
+   "mx_library/people/teenagers/teen_stands.obj"
+  ],
+  "osm_rescue_walk": [
+   "mx_library/people/workers/worker_01_walk.obj",
+   "mx_library/people/workers/worker_02_walk.obj",
+   "mx_library/people/workers/worker_03_walk.obj",
+   "mx_library/people/workers/worker_04_walk.obj"
+  ],
+  "ambulance_select": [
+   "mx_library/vehicles/ambulances/ambulance.obj",
+   "mx_library/vehicles/civil_service/ambulance.obj",
+   "RescueX/cars/RTW_DRK_Bayern.obj",
+   "RescueX/cars/RTW_ASB_1.obj",
+   "RescueX/cars/RTW_ASB_2.obj",
+   "RescueX/cars/RTW_FEU_GUT.obj"
+  ]
+ }
+}
