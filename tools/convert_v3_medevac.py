@@ -4,7 +4,7 @@
 # Developer: Snagar.Dev
 #
 # Role:
-#   build 84: makes assets/generate/medevac.json (the v4 Medevac data) from a v3 template
+#   build 84: makes assets/templates/medevac.json (the v4 Medevac data) from a v3 template
 #   (template_blank_4_ui.xml, v26.11.1): the accident scenarios, their road / trail filters,
 #   the 3D accident scenes and the object pools they draw from. Run it again when the v3
 #   template changes; the JSON is what v4 reads (and what a user may edit later).

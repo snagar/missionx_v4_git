@@ -510,7 +510,7 @@ int main(int argc, char** argv)
   user.draw_deck    = [&](bool big) { flight_panel.ui_deck_body_cai(big, true); };   // fix1: monitor and VR
 
   // build 86 fix1: Generate, as in the plugin: the X-Plane database, the local OSM files and
-  // Overpass from the test app's plugin folder; the Medevac data from assets/generate (no
+  // Overpass from the test app's plugin folder; the Medevac data from assets/templates (no
   // terrain checks: the fake sim has no scenery)
   auto gen_overpass = std::make_shared<mx::generate::overpass_source_cai>(plugin_dir / "cache" / mx::generate::k_overpass_cache_folder);
   mx::generate::place_sources gen_sources = {

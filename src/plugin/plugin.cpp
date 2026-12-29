@@ -265,7 +265,7 @@ public:
     }
     // build 85: Generate: places from the X-Plane database, the local OSM files ({plugin}/db/osm)
     // and Overpass (cache in {plugin}/cache/overpass); landing spots checked on this thread;
-    // the Medevac data from assets/generate; generated missions saved in {plugin}/saves/generated
+    // the Medevac data from assets/templates; generated missions saved in {plugin}/saves/generated
     {
       mx::generate::place_sources sources;
       if (m_db_service)
@@ -480,14 +480,19 @@ public:
     return true;
   }
 
-  // build 86 fix2: the Generate data: assets/generate/custom_medevac.json when there is one (the
+  // build 86 fix2: the Generate data: assets/templates/custom_medevac.json when there is one (102 fix19: was generate/) (the
   // user's own copy, never overwritten by a deploy), else medevac.json
   void load_generate_data_cai()
   {
     if (!m_generate)
       return;
     std::string data_error;
-    const auto  file = mx::generate::scenario_data_file_cai(mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_medevac_data_file));
+    bool        from_old = false;   // 102 fix19: a custom_medevac.json left in the old generate/ folder
+    const auto  file     = mx::generate::scenario_data_file_cai(mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_medevac_data_file),
+                                                                mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_old_medevac_data_file), from_old);
+    if (from_old)
+      LOG_WARN("generate: {} is in the old assets/generate folder: move it to assets/templates (the old folder is read for this build only)",
+               mx::util::to_utf8_cai(file.filename()));
     m_generate_data  = mx::generate::load_scenario_data_cai(file, data_error);
     m_generate->set_scenario_data_cai(m_generate_data ? &*m_generate_data : nullptr);
     // 102 fix7: a pool's object that X-Plane's library lacks (a library not installed): another one.
@@ -1057,7 +1062,7 @@ private:
   std::unique_ptr<mx::generate::generated_session_cai> m_generate;        // build 85
   std::unique_ptr<mx::generate::overpass_server_tester_cai> m_overpass_tester;
   bool m_mission_ended{ false };   // build 91: the mission was over last frame   // build 88: Settings > Generate "Test"
-  std::optional<mx::generate::scenario_data>          m_generate_data;   // build 85: assets/generate/medevac.json
+  std::optional<mx::generate::scenario_data>          m_generate_data;   // build 85: assets/templates/medevac.json (102 fix19)
   std::unique_ptr<mx::ui::flight_panel_cai>     m_flight_panel;
   std::unique_ptr<mx::ui::xp_window_cai>        m_flight_window;
   std::unique_ptr<mx::ui::inspector_panel_cai>  m_inspector_panel;

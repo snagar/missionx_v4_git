@@ -1818,6 +1818,37 @@ TEST_CASE("generate: the start: where the plane is, a ramp here, a chosen airpor
   CHECK(start_kind_from_key_cai(start_kind_key_cai(start_kind::chosen_airport)) == start_kind::chosen_airport);
 }
 
+TEST_CASE("generate: the Medevac template is in assets/templates; an old custom_ file is still read (102 fix19)")
+{
+  CHECK(std::string(k_medevac_data_file) == "templates/medevac.json");
+  CHECK(std::filesystem::is_regular_file(std::filesystem::path(MX_SOURCE_DIR) / "assets" / k_medevac_data_file));
+  CHECK_FALSE(std::filesystem::exists(std::filesystem::path(MX_SOURCE_DIR) / "assets" / "generate"));
+
+  const auto root     = fresh_folder_cai("mx_test_templates_rename");
+  const auto new_file = root / "templates" / "medevac.json";
+  const auto old_file = root / "generate" / "medevac.json";
+  std::filesystem::create_directories(new_file.parent_path());
+  std::filesystem::create_directories(old_file.parent_path());
+  std::filesystem::copy_file(std::filesystem::path(MX_SOURCE_DIR) / "assets" / k_medevac_data_file, new_file);
+  bool from_old = true;
+  CHECK(scenario_data_file_cai(new_file, old_file, from_old) == new_file);   // nothing custom: the new file
+  CHECK_FALSE(from_old);
+  {
+    std::ofstream custom(old_file.parent_path() / "custom_medevac.json");
+    custom << "{}";
+  }
+  CHECK(scenario_data_file_cai(new_file, old_file, from_old) == old_file.parent_path() / "custom_medevac.json");
+  CHECK(from_old);
+  {
+    std::ofstream custom(new_file.parent_path() / "custom_medevac.json");   // the new folder wins
+    custom << "{}";
+  }
+  CHECK(scenario_data_file_cai(new_file, old_file, from_old) == new_file.parent_path() / "custom_medevac.json");
+  CHECK_FALSE(from_old);
+  std::error_code remove_error;
+  std::filesystem::remove_all(root, remove_error);
+}
+
 TEST_CASE("generate: custom_medevac.json wins over medevac.json (build 86 fix2)")
 {
   const auto folder = fresh_folder_cai("mx_test_custom_data");

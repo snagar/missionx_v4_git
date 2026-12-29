@@ -1390,3 +1390,18 @@ tested here (tests only with approval).
 - **102 fix16: a clean map for every new run** (Fly this mission, Generate, a checkpoint, a restart): the airport card closes (with its tab), any plate and shown procedures close; the view centres on the plane and follows it (as before). The layers and the plate settings stay. A new run is told by `flight_session_cai::run_number_cai()` (counts each start; the runner's address can be reused, so it is no longer the test). `map_panel_cai::reset_for_new_run_cai()`. Test: the run number counts each start, the same mission twice too.
 - **102 fix17: the Night theme: the map's airport card readable.** The card's background was always near white (and its METAR box white), so the Night theme's light text was pale or unreadable and the check boxes black. A dark theme now uses the theme's card colour (and its panel colour for the METAR box); the light themes look as before.
 - **102 fix18: the plate's profile right after the missed approach:** in the column layout the main card shows the profile (or the other bottom card) right after the briefing, so it is seen without scrolling; the descent table, Legs, navaids and MSA follow. The rows layout (the profile as its own card) is unchanged. Test: a wide map (the column), the profile above the descent table.
+
+## Build 102 fix19 (2026-12-29): the Generate data folder is now `templates`
+
+- [x] `assets/generate/` is renamed `assets/templates/`: `medevac.json` is a template (the stories,
+  the 3D scenes and the rules to build a mission), not the `generated` mission it makes. Later
+  templates go next to it (`cargo.json`, ...). A user's own template stays in their mission pack
+  as `template.json`.
+- [x] `k_medevac_data_file` is `templates/medevac.json`. `scenario_data_file_cai(file, old_file,
+  from_old)`: with no `custom_medevac.json` in `templates/`, one left in the old `generate/`
+  folder is used, with one warning in the log. For this build only (ROADMAP).
+- [x] CMake: the copy next to the plugin, the install rule and the deploy (`TEMPLATES_DIR`).
+  The Generate page's warning text and `tools/convert_v3_medevac.py` name the new folder.
+- [x] Test: the template is in its new place, and the old-folder fallback.
+- Git: `git mv assets/generate assets/templates`, then force-add the new folder like the old
+  one (`git add -f assets/templates`). Clean build needed.

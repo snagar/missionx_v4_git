@@ -800,17 +800,17 @@ if(MX_BUILD_PLUGIN)
         message(STATUS "random pack: no assets/random_pack.zip (markers will be missing)")
     endif()
 
-    # --- assets/generate/ next to the plugin (build 84; fix1 of 86: always copied) -------
+    # --- assets/templates/ next to the plugin (build 84; fix1 of 86: always copied) -------
     # Generate's data (the Medevac scenarios, scenes and object pools, made from the v3
     # template by tools/convert_v3_medevac.py). Copied after every build of the plugin (a
     # file(GLOB) at configure time missed files added later).
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/generate")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/templates")
         add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${MX_OUT_DIR}/${PROJECT_NAME}/assets/generate"
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/generate" "${MX_OUT_DIR}/${PROJECT_NAME}/assets/generate"
-            COMMENT "Copying assets/generate next to the plugin"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${MX_OUT_DIR}/${PROJECT_NAME}/assets/templates"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/templates" "${MX_OUT_DIR}/${PROJECT_NAME}/assets/templates"
+            COMMENT "Copying assets/templates next to the plugin"
             VERBATIM)
-        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/generate/" DESTINATION "${PROJECT_NAME}/assets/generate")
+        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/templates/" DESTINATION "${PROJECT_NAME}/assets/templates")
     endif()
 
     # --- assets/certs/cacert.pem next to the plugin (build 69 fix1) ----------------------
@@ -834,7 +834,7 @@ if(MX_BUILD_PLUGIN)
     endif()
 
     # --- Deploy into local X-Plane installations (after every build) ----------------
-    # Copies the plugin and assets/ (schema, fonts, world.bin, random_pack.zip, certs, generate/*.json) to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
+    # Copies the plugin and assets/ (schema, fonts, world.bin, random_pack.zip, certs, templates/*.json) to <XP root>/Resources/plugins/${PROJECT_NAME}/ for each root in
     # MX_DEPLOY_XP_ROOTS that exists. -DMX_DEPLOY=OFF to disable.
     option(MX_DEPLOY "Copy the plugin into local X-Plane installations after each build" ON)
     if(WIN32)
@@ -881,11 +881,11 @@ foreach(_root IN LISTS XP_ROOTS)
         if(CA_FILE AND EXISTS "${CA_FILE}")   # build 69 fix1: the HTTPS CA bundle
             configure_file("${CA_FILE}" "${_plugins}/${PLUGIN_NAME}/assets/certs/cacert.pem" COPYONLY)
         endif()
-        if(GENERATE_DIR AND IS_DIRECTORY "${GENERATE_DIR}")   # build 86 fix2: Generate's data (custom_*.json there are never touched)
-            file(GLOB _generate_files "${GENERATE_DIR}/*.json")
-            foreach(_generate_file IN LISTS _generate_files)
-                get_filename_component(_generate_name "${_generate_file}" NAME)
-                configure_file("${_generate_file}" "${_plugins}/${PLUGIN_NAME}/assets/generate/${_generate_name}" COPYONLY)
+        if(TEMPLATES_DIR AND IS_DIRECTORY "${TEMPLATES_DIR}")   # build 86 fix2: Generate's templates (custom_*.json there are never touched; 102 fix19: was generate/)
+            file(GLOB _template_files "${TEMPLATES_DIR}/*.json")
+            foreach(_template_file IN LISTS _template_files)
+                get_filename_component(_template_name "${_template_file}" NAME)
+                configure_file("${_template_file}" "${_plugins}/${PLUGIN_NAME}/assets/templates/${_template_name}" COPYONLY)
             endforeach()
         endif()
         message(STATUS "${PLUGIN_NAME}: deployed to ${_dest}")
@@ -905,7 +905,7 @@ endforeach()
                 "-DWORLD_FILE=${MX_WORLD_FILE}"
                 "-DRANDOM_PACK_ZIP=${MX_RANDOM_PACK_ZIP}"
                 "-DCA_FILE=${MX_CA_FILE}"
-                "-DGENERATE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/assets/generate"
+                "-DTEMPLATES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/assets/templates"
                 -P "${_mx_deploy_script}"
             COMMENT "Deploying ${PROJECT_NAME} to local X-Plane installations"
             VERBATIM)

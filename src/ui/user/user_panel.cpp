@@ -1980,7 +1980,7 @@ void user_panel_cai::ui_generate_choices_cai()
     if (!story.empty())
       ui_wrapped_text_cai(story, &theme::k_text_dim);
     if (m_generate_data == nullptr)
-      ui_wrapped_text_cai("The Medevac data (assets/generate/medevac.json) was not found: plain pick-ups, no accident scenes.", &theme::k_warn_text);
+      ui_wrapped_text_cai("The Medevac data (assets/templates/medevac.json) was not found: plain pick-ups, no accident scenes.", &theme::k_warn_text);
     // build 89: how far the calls are (from the base, then from the last hospital); build 94: - / +
     {
       lmbda_step_for("medevac", 1);
