@@ -49,7 +49,7 @@ permissions:
 
 env:
   PLUGIN_NAME: missionx_v4
-  IMGWINDOW_REPO: ''          # empty: use libs/ImgWindow from the repository
+  IMGWINDOW_REPO: 'https://github.com/slgoldberg/ImgWindow'          # empty: use libs/ImgWindow from the repository
   IMGWINDOW_REF: ''
   # The options every plugin build uses. MX_INTERNAL=OFF on purpose (see the top).
   MX_CMAKE_OPTIONS: >-
