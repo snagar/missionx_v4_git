@@ -44,6 +44,7 @@
 #include "core/generate/start_finder.hpp"
 #include "core/mission/io/mission_io.hpp"
 #include "core/settings/settings.hpp"
+#include "core/info.hpp"
 #include "ui/common/panel.hpp"
 #include "core/map/search_sketch.hpp"
 #include "ui/common/world_map_view.hpp"
@@ -92,7 +93,7 @@ public:
 
   const char* id_cai() const override { return "user"; }
   bool hosts_notes_cai() const override { return true; }   // build 79
-  std::string title_cai() const override { return "Mission-X"; }
+  std::string title_cai() const override { return "Mission-X" + mx::info::stage_suffix_cai(); }   // 102 fix21: "Mission-X (alpha)"
   ImVec2      default_size_cai() const override { return ImVec2(k_main_min_width, k_main_min_height); }   // build 80: room for the rail
   ImVec2      min_size_cai() const override { return ImVec2(460.0f, 360.0f); }
   ImVec2      max_size_cai() const override { return ImVec2(k_main_max_width, k_main_max_height); }   // build 80 fix1

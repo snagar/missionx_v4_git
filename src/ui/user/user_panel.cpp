@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cfloat>
 #include <cmath>
+#include <cctype>
 #include <string_view>
 
 #include "core/db/xp_db_service.hpp"
@@ -560,9 +561,12 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
     // build 84: the running build at the rail's foot (small; the full text in the tooltip)
     {
       const float  small_size = font * k_rail_version_scale;
-      const std::string lines = narrow ? fmt::format("b{}{}", mx::info::k_build, mx::info::k_fix > 0 ? fmt::format(".{}", mx::info::k_fix) : std::string{})
-                                       : fmt::format("v{}\nbuild {}{}", mx::info::k_version, mx::info::k_build,
-                                                     mx::info::k_fix > 0 ? fmt::format("\nfix {}", mx::info::k_fix) : std::string{});
+      // 102 fix21: the stage too ("alpha"; "a" on the narrow rail)
+      const std::string_view stage = mx::info::k_stage;
+      const std::string lines = narrow ? fmt::format("b{}{}{}", mx::info::k_build, mx::info::k_fix > 0 ? fmt::format(".{}", mx::info::k_fix) : std::string{},
+                                                     stage.empty() ? std::string{} : std::string(1, stage.front()))
+                                       : fmt::format("v{}{}\nbuild {}{}", mx::info::k_version, stage.empty() ? std::string{} : fmt::format("\n{}", stage),
+                                                     mx::info::k_build, mx::info::k_fix > 0 ? fmt::format("\nfix {}", mx::info::k_fix) : std::string{});
       const ImVec2 text_dim = ImGui::GetFont()->CalcTextSizeA(small_size, FLT_MAX, 0.0f, lines.c_str());
       const float  bottom   = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - ImGui::GetStyle().WindowPadding.y;
       const float  top      = std::max(ImGui::GetCursorScreenPos().y, bottom - text_dim.y);
@@ -872,6 +876,12 @@ void user_panel_cai::ui_home_cai()
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(theme::k_text_dim, "Mission-X is free. A donation helps, and opens the Designer screens (see About).");
+    // 102 fix21: a test build says so
+    if (!std::string_view(mx::info::k_stage).empty())
+      ui_wrapped_text_cai(fmt::format("{} build: features and file formats may still change. Please report problems (About > Copy for a bug "
+                                      "report).",
+                                      std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(mx::info::k_stage[0])))) + (mx::info::k_stage + 1)),
+                          &theme::k_warn_text);
   }
 }
 

@@ -9,6 +9,8 @@
 
 #include "core/info.hpp"
 
+#include <string_view>
+
 #include <fmt/format.h>
 
 #include "core/build_time.hpp"
@@ -28,16 +30,30 @@ const char* internal_mark_cai()
 #endif
 }
 
+namespace
+{
+// "v4.0.0 alpha build 102 fix 21" (102 fix21: the stage after the version)
+std::string version_core_cai()
+{
+  const std::string stage = std::string_view(k_stage).empty() ? std::string{} : fmt::format(" {}", k_stage);
+  const std::string fix   = k_fix > 0 ? fmt::format(" fix {}", k_fix) : std::string{};
+  return fmt::format("v{}{} build {}{}{}", k_version, stage, k_build, fix, internal_mark_cai());
+}
+} // namespace
+
 std::string version_text_cai()
 {
-  const std::string fix = k_fix > 0 ? fmt::format(" fix {}", k_fix) : std::string{};
-  return fmt::format("v{} build {}{}{} ({}, {})", k_version, k_build, fix, internal_mark_cai(), MX_GIT_SHA, MX_BUILD_TIME);
+  return fmt::format("{} ({}, {})", version_core_cai(), MX_GIT_SHA, MX_BUILD_TIME);
 }
 
 std::string short_version_text_cai()
 {
-  const std::string fix = k_fix > 0 ? fmt::format(" fix {}", k_fix) : std::string{};
-  return fmt::format("v{} build {}{}{}", k_version, k_build, fix, internal_mark_cai());   // build 100
+  return version_core_cai();   // build 100
+}
+
+std::string stage_suffix_cai()
+{
+  return std::string_view(k_stage).empty() ? std::string{} : fmt::format(" ({})", k_stage);
 }
 
 } // namespace mx::info

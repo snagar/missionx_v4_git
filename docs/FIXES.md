@@ -1438,3 +1438,16 @@ tested here (tests only with approval).
   `tests/ui_snapshot`: with MX_UI_SNAPSHOT_DIR set, a UI test saves pictures of its frames (drawn in
   software), to look at a screen without a GPU.
 - Clean build needed (new files, CMake).
+
+## Build 102 fix21 (2026-12-29): the alpha build says so
+
+- [x] `info.hpp` `k_stage = "alpha"` ("" only for a release). Every version text carries it:
+  "v4.0.0 alpha build 102 fix 21 (sha, time)": About, the status bar, the log's first line, the
+  bug-report copy, `made_with` in generated missions, the template check tool.
+- [x] The window title is "Mission-X (alpha)"; the rail's foot shows "alpha" ("b102.21a" when
+  narrow); X-Plane's Plugin Admin shows "Mission-X (alpha): ..." (`stage_suffix_cai()`).
+- [x] Home: "Alpha build: features and file formats may still change. Please report problems
+  (About > Copy for a bug report)." (only while k_stage is set).
+- [x] CI: a tag with "alpha" publishes a pre-release. While k_stage is set, a release tag (no kind
+  word, or "release") fails with an error, so an alpha build can never be published as a release.
+- [x] Test: the stage is in each version text exactly once.

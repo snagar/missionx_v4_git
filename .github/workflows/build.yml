@@ -10,8 +10,9 @@
 #   3. after the build, "Not an internal build" fails the job when CMakeCache.txt says ON or
 #      the plugin file holds the internal mark " - INTERNAL BUILD".
 #
-# The tag name chooses the kind of build (the words "test", "beta", "release"):
-#   ...-release-... or no kind word .. release       Release builds
+# The tag name chooses the kind of build (the words "test", "alpha", "beta", "release"):
+#   ...-release-... or no kind word .. release       Release builds (refused while k_stage is set: 102 fix21)
+#   ...-alpha-... .................... pre-release   Release builds (102 fix21)
 #   ...-beta-... ..................... pre-release   Release builds
 #   ...-test-... ..................... pre-release   Debug builds (more detail in the log)
 #   Run workflow (Actions tab) ....... build only    Debug; zips kept as an artifact, nothing published
@@ -64,7 +65,7 @@ jobs:
   pre-build:
     runs-on: ubuntu-latest
     outputs:
-      kind: ${{ steps.kind.outputs.kind }}               # release | beta | test | build
+      kind: ${{ steps.kind.outputs.kind }}               # release | alpha | beta | test | build
       prerelease: ${{ steps.kind.outputs.prerelease }}   # true | false
       version: ${{ steps.kind.outputs.version }}         # "4.0.0 build 100" from src/core/info.hpp
       build_types: ${{ steps.kind.outputs.build_types }} # ["Release"] or ["Debug"]
@@ -85,18 +86,28 @@ jobs:
           kind="build"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             if   lmbda_has test; then kind="test"
+            elif lmbda_has alpha; then kind="alpha"
             elif lmbda_has beta; then kind="beta"
             else                      kind="release"
             fi
           fi
           prerelease="false"
-          [[ "$kind" == "beta" || "$kind" == "test" ]] && prerelease="true"
+          [[ "$kind" == "alpha" || "$kind" == "beta" || "$kind" == "test" ]] && prerelease="true"
           build_types='["Release"]'
           [[ "$kind" == "test" || "$kind" == "build" ]] && build_types='["Debug"]'
 
           ver=$(sed -n 's/.*k_version *= *"\([0-9.]*\)".*/\1/p' src/core/info.hpp)
           bld=$(sed -n 's/.*k_build *= *\([0-9]*\);.*/\1/p' src/core/info.hpp)
           version="${ver} build ${bld}"
+          # 102 fix21: a build with a stage (alpha, beta) is never published as a release
+          stage=$(sed -n 's/.*k_stage *= *"\([a-z]*\)".*/\1/p' src/core/info.hpp)
+          if [[ -n "$stage" ]]; then
+            version="${ver} ${stage} build ${bld}"
+            if [[ "$kind" == "release" ]]; then
+              echo "::error::src/core/info.hpp k_stage is \"$stage\": tag it with \"$stage\" (a pre-release), or set k_stage to \"\" for a release"
+              exit 1
+            fi
+          fi
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "$tag" != *"$bld"* ]]; then
             echo "::warning::Tag $tag does not contain the build number $bld (src/core/info.hpp)"
           fi

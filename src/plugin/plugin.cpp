@@ -96,7 +96,7 @@ namespace
 using mx::info::k_plugin_id;
 using mx::info::k_plugin_name;
 constexpr const char* k_plugin_sig  = "snagar.dev.missionx";
-constexpr const char* k_plugin_desc = "Mission-X: missions and flight plans for X-Plane.";
+constexpr const char* k_plugin_desc = "missions and flight plans for X-Plane.";   // 102 fix21: after "Mission-X (alpha): "
 
 // Copies a string into an X-Plane output buffer (X-Plane gives 256 bytes).
 void copy_out_cai(char* out, const char* text)
@@ -1095,7 +1095,7 @@ PLUGIN_API int XPluginStart(char* out_name, char* out_sig, char* out_desc)
   {
     copy_out_cai(out_name, k_plugin_name);
     copy_out_cai(out_sig, k_plugin_sig);
-    copy_out_cai(out_desc, k_plugin_desc);
+    copy_out_cai(out_desc, fmt::format("Mission-X{}: {}", mx::info::stage_suffix_cai(), k_plugin_desc).c_str());   // 102 fix21
     XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);   // UTF-8 paths on all platforms
 
     g_app = std::make_unique<plugin_app_cai>();

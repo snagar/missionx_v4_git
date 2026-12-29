@@ -20,6 +20,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <fmt/format.h>
+
 #include "core/info.hpp"
 #include "core/mission/io/json_write.hpp"
 #include "core/mission/io/mission_io.hpp"
@@ -732,4 +734,24 @@ TEST_CASE("mission io: a target's no_help_within_nm")
   CHECK(*res.data.flight_plan.legs[0].target.no_help_within_nm == doctest::Approx(5.0));
   const auto written = mx::mission::io::write_mission_cai(res.data);
   CHECK(written["flight_plan"]["legs"][0]["target"]["no_help_within_nm"] == 5.0);
+}
+
+TEST_CASE("info: the stage is in every version text, once (102 fix21)")
+{
+  const std::string stage = mx::info::k_stage;
+  CHECK_FALSE(stage.empty());   // this build is not a release
+  auto lmbda_count = [&stage](const std::string& text) {
+    int         count = 0;
+    std::size_t at    = 0;
+    while ((at = text.find(stage, at)) != std::string::npos)
+    {
+      ++count;
+      at += stage.size();
+    }
+    return count;
+  };
+  CHECK(lmbda_count(mx::info::version_text_cai()) == 1);
+  CHECK(lmbda_count(mx::info::short_version_text_cai()) == 1);
+  CHECK(mx::info::short_version_text_cai().rfind(fmt::format("v{} {} build {}", mx::info::k_version, stage, mx::info::k_build), 0) == 0);
+  CHECK(mx::info::stage_suffix_cai() == " (" + stage + ")");
 }
