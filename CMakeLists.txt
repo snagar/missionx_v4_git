@@ -361,6 +361,8 @@ add_library(mx_core STATIC
     src/core/generate/generated_session.hpp
     src/core/generate/start_finder.cpp
     src/core/generate/start_finder.hpp
+    src/core/generate/template_check.cpp
+    src/core/generate/template_check.hpp
     src/core/nav/cifp_reader.cpp
     src/core/nav/cifp_reader.hpp
     src/core/nav/nav_index.cpp
@@ -461,7 +463,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp tests/test_plane_move.cpp tests/test_safe_spot.cpp tests/test_activation.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp tests/test_plane_move.cpp tests/test_safe_spot.cpp tests/test_activation.cpp tests/test_template_check.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -470,6 +472,15 @@ if(MX_BUILD_TESTS)
 
     enable_testing()
     add_test(NAME missionx_tests COMMAND missionx_tests)
+
+    # 102 fix20: without the test app (no GLFW, as on the CI): the template check tool's command line
+    if(NOT MX_BUILD_TEST_APP)
+        add_executable(missionx_template_check tools/template_check/main.cpp)
+        target_link_libraries(missionx_template_check PRIVATE mx_core)
+        mx_set_warnings(missionx_template_check)
+        set_target_properties(missionx_template_check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
+        add_test(NAME missionx_template_check COMMAND missionx_template_check --validate "${CMAKE_CURRENT_SOURCE_DIR}/assets/templates/medevac.json")
+    endif()
 endif()
 
 # --- world map converter (step M1a-1): Natural Earth GeoPackage -> assets/world/world.bin
@@ -550,6 +561,13 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP OR MX_BUILD_TESTS)
     if(WIN32)
         target_link_libraries(mx_ui_map PRIVATE shell32)   # links.cpp: ShellExecute (Donate opens the browser)
     endif()
+
+    # 102 fix20: the template check tool's window (plain ImGui: the UI tests run it too)
+    add_library(mx_ui_tools STATIC
+        src/ui/tools/template_check_panel.cpp
+        src/ui/tools/template_check_panel.hpp)
+    target_link_libraries(mx_ui_tools PUBLIC mx_core mx_imgui)
+    mx_set_warnings(mx_ui_tools)
 endif()
 
 # --- OpenGL and the UI (plugin and test app) ------------------------------------------
@@ -626,10 +644,12 @@ endif()
 
 # --- build 63 fix3: UI tests (doctest): ImGui without a window, mouse input frame by frame
 if(MX_BUILD_TESTS)
-    add_executable(missionx_ui_tests tests/test_ui_main.cpp tests/ui_harness.cpp tests/test_ui_plate.cpp tests/test_ui_notes.cpp tests/test_ui_shell.cpp)
+    add_executable(missionx_ui_tests tests/test_ui_main.cpp tests/ui_harness.cpp tests/test_ui_plate.cpp tests/test_ui_notes.cpp tests/test_ui_shell.cpp
+                   tests/test_ui_template_check.cpp tests/ui_snapshot.cpp)
     target_include_directories(missionx_ui_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_include_directories(missionx_ui_tests PRIVATE tests)
-    target_link_libraries(missionx_ui_tests PRIVATE mx_ui_map)
+    target_link_libraries(missionx_ui_tests PRIVATE mx_ui_map mx_ui_tools)
+    target_compile_definitions(missionx_ui_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     mx_set_warnings(missionx_ui_tests)
     set_target_properties(missionx_ui_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
     add_test(NAME missionx_ui_tests COMMAND missionx_ui_tests)
@@ -938,6 +958,13 @@ if(MX_BUILD_TEST_APP)
     target_link_libraries(missionx_test_app PRIVATE mx_core mx_ui mx_imgui_backend mx_fonts)
     mx_set_warnings(missionx_test_app)
     set_target_properties(missionx_test_app PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
+
+    # 102 fix20: the template check tool, with its window
+    add_executable(missionx_template_check tools/template_check/main.cpp)
+    target_compile_definitions(missionx_template_check PRIVATE MX_TEMPLATE_CHECK_GUI MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(missionx_template_check PRIVATE mx_core mx_ui_tools mx_imgui_backend)
+    mx_set_warnings(missionx_template_check)
+    set_target_properties(missionx_template_check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MX_OUT_DIR}/tools")
 
     # build 39: the test app's folder (tools/) is laid out like the plugin root, filled from
     # the repository:

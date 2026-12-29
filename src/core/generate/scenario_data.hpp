@@ -109,6 +109,7 @@ struct placed_object
   double                lon{ 0.0 };
   double                heading_deg{ 0.0 };
   std::optional<double> roll_deg;
+  std::string           pool{};   // 102 fix20: the pool it came from (the template check tool draws by it); last, for brace lists
 };
 
 // 102 fix7: is this object (a library path) in X-Plane? (none: every object is taken as there)

@@ -274,6 +274,7 @@ std::vector<placed_object> place_scene_cai(const std::vector<scene_variant>& var
     const engine::geo_point at = engine::destination_cai({ lat, lon }, wrap_deg_cai(road + object.bearing_deg), object.distance_m);
     placed_object           made;
     made.name        = object.name;
+    made.pool        = object.pool;
     made.file        = std::move(file);
     made.lat         = at.lat;
     made.lon         = at.lon;

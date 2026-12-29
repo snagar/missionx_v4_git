@@ -176,6 +176,8 @@ jobs:
           set -euo pipefail
           ./build/tools/missionx_tests
           if [[ -x ./build/tools/missionx_ui_tests ]]; then ./build/tools/missionx_ui_tests; fi
+          # 102 fix20: the plugin's templates pass the template check tool's JSON check
+          for template in assets/templates/*.json; do ./build/tools/missionx_template_check --validate "$template"; done
 
       - name: Not an internal build
         shell: bash

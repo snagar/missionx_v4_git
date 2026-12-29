@@ -1405,3 +1405,36 @@ tested here (tests only with approval).
 - [x] Test: the template is in its new place, and the old-folder fallback.
 - Git: `git mv assets/generate assets/templates`, then force-add the new folder like the old
   one (`git add -f assets/templates`). Clean build needed.
+
+## Build 102 fix20 (2026-12-29): the template check tool
+
+- [x] `tools/missionx_template_check`: a designer tests a template (`assets/templates/*.json`, or a
+  mission pack's `template.json`). The X-Plane folder and the template file (typed, with the file
+  name) at the top; the folder is found from `x-plane_install_12.txt` and can be changed at any
+  time; both are remembered in `missionx_template_check.json` next to the program. Three pages:
+  1. **JSON check**: the line and column of a JSON error; what the plugin would skip without a word
+     (an object without a pool, a scenario without an id, chance / distance / spread out of range,
+     a bad pickup task, "calls"); the references (scenes, pools, filters); unused scenes and pools.
+  2. **3D objects**: every pool's files, found / found in some regions only / private / missing,
+     and the pack that gives each. The library is built as X-Plane does: the enabled packs of
+     `scenery_packs.ini` in order (and packs not listed yet), then X-Plane's own
+     `Resources/default scenery`; EXPORT, EXPORT_EXTEND, EXPORT_BACKUP, EXPORT_RATIO,
+     EXPORT_SEASON, EXPORT_EXCLUDE, REGION, PRIVATE / PUBLIC. `{random}/` is the missions folder's
+     random pack.
+  3. **Scene sets**: a scenario, a scene or the hospital scene; 4 random sets, each from a seed
+     (type a seed to see that set again). Each object is a circle (its pool's colour, its kind's
+     size: people, items, cars, big vehicles) with a heading line, on a fake road through the spot;
+     hover for its name, pool, file and status; the files are listed beside. "As in X-Plane" (on):
+     made by the same code as Generate (`place_scene_cai`, `cap_scene_cai`, the hover spot), so a
+     missing file is replaced from its pool or left out; off: every object, missing ones ringed red.
+- [x] The command line: `missionx_template_check --validate <file> [--xplane <folder>]` (exit 1 on
+  an error). Built without a window when the test app is off (the CI); the CI checks the plugin's
+  templates with it.
+- [x] Core: `core/generate/template_check` (no UI); `placed_object.pool`. UI:
+  `ui/tools/template_check_panel` (plain ImGui, run by the UI tests).
+- [x] Tests: a fake X-Plane (packs, a disabled pack, a pack not listed, regions, private, exclude,
+  X-Plane's own library); the JSON check; the plugin's own templates have no errors; seeds give the
+  same set; the window's pages, the 4 sets, the hover tooltip and the remembered paths.
+  `tests/ui_snapshot`: with MX_UI_SNAPSHOT_DIR set, a UI test saves pictures of its frames (drawn in
+  software), to look at a screen without a GPU.
+- Clean build needed (new files, CMake).
