@@ -161,7 +161,10 @@ public:
 private:
   void update_overlay_cai();
   void update_flight_overlay_cai();   // build 87
-  void zoom_to_plane_cai();           // build 87
+  void zoom_to_plane_cai();
+  // 102 fix16: a new mission run: the airport card and any plate / procedures close (the view is
+  // centred on the plane and follows it, as before)
+  void reset_for_new_run_cai();           // build 87
   void open_move_menu_cai(const std::string& label, double lat, double lon, std::optional<mx::engine::geo_point> before);   // build 87
   void ui_move_menu_cai();            // build 87
   void update_plane_cai();
@@ -270,6 +273,8 @@ private:
   // build 81 fix1: the airport card steps aside (see update_card_tuck_cai)
   bool                      update_card_tuck_cai(ImVec2 origin, ImVec2 size);
   void                      pop_card_cai();
+  std::uint64_t             m_reset_for_run{ 0 };   // 102 fix16: the run the map was last reset for
+  std::uint64_t             m_zoomed_run{ 0 };      // .. and centred on the plane for
   bool                      m_card_tucked{ false };
   bool                      m_card_pop_pending{ false };   // 90 fix2: its airport was clicked again: the card comes back
   map_view_state            m_card_anchor;             // the map when the card came out

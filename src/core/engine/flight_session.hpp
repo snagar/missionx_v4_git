@@ -24,6 +24,7 @@
 // =====================================================================================
 
 #include <filesystem>
+#include <cstdint>
 #include <memory>
 
 #include "core/engine/runner.hpp"
@@ -163,6 +164,7 @@ private:
     clear_cai();
     m_mission_file = mission_file.empty() ? mission_folder / "mission.json" : mission_file;
     m_runner       = std::make_unique<mission_runner_cai>(m, m_sim, mission_folder);
+    ++m_run_number;   // 102 fix16
     m_is_test      = is_test;
     m_show_request = true;
     if (m_objects != nullptr)
@@ -219,6 +221,8 @@ public:
   scene_cai* scene_ptr_cai() { return m_scene.get(); }
 
   mission_runner_cai* runner_cai() { return m_runner.get(); }
+  // 102 fix16: counts the runs started (Fly, Generate, a checkpoint, a restart): a new number = a new run
+  [[nodiscard]] std::uint64_t run_number_cai() const { return m_run_number; }
   bool                is_test_cai() const { return m_is_test; }
 
   // build 89 fix1: the mission file being flown ("" = none, or not from a file)
@@ -245,6 +249,7 @@ private:
   mx::sim::object_backend_cai*              m_objects{ nullptr };
   const mx::mission::io::object_finder_cai* m_finder{ nullptr };
   std::unique_ptr<mission_runner_cai>       m_runner;
+  std::uint64_t                             m_run_number{ 0 };   // 102 fix16
   int m_last_slot{ 0 };   // 102 fix4
   std::filesystem::path                     m_mission_file;
   std::unique_ptr<scene_cai>                m_scene;

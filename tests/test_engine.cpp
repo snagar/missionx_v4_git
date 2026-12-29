@@ -936,3 +936,19 @@ TEST_CASE("engine: land_hover with landing only (102 fix7)")
   fly_cai(sim, r, 32.2, 34.8, 15, true, 0.0);    // landed: done
   CHECK(r.state_cai() == run_state::success);
 }
+
+// 102 fix16: every run started counts (the map resets for a new number)
+TEST_CASE("flight session: the run number counts each start (102 fix16)")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+  mm::mission m;
+  m.info.id          = "runs";
+  m.flight_plan.legs = { make_leg_cai("leg_a", 32.1, 34.8) };
+  mx::engine::flight_session_cai flight(sim);
+  CHECK(flight.run_number_cai() == 0);
+  flight.start_cai(m, std::filesystem::temp_directory_path(), false);
+  CHECK(flight.run_number_cai() == 1);
+  flight.start_cai(m, std::filesystem::temp_directory_path(), false);   // the same mission again: a new run
+  CHECK(flight.run_number_cai() == 2);
+}

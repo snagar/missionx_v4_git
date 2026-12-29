@@ -260,6 +260,18 @@ void map_panel_cai::update_flight_overlay_cai()
 
 // build 87: one click: centre on the plane, and zoom in to k_zoom_to_plane_level when the map is
 // further out (closer: the zoom stays)
+// 102 fix16: see map_panel.hpp
+void map_panel_cai::reset_for_new_run_cai()
+{
+  const bool had = m_details.has_value() || m_procs.plate_open_cai();
+  m_details.reset();
+  m_card_tucked       = false;
+  m_card_pop_pending  = false;
+  m_procs.hide_all_cai();
+  if (had)
+    LOG_INFO("map: a new run: the airport card and the plate closed");
+}
+
 void map_panel_cai::zoom_to_plane_cai()
 {
   if (m_sim == nullptr || !m_sim->is_ready_cai())
@@ -944,8 +956,18 @@ void map_panel_cai::ui_flight_draw_cai()
   // 97 fix1: a new mission: centre on the plane, zoom in (as "Zoom to the plane") and follow it
   auto*       flight = m_session != nullptr ? m_session->flight_cai() : nullptr;
   const auto* runner = flight != nullptr ? flight->runner_cai() : nullptr;
-  if (runner != m_zoomed_for && runner != nullptr && m_sim != nullptr && m_sim->is_ready_cai())
+  // 102 fix16: a new run (Fly, Generate, a checkpoint, a restart): a clean map: no airport card,
+  // no plate or procedures (the layers and the plate settings stay)
+  const std::uint64_t run_number = flight != nullptr ? flight->run_number_cai() : 0;
+  if (runner != nullptr && run_number != m_reset_for_run)
   {
+    m_reset_for_run = run_number;
+    reset_for_new_run_cai();
+  }
+  // the view: once the sim is ready (the run number, not the runner's address, which can be reused)
+  if (runner != nullptr && run_number != m_zoomed_run && m_sim != nullptr && m_sim->is_ready_cai())
+  {
+    m_zoomed_run = run_number;
     zoom_to_plane_cai();
     m_session->settings_cai().map_follow_plane = true;
     LOG_INFO("map: a mission started: centred on the plane and zoomed in");
@@ -1766,7 +1788,10 @@ void map_panel_cai::ui_airport_panel_cai()
   const float  w    = std::min(sz.x * 0.55f, std::clamp(sz.x * k_card_map_part, font * k_card_min_em, font * k_card_max_em));
   if (update_card_tuck_cai(o, sz))
     return;   // tucked: only its tab shows
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.97f, 0.97f, 0.99f, 1.0f));   // build 67: opaque: nothing under it shows through
+  // build 67: opaque: nothing under it shows through. 102 fix17: a dark theme (Night): the theme's
+  // card colour, so its light text reads (before: always near white, the text unreadable)
+  const auto& card_palette = theme::palette_cai();
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, card_palette.dark ? card_palette.card_bg : ImVec4(0.97f, 0.97f, 0.99f, 1.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
   // build 67 fix1: floating (drawn whole on its own layer, over the plate cards); the header
   // row (copy, ICAO - name, close) stays at the top, the rest scrolls under it
@@ -1820,7 +1845,7 @@ void map_panel_cai::ui_airport_panel_cai()
     // build 42: METAR, with its source
     {
       // build 73 fix1: the METARs in a box of their own
-      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.6f));
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::palette_cai().dark ? theme::palette_cai().panel_bg : ImVec4(1.0f, 1.0f, 1.0f, 0.6f));   // 102 fix17
       ImGui::BeginChild("##metar_box", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar);
       ImGui::PopStyleColor();
