@@ -1813,10 +1813,20 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
     for (float y = at.y + 4.0f; y + 2.0f < at.y + size.y - 3.0f && y < at.y + 40.0f; y += 6.0f)
       dl->AddLine(ImVec2(at.x + 4.0f, y), ImVec2(at.x + size.x * 0.7f, y), edge32, 1.0f);
   };
-  auto lmbda_details = [&]() {
+  auto lmbda_details = [&](bool with_bottom) {
     ui_plate_choices_cai(s, p);
     ui_plate_facts_cai(s, p);
     ui_plate_briefing_cai(s, p);   // build 66
+    // 102 fix18: the column's main card: the profile right after the briefing (the missed
+    // approach), seen without scrolling; the descent table under it
+    m_column_bottom_y = -1.0f;
+    if (with_bottom && m_bottom != bottom_card::none)
+    {
+      m_column_bottom_y = ImGui::GetCursorPosY();
+      ImGui::TextColored(pp.dim, "%s", bottom_title_cai(p));
+      ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
+    }
+    m_column_descent_y = ImGui::GetCursorPosY();
     ui_plate_descent_cai(p);       // build 68
     ImGui::SetNextItemOpen(false, ImGuiCond_Once);
     if (ImGui::TreeNode("Legs"))
@@ -1855,12 +1865,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
           const float title_h = ImGui::GetCursorPosY();
           if (ImGui::BeginChild("##plate_side_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))
           {
-            lmbda_details();
-            if (m_bottom != bottom_card::none)   // build 62
-            {
-              ImGui::TextColored(pp.dim, "%s", bottom_title_cai(p));
-              ui_plate_bottom_cai(s, p, fs * k_plate_profile_height_em);
-            }
+            lmbda_details(true);   // build 62 / 102 fix18: the profile inside, after the briefing
             m_side_content = (title_h + ImGui::GetCursorPosY() + st.WindowPadding.y) / scale;   // build 63: fit to content
             drag_block_cai(view, 1, m_pin_side);
             card_wheel_cai(&view);   // build 64
@@ -1906,7 +1911,7 @@ void procedure_layer_cai::ui_plate_sheet_cai(world_map_view_cai& view, const sho
         // build 60: the details scroll in their own area under the title row
         if (ImGui::BeginChild("##plate_top_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse))
         {
-          lmbda_details();
+          lmbda_details(false);
           // build 63: fit to content (the title row + the details), in reference pixels
           m_top_content = (title_end + ImGui::GetCursorPosY() + st.WindowPadding.y * 2.0f + 2.0f) / scale;
           drag_block_cai(view, 2, m_pin_top);

@@ -65,7 +65,7 @@ struct plate_scene
   bool                                     airport_bg_own{ false };   // build 67 fix1
   std::unique_ptr<ui_harness_cai>          ui;
 
-  explicit plate_scene(bool with_airport_card = false) : airport_card(with_airport_card)
+  explicit plate_scene(bool with_airport_card = false, ImVec2 display = ImVec2(mx::test::k_harness_width, mx::test::k_harness_height)) : airport_card(with_airport_card)
   {
     nav_index_cai index;
     index.load_text_cai(mx::test_data::k_fix, mx::test_data::k_nav, mx::test_data::k_msa);
@@ -79,7 +79,7 @@ struct plate_scene
     st.center_lon = 20.0;
     st.ppd        = k_test_start_ppd;
     view.set_state_cai(st);
-    ui = std::make_unique<ui_harness_cai>([this] { body_cai(); });
+    ui = std::make_unique<ui_harness_cai>([this] { body_cai(); }, display);
     ui->frames(2);
   }
 
@@ -925,4 +925,17 @@ TEST_CASE("plate: auto zoom off leaves the map; the cards keep their own place (
   settings.plate_auto_zoom = true;
   sc.open_cai(proc_kind::approach, "I09");
   CHECK(sc.view.zoom_level_cai() == doctest::Approx(mx::ui::k_plate_open_zoom).epsilon(0.01));
+}
+
+
+// 102 fix18: in the column's main card the profile comes right after the briefing (the missed
+// approach), above the descent table, so it shows without scrolling
+TEST_CASE("plate: the column's main card: the profile after the briefing (102 fix18)")
+{
+  plate_scene sc(false, ImVec2(2400.0f, 700.0f));   // a wide map: the column layout
+  sc.open_cai(proc_kind::approach, "I09");
+  sc.ui->frames(3);
+  REQUIRE(sc.procs.column_layout_cai());
+  REQUIRE(sc.procs.column_bottom_y_cai() >= 0.0f);
+  CHECK(sc.procs.column_bottom_y_cai() < sc.procs.column_descent_y_cai());
 }

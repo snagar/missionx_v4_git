@@ -178,10 +178,14 @@ public:
   [[nodiscard]] const void* plate_identity_cai() const { return plate_shown_cai(); }
   // build 81 fix2: the lowest zoom level at which the cards have their normal size
   void set_card_min_zoom_cai(double zoom) { m_card_min_zoom = zoom; }
-  void set_cards_docked_cai(bool docked) { m_docked = docked; }
+  void set_cards_docked_cai(bool docked) { m_docked = docked; }   // 97 fix3: the Flight page's map
   // 102 fix15: a plate's opening moves the map (centre on its airport, zoom 9): the setting
   // plate_auto_zoom (on when there are no settings)
-  [[nodiscard]] bool auto_zoom_cai() const;   // 97 fix3: the Flight page's map
+  [[nodiscard]] bool auto_zoom_cai() const;
+  // 102 fix18 (tests): in the column's main card, the profile's and the descent table's top (y)
+  [[nodiscard]] float column_bottom_y_cai() const { return m_column_bottom_y; }
+  [[nodiscard]] float column_descent_y_cai() const { return m_column_descent_y; }
+  [[nodiscard]] bool  column_layout_cai() const { return m_column; }
   [[nodiscard]] const std::optional<hit>& selected_cai() const { return m_selected; }
   [[nodiscard]] bool                      is_shown_cai(const std::string& icao, mx::nav::proc_kind kind, const std::string& ident) const;
   void                                    show_cai(const std::shared_ptr<const mx::nav::airport_procedures>& ap, const mx::nav::procedure& p);
@@ -359,6 +363,8 @@ private:
   mx::engine::geo_point         m_sheet_max;
   bool                          m_fit_sheet{ false };   // zoom the map to the sheet (next frame)
   bool                          m_fit_again{ false };     // build 56: the second fit is pending
+  float                         m_column_bottom_y{ -1.0f };   // 102 fix18: in the column's main card: where the profile starts (-1: none) ..
+  float                         m_column_descent_y{ -1.0f };  // .. and the descent table (tests)
   bool                          m_fit_forced{ false };    // 102 fix15: "Zoom to the plate" moves the map even with auto zoom off
   int                           m_pins_placed{ 0 };       // 102 fix15: the cards pinned for this plate ..
   int                           m_pins_outside{ 0 };      // .. and those outside the view (a note when all are)
