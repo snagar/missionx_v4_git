@@ -81,6 +81,10 @@ public:
   // here; one airport at a time, the last asked wins).
   std::shared_ptr<const airport_procedures> get_cai(const std::string& icao, double lat, double lon);
   [[nodiscard]] bool        busy_cai() const { return m_job.has_value(); }
+  // 103: the fixes and navaids (the flight plan's route words); nullptr until read. Main thread.
+  [[nodiscard]] std::shared_ptr<const nav_index_cai> index_cai();
+  // 103: start reading them without an airport (nothing when read or reading)
+  void request_index_cai();
   // "Reading the navigation data (Custom Data, AIRAC 2612) ..." / "" when idle
   [[nodiscard]] std::string status_cai() const;
 

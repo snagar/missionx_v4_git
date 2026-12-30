@@ -1462,3 +1462,137 @@ tested here (tests only with approval).
 - [x] The Mac links the system's curl (`find_package(CURL)`, /usr/lib/libcurl.4.dylib, on every
   Mac), as Mission-X v3 does: it brings its own LDAP and TLS. The static libs/curl/libs/x64/mac
   is no longer used. Linux and Windows are unchanged.
+
+## Build 103 (2026-12-30): the Flight plan page, phase 1 (docs/FLIGHT_PLAN_DESIGN.md)
+
+- [x] **Core** (`core/flightplan/`): the plan (From / To / Alternate with runways, the route as
+  text, cruise, departure time, the stage notes, the source, the AIRAC); JSON in
+  `<missions folder>/flight_plans/<name>.json`; `current.json` (the last plan, written 2 s after a
+  change and at shutdown, read at start); the saved plans list (newest first; unreadable files
+  shown as such) and delete; the route parser (airports, fixes, navaids, airways, DCT, SID / STAR
+  and their transitions, map points `45.532N/122.613W` and the ICAO forms, speed / level words;
+  the same name in many places: the nearest wins); the X-Plane FMS export (format 1100, to
+  `Output/FMS plans/`); the runway the METAR wind favours.
+- [x] Airways are not walked yet (phase 4): the fix after an airway is joined directly, with a
+  grey note; the .fms keeps the airway name, so X-Plane's FMS walks it.
+- [x] **The page** (`ui/user/flight_plan_page`): the tool bar (New, SimBrief (later), Load, Save,
+  X-Plane FMS, Map) and From / To / Alternate stay in place; runway picks ("wind"); the plane's
+  name; the route as words (a word not found: red and underlined; click to edit; A- / A+, one
+  waypoint per line, Copy); Direct (VFR / IFR later; "Back to your route"); Takeoff (open),
+  Cruise, Descent fold, each with notes; the status line and Build a mission (later).
+- [x] **In flight** the page stays open (the rail no longer locks it): New, Load, Save and Direct
+  are inactive; the From runway is fixed once airborne; a yellow line says changes do not change
+  the running mission; the next waypoint is lit.
+- [x] **The map** (Map button, remembered): beside the plan, the route in magenta; "Bigger map"
+  gives it the page below the fixed rows. An airport's card: From / To / Alternate / Add to the
+  route; a navaid click: Add to the route (or its note); a right-click: Add a point here.
+- [x] Plugin: the nav index is shared with the map's procedures (one copy in memory);
+  `procedures_service_cai::index_cai()` / `request_index_cai()`; `nav_index_cai::places_by_ident_cai()`;
+  `sim_interface_cai::plane_name_cai()` (acf_ui_name / acf_descrip and acf_ICAO).
+- [x] Settings: `plan_route_size`, `plan_route_lines`, `plan_map`.
+- [x] Tests: the parser, the JSON, the list, delete, the FMS text, the wind runway, the nav index
+  lookup, and the page in the UI harness (plan, Save, list, export, current.json, in flight, map
+  picks, focus).
+- Clean build needed.
+
+## Build 103 fix1 (2026-12-30): the plugin builds again
+
+- [x] `xplane_sim.cpp` `plane_name_cai()`: the lambda used a local constant without a capture (GCC
+  refused it) and returned a pointer into a temporary string. The constant is static now, and the
+  lambda returns the text itself (cut at its first 0).
+- The X-Plane files (plugin, X-Plane sim, sound, objects, data refs, window) were compiled again
+  with the real X-Plane SDK headers before this zip.
+
+## Build 103 fix2 (2026-12-30): the Flight plan page in the test app
+
+- [x] The test app showed "coming in a later build" for Flight plan: it never made the page. (The
+  plugin always makes it.)
+- [x] New `ui/user/flight_plan_wiring.hpp/.cpp`: the page's connections (airport database, the
+  map's nav data, METAR, plane, plans folder, FMS folder, running flight, map picks) in one place.
+  `plugin.cpp` and `tools/test_app/main.cpp` both use it (about 130 lines out of `plugin.cpp`).
+- [x] Test app: the page, its map picks, and `current.json` saved on exit. Plans go to
+  `examples/flight_plans/` (when no missions folder is set); FMS export to
+  `<X-Plane folder>/Output/FMS plans`, or `Output/FMS plans` in the current folder.
+- [x] The fake sim names its plane "Fake plane (C172)". In-flight mode works with the fake plane.
+- No unit test for the wiring itself: it needs the full UI library (OpenGL), which the test
+  build does not make. `plugin.cpp`, the wiring and the test app were compiled with the real
+  X-Plane SDK headers / GL stubs, warnings on; all tests pass (Debug and Release).
+- To do in the repo: add `examples/flight_plans/` to `.gitignore`.
+
+## Build 103 fix3 (2026-12-30): Flight plan page, first round of your notes
+
+- [x] The rows at the top stay (toolbar, From / To / Alternate, plane line); only the part below
+  scrolls, with or without the map.
+- [x] "Build a mission" moved to the toolbar's right end, in green (like "Fly this mission"). It is
+  on only when From and To are set and known and the route has no unknown words; its hover text
+  says what is missing. The "Set From and To" line at the bottom is gone.
+- [x] Runways: an empty runway is "Auto (wind)": the METAR's wind picks it (none when calm or no
+  METAR). The combo shows "auto 28L"; picking a runway chooses it yourself. The plan keeps "Auto";
+  the X-Plane FMS export writes the wind's runway at the time of the export.
+- [x] The map opens on the plane (about 50 nm across); with no plane position, on the route.
+- [x] Airport card: From / To / Alternate / + Route right after the name, above the weather.
+- [x] Map bottom line: the scale bar no longer covers the coordinates (it was placed from the
+  wrong spot); a map narrower than 640 px shows 4 decimals.
+- [x] Route tools (A−, A+, one per line, copy, edit): on a line of their own when there is no
+  room after "Make it for me", so all of them show.
+- Tests: map opening, Auto runway in the FMS file, and the page in a small window
+  (820 × 500, the plugin's default window size without the rail), with and without the map.
+- Still open, for build 104: stage tabs, a smaller airport card at normal map size, route
+  planning from the Map page, and the bigger map's layout (stages under the map).
+
+## Build 103 fix4 (2026-12-30): two Save buttons with one ID
+
+- [x] Flight plan: the Save row's "Save" had the same ID as the toolbar's "Save" (Dear ImGui's
+  "2 visible items with conflicting ID" message). It has an ID of its own now.
+- [x] UI tests: `ui_harness_cai::sweep()` moves the mouse over a grid so every item is hovered
+  once, and `id_conflicts()` counts the frames where Dear ImGui found two items with one ID. The
+  Flight plan tests sweep the page (small window, with the Save row open, with the map), the
+  list and the in-flight view.
+
+## Build 104 (2026-12-30): Flight plan page layout (clean build needed)
+
+- [x] Takeoff / Cruise / Descent are tabs now (Takeoff first). A narrow column (the map beside
+  it) shows a drop-down list instead; the stage chosen stays chosen when the tabs come back.
+- [x] Beside the plan, the map's airport card is smaller (`k_plan_card_scale` 75%: text, icons,
+  spacing), so it is narrower too. The bigger map and the Map page keep the normal card.
+- [x] Bigger map: the map takes the whole width and is as tall as the window allows, with the
+  stage tabs' row under it; the stages and the route follow below (scroll down). The top rows stay.
+- [x] Map page: "Route planning" button (setting `plan_on_map_page`). When it is on, the map works
+  as the Flight plan page's map (airport card From / To / Alternate / + Route, "Add a point here",
+  the route line), with the plan's summary and "Open the plan". The Map page keeps its own view.
+- `flight_plan_services::draw_map` takes `compact`; `map_panel_cai::ui_plan_draw_cai(route, compact)`.
+  The page's frame work (parse, autosave, next point) is `tick_cai()`, also run from the Map page.
+- Tests: tabs and the list in a narrow window (600 px), compact card flag, no ID conflicts with the
+  bigger map; snapshots 7-10.
+
+## Build 105 (2026-12-30): Flight plan map modes (clean build needed)
+
+- [x] The toolbar's Map button is now four buttons: Off, Beside, Wide, Full (icons; the words in
+  their tooltips; the navigation data line in the map icon's tooltip). Setting `plan_map_mode`
+  (0-3); an old settings file's `"plan_map": true` reads as Beside.
+- [x] Wide: the "Back to the plan" line and the plane line are gone, so the map is taller; the
+  stage tabs stay under it, the stages and the route below (scroll down).
+- [x] Full: the toolbar hides; From / To / Alternate on one fixed line (ICAO and runway, the
+  name on hover; a plane icon when a mission runs) with "Exit full screen". The rail folds as on
+  the Map page's focus view (rest the mouse on the edge or click); the header stays. Esc goes
+  back to the mode before.
+- [x] The smaller airport card (75%) in every mode of the Flight plan page (the Map page keeps
+  the normal card). Its scrollbar is scaled too.
+- [x] Airport card "back to the top": in the card's corner, sized and spaced from the card's own
+  font; the list ends with room for it, so it never covers the last row.
+- Tests: Beside / Wide / Full in the small window (820 x 500) with the ID check, Esc from Full,
+  the settings migration.
+
+## Build 105 fix1 (2026-12-30): the wheel over the Wide / Full map scrolled the page
+
+- [x] Zooming out with the wheel over the Flight plan's Wide or Full map scrolled the page (zooming
+  in looked fine only because the page was already at its top). The map now owns the wheel while
+  the mouse is over it (`SetItemKeyOwner(ImGuiKey_MouseWheelY)` in `world_map_view.cpp`); the
+  cards on the map and the page below it still scroll with the wheel.
+- Test: a map inside a scrolling page (`test_ui_plate.cpp`): out and in zoom the map and leave
+  the page still; below the map the wheel scrolls the page. It fails without the fix.
+
+## Build 105 fix2 (2026-12-30): Wide / Full map: the route under the map
+
+- [x] Under the Wide and Full map the route comes first (its title row shows under the map),
+  then the stage tabs. Beside the plan and without the map the order stays: route, then stages.

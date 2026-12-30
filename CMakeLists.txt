@@ -363,6 +363,14 @@ add_library(mx_core STATIC
     src/core/generate/start_finder.hpp
     src/core/generate/template_check.cpp
     src/core/generate/template_check.hpp
+    src/core/flightplan/flight_plan.cpp
+    src/core/flightplan/flight_plan.hpp
+    src/core/flightplan/route_parser.cpp
+    src/core/flightplan/route_parser.hpp
+    src/core/flightplan/fms_export.cpp
+    src/core/flightplan/fms_export.hpp
+    src/core/flightplan/runway_wind.cpp
+    src/core/flightplan/runway_wind.hpp
     src/core/nav/cifp_reader.cpp
     src/core/nav/cifp_reader.hpp
     src/core/nav/nav_index.cpp
@@ -463,7 +471,7 @@ if(MX_BUILD_TESTS)
         message(FATAL_ERROR "Missing dependency: doctest.h in ${DOCTEST_DIR} (or turn off MX_BUILD_TESTS)")
     endif()
 
-    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp tests/test_plane_move.cpp tests/test_safe_spot.cpp tests/test_activation.cpp tests/test_template_check.cpp)
+    add_executable(missionx_tests tests/test_main.cpp tests/test_mission_io.cpp tests/test_designer.cpp tests/test_edit_ops.cpp tests/test_dataref.cpp tests/test_engine.cpp tests/test_sound.cpp tests/test_objects.cpp tests/test_map_cues.cpp tests/test_preview.cpp tests/test_db.cpp tests/test_world.cpp tests/test_pack_layout.cpp tests/test_nav.cpp tests/test_weather.cpp tests/test_position_text.cpp tests/test_status_board.cpp tests/test_generate.cpp tests/test_plane_move.cpp tests/test_safe_spot.cpp tests/test_activation.cpp tests/test_template_check.cpp tests/test_flight_plan.cpp)
     target_include_directories(missionx_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_compile_definitions(missionx_tests PRIVATE MX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(missionx_tests PRIVATE mx_core)
@@ -618,6 +626,10 @@ if(MX_BUILD_PLUGIN OR MX_BUILD_TEST_APP)
         src/ui/user/mission_cards.cpp
         src/ui/user/mission_cards.hpp
         src/ui/user/user_panel.cpp
+        src/ui/user/flight_plan_page.cpp
+        src/ui/user/flight_plan_page.hpp
+        src/ui/user/flight_plan_wiring.cpp
+        src/ui/user/flight_plan_wiring.hpp
         src/ui/user/user_panel.hpp)
     # build 90: the mission pictures (stb_image, public domain; CODING_STANDARD's library list)
     add_library(mx_stb STATIC "${MX_LIBS_DIR}/stb/stb_image.cpp")
@@ -645,7 +657,8 @@ endif()
 # --- build 63 fix3: UI tests (doctest): ImGui without a window, mouse input frame by frame
 if(MX_BUILD_TESTS)
     add_executable(missionx_ui_tests tests/test_ui_main.cpp tests/ui_harness.cpp tests/test_ui_plate.cpp tests/test_ui_notes.cpp tests/test_ui_shell.cpp
-                   tests/test_ui_template_check.cpp tests/ui_snapshot.cpp)
+                   tests/test_ui_template_check.cpp tests/ui_snapshot.cpp
+                   tests/test_ui_flight_plan.cpp src/ui/user/flight_plan_page.cpp)
     target_include_directories(missionx_ui_tests SYSTEM PRIVATE "${_mx_doctest_inc}")
     target_include_directories(missionx_ui_tests PRIVATE tests)
     target_link_libraries(missionx_ui_tests PRIVATE mx_ui_map mx_ui_tools)

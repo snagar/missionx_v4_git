@@ -33,6 +33,9 @@ public:
   // The plane right now (m_plane).
   plane_state plane_cai() const override { return m_plane; }
 
+  // 103 fix2: the plane's name for the Flight plan page
+  std::string plane_name_cai() const override { return "Fake plane (C172)"; }
+
   // The camera right now (m_camera).
   camera_state camera_cai() const override { return m_camera; }
 

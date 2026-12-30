@@ -118,6 +118,9 @@ public:
   // datarefs. "" = not known (the test app; a dataref missing).
   virtual std::string plane_type_guess_cai() const { return {}; }
 
+  // 103: the loaded plane's name for people ("Cessna Skyhawk (C172)"). "" = not known.
+  virtual std::string plane_name_cai() const { return {}; }
+
   // build 42: the METAR X-Plane uses for an airport (live weather). "" = none.
   virtual std::string metar_cai(const std::string& /*icao*/) const { return {}; }
 

@@ -201,7 +201,7 @@ void procedures_service_cai::start_cai(const wanted_airport& w)
         index->load_cai(source.folder, stop.get());
     }
     r.index = index;
-    if (!stop->load())
+    if (!stop->load() && !w.icao.empty())   // 103: "" = the index only
       r.procedures = std::make_shared<const airport_procedures>(load_airport_procedures_cai(*index, source, w.icao, w.lat, w.lon));
     return r;
   });
@@ -239,6 +239,19 @@ void procedures_service_cai::poll_cai()
     if (m_cache.count(w.icao) == 0)
       start_cai(w);
   }
+}
+
+std::shared_ptr<const nav_index_cai> procedures_service_cai::index_cai()
+{
+  poll_cai();
+  return m_index;
+}
+
+void procedures_service_cai::request_index_cai()
+{
+  poll_cai();
+  if (m_index == nullptr && !m_job && m_source.available)
+    start_cai(wanted_airport{});
 }
 
 std::shared_ptr<const airport_procedures> procedures_service_cai::get_cai(const std::string& icao, double lat, double lon)

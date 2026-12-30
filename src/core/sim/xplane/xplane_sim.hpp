@@ -96,6 +96,9 @@ public:
   // build 42: helicopter / seaplane metadata (X-Plane 12), engine type, max weight.
   std::string plane_type_guess_cai() const override;
 
+  // 103: acf_ui_name (or acf_descrip) and acf_ICAO.
+  std::string plane_name_cai() const override;
+
   // build 42: XPLMGetMETARForAirport (XPLM400); "" when live weather has none.
   std::string metar_cai(const std::string& icao) const override;
 

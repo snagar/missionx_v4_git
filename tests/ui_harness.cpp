@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "ui_harness.hpp"
+#include <imgui_internal.h>
 
 namespace mx::test
 {
@@ -43,6 +44,8 @@ void ui_harness_cai::one_frame_cai()
   if (m_body)
     m_body();
   ImGui::Render();
+  if (m_ctx->DebugDrawIdConflictsId != 0 || m_ctx->DebugDrawIdConflictsCount > 0)
+    ++m_id_conflicts;
   // honour the font texture requests (no GPU: only the status changes)
   for (ImTextureData* t : ImGui::GetPlatformIO().Textures)
   {
@@ -136,6 +139,13 @@ void ui_harness_cai::wheel(ImVec2 at, int steps, bool ctrl)
     one_frame_cai();
   }
   frames(2);
+}
+
+void ui_harness_cai::sweep(ImVec2 min, ImVec2 max, float step)
+{
+  for (float y = min.y; y <= max.y; y += step)
+    for (float x = min.x; x <= max.x; x += step)
+      move(ImVec2(x, y));
 }
 
 } // namespace mx::test

@@ -1,0 +1,205 @@
+#pragma once
+// =====================================================================================
+// src/ui/user/flight_plan_page.hpp
+// Developer: Snagar.Dev
+//
+// Role:
+//   Build 103: the end user's Flight plan page (docs/FLIGHT_PLAN_DESIGN.md). The tool bar and
+//   From / To / Alternate stay in place; the route text is the plan's route (shown as words, or
+//   edited); the Takeoff / Cruise / Descent stages fold. In flight the page stays open: New,
+//   Load, Save and Make it for me are inactive, and the next waypoint is lit.
+//   Everything it needs from the plugin comes through flight_plan_services (the UI tests give
+//   their own).
+//
+// Classes:
+//   flight_plan_page_cai - the page.
+// =====================================================================================
+
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/flightplan/flight_plan.hpp"
+#include "core/flightplan/route_parser.hpp"
+
+namespace mx::settings
+{
+struct settings_data;
+}
+
+namespace mx::ui
+{
+
+inline constexpr double k_plan_autosave_sec = 2.0;   // current.json, this long after the last change
+inline constexpr int    k_plan_route_lines  = 5;     // the route box grows to this many lines, then scrolls
+inline constexpr double k_airport_retry_sec = 3.0;   // an ICAO not found is asked again (the database may be building)
+
+struct plan_airport_info
+{
+  std::string              icao;
+  std::string              name;
+  double                   lat{ 0.0 };
+  double                   lon{ 0.0 };
+  std::vector<std::string> runways;   // the runway ends: "10L", "28R", ...
+};
+
+struct plan_map_point
+{
+  double      lat{ 0.0 };
+  double      lon{ 0.0 };
+  std::string label;
+  bool        next{ false };
+};
+
+enum class plan_pick
+{
+  from,
+  to,
+  alternate,
+  waypoint,
+};
+
+struct flight_plan_services
+{
+  std::function<std::optional<plan_airport_info>(const std::string& icao)> airport;
+  flightplan::place_finder                                                 finder;         // places and SIDs / STARs
+  std::function<bool()>                                                    nav_ready;      // the fixes and navaids are read
+  std::function<bool()>                                                    nav_busy;       // reading (the index, or an airport's procedures)
+  std::function<std::string()>                                             nav_source;     // "X-Plane data, AIRAC 2406" or "Reading ..."
+  std::function<std::string()>                                             airac;          // "2406"
+  std::function<std::string(const std::string& icao)>                      metar;          // "" = none (yet)
+  std::function<std::filesystem::path()>                                   plans_folder;
+  std::function<std::filesystem::path()>                                   fms_folder;     // <X-Plane>/Output/FMS plans
+  std::function<std::string()>                                             plane_name;
+  std::function<bool()>                                                    in_flight;      // a mission runs
+  std::function<bool()>                                                    airborne;
+  std::function<std::optional<std::pair<double, double>>()>                plane_at;       // lat, lon
+  std::function<double()>                                                  now_sec;        // a clock (the autosave)
+  std::function<std::string()>                                             time_text;      // "PC 22:50 | Sim 10:12L 18:12Z"
+  // the map with the route; compact (104): the airport card's text smaller (the map beside the plan)
+  std::function<void(const std::vector<plan_map_point>& route, bool compact)> draw_map;
+  std::function<void(const std::vector<std::pair<double, double>>& points)> map_fit;       // 103 fix3: the map shows these points (lat, lon)
+};
+
+class flight_plan_page_cai
+{
+public:
+  flight_plan_page_cai(mx::settings::settings_data& settings, flight_plan_services services);
+
+  void ui_draw_cai();
+  // 104: the Map page's "Route planning": the same map and picks, without the page around it
+  void ui_draw_map_only_cai();
+  [[nodiscard]] std::string summary_cai() const;   // "KPDX → KSLC · 2 waypoints"
+  // the plugin's shutdown: current.json now
+  void save_current_cai();
+
+  // the tests
+  [[nodiscard]] const flightplan::flight_plan&  plan_cai() const { return m_plan; }
+  [[nodiscard]] const flightplan::parsed_route& route_cai() const { return m_route; }
+  [[nodiscard]] const std::string&              saved_name_cai() const { return m_saved_name; }
+  [[nodiscard]] std::optional<std::size_t>      next_point_cai() const { return m_next_point; }
+  void set_plan_cai(const flightplan::flight_plan& plan);
+  void set_route_text_cai(const std::string& text);
+  bool save_as_cai(const std::string& name);
+  // the map: an airport picked on its card, a word (navaid, fix, map point) added to the route
+  void pick_airport_cai(plan_pick role, const std::string& icao);
+  void add_word_cai(const std::string& word);
+  void set_map_mode_cai(int mode);   // 105: mx::settings::k_plan_map_off .. k_plan_map_full
+  [[nodiscard]] bool full_screen_cai() const;   // the Mission-X window folds its rail
+  bool               leave_full_screen_cai();   // Esc: back to the mode before (false: not in full screen)
+  void open_save_row_cai() { m_save_open = true; }   // tests
+  [[nodiscard]] int  stage_cai() const { return m_stage; }            // 104: 0 takeoff, 1 cruise, 2 descent
+  void               set_stage_cai(int stage) { m_stage = stage; }
+  [[nodiscard]] bool stage_tabs_cai() const { return m_stage_tabs; }
+  bool export_fms_cai();
+  void show_list_cai(bool on);
+
+private:
+  enum class view
+  {
+    plan,
+    list,
+  };
+
+  void ui_toolbar_cai(int mode);
+  void ui_map_modes_cai(int mode);
+  void ui_big_map_cai();
+  void ui_ends_line_cai();
+  void ui_end_compact_cai(const char* label, const char* id, flightplan::plan_airport& end, std::string& text, bool runway_locked);
+  void ui_icao_input_cai(const char* id, flightplan::plan_airport& end, std::string& text);
+  void ui_ends_cai();
+  void ui_end_box_cai(const char* label, const char* id, flightplan::plan_airport& end, std::string& text, bool runway_locked);
+  void ui_route_cai(float width);
+  void ui_route_words_cai(float width);
+  void ui_stages_cai();
+  void tick_cai();                                 // 104: parse, autosave, next point (once a frame)
+  void ui_map_cai(bool compact, bool fit_when_opened);
+  std::vector<plan_map_point> map_line_cai() const;
+  void ui_stage_takeoff_cai();
+  void ui_stage_cruise_cai();
+  void ui_stage_descent_cai();
+  void ui_runway_combo_cai(const char* id, flightplan::plan_airport& end, bool locked);
+  void ui_metar_cai(const std::string& icao);
+  void ui_build_button_cai();                                   // 103 fix3: in the toolbar
+  std::string build_problem_cai();                              // why a mission cannot be built yet ("" = it can)
+  void        map_opened_cai();                                 // 103 fix3: the plane (or the route) in view
+  std::string runway_text_cai(const flightplan::plan_airport& end);   // "28R", "auto 28R", "auto"
+  flightplan::flight_plan plan_with_runways_cai();              // the plan, "Auto" runways set from the wind
+  void ui_save_row_cai();
+  void ui_list_cai();
+
+  void changed_cai();   // the plan changed: parse again, autosave later
+  void parse_cai();
+  void update_next_point_cai();
+  void new_plan_cai();
+  bool load_cai(const std::string& name);
+  [[nodiscard]] std::optional<plan_airport_info>        airport_cai(const std::string& icao);
+  [[nodiscard]] std::optional<flightplan::place_candidate> end_place_cai(const flightplan::plan_airport& end);
+  [[nodiscard]] std::optional<std::string>              wind_runway_cai(const std::string& icao);
+  [[nodiscard]] bool                                    locked_cai() const;   // in flight
+  [[nodiscard]] double                                  now_cai() const;
+
+  mx::settings::settings_data& m_settings;
+  flight_plan_services          m_services;
+  view                          m_view{ view::plan };
+  flightplan::flight_plan       m_plan;
+  flightplan::parsed_route      m_route;
+  std::string                   m_saved_name;           // "" = not saved under a name
+  bool                          m_dirty{ false };       // changed since saved under the name
+  bool                          m_route_editing{ false };
+  bool                          m_route_focus{ false };  // edit: the box takes the keyboard next frame
+  bool                          m_parsed_with_nav{ false };
+  double                        m_changed_at{ -1.0 };   // the autosave's clock; < 0 = nothing to write
+  std::string                   m_from_text, m_to_text, m_alternate_text;
+  struct airport_entry
+  {
+    std::optional<plan_airport_info> info;   // nullopt: not found (asked again after k_airport_retry_sec)
+    double                           asked_at{ 0.0 };
+  };
+  std::map<std::string, airport_entry> m_airports;   // by ICAO
+  bool                          m_nav_was_busy{ false };
+  int                           m_map_frame{ -10 };            // 103 fix3: the last frame the map was drawn
+  int                           m_tick_frame{ -10 };           // 104: the last frame tick_cai() ran
+  int                           m_stage{ 0 };                  // 104: the stage shown: 0 takeoff, 1 cruise, 2 descent
+  bool                          m_stage_tabs{ true };          // 104: tabs (else a drop-down list: a narrow column)
+  std::string                   m_own_route;            // the pilot's text before "Direct" replaced it
+  std::optional<std::size_t>    m_next_point;           // in flight: the next point of m_route
+  // Save: the name row
+  bool                          m_save_open{ false };
+  std::string                   m_save_text;
+  bool                          m_save_replace{ false };   // the name is taken: Replace?
+  bool                          m_new_armed{ false };      // New with unsaved changes: again to discard
+  // the list
+  std::vector<flightplan::plan_summary> m_list;
+  std::string                   m_list_filter;
+  std::string                   m_delete_key;
+  double                        m_delete_at{ 0.0 };
+  std::string                   m_cruise_text;
+  double                        m_export_armed_at{ -100.0 };   // X-Plane FMS: a second click replaces the file
+  int                           m_mode_before_full{ 1 };       // 105: the map mode before full screen (Esc goes back to it)
+};
+
+} // namespace mx::ui

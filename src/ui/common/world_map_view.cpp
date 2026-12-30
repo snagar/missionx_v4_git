@@ -241,6 +241,11 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   };
   const bool hovered = ImGui::IsItemHovered() && !lmbda_blocked(io.MousePos);
   const bool active  = ImGui::IsItemActive() && !lmbda_blocked(io.MouseClickedPos[0]);
+  // 105 fix1: the wheel over the map is the map's (zoom). Without this a window around the map
+  // that can scroll (the Flight plan page's Wide / Full map) took the wheel too: zooming out
+  // scrolled the page (zooming in did not show it: the page was already at its top).
+  if (hovered)
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
   // build 40: a click = pressed and released without moving, shorter than a long press
   // build 79: "without moving" = inside the dead zone (larger in VR: the laser shakes)
   const float dead_zone = map_press_dead_zone_px_cai();
@@ -379,15 +384,23 @@ void world_map_view_cai::ui_status_bar_cai(const std::string& host_text)
     const bool   in_map = mouse.x >= m_origin.x && mouse.y >= m_origin.y && mouse.x < m_origin.x + m_size.x && mouse.y < at.y;
     // build 72 fix1: over the map (or panning): the point under the mouse; elsewhere the last
     // one, dimmed; never hovered yet: the map's centre
+    // 103 fix3: a narrow map shows 4 decimals (about 10 m), so the scale bar does not cover them
+    static constexpr float k_map_status_short_px = 640.0f;
+    const bool             narrow                = size.x < k_map_status_short_px;
+    auto                   lmbda_coord           = [narrow](double lat, double lon) {
+      return narrow ? fmt::format("{:.4f}, {:.4f}", lat, lon) : coord_text_cai(lat, lon);
+    };
     if (in_map || (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && m_last_mouse))
     {
       const auto [lat, lon] = in_map ? to_lat_lon_cai(mouse) : *m_last_mouse;
-      ImGui::TextUnformatted(coord_text_cai(lat, lon).c_str());
+      ImGui::TextUnformatted(lmbda_coord(lat, lon).c_str());
     }
     else if (m_last_mouse)
-      ImGui::TextDisabled("%s", coord_text_cai(m_last_mouse->first, m_last_mouse->second).c_str());
+      ImGui::TextDisabled("%s", lmbda_coord(m_last_mouse->first, m_last_mouse->second).c_str());
     else
-      ImGui::TextDisabled("centre %s", coord_text_cai(m_state.center_lat, m_state.center_lon).c_str());
+      ImGui::TextDisabled("centre %s", lmbda_coord(m_state.center_lat, m_state.center_lon).c_str());
+    // 103 fix3: where the text ended (the cursor is on the next line already)
+    const float coord_end_x = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
     // middle: a scale bar of a round length near k_map_scale_bar_px, and the view's width
     const double px_per_nm = static_cast<double>(m_state.ppd) / 60.0;
     double       bar_nm    = 1.0;
@@ -399,7 +412,7 @@ void world_map_view_cai::ui_status_bar_cai(const std::string& host_text)
     const std::string bar_text  = bar_nm < 1.0 ? fmt::format("{:.1f} nm", bar_nm) : fmt::format("{:.0f} nm", bar_nm);
     const std::string view_text = fmt::format("view {:.0f} nm wide", view_nm);
     const float       mid_w     = bar_px + ImGui::CalcTextSize(bar_text.c_str()).x + ImGui::CalcTextSize(view_text.c_str()).x + 24.0f;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12.0f, (size.x - mid_w) * 0.5f));
+    ImGui::SameLine(std::max(coord_end_x + 12.0f, (size.x - mid_w) * 0.5f));
     {
       ImDrawList*  dl   = ImGui::GetWindowDrawList();
       const ImVec2 left = ImGui::GetCursorScreenPos();

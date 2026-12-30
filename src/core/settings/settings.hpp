@@ -146,6 +146,12 @@ inline constexpr const char* k_overpass_paid_example_url = "https://overpass.geo
 // 102 fix11: Generate's distance steps (the - / + of the distances) and the default one
 inline constexpr int k_generate_step_choices_nm[] = { 1, 5, 10, 25, 50, 100, 500 };
 inline constexpr int k_default_generate_step_nm   = 5;
+inline constexpr int k_plan_map_off              = 0;    // 105: the Flight plan page's map modes (plan_map_mode)
+inline constexpr int k_plan_map_beside           = 1;
+inline constexpr int k_plan_map_wide             = 2;
+inline constexpr int k_plan_map_full             = 3;
+inline constexpr int k_plan_route_size_min       = -4;   // 103: the flight plan's route text, px from the body size
+inline constexpr int k_plan_route_size_max       = 10;
 
 struct settings_data
 {
@@ -218,6 +224,12 @@ struct settings_data
   std::string                            generate_last_choices;
   // 102 fix11: Generate's distance step (the - / + of the distances), for every mission type
   int                                    generate_step_nm{ k_default_generate_step_nm };
+  int                                    plan_route_size{ 0 };        // 103: the flight plan's route text (A- / A+)
+  bool                                   plan_route_lines{ false };   // 103: one waypoint per line
+  // 105: the Flight plan page's map: 0 off, 1 beside the plan, 2 wide, 3 full screen
+  // (before 105: "plan_map" true / false, read as 1 / 0)
+  int                                    plan_map_mode{ 0 };
+  bool                                   plan_on_map_page{ false };   // 104: the Map page: Route planning
   std::string                            notes_views;
   bool                                   notes_sync_scroll{ true };   // build 79 fix2: the editor and preview scroll together   // build 79: the Notes card view per host: "designer=both;map=preview"
   std::string                            tooltip_time{ "normal" };   // build 77: short / normal / longer / long (5 / 8 / 12 / 20 s)

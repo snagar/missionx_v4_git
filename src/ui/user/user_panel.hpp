@@ -84,6 +84,8 @@ inline constexpr double k_start_close_m     = 20.0;   // fix4: the plane this cl
   return std::abs(width_now - smaller_width) < std::abs(width_now - normal_width);
 }
 
+class flight_plan_page_cai;   // 103
+
 class user_panel_cai : public panel_cai
 {
 public:
@@ -104,6 +106,9 @@ public:
 
   // The Settings page drawn in this window while Settings is on (build 26). nullptr = no button.
   void set_settings_page_cai(settings_panel_cai* settings_page) { m_settings_page = settings_page; }
+  // 103: the Flight plan page (owned by the plugin)
+  void set_flight_plan_page_cai(flight_plan_page_cai* plan_page) { m_flight_plan_page = plan_page; }
+  void ui_map_plan_row_cai();   // 104: the Map page's Route planning toggle
   // The airport database worker: while it builds (or when it failed) one line shows under
   // the top row (DB1b). nullptr = no line.
   void set_database_cai(const mx::db::xp_db_service_cai* service) { m_database = service; }
@@ -290,6 +295,7 @@ private:
   std::string                                m_gen_pack_note;              // fix4: "Saved as ..." (Keep it as its own mission pack)
   std::vector<mx::engine::checkpoint_entry>  m_gen_saves;
   bool                                       m_gen_saves_listed{ false };
+  flight_plan_page_cai*                      m_flight_plan_page{ nullptr };   // 103
 };
 
 } // namespace mx::ui

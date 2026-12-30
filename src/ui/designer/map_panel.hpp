@@ -62,6 +62,7 @@ inline constexpr double k_park_task_radius_m    = 30.0;   // build 77: "Park at"
 inline constexpr float  k_card_map_part    = 0.33f;   // a third of the map ...
 inline constexpr float  k_card_min_em      = 14.0f;   // ... between these (x the font size)
 inline constexpr float  k_card_max_em      = 20.0f;
+inline constexpr float  k_plan_card_scale  = 0.75f;   // 104: the airport card beside the flight plan (text, icons, spacing)
 inline constexpr double k_card_tuck_pan_px = 150.0;   // a real pan (not a small nudge)
 inline constexpr double k_card_tuck_zoom   = 1.9;     // about one zoom step
 inline constexpr double k_card_pop_sec     = 0.35;    // rest on the tab
@@ -83,6 +84,27 @@ inline constexpr double k_move_arm_sec          = 4.0;    // build 87: a move ne
 class map_panel_cai : public panel_cai
 {
 public:
+  // 103: the procedures / nav index service, for the flight plan page (the source set first)
+  mx::nav::procedures_service_cai* procedures_service_cai();
+  // 103: the Flight plan page's map: the route drawn on it; an airport's card offers From / To /
+  // Alternate / Add to the route; a navaid click and a right-click ("a point here") add a word
+  struct plan_line_point
+  {
+    double      lat{ 0.0 };
+    double      lon{ 0.0 };
+    std::string label;
+    bool        next{ false };   // in flight: the next point
+  };
+  enum class plan_role
+  {
+    from,
+    to,
+    alternate,
+    waypoint,
+  };
+  void ui_plan_draw_cai(const std::vector<plan_line_point>& route, bool compact = false);   // 104: compact: a smaller airport card
+  std::function<void(plan_role role, const std::string& icao)> plan_pick_airport;
+  std::function<void(const std::string& word)>                  plan_add_word;
   map_panel_cai(mx::map::world_data_loader_cai& loader, designer_session_cai* session, const mx::sim::sim_interface_cai* sim)
     : m_view(loader), m_session(session), m_sim(sim), m_cues(m_cue_settings)
   {
@@ -283,6 +305,15 @@ private:
   std::uint64_t             m_card_hand_moves{ 0 };   // 102 fix11: the view's hand moves seen
   double                    m_card_tab_hover_at{ -1.0 };
   std::pair<ImVec2, ImVec2> m_card_rect{ ImVec2(0, 0), ImVec2(0, 0) };
+  bool                                        m_plan_mode{ false };   // 103: drawn by the Flight plan page
+  bool                                        m_plan_compact{ false };   // 104: the airport card at 75%
+  std::vector<plan_line_point>                m_plan_line;
+  std::optional<mx::nav::resolved_fix>        m_plan_fix;             // the navaid / fix clicked
+  std::optional<std::pair<double, double>>    m_plan_point;           // the right-clicked place
+  bool                                        m_plan_open_fix{ false };
+  bool                                        m_plan_open_point{ false };
+  void draw_plan_line_cai();
+  void ui_plan_menus_cai();
 };
 
 } // namespace mx::ui

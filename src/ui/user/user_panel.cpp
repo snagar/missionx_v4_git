@@ -9,6 +9,7 @@
 #include "core/mission/io/paths.hpp"
 #include "ui/flight/flight_panel.hpp"
 #include "ui/user/user_panel.hpp"
+#include "ui/user/flight_plan_page.hpp"
 
 #include "core/engine/plane_move.hpp"
 #include "core/map/map_cues.hpp"
@@ -302,7 +303,8 @@ bool user_panel_cai::locked_cai(nav target) const
   const auto* runner = m_flight.runner_cai();
   if (runner == nullptr || runner->is_finished_cai())
     return false;
-  return target == nav::missions || target == nav::generate || target == nav::flight_plan || target == nav::approaches;
+  // 103: the Flight plan page stays open in flight (it locks its own New / Load / Save)
+  return target == nav::missions || target == nav::generate || target == nav::approaches;
 }
 
 void user_panel_cai::go_cai(nav target)
@@ -395,9 +397,11 @@ void user_panel_cai::ui_draw_cai()
   // build 81 fix1: Map focus: the rail folds to a thin edge (rest the mouse there or click: it
   // shows over the map) and the header is one thin line
   const bool  focus  = m_map_focus && m_nav == nav::map;
+  // 105: the Flight plan page's full screen map folds the rail too (the header stays)
+  const bool  fold   = focus || (m_nav == nav::flight_plan && m_flight_plan_page != nullptr && m_flight_plan_page->full_screen_cai());
   const float font   = ImGui::GetFontSize();
   ImVec2      rail_at = ImGui::GetCursorScreenPos();
-  if (focus)
+  if (fold)
   {
     const auto& pal = theme::palette_cai();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.rail_bg);
@@ -439,7 +443,15 @@ void user_panel_cai::ui_draw_cai()
     {
       case nav::flight: ui_flight_page_cai(); break;
       case nav::map:
-        if (draw_map)
+        if (m_flight_plan_page != nullptr && draw_map)
+          ui_map_plan_row_cai();   // 104: Route planning on / off
+        if (m_flight_plan_page != nullptr && m_settings.plan_on_map_page)
+        {
+          if (ImGui::BeginChild("##map_plan", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+            m_flight_plan_page->ui_draw_map_only_cai();
+          ImGui::EndChild();
+        }
+        else if (draw_map)
           draw_map();
         else
           ui_wrapped_text_cai("The map is not available here.");
@@ -447,8 +459,11 @@ void user_panel_cai::ui_draw_cai()
       case nav::home: ui_home_cai(); break;
       case nav::missions: ui_missions_cai(); break;   // build 90: it picks one or two panes
       case nav::generate: ui_generate_cai(); break;   // build 85
-      case nav::flight_plan:
-        ui_coming_cai("Flight plan", "Fetch your SimBrief flight plan (or make your own), choose what each waypoint becomes, and build a mission from it.");
+      case nav::flight_plan:   // 103
+        if (m_flight_plan_page != nullptr)
+          m_flight_plan_page->ui_draw_cai();
+        else
+          ui_coming_cai("Flight plan", "Make your flight plan (or fetch it from SimBrief) and build a mission from it.");
         break;
       case nav::approaches:
         ui_coming_cai("Practice approaches", "Find runways with ILS or VFR approaches around you and fly one, starting on the runway or at a ramp.");
@@ -464,7 +479,7 @@ void user_panel_cai::ui_draw_cai()
   ImGui::EndChild();
   ImGui::EndGroup();
   // fix1: the rail over the map (Map focus); it folds again when the mouse leaves it
-  if (focus && m_rail_peek)
+  if (fold && m_rail_peek)
   {
     ui_rail_cai(body_h, rail_at);
     const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -741,6 +756,8 @@ bool user_panel_cai::step_back_cai(bool from_esc)
     m_map_focus = false;
     return true;
   }
+  if (from_esc && m_nav == nav::flight_plan && m_flight_plan_page != nullptr && m_flight_plan_page->leave_full_screen_cai())   // 105
+    return true;
   if (m_nav == nav::missions && !m_two_pane && m_page == page::briefing)
   {
     m_page = page::missions;
@@ -846,7 +863,7 @@ void user_panel_cai::ui_home_cai()
   const tile tiles[] = {
     { "##t_generate", ICON_FA_MAGIC, "Generate a mission", "Medevac, or GA: explore the airports around you", nav::generate, true, false },
     { "##t_missions", ICON_FA_IMAGES, "Load a mission", missions, nav::missions, false, false },
-    { "##t_plan", ICON_FA_ROUTE, "Flight plan", "From SimBrief, or your own (coming)", nav::flight_plan, false, false },
+    { "##t_plan", ICON_FA_ROUTE, "Flight plan", "Plan your flight (SimBrief: coming)", nav::flight_plan, false, false },
     { "##t_approaches", ICON_FA_PLANE_ARRIVAL, "Practice approaches", "ILS and VFR near you (coming)", nav::approaches, false, false },
     { "##t_stats", ICON_FA_CHART_BAR, "Stats", "Scores and landings (coming)", nav::stats, false, false },
     { "##t_templates", ICON_FA_COPY, "Templates", "Shared mission templates: later", nav::home, false, true },
@@ -933,6 +950,26 @@ void user_panel_cai::ui_flight_page_cai()
     }
     ImGui::EndChild();
   }
+}
+
+// 104: the Map page's "Route planning": the map then works as the Flight plan page's map (the
+// airport card's From / To / Alternate / + Route, "Add a point here", the route line)
+void user_panel_cai::ui_map_plan_row_cai()
+{
+  const bool on = m_settings.plan_on_map_page;
+  if (on ? ui_color_button_cai(ICON_FA_ROUTE " Route planning  " ICON_FA_CHECK "##map_plan", ImVec2(0, 0), theme::k_button)
+         : ui_button_cai(ICON_FA_ROUTE " Route planning##map_plan"))
+    m_settings.plan_on_map_page = !on;
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(on ? "Back to the plain map" : "Set your flight plan's route here: click airports and navaids, or right-click the map");
+  if (!m_settings.plan_on_map_page)
+    return;
+  ImGui::SameLine();
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::k_text_dim, "%s", m_flight_plan_page->summary_cai().c_str());
+  ImGui::SameLine();
+  if (ui_button_cai(ICON_FA_EDIT " Open the plan##map_plan_open"))
+    go_cai(nav::flight_plan);
 }
 
 void user_panel_cai::ui_coming_cai(const char* title, const char* text)

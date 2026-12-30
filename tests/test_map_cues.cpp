@@ -323,3 +323,35 @@ TEST_CASE("settings: the Generate distance step (102 fix11)")
   CHECK(wrong.generate_step_nm == mx::settings::k_default_generate_step_nm);
   fs::remove_all(folder);
 }
+
+// 105: the Flight plan page's map mode: the old "plan_map" true reads as "beside"; a wrong
+// number is kept in range; the mode is saved
+TEST_CASE("settings: the Flight plan map mode (105)")
+{
+  namespace fs = std::filesystem;
+  const fs::path folder = fs::temp_directory_path() / "mx_test_plan_map_mode";
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+  const fs::path file = folder / "settings.json";
+  std::string    error;
+  {
+    std::ofstream out(file);
+    out << R"({ "plan_map": true })";
+  }
+  mx::settings::settings_data old_file;
+  REQUIRE(old_file.load_cai(file, error));
+  CHECK(old_file.plan_map_mode == mx::settings::k_plan_map_beside);
+  old_file.plan_map_mode = mx::settings::k_plan_map_full;
+  REQUIRE(old_file.save_cai(error));
+  mx::settings::settings_data back;
+  REQUIRE(back.load_cai(file, error));
+  CHECK(back.plan_map_mode == mx::settings::k_plan_map_full);
+  {
+    std::ofstream out(file);
+    out << R"({ "plan_map_mode": 9 })";
+  }
+  mx::settings::settings_data wrong;
+  REQUIRE(wrong.load_cai(file, error));
+  CHECK(wrong.plan_map_mode == mx::settings::k_plan_map_full);
+  fs::remove_all(folder);
+}

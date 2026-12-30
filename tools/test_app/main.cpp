@@ -80,6 +80,8 @@
 #include "core/util/assets.hpp"
 #include "core/util/http.hpp"
 #include "fake_sim_panel.hpp"
+#include "ui/user/flight_plan_page.hpp"
+#include "ui/user/flight_plan_wiring.hpp"
 #include "test_app_paths.hpp"
 
 #include <misc/cpp/imgui_stdlib.h>
@@ -501,6 +503,22 @@ int main(int argc, char** argv)
   user.set_world_loader_cai(&world_loader);   // build 95: the Result step's map
   user.show_on_map = [&](const std::vector<std::pair<double, double>>& points) { map_panel.fit_points_cai(points); };
   map_panel.back_to_flight = [&] { user.go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
+  // 103 fix2: the Flight plan page, wired as in X-Plane (ui/user/flight_plan_wiring); the X-Plane
+  // FMS export goes to <X-Plane folder>/Output/FMS plans, or to Output/FMS plans here
+  mx::ui::flight_plan_wiring plan_wiring;
+  plan_wiring.database                = [&db_service]() -> const mx::db::xp_db_service_cai* { return db_service.get(); };
+  plan_wiring.map                     = &map_panel;
+  plan_wiring.sim                     = &sim;
+  plan_wiring.flight                  = &flight;
+  plan_wiring.settings                = &settings;
+  plan_wiring.default_missions_folder = mx::util::from_utf8_cai(std::string(MX_SOURCE_DIR) + "/examples");
+  plan_wiring.fms_folder              = [&paths] {
+    const auto root = paths.xplane_root_cai();
+    return (root.empty() ? std::filesystem::current_path() : root) / "Output" / "FMS plans";
+  };
+  mx::ui::flight_plan_page_cai flight_plan_page(settings, mx::ui::make_flight_plan_services_cai(plan_wiring));
+  user.set_flight_plan_page_cai(&flight_plan_page);
+  mx::ui::connect_plan_map_cai(map_panel, &flight_plan_page);
   flight_panel.show_notes  = [&] {   // build 87: a toggle
     mx::ui::notes_cai().toggle_in_cai(user.id_cai());
     if (mx::ui::notes_cai().is_open_in_cai(user.id_cai()))
@@ -691,6 +709,9 @@ int main(int argc, char** argv)
   designer.before_mission_use = nullptr;   // build 42 fix5: random_pack goes before designer and user
   user.before_mission_use     = nullptr;
   designer.save_recovery_cai();
+  flight_plan_page.save_current_cai();   // 103 fix2: current.json
+  user.set_flight_plan_page_cai(nullptr);
+  mx::ui::connect_plan_map_cai(map_panel, nullptr);
   if (!settings.save_cai(error))
     std::fprintf(stderr, "test app: %s\n", error.c_str());
   ImGui_ImplOpenGL3_Shutdown();

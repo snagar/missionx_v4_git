@@ -939,3 +939,45 @@ TEST_CASE("plate: the column's main card: the profile after the briefing (102 fi
   REQUIRE(sc.procs.column_bottom_y_cai() >= 0.0f);
   CHECK(sc.procs.column_bottom_y_cai() < sc.procs.column_descent_y_cai());
 }
+
+// 105 fix1: a map inside a page that scrolls (the Flight plan page's Wide / Full map): the wheel
+// over the map zooms it, out as well as in, and the page does not scroll
+TEST_CASE("map: the wheel over a map in a scrolling page zooms the map, not the page (105 fix1)")
+{
+  mx::map::world_data_loader_cai loader;   // never started: an empty map
+  mx::ui::world_map_view_cai     view{ loader };
+  mx::ui::map_view_state         st;
+  st.center_lat = 10.0;
+  st.center_lon = 20.0;
+  st.ppd        = k_test_start_ppd;
+  view.set_state_cai(st);
+  static constexpr float k_page_map_h   = 400.0f;
+  static constexpr float k_page_below_h = 1200.0f;   // the page is taller than the window
+  float                  page_scroll    = 0.0f;
+  ui_harness_cai ui([&] {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::Begin("Page", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::BeginChild("##map_box", ImVec2(0.0f, k_page_map_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    view.ui_draw_cai("scroll_test_map");
+    ImGui::EndChild();
+    ImGui::Dummy(ImVec2(10.0f, k_page_below_h));
+    page_scroll = ImGui::GetScrollY();
+    ImGui::End();
+  });
+  ui.frames(2);
+  const ImVec2 over_map(300.0f, 200.0f);
+  const float  start_ppd = view.state_cai().ppd;
+  ui.wheel(over_map, -3);   // out
+  ui.frames(2);
+  CHECK(view.state_cai().ppd < start_ppd);
+  CHECK(page_scroll == 0.0f);
+  ui.wheel(over_map, 3);    // in
+  ui.frames(2);
+  CHECK(page_scroll == 0.0f);
+  // below the map the wheel still scrolls the page
+  ui.wheel(ImVec2(300.0f, k_page_map_h + 100.0f), -3);
+  ui.frames(2);
+  CHECK(page_scroll > 0.0f);
+}

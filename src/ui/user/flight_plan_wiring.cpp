@@ -1,0 +1,174 @@
+// =====================================================================================
+// src/ui/user/flight_plan_wiring.cpp
+// Developer: Snagar.Dev
+//
+// Role: see flight_plan_wiring.hpp (build 103 fix2; moved from plugin.cpp).
+// =====================================================================================
+
+#include "ui/user/flight_plan_wiring.hpp"
+
+#include <algorithm>
+
+#include "core/db/xp_db_service.hpp"
+#include "core/db/xp_queries.hpp"
+#include "core/designer/mission_list.hpp"
+#include "core/engine/flight_session.hpp"
+#include "core/flightplan/flight_plan.hpp"
+#include "core/nav/procedures.hpp"
+#include "core/settings/settings.hpp"
+#include "core/sim/sim_interface.hpp"
+#include "core/util/utf8_path.hpp"
+#include "ui/common/widgets.hpp"
+#include "ui/designer/map_panel.hpp"
+
+namespace mx::ui
+{
+
+namespace
+{
+
+// the airport's row from the database (nullopt: no database yet, or no such ICAO)
+std::optional<mx::db::airport_row> airport_row_cai(const flight_plan_wiring& w, const std::string& icao, mx::db::xp_queries_cai& queries)
+{
+  const auto* db = w.database ? w.database() : nullptr;
+  if (db == nullptr || db->busy_cai() || !queries.open_reader_cai(db->db_file_cai()))
+    return std::nullopt;
+  return queries.airport_by_icao_cai(icao);
+}
+
+mx::nav::procedures_service_cai* procedures_cai(const flight_plan_wiring& w)
+{
+  return w.map != nullptr ? w.map->procedures_service_cai() : nullptr;
+}
+
+} // namespace
+
+flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
+{
+  flight_plan_services s;
+  s.airport = [w](const std::string& icao) -> std::optional<plan_airport_info> {
+    mx::db::xp_queries_cai queries;
+    const auto             row = airport_row_cai(w, icao, queries);
+    if (!row)
+      return std::nullopt;
+    plan_airport_info info{ row->icao, row->name, row->lat, row->lon, {} };
+    for (const auto& runway : queries.runways_cai(row->id))
+      for (const auto& end : { runway.end1, runway.end2 })
+        if (!end.empty() && std::find(info.runways.begin(), info.runways.end(), end) == info.runways.end())
+          info.runways.push_back(end);
+    std::sort(info.runways.begin(), info.runways.end());
+    return info;
+  };
+  s.finder.places = [w](const std::string& ident) {
+    std::vector<mx::flightplan::place_candidate> out;
+    auto*      procs = procedures_cai(w);
+    const auto index = procs != nullptr ? procs->index_cai() : nullptr;
+    if (index == nullptr)
+      return out;
+    for (const auto& f : index->places_by_ident_cai(ident, 0.0, 0.0))
+    {
+      auto kind = mx::flightplan::point_kind::fix;
+      if (f.kind == mx::nav::fix_kind::vor)
+        kind = mx::flightplan::point_kind::vor;
+      else if (f.kind == mx::nav::fix_kind::ndb)
+        kind = mx::flightplan::point_kind::ndb;
+      else if (f.kind == mx::nav::fix_kind::dme)
+        kind = mx::flightplan::point_kind::dme;
+      out.push_back({ f.ident, kind, f.lat, f.lon, f.region, f.name });
+    }
+    return out;
+  };
+  s.finder.procedure = [w](const std::string& airport, const std::string& name, bool departure) -> std::optional<mx::flightplan::procedure_info> {
+    auto* procs = procedures_cai(w);
+    if (procs == nullptr)
+      return std::nullopt;
+    mx::db::xp_queries_cai queries;
+    const auto             row = airport_row_cai(w, airport, queries);
+    if (!row)
+      return std::nullopt;
+    const auto airport_procs = procs->get_cai(airport, row->lat, row->lon);   // nullptr while it is read
+    if (airport_procs == nullptr)
+      return std::nullopt;
+    const auto* p = airport_procs->cifp.find_cai(departure ? mx::nav::proc_kind::sid : mx::nav::proc_kind::star, name);
+    if (p == nullptr)
+      return std::nullopt;
+    mx::flightplan::procedure_info info{ p->ident, {} };
+    for (const auto& t : p->transitions)
+      if (!t.name.empty())
+        info.transitions.push_back(t.name);
+    return info;
+  };
+  s.nav_ready = [w] {
+    auto* procs = procedures_cai(w);
+    if (procs == nullptr)
+      return false;
+    if (procs->index_cai() == nullptr)
+      procs->request_index_cai();
+    return procs->index_cai() != nullptr;
+  };
+  s.nav_busy = [w] {
+    auto* procs = procedures_cai(w);
+    return procs != nullptr && procs->busy_cai();
+  };
+  s.nav_source = [w] {
+    auto* procs = procedures_cai(w);
+    if (procs == nullptr)
+      return std::string("Navigation data: waiting for the airport database");
+    const std::string status = procs->status_cai();
+    return status.empty() ? "Navigation data: " + procs->source_cai().label_cai() : status;
+  };
+  s.airac = [w] {
+    auto* procs = procedures_cai(w);
+    return procs != nullptr ? procs->source_cai().cycle : std::string{};
+  };
+  s.metar = [w](const std::string& icao) { return w.sim != nullptr ? w.sim->metar_cai(icao) : std::string{}; };
+  s.plans_folder = [w] {
+    const bool named = w.settings != nullptr && !w.settings->missions_folder.empty();
+    return mx::flightplan::plans_folder_cai(named ? mx::util::from_utf8_cai(w.settings->missions_folder) : w.default_missions_folder);
+  };
+  s.fms_folder = w.fms_folder;
+  s.plane_name = [w] { return w.sim != nullptr ? w.sim->plane_name_cai() : std::string{}; };
+  s.in_flight  = [w] {
+    const auto* runner = w.flight != nullptr ? w.flight->runner_cai() : nullptr;
+    return runner != nullptr && !runner->is_finished_cai();
+  };
+  s.airborne = [w] { return w.sim != nullptr && !w.sim->plane_cai().on_ground; };
+  s.plane_at = [w]() -> std::optional<std::pair<double, double>> {
+    if (w.sim == nullptr)
+      return std::nullopt;
+    const auto plane = w.sim->plane_cai();
+    return std::make_pair(plane.lat, plane.lon);
+  };
+  s.time_text = [] { return sim_time_text_cai(); };
+  if (w.map != nullptr)
+    s.map_fit = [map = w.map](const std::vector<std::pair<double, double>>& points) { map->fit_points_cai(points); };
+  if (w.map != nullptr)
+    s.draw_map = [map = w.map](const std::vector<plan_map_point>& route, bool compact) {
+      std::vector<map_panel_cai::plan_line_point> line;
+      for (const auto& p : route)
+        line.push_back({ p.lat, p.lon, p.label, p.next });
+      map->ui_plan_draw_cai(line, compact);
+    };
+  return s;
+}
+
+void connect_plan_map_cai(map_panel_cai& map, flight_plan_page_cai* page)
+{
+  if (page == nullptr)
+  {
+    map.plan_pick_airport = nullptr;
+    map.plan_add_word     = nullptr;
+    return;
+  }
+  map.plan_pick_airport = [page](map_panel_cai::plan_role role, const std::string& icao) {
+    using role_t    = map_panel_cai::plan_role;
+    const auto pick = role == role_t::from ? plan_pick::from
+                      : role == role_t::to ? plan_pick::to
+                      : role == role_t::alternate ? plan_pick::alternate
+                                                  : plan_pick::waypoint;
+    page->pick_airport_cai(pick, icao);
+  };
+  map.plan_add_word = [page](const std::string& word) { page->add_word_cai(word); };
+}
+
+} // namespace mx::ui

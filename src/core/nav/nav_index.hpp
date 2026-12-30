@@ -100,6 +100,9 @@ public:
 
   [[nodiscard]] std::vector<msa_record> msa_of_cai(const std::string& airport) const;
   [[nodiscard]] const nav_index_stats&  stats_cai() const { return m_stats; }
+  // 103: every fix and navaid named "ident" (en-route and terminal fixes, VOR / NDB / DME; not
+  // localizers), for the flight plan's route text. Nearest to near_lat / near_lon first.
+  [[nodiscard]] std::vector<resolved_fix> places_by_ident_cai(const std::string& ident, double near_lat, double near_lon) const;
   // The navaids near a point (for the plate's frequencies), nearest first.
   [[nodiscard]] std::vector<resolved_fix> navaids_near_cai(double lat, double lon, double radius_nm, std::size_t max_count) const;
 

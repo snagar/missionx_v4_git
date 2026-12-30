@@ -65,6 +65,51 @@ double freq_of_cai(const mx::db::nav_record& r)
 
 } // namespace
 
+std::vector<resolved_fix> nav_index_cai::places_by_ident_cai(const std::string& ident, double near_lat, double near_lon) const
+{
+  std::vector<resolved_fix> out;
+  if (const auto found = m_fixes.find(ident); found != m_fixes.end())
+    for (const auto& e : found->second)
+    {
+      resolved_fix f;
+      f.ident  = ident;
+      f.region = e.region;
+      f.kind   = fix_kind::waypoint;
+      f.found  = true;
+      f.lat    = e.lat;
+      f.lon    = e.lon;
+      out.push_back(std::move(f));
+    }
+  if (const auto found = m_nav_by_ident.find(ident); found != m_nav_by_ident.end())
+    for (const std::size_t index : found->second)
+    {
+      const auto& r    = m_navaids[index];
+      const auto  kind = kind_of_nav_code_cai(r.code);
+      if (kind != fix_kind::vor && kind != fix_kind::ndb && kind != fix_kind::dme)
+        continue;
+      // a VOR-DME is listed twice (VOR and DME): keep the VOR
+      if (kind == fix_kind::dme && std::any_of(out.begin(), out.end(), [&r](const resolved_fix& f) {
+            return f.kind == fix_kind::vor && distance_nm_cai(f.lat, f.lon, r.lat, r.lon) < 1.0;
+          }))
+        continue;
+      resolved_fix f;
+      f.ident    = ident;
+      f.region   = r.region;
+      f.kind     = kind;
+      f.found    = true;
+      f.lat      = r.lat;
+      f.lon      = r.lon;
+      f.freq_mhz = freq_of_cai(r);
+      f.type     = r.type;
+      f.name     = r.name;
+      out.push_back(std::move(f));
+    }
+  std::sort(out.begin(), out.end(), [near_lat, near_lon](const resolved_fix& a, const resolved_fix& b) {
+    return distance_nm_cai(near_lat, near_lon, a.lat, a.lon) < distance_nm_cai(near_lat, near_lon, b.lat, b.lon);
+  });
+  return out;
+}
+
 double distance_nm_cai(double lat1, double lon1, double lat2, double lon2)
 {
   const double r    = k_pi / 180.0;

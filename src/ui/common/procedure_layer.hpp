@@ -265,6 +265,10 @@ public:
   [[nodiscard]] std::vector<std::string> briefing_lines_cai(const std::string& icao, const mx::nav::procedure& p) const;
   [[nodiscard]] drawn_count drawn_cai() const { return m_drawn; }
 
+  // 103: the procedures and the nav index, shared with the flight plan page (nullptr until
+  // set_source_cai())
+  [[nodiscard]] mx::nav::procedures_service_cai* service_cai() { return m_service.get(); }
+
 private:
   [[nodiscard]] std::optional<hit> hit_test_cai(const world_map_view_cai& view, ImVec2 screen) const;
   void                             draw_fixes_cai(world_map_view_cai& view, ImDrawList* dl, const shown& s) const;

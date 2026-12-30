@@ -78,6 +78,11 @@
 #include "ui/flight/flight_panel.hpp"
 #include "ui/common/settings_panel.hpp"
 #include "ui/user/user_panel.hpp"
+#include "ui/user/flight_plan_page.hpp"
+#include "ui/user/flight_plan_wiring.hpp"
+#include "core/db/xp_queries.hpp"
+#include "core/flightplan/flight_plan.hpp"
+#include "core/nav/procedures.hpp"
 #include "core/engine/flight_session.hpp"
 #include "core/generate/generated_session.hpp"
 #include "core/generate/osm_db_source.hpp"
@@ -400,6 +405,21 @@ public:
     m_user_panel->show_on_map = [this](const std::vector<std::pair<double, double>>& points) { m_map_panel->fit_points_cai(points); };
     m_map_panel->back_to_flight = [this] { m_user_panel->go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
     m_map_panel->set_mover_cai(m_sim.get());   // build 87: "move the plane" from the map
+
+    // 103: the Flight plan page (fix2: its connections in ui/user/flight_plan_wiring, shared with the test app)
+    {
+      mx::ui::flight_plan_wiring wiring;
+      wiring.database                = [this]() -> const mx::db::xp_db_service_cai* { return m_db_service.get(); };
+      wiring.map                     = m_map_panel.get();
+      wiring.sim                     = m_sim.get();
+      wiring.flight                  = m_flight.get();
+      wiring.settings                = &m_settings;
+      wiring.default_missions_folder = mx::designer::default_missions_folder_cai(mx::util::from_utf8_cai(sys));
+      wiring.fms_folder              = [xp_root = mx::util::from_utf8_cai(sys)] { return xp_root / "Output" / "FMS plans"; };
+      m_flight_plan_page = std::make_unique<mx::ui::flight_plan_page_cai>(m_settings, mx::ui::make_flight_plan_services_cai(wiring));
+      m_user_panel->set_flight_plan_page_cai(m_flight_plan_page.get());
+      mx::ui::connect_plan_map_cai(*m_map_panel, m_flight_plan_page.get());
+    }
     m_designer->show_point_on_map = [this](double lat, double lon, const std::string& label) {   // build 42
       m_map_window->show_cai();
       m_map_panel->show_point_cai(lat, lon, label);
@@ -574,6 +594,15 @@ public:
     {
       m_user_panel->set_settings_page_cai(nullptr);
       m_user_panel->set_database_cai(nullptr);
+    }
+    if (m_flight_plan_page)   // 103: current.json now; the page goes before the database and the map
+    {
+      m_flight_plan_page->save_current_cai();
+      if (m_user_panel)
+        m_user_panel->set_flight_plan_page_cai(nullptr);
+      if (m_map_panel)
+        mx::ui::connect_plan_map_cai(*m_map_panel, nullptr);
+      m_flight_plan_page.reset();
     }
     if (m_settings_panel)
       m_settings_panel->set_database_cai(nullptr);
@@ -1048,6 +1077,7 @@ private:
   std::unique_ptr<mx::map::map_cue_source_cai> m_map_cues;
   std::unique_ptr<mx::plugin::xp_map_layer_cai> m_map_layer;
   std::unique_ptr<mx::ui::user_panel_cai>     m_user_panel;
+  std::unique_ptr<mx::ui::flight_plan_page_cai> m_flight_plan_page;   // 103
   std::unique_ptr<mx::ui::settings_panel_cai> m_settings_panel;
   std::unique_ptr<mx::ui::xp_window_cai>      m_user_window;
   bool                                        m_sound_changed{ false };

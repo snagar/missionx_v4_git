@@ -53,6 +53,11 @@ public:
   // the wheel over "at" (steps: + zooms in, - out), one frame each; ctrl = Ctrl held (build 64)
   void wheel(ImVec2 at, int steps, bool ctrl = false);
 
+  // 103 fix4: the mouse visits a grid of points in the box (one frame each), so Dear ImGui sees
+  // every item hovered once; id_conflicts() then tells whether two items had the same ID
+  void sweep(ImVec2 min, ImVec2 max, float step);
+  [[nodiscard]] int id_conflicts() const { return m_id_conflicts; }
+
   [[nodiscard]] ImVec2 mouse() const { return m_mouse; }
 
 private:
@@ -61,6 +66,7 @@ private:
   ImGuiContext* m_ctx{ nullptr };
   body_fn       m_body;
   ImVec2        m_mouse{ 0.0f, 0.0f };
+  int           m_id_conflicts{ 0 };   // frames in which Dear ImGui found two items with one ID
 };
 
 } // namespace mx::test

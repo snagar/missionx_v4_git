@@ -7,6 +7,7 @@
 // =====================================================================================
 
 #include "ui/designer/map_panel.hpp"
+#include "core/flightplan/route_parser.hpp"
 #include "ui/flight/flight_panel.hpp"
 
 #include "core/generate/leg_builder.hpp"
@@ -270,6 +271,14 @@ void map_panel_cai::reset_for_new_run_cai()
   m_procs.hide_all_cai();
   if (had)
     LOG_INFO("map: a new run: the airport card and the plate closed");
+}
+
+mx::nav::procedures_service_cai* map_panel_cai::procedures_service_cai()
+{
+  if (m_session == nullptr || m_session->database == nullptr)
+    return nullptr;
+  m_procs.set_source_cai(m_session->database->xplane_root_cai(), m_session->settings_cai().nav_data_source);
+  return m_procs.service_cai();
 }
 
 void map_panel_cai::zoom_to_plane_cai()
@@ -726,6 +735,12 @@ void map_panel_cai::setup_layers_cai()
     const auto fix = m_navaids.hit_cai(view, at);
     if (!fix)
       return false;
+    if (m_plan_mode && plan_add_word)   // 103: the Flight plan page: add it to the route
+    {
+      m_plan_fix      = fix;
+      m_plan_open_fix = true;
+      return true;
+    }
     m_procs.show_fix_note_cai(*fix);
     return true;
   };
@@ -977,6 +992,98 @@ void map_panel_cai::ui_flight_draw_cai()
   m_flight_mode = false;
 }
 
+void map_panel_cai::ui_plan_draw_cai(const std::vector<plan_line_point>& route, bool compact)
+{
+  m_plan_mode    = true;
+  m_plan_compact = compact;
+  m_plan_line    = route;
+  ui_flight_draw_cai();
+  m_plan_mode    = false;
+  m_plan_compact = false;
+}
+
+void map_panel_cai::draw_plan_line_cai()
+{
+  if (m_plan_line.empty())
+    return;
+  ImDrawList*  dl      = ImGui::GetWindowDrawList();
+  const ImVec2 min     = m_view.origin_cai();
+  const ImVec2 max(min.x + m_view.size_cai().x, min.y + m_view.visible_height_cai());
+  const ImU32  line    = ImGui::GetColorU32(ImVec4(0.85f, 0.25f, 0.55f, 0.95f));   // magenta, as a GPS route
+  const ImU32  halo    = ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 0.8f));
+  const ImU32  next    = ImGui::GetColorU32(theme::k_saved);
+  const float  font    = ImGui::GetFontSize();
+  dl->PushClipRect(min, max, true);
+  std::vector<ImVec2> at;
+  for (const auto& p : m_plan_line)
+    at.push_back(m_view.to_screen_cai(p.lat, p.lon));
+  for (std::size_t i = 1; i < at.size(); ++i)
+  {
+    dl->AddLine(at[i - 1], at[i], halo, 5.0f);
+    dl->AddLine(at[i - 1], at[i], line, 3.0f);
+  }
+  for (std::size_t i = 0; i < at.size(); ++i)
+  {
+    const float r = m_plan_line[i].next ? font * 0.45f : font * 0.3f;
+    dl->AddCircleFilled(at[i], r + 1.5f, halo);
+    dl->AddCircleFilled(at[i], r, m_plan_line[i].next ? next : line);
+    if (!m_plan_line[i].label.empty())
+    {
+      const ImVec2 text(at[i].x + r + 3.0f, at[i].y - font * 0.5f);
+      const ImVec2 size = ImGui::CalcTextSize(m_plan_line[i].label.c_str());
+      dl->AddRectFilled(ImVec2(text.x - 2.0f, text.y), ImVec2(text.x + size.x + 2.0f, text.y + size.y), ImGui::GetColorU32(ImVec4(1, 1, 1, 0.75f)), 2.0f);
+      dl->AddText(text, ImGui::GetColorU32(theme::k_text), m_plan_line[i].label.c_str());
+    }
+  }
+  dl->PopClipRect();
+}
+
+void map_panel_cai::ui_plan_menus_cai()
+{
+  // a right-click on the map: a point here
+  const ImVec2 mouse = ImGui::GetIO().MousePos;
+  const ImVec2 min   = m_view.origin_cai();
+  const bool   in_map = mouse.x >= min.x && mouse.y >= min.y && mouse.x < min.x + m_view.size_cai().x && mouse.y < min.y + m_view.visible_height_cai();
+  if (in_map && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Right) && plan_add_word)
+  {
+    m_plan_point      = m_view.to_lat_lon_cai(mouse);
+    m_plan_open_point = true;
+  }
+  if (m_plan_open_point)
+  {
+    ImGui::OpenPopup("##plan_point_menu");
+    m_plan_open_point = false;
+  }
+  if (m_plan_open_fix)
+  {
+    ImGui::OpenPopup("##plan_fix_menu");
+    m_plan_open_fix = false;
+  }
+  if (ImGui::BeginPopup("##plan_point_menu"))
+  {
+    if (m_plan_point)
+    {
+      const std::string word = mx::flightplan::coordinate_word_cai(m_plan_point->first, m_plan_point->second);
+      if (ImGui::MenuItem(fmt::format(ICON_FA_MAP_MARKER_ALT " Add a point here ({})", word).c_str()) && plan_add_word)
+        plan_add_word(word);
+    }
+    ImGui::EndPopup();
+  }
+  if (ImGui::BeginPopup("##plan_fix_menu"))
+  {
+    if (m_plan_fix)
+    {
+      const std::string kind = m_plan_fix->type.empty() ? std::string(mx::nav::fix_kind_text_cai(m_plan_fix->kind)) : m_plan_fix->type;
+      ImGui::TextColored(theme::k_text_dim, "%s %s%s", kind.c_str(), m_plan_fix->ident.c_str(), m_plan_fix->name.empty() ? "" : (" " + m_plan_fix->name).c_str());
+      if (ImGui::MenuItem(fmt::format(ICON_FA_PLUS " Add {} to the route", m_plan_fix->ident).c_str()) && plan_add_word)
+        plan_add_word(m_plan_fix->ident);
+      if (ImGui::MenuItem(ICON_FA_INFO_CIRCLE " Its note"))
+        m_procs.show_fix_note_cai(*m_plan_fix);
+    }
+    ImGui::EndPopup();
+  }
+}
+
 void map_panel_cai::ui_flight_page_draw_cai()
 {
   m_on_flight_page = true;   // 97 fix1: no "Flight" button there
@@ -1034,6 +1141,11 @@ void map_panel_cai::ui_draw_cai()
   if (ImGui::GetScrollX() != 0.0f)
     ImGui::SetScrollX(0.0f);
   m_view.ui_draw_cai("designer_map");                  // 1
+  if (m_plan_mode)   // 103: the Flight plan page: its route over the layers
+  {
+    draw_plan_line_cai();
+    ui_plan_menus_cai();
+  }
   // 97 fix1: the cards stay in the map's area (not over the tool row or the status line)
   set_floating_area_cai(m_view.origin_cai(), ImVec2(m_view.origin_cai().x + m_view.size_cai().x, m_view.origin_cai().y + m_view.visible_height_cai()));
   const ImVec2 content_end = ImGui::GetCurrentWindow()->DC.CursorMaxPos;   // the map's own size
@@ -1049,7 +1161,21 @@ void map_panel_cai::ui_draw_cai()
   m_view.ui_status_bar_cai();                          // 3
   set_floating_area_cai(m_view.origin_cai(), ImVec2(m_view.origin_cai().x + m_view.size_cai().x, m_view.origin_cai().y + m_view.visible_height_cai()));
   ui_nav_chip_cai();                                   // 98 fix2: the nav chip (flight only)
+  // 104: beside the flight plan the card is smaller (75% text, icons and spacing), so it is narrower too
+  if (m_plan_compact)
+  {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::PushFont(nullptr, std::round(style.FontSizeBase * k_plan_card_scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style.FramePadding.x * k_plan_card_scale, style.FramePadding.y * k_plan_card_scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemSpacing.x * k_plan_card_scale, style.ItemSpacing.y * k_plan_card_scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, style.ScrollbarSize * k_plan_card_scale);
+  }
   ui_airport_panel_cai();                              // 4: last
+  if (m_plan_compact)
+  {
+    ImGui::PopStyleVar(3);
+    ImGui::PopFont();
+  }
   clear_floating_area_cai();
   ImGui::GetCurrentWindow()->DC.CursorMaxPos = content_end;   // build 70 fix2: floating cards do not make it scroll
 }
@@ -1825,6 +1951,28 @@ void map_panel_cai::ui_airport_panel_cai()
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::BeginChild("##airport_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoMove);
     ImGui::PopStyleColor();
+    // 103: the Flight plan page: this airport as From, To, Alternate or a waypoint
+    // (103 fix3: first, right after the name, not under the weather)
+    if (m_plan_mode && plan_pick_airport)
+    {
+      const std::string icao = a.icao;
+      if (ui_button_cai(ICON_FA_PLANE_DEPARTURE " From"))
+        plan_pick_airport(plan_role::from, icao);
+      ImGui::SameLine();
+      if (ui_button_cai(ICON_FA_PLANE_ARRIVAL " To"))
+        plan_pick_airport(plan_role::to, icao);
+      ImGui::SameLine();
+      if (ui_button_cai("Alternate"))
+        plan_pick_airport(plan_role::alternate, icao);
+      ImGui::SameLine();
+      if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(ICON_FA_PLUS " Route").x + ImGui::GetStyle().FramePadding.x * 2.0f)
+        ImGui::NewLine();
+      if (ui_button_cai(ICON_FA_PLUS " Route"))
+        plan_pick_airport(plan_role::waypoint, icao);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("Add this airport to the route");
+      ImGui::Separator();
+    }
     const char* type = a.is_oilrig ? "oil rig" : (a.ap_type == 17 ? "heliport" : (a.ap_type == 16 ? "seaplane base" : "airport"));
     // build 48: "USA United States" -> "United States" (the region code is left out)
     std::string country = a.country;
@@ -2029,12 +2177,15 @@ void map_panel_cai::ui_airport_panel_cai()
     }
     if (has_buttons)
       lmbda_same_line_if_fits(k_new_leg_label, row_end);
-    ImGui::BeginDisabled(!can_edit);
-    if (ui_button_cai(k_new_leg_label))
-      ImGui::OpenPopup("##new_leg_menu");
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(can_edit ? "\"Then fly on to here\": a new leg at this airport (after the selected leg, or at the end)" : "Open a mission first.");
+    if (!m_plan_mode)   // 103: not on the Flight plan page (its own buttons are above)
+    {
+      ImGui::BeginDisabled(!can_edit);
+      if (ui_button_cai(k_new_leg_label))
+        ImGui::OpenPopup("##new_leg_menu");
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ui_tooltip_cai(can_edit ? "\"Then fly on to here\": a new leg at this airport (after the selected leg, or at the end)" : "Open a mission first.");
+    }
     if (can_edit && !start_sel && leg.empty())
     {
       ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_dim);
@@ -2211,14 +2362,18 @@ void map_panel_cai::ui_airport_panel_cai()
       }
     }
     // fix1: "back to top", floating at the bottom-right once scrolled down more than a screen
+    // 105: in the card's corner, every size from the card's font (the smaller card too); the list
+    // ends with room for it, so it never covers the last row
+    const float side = ImGui::GetFrameHeight() * 1.3f;
+    const float gap  = ImGui::GetFontSize() * 0.25f;
+    ImGui::Dummy(ImVec2(1.0f, side + gap));
     if (ImGui::GetScrollY() > ImGui::GetWindowHeight())
     {
       const ImVec2 wp   = ImGui::GetWindowPos();
       const ImVec2 ws   = ImGui::GetWindowSize();
-      const float  side = ImGui::GetFrameHeight() * 1.3f;
       // build 76: in a small window of its own over the list: in X-Plane the row under it took the
       // click (the first item under the mouse wins); a child window on top always gets it
-      const ImVec2 at(wp.x + ws.x - side - ImGui::GetStyle().ScrollbarSize - 8.0f, wp.y + ws.y - side - 8.0f);
+      const ImVec2 at(wp.x + ws.x - side - ImGui::GetStyle().ScrollbarSize - gap, wp.y + ws.y - side - gap);
       bool         to_top = false;
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
       ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));

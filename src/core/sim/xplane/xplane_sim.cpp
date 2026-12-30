@@ -9,6 +9,9 @@
 
 #include "core/sim/xplane/xplane_sim.hpp"
 
+#include <algorithm>
+#include <string>
+
 #include <XPLMCamera.h>
 #include <XPLMDataAccess.h>
 #include <XPLMUtilities.h>
@@ -260,6 +263,29 @@ double xplane_sim_cai::wing_span_m_cai() const
 //                             metadata "airliner", else jets
 //   engine 2 / 8 (turbine) -> turboprops
 //   else (piston, electric)-> props, prop_floats for a seaplane
+std::string xplane_sim_cai::plane_name_cai() const
+{
+  static constexpr int k_text_max = 260;   // static: the lambda uses it without a capture
+  auto lmbda_text = [](const char* name) -> std::string {
+    const XPLMDataRef ref = XPLMFindDataRef(name);
+    if (ref == nullptr)
+      return {};
+    char      buffer[k_text_max + 1] = {};
+    const int got  = XPLMGetDatab(ref, buffer, 0, k_text_max);
+    std::string text(buffer, static_cast<std::size_t>(std::max(0, std::min(got, k_text_max))));
+    if (const auto end = text.find('\0'); end != std::string::npos)   // the text ends at the first 0
+      text.resize(end);
+    return text;
+  };
+  std::string name = lmbda_text("sim/aircraft/view/acf_ui_name");
+  if (name.empty())
+    name = lmbda_text("sim/aircraft/view/acf_descrip");
+  const std::string icao = lmbda_text("sim/aircraft/view/acf_ICAO");
+  if (name.empty())
+    return icao;
+  return icao.empty() || name.find(icao) != std::string::npos ? name : name + " (" + icao + ")";
+}
+
 std::string xplane_sim_cai::plane_type_guess_cai() const
 {
   constexpr double k_heavy_kg    = 200000.0;
