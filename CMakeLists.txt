@@ -209,11 +209,11 @@ if(WIN32)
         "$<IF:$<CONFIG:Debug>,${_mx_curl_lib}/debug/zsd.lib,${_mx_curl_lib}/zs.lib>"
         ws2_32 crypt32 wldap32 normaliz secur32 bcrypt iphlpapi)
 elseif(APPLE)
-    # Only the .a is linked, so the plugin never needs libcurl.dylib at run time.
-    set(_mx_curl_lib "${CURL_DIR}/libs/x64/mac")
-    target_include_directories(mx_curl SYSTEM INTERFACE "${CURL_DIR}/include")
+    # 102 fix23: the system's curl (/usr/lib/libcurl.4.dylib, on every Mac), as Mission-X v3 does:
+    # it brings its own dependencies (LDAP, TLS). The static libs/curl/libs/x64/mac is not used.
+    find_package(CURL REQUIRED)
     find_package(ZLIB REQUIRED)
-    target_link_libraries(mx_curl INTERFACE "${_mx_curl_lib}/libcurl.a" ZLIB::ZLIB
+    target_link_libraries(mx_curl INTERFACE CURL::libcurl ZLIB::ZLIB
         "-framework CoreFoundation" "-framework SystemConfiguration" "-framework Security")
 else()
     set(_mx_curl_lib "${CURL_DIR}/libs/x64/lin")

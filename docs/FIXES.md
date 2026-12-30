@@ -1451,3 +1451,14 @@ tested here (tests only with approval).
 - [x] CI: a tag with "alpha" publishes a pre-release. While k_stage is set, a release tag (no kind
   word, or "release") fails with an error, so an alpha build can never be published as a release.
 - [x] Test: the stage is in each version text exactly once.
+
+## Build 102 fix22 (2026-12-30): macOS link (curl and LDAP)
+
+- [x] The macOS plugin did not link: libcurl.a holds curl's LDAP code, which needs the system's
+  libldap. CMake linked `ldap` with the mac curl (replaced by fix23).
+
+## Build 102 fix23 (2026-12-30): macOS uses the system's curl, as v3
+
+- [x] The Mac links the system's curl (`find_package(CURL)`, /usr/lib/libcurl.4.dylib, on every
+  Mac), as Mission-X v3 does: it brings its own LDAP and TLS. The static libs/curl/libs/x64/mac
+  is no longer used. Linux and Windows are unchanged.
