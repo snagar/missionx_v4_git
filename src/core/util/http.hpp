@@ -42,8 +42,8 @@ struct http_result
   std::string error;           // plain words when !ok
 };
 
-// build 69 fix4: how much a request writes to the log. "quiet" for anything secret (a Pro
-// activation code in the URL or the answer): only the host, the status, the size and the time;
+// build 69 fix4: how much a request writes to the log. "quiet" for anything secret (a Designer
+// access code in the URL or the answer): only the host, the status, the size and the time;
 // never the full URL, never the answer.
 enum class http_log
 {

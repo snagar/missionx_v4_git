@@ -94,6 +94,7 @@ public:
     double      lon{ 0.0 };
     std::string label;
     bool        next{ false };   // in flight: the next point
+    int         line{ 0 };       // 106: 0 the route; 1, 2: another VFR option (faint, no labels)
   };
   enum class plan_role
   {

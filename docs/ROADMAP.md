@@ -29,11 +29,13 @@ hides itself, and the About page. To do, in this order:
       `<mission pack>/template.json`. Needs v3's docs or code first.
 - [ ] Before the first release: `k_stage` "beta", then "" (the CI refuses a release tag while it is set).
 - [x] Flight plan page layout (build 104): stage tabs, compact airport card, bigger map, Route planning on the Map page.
-- [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 2 VFR (Navaids, Airports), phase 3 VFR less
+- [x] Flight plan phase 2 (build 106): VFR Navaids and Airports, the suggested VFR cruise altitude.
+- [x] Flight plan phase 5 (build 107): SimBrief (latest plan by Pilot ID).
+- [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less
       controlled airspace, phase 4 airways (walked in the route, IFR search, SID / STAR / approach
-      suggestions), phase 5 SimBrief, phase 6 Build a mission. Phase 1 is build 103.
+      suggestions), phase 6 Build a mission. (Phase 5 SimBrief: build 107.) Phase 1 is build 103.
 - [ ] The template check tool grows with template format v2 (the options, placeholders and scripts).
-- [ ] Build 103: stop reading the old `assets/generate/` folder (102 fix19 reads a leftover
+- [x] Build 107 (planned for 103): stop reading the old `assets/generate/` folder (102 fix19 reads a leftover
       custom_medevac.json there for one build).
 - [ ] Moving 3D objects (probed all the time while they move).
 - [ ] Stats on the mission rows (flown, best result) when Stats is ported.

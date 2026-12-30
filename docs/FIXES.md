@@ -1596,3 +1596,55 @@ tested here (tests only with approval).
 
 - [x] Under the Wide and Full map the route comes first (its title row shows under the map),
   then the stage tabs. Beside the plan and without the map the order stays: route, then stages.
+
+## Build 106 (2026-12-30): Flight plan phase 2, VFR routes (clean build needed)
+
+- [x] "Make it for me: VFR" works: up to two options, **Navaids** (VOR, VOR-DME, NDB and airports;
+  no IFR fixes, no TACANs, no DME alone) and **Airports** (land airports only, hard runways
+  first). The corridor is 15% of the distance (10-25 nm) each side of the line; a waypoint about
+  every 40 nm, legs up to 60 nm when a point allows it. Same input, same route.
+- [x] The search runs on a worker thread with the turning hourglass and Cancel; it stops after
+  5 s (`k_plan_search_limit_sec`) with what it found. The first option fills the route at once;
+  the other card switches to its route (cards stack when the column is narrow). The other option
+  is a faint line on the map. "Back to your route" keeps the typed route.
+- [x] Suggested VFR cruise altitude (the hemispheric rule, magnetic course From - To): planes
+  3 000 ft above the highest airport of the route, east odd / west even thousands + 500;
+  helicopters 1 500 ft above it. It fills an empty cruise altitude only; with VFR a grey line
+  shows the suggestion, or a note when the altitude does not follow the rule. The ground between
+  the points is not checked (the hover text says so).
+- New: `core/flightplan/vfr_route` (the search, the altitude), `core/flightplan/vfr_data` (the
+  candidates: nav data in memory, a database reader of the worker's own). Services
+  `vfr_finder`, `helicopter`, `magnetic_variation`; `plan_airport_info::elev_ft`;
+  `plan_map_point::line` / `plan_line_point::line` (the faint lines).
+- "Back to your route" goes to its own line in a narrow column (it was cut).
+- Tests: `tests/test_vfr_route.cpp` (corridor, legs, styles, hard runways, nothing found, Cancel,
+  the altitude rule), `test_db.cpp` (candidates from the sample database), the UI test (cards,
+  switch, Cancel, faint line, ID check at 820 x 500).
+
+## Build 107 (2026-12-30): Flight plan phase 5, SimBrief (clean build needed)
+
+- [x] The toolbar's SimBrief button fetches the pilot's latest SimBrief plan
+  (`https://www.simbrief.com/api/xml.fetcher.php?userid=<Pilot ID>&json=1`, as v3 with JSON) on a
+  worker thread (hourglass; the button is Cancel meanwhile; 20 s limit; answers up to 8 MB).
+  No Pilot ID yet: a row under the toolbar to type it (kept in the settings). A plan that is not
+  saved under a name, or changed: the first click asks "replace your plan?". Not in flight.
+- [x] The plan: From / To / Alternate with SimBrief's planned runways, the route text (through
+  the parser: SID / STAR), the cruise altitude, the departure time (Z, from the scheduled time),
+  the AIRAC (the status line says when it is not the one of your navigation data). The Cruise
+  stage shows a read-only "SimBrief" part: flight, aircraft and registration, cost index, block /
+  trip / reserve fuel, payload, takeoff weight (kg or lb as the plan), top of climb wind, OAT and
+  ISA deviation, the METARs. Only this small set is kept in the plan.
+- [x] Settings, External sources: "SimBrief (flight plans)": on / off and the Pilot ID.
+- The Pilot ID is never logged (the request logs the host, status, size and time only), never
+  kept in a plan, and SimBrief's user id in the answer is not copied.
+- [x] `set_stage_cai()` now also selects the tab (the tabs only followed the list before).
+- [x] Wording: the map cues settings' "Pilot (Pro)" is "Pilot"; the map cues window's
+  "Flight (Pro, opt-in)" is "Flight (opt-in)"; "Pro" / "Free" out of three code comments.
+- [x] The old `assets/generate/` folder is not read any more (102 fix19's one-build fallback and
+  its log warning are gone; only `assets/templates/` is read).
+- New: `core/flightplan/simbrief.hpp/.cpp`. Service `simbrief_fetch`.
+- Tests: `tests/test_simbrief.cpp` (an invented answer: fields, alternate as a list / none, an
+  error answer, not JSON, no ids kept), the UI test (no Pilot ID row, "replace?", a wrong Pilot
+  ID, the plan, the Cruise part, saved without the id; ID check at 820 x 500), `test_generate`.
+  Also checked here, not kept anywhere: the user's SimBrief sample reads as KPDX 10L -> KSFO 28R,
+  alternate KSMF 17R, FL370, 20:55 Z, AIRAC 2613, without the user id.

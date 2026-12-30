@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <chrono>
 #include <ctime>
 
 #include <IconsFontAwesome5.h>
@@ -121,6 +122,359 @@ flight_plan_page_cai::flight_plan_page_cai(mx::settings::settings_data& settings
   }
   if (m_plan.cruise_ft > 0)
     m_cruise_text = cruise_text_cai(m_plan.cruise_ft);
+}
+
+flight_plan_page_cai::~flight_plan_page_cai()
+{
+  cancel_vfr_cai();
+  cancel_simbrief_cai();
+}
+
+// ---------------------------------------------------------------- SimBrief (107)
+
+bool flight_plan_page_cai::start_simbrief_cai()
+{
+  if (m_sb_job.valid() || locked_cai() || !m_services.simbrief_fetch || !m_settings.simbrief_on
+      || !fp::simbrief_pilot_id_ok_cai(m_settings.simbrief_pilot_id))
+    return false;
+  m_sb_armed = false;
+  m_sb_stop  = std::make_shared<std::atomic<bool>>(false);
+  LOG_INFO("flight plan: SimBrief: fetching the latest plan");   // never the Pilot ID
+  m_sb_job = std::async(std::launch::async, [fetch = m_services.simbrief_fetch, pilot_id = m_settings.simbrief_pilot_id, stop = m_sb_stop]() {
+    const auto answer = fetch(pilot_id, stop.get());
+    if (stop->load())
+      return fp::simbrief_result{ std::nullopt, "Cancelled" };
+    // an error answer can still be SimBrief's JSON with its reason ("Unknown UserID")
+    if (!answer.body.empty())
+    {
+      auto result = fp::read_simbrief_cai(answer.body);
+      if (result.plan || answer.ok)
+        return result;
+    }
+    return fp::simbrief_result{ std::nullopt, answer.error.empty() ? std::string("SimBrief did not answer.") : "SimBrief: " + answer.error };
+  });
+  return true;
+}
+
+void flight_plan_page_cai::cancel_simbrief_cai()
+{
+  if (!m_sb_job.valid())
+    return;
+  if (m_sb_stop)
+    m_sb_stop->store(true);
+  m_sb_job.wait();
+  m_sb_job = {};
+}
+
+void flight_plan_page_cai::poll_simbrief_cai()
+{
+  if (!m_sb_job.valid() || m_sb_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return;
+  auto result = m_sb_job.get();
+  m_sb_job    = {};
+  if (!result.plan)
+  {
+    LOG_INFO("flight plan: SimBrief: no plan ({})", result.error);
+    mx::util::status_board_instance_cai().warn_cai(result.error);
+    return;
+  }
+  set_plan_cai(*result.plan);
+  m_saved_name.clear();
+  m_vfr_options.clear();
+  changed_cai();   // current.json follows; Save keeps it under a name
+  LOG_INFO("flight plan: SimBrief plan {} -> {} (AIRAC {})", m_plan.from.icao, m_plan.to.icao, m_plan.airac);
+  const std::string ours = m_services.airac ? m_services.airac() : std::string{};
+  mx::util::status_board_instance_cai().info_cai(
+      fmt::format("SimBrief plan: {} " ICON_FA_ARROW_RIGHT " {}{}", m_plan.from.icao, m_plan.to.icao,
+                  !ours.empty() && !m_plan.airac.empty() && ours != m_plan.airac ? fmt::format(" (AIRAC {}; your navigation data: {})", m_plan.airac, ours) : ""));
+}
+
+// the toolbar's button: no Pilot ID yet -> the row to type it; a plan with changes -> asks first
+void flight_plan_page_cai::ui_simbrief_button_cai(bool locked)
+{
+  if (m_sb_job.valid())
+  {
+    static constexpr const char* k_glass[] = { ICON_FA_HOURGLASS_START, ICON_FA_HOURGLASS_HALF, ICON_FA_HOURGLASS_END };
+    const std::string label = fmt::format("{} SimBrief: Cancel##plan_sb", k_glass[static_cast<int>(ImGui::GetTime() * 3.0) % 3]);
+    if (ui_button_cai(label.c_str()))
+      cancel_simbrief_cai();
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Fetching your latest SimBrief plan ...");
+    return;
+  }
+  const bool  on    = m_settings.simbrief_on && m_services.simbrief_fetch != nullptr;
+  const char* label = m_sb_armed ? ICON_FA_CLOUD_DOWNLOAD_ALT " SimBrief: replace your plan?##plan_sb" : ICON_FA_CLOUD_DOWNLOAD_ALT " SimBrief##plan_sb";
+  if (ui_button_cai(label, ImVec2(0, 0), on && !locked))
+    simbrief_clicked_cai();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(locked ? "Not while flying a mission"
+                          : (!on ? "SimBrief is off (Settings, External sources)"
+                                 : (fp::simbrief_pilot_id_ok_cai(m_settings.simbrief_pilot_id) ? "Your latest SimBrief flight plan" : "Your latest SimBrief flight plan: type your Pilot ID first")));
+}
+
+void flight_plan_page_cai::simbrief_clicked_cai()
+{
+  if (locked_cai() || !m_settings.simbrief_on || m_sb_job.valid())
+    return;
+  const bool content = m_plan.has_ends_cai() || !trim_cai(m_plan.route).empty();
+  const bool ask     = content && (m_dirty || m_saved_name.empty());   // not saved under a name: ask first
+  if (!fp::simbrief_pilot_id_ok_cai(m_settings.simbrief_pilot_id))
+  {
+    m_sb_row_open = !m_sb_row_open;
+    m_sb_id_text  = m_settings.simbrief_pilot_id;
+  }
+  else if (ask && !m_sb_armed)
+    m_sb_armed = true;
+  else
+    start_simbrief_cai();
+}
+
+void flight_plan_page_cai::ui_simbrief_row_cai()
+{
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("SimBrief Pilot ID");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+  const bool enter = ImGui::InputTextWithHint("##plan_sb_id", "digits", &m_sb_id_text, ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue);
+  if (m_sb_id_text.size() > fp::k_simbrief_id_max_chars)
+    m_sb_id_text.resize(fp::k_simbrief_id_max_chars);
+  const bool valid = fp::simbrief_pilot_id_ok_cai(m_sb_id_text);
+  ImGui::SameLine();
+  if (ui_button_cai(ICON_FA_CLOUD_DOWNLOAD_ALT " Fetch##plan_sb_row", ImVec2(0, 0), valid) || (enter && valid))
+  {
+    m_settings.simbrief_pilot_id = m_sb_id_text;   // kept in the settings (never in the log)
+    m_sb_row_open                = false;
+    start_simbrief_cai();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel##plan_sb_row"))
+    m_sb_row_open = false;
+  ui_wrapped_text_cai("Your Pilot ID is on simbrief.com, under Account Settings. It is kept in your settings, never in a plan or the log.",
+                      &theme::k_text_dim);
+}
+
+// the Cruise stage: SimBrief's small set (read only)
+void flight_plan_page_cai::ui_simbrief_facts_cai()
+{
+  const auto& sb = m_plan.simbrief;
+  if (m_plan.source != fp::k_source_simbrief || !sb.is_object() || sb.empty())
+    return;
+  auto lmbda_text = [&sb](const char* key) { return sb.value(key, std::string{}); };
+  const std::string units = lmbda_text(fp::k_sb_units) == "lbs" ? "lb" : "kg";
+  struct fact
+  {
+    const char* label;
+    std::string value;
+  };
+  auto lmbda_amount = [&](const char* key) { return lmbda_text(key).empty() ? std::string{} : lmbda_text(key) + " " + units; };
+  const std::string oat = lmbda_text(fp::k_sb_toc_oat);
+  const fact facts[] = {
+    { "Flight", lmbda_text(fp::k_sb_flight) },
+    { "Aircraft", lmbda_text(fp::k_sb_aircraft) + (lmbda_text(fp::k_sb_registration).empty() ? "" : " (" + lmbda_text(fp::k_sb_registration) + ")") },
+    { "Cost index", lmbda_text(fp::k_sb_cost_index) },
+    { "Block fuel", lmbda_amount(fp::k_sb_block_fuel) },
+    { "Trip fuel", lmbda_amount(fp::k_sb_trip_fuel) },
+    { "Reserve", lmbda_amount(fp::k_sb_reserve_fuel) },
+    { "Payload", lmbda_amount(fp::k_sb_payload) },
+    { "Takeoff weight", lmbda_amount(fp::k_sb_takeoff_wt) },
+    { "Top of climb", lmbda_text(fp::k_sb_toc_wind).empty() ? std::string{}
+                                                           : fmt::format("wind {}, {} \xC2\xB0" "C, ISA {}{}", lmbda_text(fp::k_sb_toc_wind), oat,
+                                                                         lmbda_text(fp::k_sb_toc_isa_dev).rfind('-', 0) == 0 ? "" : "+", lmbda_text(fp::k_sb_toc_isa_dev)) },
+  };
+  ImGui::Spacing();
+  ui_separator_help_cai(ICON_FA_CLOUD_DOWNLOAD_ALT " SimBrief", nullptr, true);
+  if (ImGui::BeginTable("##plan_sb_facts", 2, ImGuiTableFlags_SizingFixedFit))
+  {
+    for (const auto& f : facts)
+    {
+      if (f.value.empty() || f.value == " ")
+        continue;
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextColored(theme::k_text_dim, "%s", f.label);
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(f.value.c_str());
+    }
+    ImGui::EndTable();
+  }
+  for (const char* key : { fp::k_sb_metar_from, fp::k_sb_metar_to, fp::k_sb_metar_alt })
+    if (!lmbda_text(key).empty())
+      ui_wrapped_text_cai(lmbda_text(key), &theme::k_text_dim);
+}
+
+// ---------------------------------------------------------------- VFR (106)
+
+bool flight_plan_page_cai::start_vfr_cai()
+{
+  if (m_vfr_job.valid() || locked_cai() || !m_services.vfr_finder)
+    return false;
+  auto find = m_services.vfr_finder();
+  if (!find)
+  {
+    mx::util::status_board_instance_cai().info_cai("VFR: the airport database or the navigation data is not ready yet.");
+    return false;
+  }
+  const auto from_info = airport_cai(m_plan.from.icao);
+  const auto to_info   = airport_cai(m_plan.to.icao);
+  if (!from_info || !to_info)
+    return false;
+  const fp::vfr_candidate from{ from_info->icao, fp::point_kind::airport, from_info->lat, from_info->lon, true, from_info->elev_ft };
+  const fp::vfr_candidate to{ to_info->icao, fp::point_kind::airport, to_info->lat, to_info->lon, true, to_info->elev_ft };
+  m_vfr_stop    = std::make_shared<std::atomic<bool>>(false);
+  m_vfr_started = now_cai();
+  m_vfr_for     = m_plan.from.icao + "-" + m_plan.to.icao;
+  m_vfr_options.clear();
+  LOG_INFO("flight plan: VFR search {} -> {}", from.ident, to.ident);
+  // the worker gets copies (and the stop flag); nothing of the page
+  m_vfr_job = std::async(std::launch::async, [find = std::move(find), from, to, stop = m_vfr_stop]() {
+    std::vector<fp::vfr_option> options;
+    const auto candidates = find(fp::vfr_search_boxes_cai(from.lat, from.lon, to.lat, to.lon), stop.get());
+    for (const auto style : { fp::vfr_style::navaids, fp::vfr_style::airports })
+    {
+      if (stop->load())
+        break;
+      auto option = fp::make_vfr_route_cai(from, to, candidates, style, stop.get());
+      // the same words as an option before it: one card is enough
+      if (option && std::none_of(options.begin(), options.end(), [&option](const fp::vfr_option& o) { return o.route_text == option->route_text; }))
+        options.push_back(std::move(*option));
+    }
+    return options;
+  });
+  return true;
+}
+
+void flight_plan_page_cai::cancel_vfr_cai()
+{
+  if (!m_vfr_job.valid())
+    return;
+  if (m_vfr_stop)
+    m_vfr_stop->store(true);
+  m_vfr_job.wait();
+  m_vfr_job = {};
+}
+
+void flight_plan_page_cai::poll_vfr_cai()
+{
+  if (!m_vfr_job.valid())
+    return;
+  if (now_cai() - m_vfr_started > k_plan_search_limit_sec && m_vfr_stop)
+    m_vfr_stop->store(true);   // the time is up: it ends with what it found
+  if (m_vfr_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return;
+  m_vfr_options = m_vfr_job.get();
+  m_vfr_job     = {};
+  LOG_INFO("flight plan: VFR search found {} option(s)", m_vfr_options.size());
+  if (m_vfr_options.empty())
+  {
+    mx::util::status_board_instance_cai().info_cai("VFR: no navaids or airports along the way. Direct is the way to go here.");
+    return;
+  }
+  if (m_vfr_for != m_plan.from.icao + "-" + m_plan.to.icao)
+  {
+    m_vfr_options.clear();   // From or To changed while it searched
+    return;
+  }
+  choose_vfr_cai(0);   // the first one at once; the other card switches to its route
+}
+
+void flight_plan_page_cai::choose_vfr_cai(std::size_t index)
+{
+  if (index >= m_vfr_options.size())
+    return;
+  if (m_plan.kind.empty() && !trim_cai(m_plan.route).empty())
+    m_own_route = m_plan.route;   // "Back to your route"
+  m_vfr_chosen = index;
+  m_plan.route = m_vfr_options[index].route_text;
+  m_plan.kind  = fp::k_kind_vfr;
+  if (m_plan.cruise_ft == 0)   // only an empty cruise altitude
+  {
+    m_plan.cruise_ft = suggested_cruise_ft_cai();
+    m_cruise_text    = cruise_text_cai(m_plan.cruise_ft);
+  }
+  changed_cai();
+}
+
+bool flight_plan_page_cai::vfr_cards_shown_cai() const
+{
+  return !m_vfr_options.empty() && m_plan.kind == fp::k_kind_vfr && m_vfr_for == m_plan.from.icao + "-" + m_plan.to.icao;
+}
+
+double flight_plan_page_cai::magnetic_course_cai()
+{
+  const auto from = airport_cai(m_plan.from.icao);
+  const auto to   = airport_cai(m_plan.to.icao);
+  if (!from || !to)
+    return 0.0;
+  const double course    = fp::initial_course_deg_cai(from->lat, from->lon, to->lat, to->lon);
+  const auto   variation = m_services.magnetic_variation ? m_services.magnetic_variation(from->lat, from->lon) : std::nullopt;
+  return std::fmod(course - variation.value_or(0.0) + 720.0, 360.0);
+}
+
+int flight_plan_page_cai::highest_field_ft_cai()
+{
+  int highest = 0;
+  for (const auto& p : m_route.points)
+    if (p.kind == fp::point_kind::airport)
+      if (const auto info = airport_cai(p.ident))
+        highest = std::max(highest, info->elev_ft);
+  for (const auto* end : { &m_plan.from, &m_plan.to })
+    if (const auto info = airport_cai(end->icao))
+      highest = std::max(highest, info->elev_ft);
+  return highest;
+}
+
+int flight_plan_page_cai::suggested_cruise_ft_cai()
+{
+  if (!m_plan.has_ends_cai())
+    return 0;
+  const bool helicopter = m_services.helicopter && m_services.helicopter();
+  return fp::vfr_cruise_ft_cai(magnetic_course_cai(), highest_field_ft_cai(), helicopter);
+}
+
+// the option cards under the route box: the chosen one lit; a click switches the route
+void flight_plan_page_cai::ui_vfr_cards_cai(float width)
+{
+  if (m_vfr_job.valid())
+  {
+    // the hourglass turns while it searches
+    static constexpr const char* k_glass[] = { ICON_FA_HOURGLASS_START, ICON_FA_HOURGLASS_HALF, ICON_FA_HOURGLASS_END };
+    const int frame = static_cast<int>(ImGui::GetTime() * 3.0) % 3;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(theme::k_text_dim, "%s Looking for VFR routes ...", k_glass[frame]);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Cancel##plan_vfr_cancel"))
+      cancel_vfr_cai();
+    return;
+  }
+  if (!vfr_cards_shown_cai())
+    return;
+  const ImGuiStyle&        style = ImGui::GetStyle();
+  std::vector<std::string> labels;
+  float                    widest = 0.0f;
+  for (std::size_t i = 0; i < m_vfr_options.size(); ++i)
+  {
+    const auto& o = m_vfr_options[i];
+    labels.push_back(fmt::format("{}{}  \xC2\xB7  {:.0f} nm  \xC2\xB7  {} waypoint{}###plan_vfr_{}", i == m_vfr_chosen ? ICON_FA_CHECK " " : "", o.style,
+                                 o.length_nm, o.points.size(), o.points.size() == 1 ? "" : "s", i));
+    widest = std::max(widest, ImGui::CalcTextSize(labels.back().c_str(), nullptr, true).x + style.FramePadding.x * 2.0f);
+  }
+  // side by side when they fit, else one under the other (the whole width)
+  const float count       = static_cast<float>(m_vfr_options.size());
+  const float side        = std::floor((width - style.ItemSpacing.x * (count - 1.0f)) / count);
+  const bool  side_by_side = widest <= side;
+  const float card        = side_by_side ? side : width;
+  for (std::size_t i = 0; i < m_vfr_options.size(); ++i)
+  {
+    const auto&        o     = m_vfr_options[i];
+    const std::string& label = labels[i];
+    if (i > 0 && side_by_side)
+      ImGui::SameLine();
+    const bool chosen = i == m_vfr_chosen;
+    if (ui_color_button_cai(label.c_str(), ImVec2(card, 0.0f), chosen ? theme::k_button : theme::k_button_off) && !chosen)
+      choose_vfr_cai(i);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(fmt::format("{}: {}", o.style, o.route_text).c_str());
+  }
 }
 
 double flight_plan_page_cai::now_cai() const
@@ -395,6 +749,8 @@ void flight_plan_page_cai::tick_cai()
   if (m_tick_frame == ImGui::GetFrameCount())
     return;
   m_tick_frame = ImGui::GetFrameCount();
+  poll_vfr_cai();        // 106
+  poll_simbrief_cai();   // 107
   // the nav data or an airport's SIDs / STARs arrived: the words are read again
   const bool busy = m_services.nav_busy && m_services.nav_busy();
   if ((!m_parsed_with_nav && m_services.nav_ready && m_services.nav_ready()) || (m_nav_was_busy && !busy))
@@ -419,7 +775,24 @@ std::vector<plan_map_point> flight_plan_page_cai::map_line_cai() const
   for (std::size_t i = 0; i < m_route.points.size(); ++i)
   {
     const auto& p = m_route.points[i];
-    line.push_back({ p.lat, p.lon, p.kind == fp::point_kind::map_point ? std::string{} : p.ident, m_next_point && *m_next_point == i });
+    line.push_back({ p.lat, p.lon, p.kind == fp::point_kind::map_point ? std::string{} : p.ident, m_next_point && *m_next_point == i, 0 });
+  }
+  // 106: the other VFR options: faint lines From - their points - To
+  if (vfr_cards_shown_cai() && m_route.points.size() >= 2)
+  {
+    int number = 1;
+    for (std::size_t i = 0; i < m_vfr_options.size(); ++i)
+    {
+      if (i == m_vfr_chosen)
+        continue;
+      const auto& first = m_route.points.front();
+      const auto& last  = m_route.points.back();
+      line.push_back({ first.lat, first.lon, {}, false, number });
+      for (const auto& p : m_vfr_options[i].points)
+        line.push_back({ p.lat, p.lon, {}, false, number });
+      line.push_back({ last.lat, last.lon, {}, false, number });
+      ++number;
+    }
   }
   return line;
 }
@@ -466,6 +839,8 @@ void flight_plan_page_cai::ui_draw_cai()
   ui_toolbar_cai(mode);
   if (m_save_open)
     ui_save_row_cai();
+  if (m_sb_row_open)
+    ui_simbrief_row_cai();   // 107
   if (locked_cai())
   {
     ui_status_strip_cai(ICON_FA_PLANE " In flight: changes here update your plan, not the running mission.", theme::k_warn_yellow,
@@ -656,9 +1031,7 @@ void flight_plan_page_cai::ui_toolbar_cai(int mode)
   if (locked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(why);
   ImGui::SameLine();
-  ui_button_cai(ICON_FA_CLOUD_DOWNLOAD_ALT " SimBrief", ImVec2(0, 0), false);
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai("Your SimBrief plan: in a later build");
+  ui_simbrief_button_cai(locked);   // 107
   ImGui::SameLine();
   if (ui_button_cai(ICON_FA_FOLDER_OPEN " Load", ImVec2(0, 0), !locked && m_services.plans_folder != nullptr))
     show_list_cai(true);
@@ -833,16 +1206,24 @@ void flight_plan_page_cai::ui_route_cai(float width)
   }
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(locked ? "Not while flying a mission" : "From and To, nothing between");
-  for (const char* kind : { "VFR", "IFR" })
-  {
-    ImGui::SameLine();
-    ui_button_cai(kind, ImVec2(0, 0), false);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(fmt::format("{} routes: in a later build", kind).c_str());
-  }
+  // 106: VFR: Navaids and Airports
+  ImGui::SameLine();
+  const bool can_vfr = !locked && !m_vfr_job.valid() && m_services.vfr_finder && airport_cai(m_plan.from.icao) && airport_cai(m_plan.to.icao);
+  if (ui_button_cai("VFR##plan_vfr", ImVec2(0, 0), can_vfr))
+    start_vfr_cai();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(locked ? "Not while flying a mission"
+                          : (can_vfr ? "Up to two routes: by navaids (VOR, NDB) and airports, or by airports only"
+                                     : (m_vfr_job.valid() ? "Searching ..." : "Set From and To first")));
+  ImGui::SameLine();
+  ui_button_cai("IFR", ImVec2(0, 0), false);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai("IFR routes: in a later build");
   if (!m_own_route.empty() && !m_plan.kind.empty() && !locked)
   {
     ImGui::SameLine();
+    if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize("Back to your route").x + ImGui::GetStyle().FramePadding.x * 2.0f)
+      ImGui::NewLine();   // 106: a narrow column: a line of its own, not cut
     if (ImGui::SmallButton("Back to your route"))
     {
       m_plan.route = m_own_route;
@@ -915,6 +1296,8 @@ void flight_plan_page_cai::ui_route_cai(float width)
   else
     ui_route_words_cai(width);
   ImGui::PopFont();
+
+  ui_vfr_cards_cai(width);   // 106
 
   // the notes: words not found (red), remarks (grey); then the length
   if (!m_parsed_with_nav && m_services.nav_source)
@@ -1028,8 +1411,10 @@ void flight_plan_page_cai::ui_stages_cai()
   for (const auto& label : labels)
     tabs_w += ImGui::CalcTextSize(label.c_str()).x + style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x;
   const bool tabs = tabs_w <= ImGui::GetContentRegionAvail().x;
-  const bool keep = tabs && !m_stage_tabs;   // from the list back to tabs: the same stage stays chosen
-  m_stage_tabs    = tabs;
+  // from the list back to tabs, or set_stage_cai(): the tab bar is told which stage is chosen
+  const bool keep  = tabs && (!m_stage_tabs || m_stage_pending);
+  m_stage_tabs     = tabs;
+  m_stage_pending  = false;
   if (tabs)
   {
     if (ImGui::BeginTabBar("##plan_stages", ImGuiTabBarFlags_NoTooltip))
@@ -1121,6 +1506,24 @@ void flight_plan_page_cai::ui_stage_cruise_cai()
   }
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Feet (4500) or a flight level (FL370)");
+  // 106: VFR: the suggestion, and a note when the altitude does not follow the hemispheric rule
+  if (m_plan.kind == fp::k_kind_vfr && m_plan.has_ends_cai())
+  {
+    const double course    = magnetic_course_cai();
+    const int    suggested = suggested_cruise_ft_cai();
+    const bool   east      = course < 180.0;
+    if (m_plan.cruise_ft > 0 && !(m_services.helicopter && m_services.helicopter()) && !fp::vfr_cruise_fits_cai(m_plan.cruise_ft, course, highest_field_ft_cai()))
+      ui_wrapped_text_cai(fmt::format("{} ({:03.0f}\xC2\xB0 magnetic): VFR above 3 000 ft AGL flies {} thousands + 500. Suggested: {}.",
+                                      east ? "Eastbound" : "Westbound", course, east ? "odd" : "even", cruise_text_cai(suggested)),
+                          &theme::k_text_dim);
+    else
+    {
+      ImGui::TextColored(theme::k_text_dim, "Suggested VFR: %s", cruise_text_cai(suggested).c_str());
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai("3 000 ft above the highest airport on the route, east odd / west even thousands + 500 (helicopters: 1 500 ft above it). "
+                       "The ground between the points is not checked: look at the terrain on your chart.");
+    }
+  }
   if (m_route.points.size() >= 2)
   {
     ImGui::SameLine();
@@ -1129,6 +1532,7 @@ void flight_plan_page_cai::ui_stage_cruise_cai()
   ImGui::TextColored(theme::k_text_dim, "%s", "Notes");
   if (ImGui::InputTextMultiline("##plan_cruise_notes", &m_plan.cruise.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 3.5f)))
     changed_cai();
+  ui_simbrief_facts_cai();   // 107
 }
 
 void flight_plan_page_cai::ui_stage_descent_cai()

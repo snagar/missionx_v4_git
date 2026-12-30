@@ -32,7 +32,9 @@
 #include "core/db/xp_queries.hpp"
 #include "core/db/xp_sources.hpp"
 #include "core/db/xp_schema.hpp"
+#include "core/flightplan/vfr_data.hpp"
 #include "core/map/airport_start.hpp"
+#include "core/nav/nav_index.hpp"
 #include "core/util/number_parse.hpp"
 
 namespace fs = std::filesystem;
@@ -1101,4 +1103,48 @@ TEST_CASE("queries: navaids: a DME beside its VOR is left out (97 fix6)")
   CHECK(dme_with_vor == 0);
   CHECK(lonely == 1);
   CHECK(far_same == 1);   // the same name 0.1 deg away: its own place
+}
+
+// 106: the VFR search's candidates from the sample database and invented nav data: land
+// airports with "hard runway", VORs and NDBs (not the ILS), no seaplane base or heliport
+TEST_CASE("vfr data: candidates from the database and the nav data (106)")
+{
+  database db;
+  build_sample_cai(db);
+  xp_queries_cai q(&db);
+  REQUIRE(q.ready_cai());
+  mx::nav::nav_index_cai index;
+  index.load_text_cai("", k_sample_nav, "");
+
+  namespace fp = mx::flightplan;
+  const std::vector<fp::vfr_box> boxes = {
+    { 31.7, 32.3, 34.5, 35.2 },     // LTST, TV, BGN, the ILS
+    { 37.8, 38.2, 34.6, 35.1 },     // XTST: grass
+    { 44.8, 45.2, -75.2, -74.8 },   // SEA1: a seaplane base
+    { 28.3, 28.7, -90.7, -90.3 },   // RIG1: a heliport
+  };
+  const auto out = fp::vfr_candidates_cai(&q, &index, boxes, nullptr);
+  auto lmbda_find = [&out](const std::string& ident) -> const fp::vfr_candidate* {
+    for (const auto& c : out)
+      if (c.ident == ident)
+        return &c;
+    return nullptr;
+  };
+  const auto* ltst = lmbda_find("LTST");
+  REQUIRE(ltst != nullptr);
+  CHECK(ltst->kind == fp::point_kind::airport);
+  CHECK(ltst->hard_runway);
+  const auto* xtst = lmbda_find("XTST");
+  REQUIRE(xtst != nullptr);
+  CHECK_FALSE(xtst->hard_runway);
+  REQUIRE(lmbda_find("TV") != nullptr);
+  CHECK(lmbda_find("TV")->kind == fp::point_kind::ndb);
+  REQUIRE(lmbda_find("BGN") != nullptr);
+  CHECK(lmbda_find("BGN")->kind == fp::point_kind::vor);
+  CHECK(lmbda_find("ITST") == nullptr);
+  CHECK(lmbda_find("SEA1") == nullptr);
+  CHECK(lmbda_find("RIG1") == nullptr);
+  // stopped: nothing more is read
+  std::atomic<bool> stop{ true };
+  CHECK(fp::vfr_candidates_cai(&q, &index, boxes, &stop).empty());
 }

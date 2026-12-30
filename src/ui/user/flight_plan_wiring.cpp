@@ -14,9 +14,14 @@
 #include "core/designer/mission_list.hpp"
 #include "core/engine/flight_session.hpp"
 #include "core/flightplan/flight_plan.hpp"
+#include "core/flightplan/simbrief.hpp"
+#include "core/flightplan/vfr_data.hpp"
+#include "core/map/airport_start.hpp"
+#include "core/nav/nav_index.hpp"
 #include "core/nav/procedures.hpp"
 #include "core/settings/settings.hpp"
 #include "core/sim/sim_interface.hpp"
+#include "core/util/http.hpp"
 #include "core/util/utf8_path.hpp"
 #include "ui/common/widgets.hpp"
 #include "ui/designer/map_panel.hpp"
@@ -26,6 +31,7 @@ namespace mx::ui
 
 namespace
 {
+
 
 // the airport's row from the database (nullopt: no database yet, or no such ICAO)
 std::optional<mx::db::airport_row> airport_row_cai(const flight_plan_wiring& w, const std::string& icao, mx::db::xp_queries_cai& queries)
@@ -51,7 +57,7 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
     const auto             row = airport_row_cai(w, icao, queries);
     if (!row)
       return std::nullopt;
-    plan_airport_info info{ row->icao, row->name, row->lat, row->lon, {} };
+    plan_airport_info info{ row->icao, row->name, row->lat, row->lon, {}, row->elev_ft };
     for (const auto& runway : queries.runways_cai(row->id))
       for (const auto& end : { runway.end1, runway.end2 })
         if (!end.empty() && std::find(info.runways.begin(), info.runways.end(), end) == info.runways.end())
@@ -140,13 +146,50 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
     return std::make_pair(plane.lat, plane.lon);
   };
   s.time_text = [] { return sim_time_text_cai(); };
+  // 106: VFR: the nav data (shared, read only) and the database file, taken here on the main
+  // thread; the worker opens its own database reader
+  s.vfr_finder = [w]() -> flight_plan_services::vfr_search_fn {
+    const auto* db    = w.database ? w.database() : nullptr;
+    auto*       procs = procedures_cai(w);
+    if (db == nullptr || db->busy_cai())
+      return nullptr;
+    std::shared_ptr<const mx::nav::nav_index_cai> index = procs != nullptr ? procs->index_cai() : nullptr;
+    return [db_file = db->db_file_cai(), index](const std::vector<mx::flightplan::vfr_box>& boxes, const std::atomic<bool>* stop) {
+      mx::db::xp_queries_cai queries;   // this thread's own reader
+      const bool             open = queries.open_reader_cai(db_file);
+      return mx::flightplan::vfr_candidates_cai(open ? &queries : nullptr, index.get(), boxes, stop);
+    };
+  };
+  // 107: SimBrief: the fetcher's address with the Pilot ID; the log line has the host only
+  s.simbrief_fetch = [](const std::string& pilot_id, const std::atomic<bool>* stop) {
+    mx::util::http_request request;
+    request.url       = mx::flightplan::simbrief_url_cai(pilot_id);
+    request.timeout_s = mx::flightplan::k_simbrief_timeout_s;
+    request.log_mode  = mx::util::http_log::quiet;   // never the address (it has the Pilot ID) or the answer
+    request.max_body  = mx::flightplan::k_simbrief_max_body;
+    request.cancel    = [stop] { return stop != nullptr && stop->load(); };
+    const auto  result = mx::util::http_request_cai(request);
+    simbrief_answer answer;
+    answer.ok    = result.ok;
+    answer.body  = result.body;
+    answer.error = result.ok ? std::string{} : result.error;
+    return answer;
+  };
+  s.helicopter = [w] {
+    const std::string forced = w.settings != nullptr ? w.settings->forced_plane_type : std::string{};
+    const std::string guess  = w.sim != nullptr ? w.sim->plane_type_guess_cai() : std::string{};
+    return mx::map::effective_plane_type_cai("", forced, guess).category == mx::db::plane_category::helos;
+  };
+  s.magnetic_variation = [w](double lat, double lon) -> std::optional<double> {
+    return w.sim != nullptr ? w.sim->magnetic_variation_cai(lat, lon) : std::nullopt;
+  };
   if (w.map != nullptr)
     s.map_fit = [map = w.map](const std::vector<std::pair<double, double>>& points) { map->fit_points_cai(points); };
   if (w.map != nullptr)
     s.draw_map = [map = w.map](const std::vector<plan_map_point>& route, bool compact) {
       std::vector<map_panel_cai::plan_line_point> line;
       for (const auto& p : route)
-        line.push_back({ p.lat, p.lon, p.label, p.next });
+        line.push_back({ p.lat, p.lon, p.label, p.next, p.line });
       map->ui_plan_draw_cai(line, compact);
     };
   return s;

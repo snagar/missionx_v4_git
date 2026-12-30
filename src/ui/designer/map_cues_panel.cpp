@@ -25,7 +25,7 @@ void map_cues_panel_cai::ui_draw_cai()
   // step 1: the context and its setting
   const bool designer = m_source.designer_context_cai();
   bool&      on       = designer ? m_settings.map_cues_designer : m_settings.map_cues_flight;
-  ImGui::TextColored(theme::k_text_dim, "%s", designer ? "Designer:" : "Flight (Pro, opt-in):");
+  ImGui::TextColored(theme::k_text_dim, "%s", designer ? "Designer:" : "Flight (opt-in):");
   ImGui::SameLine();
   ImGui::Checkbox("map cues on", &on);
   ImGui::SameLine();

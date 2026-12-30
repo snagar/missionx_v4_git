@@ -74,7 +74,7 @@ inline constexpr bool k_default_metar_internet = true;
 // Open the windows that were open last time when X-Plane starts? Default: no (hide).
 inline constexpr bool k_default_show_windows_on_start = false;
 
-// 2D map cues on X-Plane's map (step 15). Designer: on (opt-out); Pro pilot in a normal
+// 2D map cues on X-Plane's map (step 15). Designer: on (opt-out); a pilot in a normal
 // flight: off (opt-in). The command missionx_v4/toggle_map_cues flips the one in use.
 // The log level ("error", "warning", "info", "debug", "trace") and the trace categories
 // (mx::log::trace_cat keys). Trace writes only the ticked categories.
@@ -191,6 +191,8 @@ struct settings_data
   bool                                   plate_cards_scale{ true };   // build 63: the plate's cards scale with the map (like a printed plate)
   bool                                   plate_auto_zoom{ true };     // 102 fix15: a plate opens centred on its airport at zoom 9 (off: the map stays)
   std::string                            plate_tags{ k_default_plate_tags };
+  bool                                   simbrief_on{ true };          // 107: the Flight plan page's SimBrief button
+  std::string                            simbrief_pilot_id;            // 107: digits; never logged
   bool                                   metar_internet{ k_default_metar_internet };   // build 69   // build 65: the plate details shown (see k_default_plate_tags)
   std::string                            theme{ "slate" };
   std::string                            main_window_size{ "normal" };   // build 80 fix1: the Mission-X window's default size: normal, smaller   // build 80: colour theme: slate, banana, night, high_contrast
@@ -241,7 +243,7 @@ struct settings_data
   std::map<std::string, float>           map_layer_opacity;   // layer id -> 0.1 .. 1 (missing = 1)
   std::vector<std::string>               map_layer_order;     // layer ids, bottom first (empty = the default order)   // build 54: "yellow_black", "blue", "note"    // build 53: the plate's background, 0.15 .. 1   // build 49: procedures from "custom" (Custom Data) or "xplane" (default data)
   bool                                   map_cues_designer{ k_default_map_cues_designer };   // 2D map cues while the Designer is active
-  bool                                   map_cues_flight{ k_default_map_cues_flight };       // 2D map cues in a normal flight (Pro, opt-in)
+  bool                                   map_cues_flight{ k_default_map_cues_flight };       // 2D map cues in a normal flight (opt-in)
   map_cue_show                           map_cue_designer{ k_default_map_cue_designer };    // what the Designer's map cues draw
   map_cue_show                           map_cue_pilot{ k_default_map_cue_pilot };          // what the pilot's map cues draw
   std::string                            sound_backend{ "xplane" };  // "xplane" (X-Plane's sound) or "miniaudio"

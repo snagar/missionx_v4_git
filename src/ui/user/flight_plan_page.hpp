@@ -15,8 +15,11 @@
 //   flight_plan_page_cai - the page.
 // =====================================================================================
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
+#include <future>
+#include <memory>
 #include <map>
 #include <optional>
 #include <string>
@@ -24,6 +27,8 @@
 
 #include "core/flightplan/flight_plan.hpp"
 #include "core/flightplan/route_parser.hpp"
+#include "core/flightplan/simbrief.hpp"
+#include "core/flightplan/vfr_route.hpp"
 
 namespace mx::settings
 {
@@ -34,6 +39,7 @@ namespace mx::ui
 {
 
 inline constexpr double k_plan_autosave_sec = 2.0;   // current.json, this long after the last change
+inline constexpr double k_plan_search_limit_sec = 5.0;   // 106: a VFR / IFR search stops after this (it shows what it found)
 inline constexpr int    k_plan_route_lines  = 5;     // the route box grows to this many lines, then scrolls
 inline constexpr double k_airport_retry_sec = 3.0;   // an ICAO not found is asked again (the database may be building)
 
@@ -44,6 +50,15 @@ struct plan_airport_info
   double                   lat{ 0.0 };
   double                   lon{ 0.0 };
   std::vector<std::string> runways;   // the runway ends: "10L", "28R", ...
+  int                      elev_ft{ 0 };   // 106: the field elevation (the VFR cruise altitude)
+};
+
+// 107: what the SimBrief fetch gives back (the answer's text, or an error in plain words)
+struct simbrief_answer
+{
+  bool        ok{ false };
+  std::string body;
+  std::string error;
 };
 
 struct plan_map_point
@@ -52,6 +67,7 @@ struct plan_map_point
   double      lon{ 0.0 };
   std::string label;
   bool        next{ false };
+  int         line{ 0 };   // 106: 0 the route; 1, 2: another VFR option (a faint line, no labels)
 };
 
 enum class plan_pick
@@ -82,6 +98,15 @@ struct flight_plan_services
   // the map with the route; compact (104): the airport card's text smaller (the map beside the plan)
   std::function<void(const std::vector<plan_map_point>& route, bool compact)> draw_map;
   std::function<void(const std::vector<std::pair<double, double>>& points)> map_fit;       // 103 fix3: the map shows these points (lat, lon)
+  // 106: VFR. Called on the main thread; gives the worker's search (nullptr: no data yet): the
+  // navaids (VOR, NDB) and land airports in the boxes. The search only holds data that is safe on
+  // a worker thread (the nav data in memory, a database reader of its own).
+  using vfr_search_fn = std::function<std::vector<flightplan::vfr_candidate>(const std::vector<flightplan::vfr_box>& boxes, const std::atomic<bool>* stop)>;
+  std::function<vfr_search_fn()> vfr_finder;
+  std::function<bool()>                                                    helicopter;      // 106: the plane type is a helicopter
+  // 107: GET the pilot's latest SimBrief plan (a worker thread; the Pilot ID is never logged)
+  std::function<simbrief_answer(const std::string& pilot_id, const std::atomic<bool>* stop)> simbrief_fetch;
+  std::function<std::optional<double>(double lat, double lon)>            magnetic_variation;   // 106: east positive (true = magnetic + variation)
 };
 
 class flight_plan_page_cai
@@ -89,7 +114,25 @@ class flight_plan_page_cai
 public:
   flight_plan_page_cai(mx::settings::settings_data& settings, flight_plan_services services);
 
+  ~flight_plan_page_cai();   // 106: stops a running VFR search first
+  flight_plan_page_cai(const flight_plan_page_cai&)            = delete;
+  flight_plan_page_cai& operator=(const flight_plan_page_cai&) = delete;
+
   void ui_draw_cai();
+  // 106: "Make it for me: VFR": the search runs on a worker thread (k_plan_search_limit_sec)
+  bool start_vfr_cai();
+  void cancel_vfr_cai();
+  [[nodiscard]] bool vfr_busy_cai() const { return m_vfr_job.valid(); }
+  [[nodiscard]] const std::vector<flightplan::vfr_option>& vfr_options_cai() const { return m_vfr_options; }
+  void choose_vfr_cai(std::size_t index);
+  [[nodiscard]] int suggested_cruise_ft_cai();   // 106: 0 = no From / To yet
+  // 107: SimBrief: the latest plan from simbrief.com (the Pilot ID from the settings)
+  bool start_simbrief_cai();
+  void cancel_simbrief_cai();
+  [[nodiscard]] bool simbrief_busy_cai() const { return m_sb_job.valid(); }
+  [[nodiscard]] bool simbrief_row_open_cai() const { return m_sb_row_open; }
+  [[nodiscard]] bool simbrief_armed_cai() const { return m_sb_armed; }
+  void               simbrief_clicked_cai();   // the toolbar button's click
   // 104: the Map page's "Route planning": the same map and picks, without the page around it
   void ui_draw_map_only_cai();
   [[nodiscard]] std::string summary_cai() const;   // "KPDX → KSLC · 2 waypoints"
@@ -112,7 +155,11 @@ public:
   bool               leave_full_screen_cai();   // Esc: back to the mode before (false: not in full screen)
   void open_save_row_cai() { m_save_open = true; }   // tests
   [[nodiscard]] int  stage_cai() const { return m_stage; }            // 104: 0 takeoff, 1 cruise, 2 descent
-  void               set_stage_cai(int stage) { m_stage = stage; }
+  void               set_stage_cai(int stage)
+  {
+    m_stage         = stage;
+    m_stage_pending = true;
+  }
   [[nodiscard]] bool stage_tabs_cai() const { return m_stage_tabs; }
   bool export_fms_cai();
   void show_list_cai(bool on);
@@ -130,6 +177,15 @@ private:
   void ui_ends_line_cai();
   void ui_end_compact_cai(const char* label, const char* id, flightplan::plan_airport& end, std::string& text, bool runway_locked);
   void ui_icao_input_cai(const char* id, flightplan::plan_airport& end, std::string& text);
+  void ui_vfr_cards_cai(float width);
+  void poll_vfr_cai();
+  void poll_simbrief_cai();
+  void ui_simbrief_button_cai(bool locked);
+  void ui_simbrief_row_cai();
+  void ui_simbrief_facts_cai();
+  [[nodiscard]] bool   vfr_cards_shown_cai() const;
+  [[nodiscard]] double magnetic_course_cai();       // From -> To; the true course when the variation is not known
+  [[nodiscard]] int    highest_field_ft_cai();      // From, To and the airports in the route
   void ui_ends_cai();
   void ui_end_box_cai(const char* label, const char* id, flightplan::plan_airport& end, std::string& text, bool runway_locked);
   void ui_route_cai(float width);
@@ -185,6 +241,7 @@ private:
   int                           m_tick_frame{ -10 };           // 104: the last frame tick_cai() ran
   int                           m_stage{ 0 };                  // 104: the stage shown: 0 takeoff, 1 cruise, 2 descent
   bool                          m_stage_tabs{ true };          // 104: tabs (else a drop-down list: a narrow column)
+  bool                          m_stage_pending{ false };      // 107: set_stage_cai(): the tabs follow it once
   std::string                   m_own_route;            // the pilot's text before "Direct" replaced it
   std::optional<std::size_t>    m_next_point;           // in flight: the next point of m_route
   // Save: the name row
@@ -199,7 +256,20 @@ private:
   double                        m_delete_at{ 0.0 };
   std::string                   m_cruise_text;
   double                        m_export_armed_at{ -100.0 };   // X-Plane FMS: a second click replaces the file
-  int                           m_mode_before_full{ 1 };       // 105: the map mode before full screen (Esc goes back to it)
+  int                           m_mode_before_full{ 1 };
+  // 106: VFR
+  std::future<std::vector<flightplan::vfr_option>> m_vfr_job;
+  std::shared_ptr<std::atomic<bool>>               m_vfr_stop;
+  double                                           m_vfr_started{ 0.0 };
+  std::vector<flightplan::vfr_option>              m_vfr_options;
+  std::size_t                                      m_vfr_chosen{ 0 };
+  std::string                                      m_vfr_for;   // "FROM-TO" the options were made for
+  // 107: SimBrief
+  std::future<flightplan::simbrief_result> m_sb_job;
+  std::shared_ptr<std::atomic<bool>>       m_sb_stop;
+  bool                                     m_sb_row_open{ false };   // the Pilot ID row under the toolbar
+  bool                                     m_sb_armed{ false };      // "Replace your plan?" was shown
+  std::string                              m_sb_id_text;       // 105: the map mode before full screen (Esc goes back to it)
 };
 
 } // namespace mx::ui

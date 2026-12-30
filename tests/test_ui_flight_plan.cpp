@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 #include "core/settings/settings.hpp"
 #include "ui/user/flight_plan_page.hpp"
@@ -33,7 +34,24 @@ struct fake_world
   std::vector<std::pair<double, double>> map_fit;   // 103 fix3: what the map was asked to show
   int                   map_fits{ 0 };
   bool                  map_compact{ false };   // 104
+  std::string           simbrief_asked_id;      // 107
 };
+
+// 107: SimBrief's JSON shape, invented values
+const char* k_simbrief_answer = R"({
+  "fetch": { "userid": "4242", "status": "Success" },
+  "params": { "user_id": "4242", "airac": "0000", "units": "lbs", "time_generated": "1798150527" },
+  "general": { "icao_airline": "XAL", "flight_number": "7", "route": "ALPHA1 FIXAA Q1 FIXBB DCT VORC", "initial_altitude": "21000", "costindex": "30" },
+  "origin": { "icao_code": "XAAA", "plan_rwy": "28R" },
+  "destination": { "icao_code": "XBBB", "plan_rwy": "21" },
+  "alternate": { "icao_code": "XCCC", "plan_rwy": "17" },
+  "navlog": { "fix": [ { "ident": "TOC", "wind_dir": "270", "wind_spd": "45", "oat": "-20", "oat_isa_dev": "-3" } ] },
+  "aircraft": { "icaocode": "C208", "name": "CARAVAN", "reg": "N208XX" },
+  "fuel": { "plan_ramp": "1500", "enroute_burn": "900", "reserve": "300" },
+  "weights": { "payload": "2000", "est_tow": "8500" },
+  "times": { "sched_out": "1797800100" },
+  "weather": { "orig_metar": "XAAA 301200Z 27012KT 10SM FEW040 10/05 A3001", "dest_metar": {}, "altn_metar": {} }
+})";
 
 mx::ui::flight_plan_services fake_services_cai(fake_world& world)
 {
@@ -45,6 +63,8 @@ mx::ui::flight_plan_services fake_services_cai(fake_world& world)
       return mx::ui::plan_airport_info{ "XBBB", "Bravo Field", 43.0, -120.0, { "03", "21" } };
     if (icao == "XCCC")
       return mx::ui::plan_airport_info{ "XCCC", "Charlie Field", 44.0, -119.0, { "17", "35" } };
+    if (icao == "XDDD")   // 106: on the way from XAAA to XBBB
+      return mx::ui::plan_airport_info{ "XDDD", "Delta Field", 44.0, -120.05, { "18", "36" }, 2000 };
     return std::nullopt;
   };
   s.finder.places = [](const std::string& ident) {
@@ -55,6 +75,8 @@ mx::ui::flight_plan_services fake_services_cai(fake_world& world)
       out.push_back({ "FIXBB", fp::point_kind::fix, 44.0, -120.2, "XX", "" });
     if (ident == "VORC")
       out.push_back({ "VORC", fp::point_kind::vor, 43.5, -120.0, "XX", "Charlie" });
+    if (ident == "NDBQ")
+      out.push_back({ "NDBQ", fp::point_kind::ndb, 44.3, -120.1, "XX", "Quebec" });
     return out;
   };
   s.finder.procedure = [](const std::string& airport, const std::string& name, bool departure) -> std::optional<fp::procedure_info> {
@@ -75,6 +97,27 @@ mx::ui::flight_plan_services fake_services_cai(fake_world& world)
   s.plane_at     = [&world]() -> std::optional<std::pair<double, double>> { return world.plane; };
   s.now_sec      = [&world] { return world.now; };
   s.time_text    = [] { return std::string("Sim 12:00Z"); };
+  // 106: VFR: invented navaids and airports between XAAA (45N) and XBBB (43N)
+  s.vfr_finder = []() -> mx::ui::flight_plan_services::vfr_search_fn {
+    return [](const std::vector<fp::vfr_box>&, const std::atomic<bool>*) {
+      return std::vector<fp::vfr_candidate>{
+        { "NDBQ", fp::point_kind::ndb, 44.3, -120.1, false, 0 },
+        { "VORC", fp::point_kind::vor, 43.5, -120.0, false, 0 },
+        { "FIXAA", fp::point_kind::fix, 44.8, -120.1, false, 0 },   // never in VFR
+        { "XDDD", fp::point_kind::airport, 44.0, -120.05, true, 2000 },
+      };
+    };
+  };
+  s.helicopter         = [] { return false; };
+  // 107: SimBrief: an invented answer (never a real pilot's file)
+  s.simbrief_fetch = [&world](const std::string& pilot_id, const std::atomic<bool>*) {
+    world.simbrief_asked_id = pilot_id;
+    mx::ui::simbrief_answer answer;
+    answer.ok   = pilot_id == "4242";
+    answer.body = answer.ok ? std::string(k_simbrief_answer) : std::string(R"({ "fetch": { "status": "Error: Unknown UserID" } })");
+    return answer;
+  };
+  s.magnetic_variation = [](double, double) -> std::optional<double> { return 0.0; };
   s.map_fit = [&world](const std::vector<std::pair<double, double>>& points) {
     world.map_fit = points;
     ++world.map_fits;
@@ -316,5 +359,150 @@ TEST_CASE("ui: the Flight plan stages as a list in a narrow column (104)")
   ui.frames(3);
   CHECK(page.stage_tabs_cai());
   CHECK(page.stage_cai() == 2);
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 106: Make it for me: VFR: two options; the first fills the route (and the empty cruise
+// altitude: westbound... here southbound 180: even thousands + 500); the other card switches
+TEST_CASE("ui: the Flight plan page: VFR options (106)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_vfr";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+
+  mx::settings::settings_data settings;
+  settings.plan_map_mode = mx::settings::k_plan_map_beside;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  static constexpr float       k_small_width  = 820.0f;
+  static constexpr float       k_small_height = 500.0f;
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_vfr", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(k_small_width, k_small_height));
+  fp::flight_plan plan;
+  plan.from  = { "XAAA", "" };
+  plan.to    = { "XBBB", "" };
+  plan.route = "FIXAA";   // typed by hand: "Back to your route" keeps it
+  page.set_plan_cai(plan);
+  ui.frames(2);
+  REQUIRE(page.start_vfr_cai());
+  for (int i = 0; i < 500 && page.vfr_busy_cai(); ++i)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    ui.frames(1);
+  }
+  REQUIRE_FALSE(page.vfr_busy_cai());
+  REQUIRE(page.vfr_options_cai().size() == 2);
+  CHECK(page.plan_cai().route == "NDBQ VORC");
+  CHECK(page.plan_cai().kind == std::string(fp::k_kind_vfr));
+  CHECK(page.plan_cai().cruise_ft == 4500);   // 180 degrees: west of 180 counts as even; no field above 0 ft
+  CHECK_FALSE(page.route_cai().has_problems_cai());
+  ui.frames(2);
+  CHECK(world.map_points > page.route_cai().points.size());   // the other option's faint line
+  snapshot_cai("flight_plan_12_vfr");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(k_small_width, k_small_height), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+
+  page.choose_vfr_cai(1);
+  ui.frames(2);
+  CHECK(page.plan_cai().route == "XDDD");
+  CHECK(page.plan_cai().cruise_ft == 4500);   // a cruise altitude that is set stays
+  CHECK(page.suggested_cruise_ft_cai() == 6500);   // XDDD at 2 000 ft: 5 000 needed, even + 500
+
+  // Cancel at once: nothing changes
+  page.set_route_text_cai("FIXAA");
+  REQUIRE(page.start_vfr_cai());
+  page.cancel_vfr_cai();
+  CHECK_FALSE(page.vfr_busy_cai());
+  CHECK(page.plan_cai().route == "FIXAA");
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 107: SimBrief: no Pilot ID -> the row; a plan not saved -> "replace?" first; the plan fills
+// the page; a wrong Pilot ID -> SimBrief's reason, the plan stays
+TEST_CASE("ui: the Flight plan page: SimBrief (107)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_sb";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+
+  mx::settings::settings_data settings;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  static constexpr float       k_small_width  = 820.0f;
+  static constexpr float       k_small_height = 500.0f;
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_sb", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(k_small_width, k_small_height));
+  auto lmbda_wait = [&] {
+    for (int i = 0; i < 500 && page.simbrief_busy_cai(); ++i)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      ui.frames(1);
+    }
+    ui.frames(2);
+  };
+  // no Pilot ID: the row opens (nothing is fetched)
+  page.simbrief_clicked_cai();
+  ui.frames(2);
+  CHECK(page.simbrief_row_open_cai());
+  CHECK_FALSE(page.simbrief_busy_cai());
+  snapshot_cai("flight_plan_13_simbrief_row");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(k_small_width, k_small_height), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+  page.simbrief_clicked_cai();   // closes it
+  CHECK_FALSE(page.simbrief_row_open_cai());
+
+  // a wrong Pilot ID: SimBrief's reason; the typed plan stays
+  settings.simbrief_pilot_id = "1111";
+  page.set_route_text_cai("FIXAA");
+  page.simbrief_clicked_cai();   // a plan that is not saved: asks first
+  CHECK(page.simbrief_armed_cai());
+  CHECK_FALSE(page.simbrief_busy_cai());
+  page.simbrief_clicked_cai();
+  lmbda_wait();
+  CHECK(world.simbrief_asked_id == "1111");
+  CHECK(page.plan_cai().route == "FIXAA");
+  CHECK(page.plan_cai().source != std::string(fp::k_source_simbrief));
+
+  // the right one: the page is SimBrief's plan
+  settings.simbrief_pilot_id = "4242";
+  page.simbrief_clicked_cai();
+  page.simbrief_clicked_cai();
+  lmbda_wait();
+  CHECK(page.plan_cai().source == std::string(fp::k_source_simbrief));
+  CHECK(page.plan_cai().from.icao == "XAAA");
+  CHECK(page.plan_cai().from.runway == "28R");
+  CHECK(page.plan_cai().alternate.icao == "XCCC");
+  CHECK(page.plan_cai().cruise_ft == 21000);
+  CHECK(page.route_cai().sid == "ALPHA1");
+  CHECK(page.plan_cai().simbrief.dump().find("4242") == std::string::npos);   // never the id
+  page.set_stage_cai(1);   // Cruise: the SimBrief part
+  ui.frames(3);
+  snapshot_cai("flight_plan_14_simbrief_cruise");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(k_small_width, k_small_height), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+  // saved and read back: the small set stays, still without the id
+  CHECK(page.save_as_cai("SimBrief test"));
+  std::ifstream saved(fp::plan_file_cai(world.folder / "flight_plans", "SimBrief test"));
+  const std::string text((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+  CHECK(text.find("CARAVAN") != std::string::npos);
+  CHECK(text.find("4242") == std::string::npos);
   std::filesystem::remove_all(world.folder, error);
 }

@@ -36,7 +36,6 @@ namespace mx::generate
 inline constexpr int         k_scenario_data_format = 1;
 inline constexpr const char* k_scenario_any         = "any";
 inline constexpr const char* k_medevac_data_file    = "templates/medevac.json";   // under the plugin's assets (102 fix19: was generate/)
-inline constexpr const char* k_old_medevac_data_file = "generate/medevac.json";    // 102 fix19: read for one build (a user's custom_ file)
 inline constexpr const char* k_custom_data_prefix   = "custom_";                  // fix2: "custom_medevac.json" next to it wins
 
 // one object of a scene, placed from the spot along the road's direction ({vec})
@@ -91,9 +90,6 @@ std::optional<scenario_data> load_scenario_data_cai(const std::filesystem::path&
 // build 86 fix2: the file to read: "custom_<name>" next to it when there is one (the user's own,
 // never overwritten by a deploy), else the file itself
 std::filesystem::path        scenario_data_file_cai(const std::filesystem::path& file);
-// 102 fix19: as above; with no custom_ file next to "file", a custom_ file next to "old_file" (the
-// folder before the rename) is used and "from_old" is set
-std::filesystem::path        scenario_data_file_cai(const std::filesystem::path& file, const std::filesystem::path& old_file, bool& from_old);
 
 // wanted_id: a scenario's id, or k_scenario_any (by weight). plane_type: "helos" ... ("" = any).
 const scenario* pick_scenario_cai(const scenario_data& data, std::string_view wanted_id, std::string_view plane_type, std::mt19937& rng);

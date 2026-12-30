@@ -118,7 +118,11 @@ waypoint about every 30-50 nm; legs never longer than 60 nm when a point exists.
    with the area's floor and ceiling).
 
 Fewer than three cards when a style finds nothing (for example, no navaids in the corridor).
-VFR cruise altitude: the pilot's; default 4 500 ft (props) or 1 500 ft (helicopters).
+VFR cruise altitude (build 106): the pilot's. An empty one is filled with the suggestion: the
+hemispheric rule on the magnetic course From - To (east 0-179: odd thousands + 500; west 180-359:
+even thousands + 500), at least 3 000 ft above the highest airport of the route; helicopters
+1 500 ft above it (the rule is for 3 000 ft AGL and higher). The ground between the points is not
+checked. Of the options, the first fills the route at once; the other card switches.
 
 ### 4.3 IFR
 
@@ -202,7 +206,10 @@ The same page, filled: From / To / Alternate with planned runways, the route str
 parser), cruise altitude, departure time, the SID / STAR (as suggestions already chosen), and a
 read-only "SimBrief" fold in Cruise with the minimal set: flight number, aircraft type and
 registration, cost index, block / trip / reserve fuel, payload, TOW, TOC wind / OAT / ISA deviation,
-METARs. The SimBrief user id is a setting under External sources (on / off); it is never logged.
+METARs. The SimBrief Pilot ID is a setting under External sources (on / off); it is never logged
+and never kept in a plan. Build 107: `https://www.simbrief.com/api/xml.fetcher.php?userid=<Pilot ID>&json=1`
+(v3 used the same address without `&json=1`, as XML). The first click with a plan that is not
+saved asks "replace your plan?".
 
 ---
 
@@ -236,7 +243,7 @@ About 19-25 h for phases 1-5. Each phase is its own build and can be used on its
 
 ## 9. Open points
 
-1. The default VFR cruise altitude (4 500 ft props / 1 500 ft helicopters) - right?
+1. ~~The default VFR cruise altitude~~ - answered: the hemispheric rule (build 106).
 2. Airspace penalty: classes B, C, D and CTR the same, or B the most?
 3. `current.json`: keep only the last plan, or the last few?
 4. The `.fms` file name: `<FROM><TO>.fms`, or the name the plan was saved under?

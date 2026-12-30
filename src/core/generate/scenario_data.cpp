@@ -174,19 +174,6 @@ std::filesystem::path scenario_data_file_cai(const std::filesystem::path& file)
   return std::filesystem::is_regular_file(custom, error) ? custom : file;
 }
 
-std::filesystem::path scenario_data_file_cai(const std::filesystem::path& file, const std::filesystem::path& old_file, bool& from_old)
-{
-  from_old         = false;
-  const auto found = scenario_data_file_cai(file);
-  if (found != file)
-    return found;
-  const auto old_custom = scenario_data_file_cai(old_file);
-  if (old_custom == old_file)
-    return file;
-  from_old = true;
-  return old_custom;
-}
-
 const scenario* pick_scenario_cai(const scenario_data& data, std::string_view wanted_id, std::string_view plane_type, std::mt19937& rng)
 {
   auto lmbda_suits = [&](const scenario& candidate) {

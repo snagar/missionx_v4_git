@@ -18,6 +18,7 @@
 
 #include "core/activation/features.hpp"
 #include "core/db/xp_db_service.hpp"
+#include "core/flightplan/simbrief.hpp"
 #include "core/generate/overpass_servers.hpp"
 #include "core/generate/overpass_source.hpp"
 #include "core/log/log.hpp"
@@ -447,6 +448,21 @@ void settings_panel_cai::ui_generate_cai()
   ui_help_marker_cai("Beside X-Plane's own weather: the real METAR of nearby stations, for the map's weather card and "
                      "the weather layer. Off: X-Plane's weather only.");
 
+  // 107: SimBrief (the Flight plan page); the Pilot ID is never written to the log
+  ui_separator_help_cai("SimBrief (flight plans)", nullptr, true);
+  ImGui::Checkbox("Fetch my latest SimBrief flight plan (simbrief.com)", &m_settings.simbrief_on);
+  ImGui::SameLine();
+  ui_help_marker_cai("The Flight plan page's SimBrief button. Your Pilot ID is on simbrief.com, under Account Settings.");
+  ImGui::BeginDisabled(!m_settings.simbrief_on);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Pilot ID");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+  ImGui::InputTextWithHint("##simbrief_pilot_id", "digits", &m_settings.simbrief_pilot_id, ImGuiInputTextFlags_CharsDecimal);
+  if (m_settings.simbrief_pilot_id.size() > mx::flightplan::k_simbrief_id_max_chars)
+    m_settings.simbrief_pilot_id.resize(mx::flightplan::k_simbrief_id_max_chars);
+  ImGui::EndDisabled();
+
   ui_separator_help_cai("Overpass (generated missions)", nullptr, true);
   ui_wrapped_text_cai("Buildings, roads and helipads near a generated mission's spots.", &theme::k_text_dim);
 
@@ -736,7 +752,7 @@ void settings_panel_cai::ui_map_cues_cai()
     if (show_designer)
       lmbda_section("Designer", true, d.line_px);
     if (show_pilot)
-      lmbda_section("Pilot (Pro)", false, p.line_px);
+      lmbda_section("Pilot", false, p.line_px);   // 107: the label without a tier word
   }
   else
   {

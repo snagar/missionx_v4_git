@@ -1017,13 +1017,25 @@ void map_panel_cai::draw_plan_line_cai()
   std::vector<ImVec2> at;
   for (const auto& p : m_plan_line)
     at.push_back(m_view.to_screen_cai(p.lat, p.lon));
+  // 106: the other VFR options first (under the route): thin and faint
+  const ImU32 faint = ImGui::GetColorU32(ImVec4(0.85f, 0.25f, 0.55f, 0.35f));
+  for (std::size_t i = 1; i < at.size(); ++i)
+    if (m_plan_line[i].line > 0 && m_plan_line[i].line == m_plan_line[i - 1].line)
+      dl->AddLine(at[i - 1], at[i], faint, 2.0f);
   for (std::size_t i = 1; i < at.size(); ++i)
   {
+    if (m_plan_line[i].line != 0 || m_plan_line[i - 1].line != 0)
+      continue;
     dl->AddLine(at[i - 1], at[i], halo, 5.0f);
     dl->AddLine(at[i - 1], at[i], line, 3.0f);
   }
   for (std::size_t i = 0; i < at.size(); ++i)
   {
+    if (m_plan_line[i].line != 0)
+    {
+      dl->AddCircleFilled(at[i], font * 0.18f, faint);
+      continue;
+    }
     const float r = m_plan_line[i].next ? font * 0.45f : font * 0.3f;
     dl->AddCircleFilled(at[i], r + 1.5f, halo);
     dl->AddCircleFilled(at[i], r, m_plan_line[i].next ? next : line);

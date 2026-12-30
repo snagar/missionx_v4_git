@@ -500,19 +500,15 @@ public:
     return true;
   }
 
-  // build 86 fix2: the Generate data: assets/templates/custom_medevac.json when there is one (102 fix19: was generate/) (the
-  // user's own copy, never overwritten by a deploy), else medevac.json
+  // build 86 fix2: the Generate data: assets/templates/custom_medevac.json when there is one (the
+  // user's own copy, never overwritten by a deploy), else medevac.json. 107: the old generate/
+  // folder is not read any more
   void load_generate_data_cai()
   {
     if (!m_generate)
       return;
     std::string data_error;
-    bool        from_old = false;   // 102 fix19: a custom_medevac.json left in the old generate/ folder
-    const auto  file     = mx::generate::scenario_data_file_cai(mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_medevac_data_file),
-                                                                mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_old_medevac_data_file), from_old);
-    if (from_old)
-      LOG_WARN("generate: {} is in the old assets/generate folder: move it to assets/templates (the old folder is read for this build only)",
-               mx::util::to_utf8_cai(file.filename()));
+    const auto  file = mx::generate::scenario_data_file_cai(mx::util::asset_path_cai(m_plugin_dir, mx::generate::k_medevac_data_file));
     m_generate_data  = mx::generate::load_scenario_data_cai(file, data_error);
     m_generate->set_scenario_data_cai(m_generate_data ? &*m_generate_data : nullptr);
     // 102 fix7: a pool's object that X-Plane's library lacks (a library not installed): another one.

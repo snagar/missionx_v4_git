@@ -5,7 +5,7 @@
 //
 // Role:
 //   The pilot's window "Mission-X" (UI_GUIDELINES 6; works in VR: big buttons, every
-//   piece of information visible without hovering). Free feature.
+//   piece of information visible without hovering).
 //
 // Pages:
 //   missions  - the missions in the missions folder; pick one

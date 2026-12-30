@@ -50,6 +50,7 @@ struct flight_plan_wiring
 };
 
 flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& wiring);
+
 void                 connect_plan_map_cai(map_panel_cai& map, flight_plan_page_cai* page);
 
 } // namespace mx::ui
