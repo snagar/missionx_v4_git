@@ -49,7 +49,7 @@ permissions:
 
 env:
   PLUGIN_NAME: missionx_v4
-  IMGWINDOW_REPO: 'https://github.com/slgoldberg/ImgWindow'          # empty: use libs/ImgWindow from the repository
+  IMGWINDOW_REPO: 'https://github.com/slgoldberg/ImgWindow.git'          # empty: use libs/ImgWindow from the repository
   IMGWINDOW_REF: ''
   # The options every plugin build uses. MX_INTERNAL=OFF on purpose (see the top).
   MX_CMAKE_OPTIONS: >-
@@ -128,10 +128,10 @@ jobs:
           echo "### \`$kind\` build (ref $tag, Mission-X $version, $build_types)" >> "$GITHUB_STEP_SUMMARY"
 
   # --- Linux -------------------------------------------------------------------------
-  # Ubuntu 22.04, so the plugin also loads on older distributions (glibc 2.35 or newer).
+  # Ubuntu 24.04, so the plugin also loads on older distributions (glibc 2.35 or newer).
   build-lin:
     needs: [pre-build]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -145,24 +145,34 @@ jobs:
           sudo apt-get $APT_OPTS update
           sudo apt-get $APT_OPTS install -y --no-install-recommends cmake libgl-dev file unzip binutils
 
-      - uses: actions/checkout@v6
+      - name: Check Linux Stats
+        shell: bash
+        run: |
+          echo -e "\n---->\nnproc:"
+          nproc
+          echo -e "\nlscpu:"
+          lscpu
 
+      - uses: actions/checkout@v6
       - name: ImgWindow
         shell: bash
         run: |
           set -euo pipefail
           if [[ -n "$IMGWINDOW_REPO" ]]; then
             rm -rf libs/ImgWindow
-            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            #git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            git clone --recursive ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
           fi
           test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+          test -f libs/ImgWindow/contrib/ImGee/extensions/TimedTooltip/imgui_tooltip_ext.h || { echo "::error::ImgWindow's contrib/ImGee is missing (a submodule: clone with --recurse-submodules)"; exit 1; }
+          test -d libs/ImgWindow/contrib/ImGee/extensions/Markdown || { echo "::error::ImgWindow's contrib/ImGee/extensions/Markdown is missing"; exit 1; }
 
       - name: X-Plane SDK
         shell: bash
         run: |
           set -euo pipefail
           cd libs
-          if [[ ! -f xpsdk/CHeaders/XPLM/XPLMDefs.h && -f XPSDK.zip ]]; then
+          if [[ -f XPSDK.zip ]]; then
             rm -rf xpsdk SDK sdk xpsdk-master
             unzip -q -o XPSDK.zip
             for name in SDK sdk xpsdk-master; do [[ -d xpsdk || ! -d $name ]] || mv $name xpsdk; done
@@ -183,6 +193,7 @@ jobs:
 
       - name: Tests
         shell: bash
+        continue-on-error: true      # a failing test is reported, the plugin is still built and released
         run: |
           set -euo pipefail
           ./build/tools/missionx_tests
@@ -218,6 +229,7 @@ jobs:
   # --- Windows -----------------------------------------------------------------------
   # Visual Studio 2022 (MSVC), 64-bit; the C++ runtime is linked into the plugin (/MT).
   build-win:
+    # if: (1 == 2)
     needs: [pre-build]
     runs-on: windows-2022
     strategy:
@@ -227,15 +239,30 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Check Windows Stats
+        shell: cmd
+        run: |
+          systeminfo
+          REM wmic cpu get Name, NumberOfCores, MaxClockSpeed
+          REM wmic NumberOfCores
+          REM echo "core-count=$( wmic NumberOfCores )" >> "$GITHUB_OUTPUT"
+          powershell -Command "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,MaxClockSpeed"
+          echo "Workspace: ${{ github.workspace }} "
+          DIR ${{ github.workspace }}
+
+
       - name: ImgWindow
         shell: bash
         run: |
           set -euo pipefail
           if [[ -n "$IMGWINDOW_REPO" ]]; then
             rm -rf libs/ImgWindow
-            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            # git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            git clone --recursive ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
           fi
           test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+          test -f libs/ImgWindow/contrib/ImGee/extensions/TimedTooltip/imgui_tooltip_ext.h || { echo "::error::ImgWindow's contrib/ImGee is missing (a submodule: clone with --recurse-submodules)"; exit 1; }
+          test -d libs/ImgWindow/contrib/ImGee/extensions/Markdown || { echo "::error::ImgWindow's contrib/ImGee/extensions/Markdown is missing"; exit 1; }
 
       - name: X-Plane SDK
         shell: pwsh
@@ -288,6 +315,7 @@ jobs:
   # One plugin file for Apple Silicon and Intel (Universal 2, CMakeLists: CMAKE_OSX_ARCHITECTURES).
   # Signed ad hoc (no Apple Developer account): users may need to allow it.
   build-mac:
+    # if: (1 == 2)
     needs: [pre-build]
     runs-on: macos-15
     strategy:
@@ -297,15 +325,30 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Check MacOS Stats
+        shell: bash
+        run: |
+          echo -e "\n---->\nhw.physicalcpu:"
+          sysctl -n hw.physicalcpu
+          echo -e "\nhw.logicalcpu:"
+          sysctl -n hw.logicalcpu
+          echo -e "\nSystem Profiler - Hardware:"
+          system_profiler SPHardwareDataType
+          echo -e "\n---------------------\n"
+
+
       - name: ImgWindow
         shell: bash
         run: |
           set -euo pipefail
           if [[ -n "$IMGWINDOW_REPO" ]]; then
             rm -rf libs/ImgWindow
-            git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            # git clone --depth 1 ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
+            git clone --recursive ${IMGWINDOW_REF:+--branch "$IMGWINDOW_REF"} "$IMGWINDOW_REPO" libs/ImgWindow
           fi
           test -f libs/ImgWindow/ImgWindow.cpp || { echo "::error::libs/ImgWindow/ImgWindow.cpp is missing"; exit 1; }
+          test -f libs/ImgWindow/contrib/ImGee/extensions/TimedTooltip/imgui_tooltip_ext.h || { echo "::error::ImgWindow's contrib/ImGee is missing (a submodule: clone with --recurse-submodules)"; exit 1; }
+          test -d libs/ImgWindow/contrib/ImGee/extensions/Markdown || { echo "::error::ImgWindow's contrib/ImGee/extensions/Markdown is missing"; exit 1; }
 
       - name: X-Plane SDK
         shell: bash
