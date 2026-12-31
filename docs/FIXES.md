@@ -1648,3 +1648,36 @@ tested here (tests only with approval).
   ID, the plan, the Cruise part, saved without the id; ID check at 820 x 500), `test_generate`.
   Also checked here, not kept anywhere: the user's SimBrief sample reads as KPDX 10L -> KSFO 28R,
   alternate KSMF 17R, FL370, 20:55 Z, AIRAC 2613, without the user id.
+
+## Build 108 (2026-12-31): Flight plan phase 6a, Build a mission (clean build needed: schema too)
+
+- [x] "Build a mission" opens a row under the toolbar: the start (a ramp at From for the plane,
+  the default; or where the plane is now, with a warning when it is more than 3 nm from From:
+  the pilot decides), "Load the route into the GPS" (opt-in), Build / Cancel. Build makes the
+  mission, saves it as `<missions folder>/random/mission/flight_plan.json` (its own slot:
+  Generate's generated.json stays) and opens its briefing ("Fly this mission"; "Back to the
+  flight plan" and the header's Back return to the plan). Off while a mission runs.
+- [x] The mission (`core/flightplan/plan_mission`, with Generate's start finder and leg
+  builder): one leg From -> To, done on the ground inside To's boundary (planes) or on its pad
+  (helicopters), a ramp at To for the plane (the planned ramp); title "XAL77 KPDX to KSFO" or
+  "KPDX to KSFO"; a briefing from the plan (route, SID / STAR, runways, cruise, departure time,
+  stage notes, SimBrief's facts and METARs; "waypoints are a suggestion"). The id starts with
+  "generated_", so End now / End this leg here are offered.
+- [x] The alternate: landing there during the last leg (on the ground, stopped, inside its
+  boundary or its runways' outline, 5 s) ends the mission as a success, "diverted to KSMF"
+  (`finish_how::diverted`). Mission file: `flight_plan.alternate` {icao, name, area}.
+- [x] The GPS: `flight_plan.gps.fms_file` (relative to the mission file's folder) with
+  `auto_load_to_fms`: at the start the route goes into X-Plane's own GPS / FMS
+  (`XPLMLoadFMSFlightPlan`, `sim_interface::load_fms_cai`). The .fms is saved next to the mission
+  (removed when the option is off). Add-on FMCs may need it loaded by hand (the hover says so).
+- [x] For every mission (Generate's too): "End now" after the last leg and "End this leg here"
+  on the last leg are a success only inside the destination's area (the last leg's task area: the
+  airport's boundary / runways' outline, or the landing ring); outside they end early.
+- Schema: `flight_plan.gps.fms_file`, `flight_plan.alternate`.
+- The plan's airports: their own boundary and runways are used even when "the airport at the
+  point" misses (a datum off its area).
+- Titles use "to", not an arrow sign: the plugin's font (Noto Sans) has no arrow.
+- Tests: `test_db` (the mission from the sample database, saved, read back, schema-checked;
+  "where I am" far away; an unknown To), `test_engine` (diverted; End now / End this leg here
+  outside the area), the UI test (the row, the request, the briefing opens, an error; 820 x 500,
+  ID check).

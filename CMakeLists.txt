@@ -369,6 +369,8 @@ add_library(mx_core STATIC
     src/core/flightplan/route_parser.hpp
     src/core/flightplan/fms_export.cpp
     src/core/flightplan/fms_export.hpp
+    src/core/flightplan/plan_mission.cpp
+    src/core/flightplan/plan_mission.hpp
     src/core/flightplan/simbrief.cpp
     src/core/flightplan/simbrief.hpp
     src/core/flightplan/vfr_data.cpp

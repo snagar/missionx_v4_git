@@ -16,6 +16,7 @@
 #include <XPLMDataAccess.h>
 #include <XPLMUtilities.h>
 #include <XPLMGraphics.h>
+#include <XPLMNavigation.h>
 #include <XPLMPlanes.h>
 #include <XPLMScenery.h>
 #if defined(XPLM400)
@@ -248,6 +249,20 @@ bool xplane_sim_cai::place_at_airport_cai(const std::string& icao)
     return false;
   XPLMPlaceUserAtAirport(icao.c_str());
   return true;
+}
+
+// 108: X-Plane's own GPS / FMS (device 0: the pilot's side). Add-on FMCs may not take it.
+bool xplane_sim_cai::load_fms_cai(const std::string& fms_text)
+{
+#if defined(XPLM410)
+  if (!m_ready || fms_text.empty())
+    return false;
+  XPLMLoadFMSFlightPlan(0, fms_text.c_str(), static_cast<unsigned int>(fms_text.size()));
+  return true;
+#else
+  (void)fms_text;
+  return false;
+#endif
 }
 
 double xplane_sim_cai::wing_span_m_cai() const

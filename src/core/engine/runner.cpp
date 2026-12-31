@@ -90,6 +90,7 @@ const char* finish_how_text_cai(finish_how how)
     case finish_how::by_action:    return "ended by the mission";
     case finish_how::failed:       return "failed";
     case finish_how::stopped:      return "stopped";
+    case finish_how::diverted:     return "diverted to the alternate";
   }
   return "";
 }
@@ -331,12 +332,69 @@ void mission_runner_cai::end_now_cai()
 {
   if (m_state != run_state::running)
     return;
-  if (m_choosing_finish)
+  // 108: a success only inside the destination (its airport's boundary or its landing area)
+  if (m_choosing_finish && inside_finish_area_cai())
   {
     finish_cai(run_state::success, "the pilot pressed End now after the last leg", finish_how::end_now);
     return;
   }
+  if (m_choosing_finish)
+    event_cai("End now: outside the destination's area, so it is not a success");
   end_early_cai();
+}
+
+// 108: the last leg's target tasks: a location task's area, a land / hover task's landing ring
+bool mission_runner_cai::inside_finish_area_cai() const
+{
+  const auto& legs = m_mission.flight_plan.legs;
+  if (legs.empty())
+    return true;
+  const auto& last    = legs.back();
+  const auto  plane   = m_sim.plane_cai();
+  bool        checked = false;
+  for (const auto& task : last.tasks)
+  {
+    if (const auto* location = std::get_if<mm::task_location>(&task.kind))
+    {
+      checked = true;
+      if (inside_area_cai(location->where, location->subject, last.id))
+        return true;
+    }
+    else if (const auto* land = std::get_if<mm::task_land_hover>(&task.kind))
+    {
+      const auto at = resolve_cai(land->at, last.id);
+      if (!at)
+        continue;
+      checked             = true;
+      const double radius = land->land && land->land->radius_m ? *land->land->radius_m : mm::k_default_land_radius_m;
+      if (distance_m_cai({ plane.lat, plane.lon }, *at) <= radius)
+        return true;
+    }
+  }
+  return !checked;   // a last leg with no area: anywhere
+}
+
+void mission_runner_cai::update_alternate_cai()
+{
+  const auto& alternate = m_mission.flight_plan.alternate;
+  if (!alternate || m_mission.flight_plan.legs.empty())
+    return;
+  // the last leg (on its way) or after it; never earlier
+  const auto& last = m_mission.flight_plan.legs.back();
+  const auto* ls   = leg_status_cai(last.id);
+  if (!m_choosing_finish && (ls == nullptr || ls->state != leg_state::active || m_more_legs_coming))
+    return;
+  const auto plane = m_sim.plane_cai();
+  const bool there = plane.on_ground && plane.ground_speed_mps < k_park_max_speed_mps && inside_area_cai(alternate->where, std::nullopt, last.id);
+  if (!there)
+  {
+    m_alternate_since.reset();
+    return;
+  }
+  if (!m_alternate_since)
+    m_alternate_since = now_cai();
+  else if (now_cai() - *m_alternate_since >= k_park_hold_sec)
+    finish_cai(run_state::success, fmt::format("diverted to {}", alternate->icao), finish_how::diverted);
 }
 
 bool mission_runner_cai::end_leg_here_cai(const std::string& where)
@@ -356,10 +414,20 @@ bool mission_runner_cai::end_leg_here_cai(const std::string& where)
     }
   if (last)
   {
-    // the last leg ends here: the mission is a success (the planned ramp may be elsewhere)
+    // the last leg ends here: the mission is a success (the planned ramp may be elsewhere);
+    // 108: only inside the destination's area, else it ended early
+    const bool inside = inside_finish_area_cai();
     end_leg_cai(*ls, true);
     if (m_state == run_state::running)
-      finish_cai(run_state::success, "the last leg ended here", finish_how::ended_here);
+    {
+      if (inside)
+        finish_cai(run_state::success, "the last leg ended here", finish_how::ended_here);
+      else
+      {
+        event_cai("End this leg here: outside the destination's area, so it is not a success");
+        end_early_cai();
+      }
+    }
     return true;
   }
   end_leg_cai(*ls, true);
@@ -592,6 +660,8 @@ void mission_runner_cai::update_cai()
     update_leg_cai();
   if (m_state == run_state::running)
     update_finish_cai();   // build 92
+  if (m_state == run_state::running)
+    update_alternate_cai();   // 108
   if (m_state == run_state::running)
     update_scoring_cai();
 }

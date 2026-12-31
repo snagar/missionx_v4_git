@@ -113,6 +113,10 @@ public:
   // Moves the user's plane to an airport (the sim picks where). False when it cannot.
   virtual bool place_at_airport_cai(const std::string& /*icao*/) { return false; }
 
+  // 108: loads an X-Plane .fms flight plan (its text) into the pilot's GPS / FMS (X-Plane's own
+  // units: the G1000, the GNS 430 / 530, the default FMS). False when it cannot.
+  virtual bool load_fms_cai(const std::string& /*fms_text*/) { return false; }
+
   // build 42: the user's plane as a Mission-X plane type ("helos", "props", "prop_floats",
   // "turboprops", "jets", "airliner", "heavy_airliner"), guessed from the plane's
   // datarefs. "" = not known (the test app; a dataref missing).

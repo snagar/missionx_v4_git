@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "core/flightplan/flight_plan.hpp"
+#include "core/flightplan/plan_mission.hpp"
 #include "core/flightplan/route_parser.hpp"
 #include "core/flightplan/simbrief.hpp"
 #include "core/flightplan/vfr_route.hpp"
@@ -59,6 +60,16 @@ struct simbrief_answer
   bool        ok{ false };
   std::string body;
   std::string error;
+};
+
+// 108: what "Build a mission" gives back (the file written, or an error in plain words)
+struct plan_build_answer
+{
+  std::filesystem::path    file;
+  std::string              error;
+  std::vector<std::string> warnings;
+  std::string              start_text;
+  std::string              park_text;
 };
 
 struct plan_map_point
@@ -104,6 +115,8 @@ struct flight_plan_services
   using vfr_search_fn = std::function<std::vector<flightplan::vfr_candidate>(const std::vector<flightplan::vfr_box>& boxes, const std::atomic<bool>* stop)>;
   std::function<vfr_search_fn()> vfr_finder;
   std::function<bool()>                                                    helicopter;      // 106: the plane type is a helicopter
+  // 108: makes and saves the mission (the wiring adds the plane, the database, the missions folder)
+  std::function<plan_build_answer(const flightplan::plan_mission_request& request)> build_mission;
   // 107: GET the pilot's latest SimBrief plan (a worker thread; the Pilot ID is never logged)
   std::function<simbrief_answer(const std::string& pilot_id, const std::atomic<bool>* stop)> simbrief_fetch;
   std::function<std::optional<double>(double lat, double lon)>            magnetic_variation;   // 106: east positive (true = magnetic + variation)
@@ -133,6 +146,13 @@ public:
   [[nodiscard]] bool simbrief_row_open_cai() const { return m_sb_row_open; }
   [[nodiscard]] bool simbrief_armed_cai() const { return m_sb_armed; }
   void               simbrief_clicked_cai();   // the toolbar button's click
+  // 108: Build a mission: the row under the toolbar; the briefing opens through open_mission
+  void set_open_mission_cai(std::function<void(const std::filesystem::path&)> open) { m_open_mission = std::move(open); }
+  void build_clicked_cai();
+  bool build_mission_cai();   // the row's Build
+  [[nodiscard]] bool build_row_open_cai() const { return m_build_open; }
+  void set_build_start_cai(flightplan::plan_start start) { m_build_start = start; }
+  void set_build_gps_cai(bool on) { m_build_gps = on; }
   // 104: the Map page's "Route planning": the same map and picks, without the page around it
   void ui_draw_map_only_cai();
   [[nodiscard]] std::string summary_cai() const;   // "KPDX → KSLC · 2 waypoints"
@@ -183,6 +203,8 @@ private:
   void ui_simbrief_button_cai(bool locked);
   void ui_simbrief_row_cai();
   void ui_simbrief_facts_cai();
+  void ui_build_row_cai();
+  [[nodiscard]] std::optional<double> plane_from_nm_cai();   // the plane's distance from From (nullopt: not known)
   [[nodiscard]] bool   vfr_cards_shown_cai() const;
   [[nodiscard]] double magnetic_course_cai();       // From -> To; the true course when the variation is not known
   [[nodiscard]] int    highest_field_ft_cai();      // From, To and the airports in the route
@@ -269,7 +291,12 @@ private:
   std::shared_ptr<std::atomic<bool>>       m_sb_stop;
   bool                                     m_sb_row_open{ false };   // the Pilot ID row under the toolbar
   bool                                     m_sb_armed{ false };      // "Replace your plan?" was shown
-  std::string                              m_sb_id_text;       // 105: the map mode before full screen (Esc goes back to it)
+  std::string                              m_sb_id_text;
+  // 108: Build a mission
+  bool                                               m_build_open{ false };
+  flightplan::plan_start                             m_build_start{ flightplan::plan_start::ramp_for_plane };
+  bool                                               m_build_gps{ false };
+  std::function<void(const std::filesystem::path&)> m_open_mission;       // 105: the map mode before full screen (Esc goes back to it)
 };
 
 } // namespace mx::ui

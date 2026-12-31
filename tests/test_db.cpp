@@ -32,7 +32,10 @@
 #include "core/db/xp_queries.hpp"
 #include "core/db/xp_sources.hpp"
 #include "core/db/xp_schema.hpp"
+#include "core/flightplan/plan_mission.hpp"
 #include "core/flightplan/vfr_data.hpp"
+#include "core/mission/io/mission_io.hpp"
+#include "core/mission/io/schema_check.hpp"
 #include "core/map/airport_start.hpp"
 #include "core/nav/nav_index.hpp"
 #include "core/util/number_parse.hpp"
@@ -1147,4 +1150,96 @@ TEST_CASE("vfr data: candidates from the database and the nav data (106)")
   // stopped: nothing more is read
   std::atomic<bool> stop{ true };
   CHECK(fp::vfr_candidates_cai(&q, &index, boxes, &stop).empty());
+}
+
+// 108: "Build a mission" from a flight plan, with the sample database in a file (Generate's
+// features read it): a ramp start for the plane at From, the leg to To with its ramp, the
+// alternate's area, the GPS file, the title and briefing; saved, read back, schema-checked
+TEST_CASE("plan mission: a flight plan becomes a mission (108)")
+{
+  namespace fp = mx::flightplan;
+  const auto folder  = std::filesystem::temp_directory_path() / "mx_test_plan_mission";
+  std::error_code fs_error;
+  std::filesystem::remove_all(folder, fs_error);
+  std::filesystem::create_directories(folder);
+  const auto db_file = folder / "xp.sqlite";
+  {
+    database file_db;
+    REQUIRE(file_db.open_cai(db_file));
+    xp_data_writer w(file_db);
+    REQUIRE(w.begin_cai(true));
+    REQUIRE(w.add_apt_dat_text_cai(k_sample_apt, { "custom.dat", "My Custom Pack", true }));
+    REQUIRE(w.add_apt_dat_text_cai(k_second_apt, { "global.dat", "Global Airports", false }));
+    REQUIRE(w.finish_cai());
+  }
+  database db;
+  REQUIRE(db.open_cai(db_file, open_mode::read_only));
+  xp_queries_cai q(&db);
+  REQUIRE(q.ready_cai());
+  const auto features = mx::generate::db_airport_features_cai(db_file);
+
+  fp::plan_mission_request request;
+  request.plan.from      = { "LTST", "08" };
+  request.plan.to        = { "XTST", "18" };
+  request.plan.alternate = { "LTST", "" };
+  request.plan.route     = "TV";
+  request.plan.cruise_ft = 6500;
+  request.plan.takeoff.notes = "Expect runway 08.";
+  request.plane          = mx::db::plane_category::props;
+  request.plane_state    = { 32.0, 34.8, 0, 0, 90, 0, true };
+  request.seed           = 7;
+  request.load_gps       = true;
+  request.fms_text       = "I\n1100 Version\n";
+  const auto result = fp::make_plan_mission_cai(q, features, request);
+  REQUIRE_MESSAGE(result.made.has_value(), result.error);
+  const auto& made = *result.made;
+  CHECK(made.info.id == fp::k_plan_mission_id);
+  CHECK(made.info.title == "LTST to XTST");
+  CHECK(made.start.icao.value_or("") == "LTST");
+  CHECK(result.start_text.find("GA Parking") != std::string::npos);   // a ramp for props
+  REQUIRE(made.flight_plan.legs.size() == 1);
+  CHECK(made.flight_plan.legs.front().target.icao.value_or("") == "XTST");
+  REQUIRE(made.flight_plan.alternate.has_value());
+  CHECK(made.flight_plan.alternate->icao == "LTST");
+  CHECK(std::holds_alternative<mx::mission::area_polygon>(made.flight_plan.alternate->where.shape));   // its boundary
+  REQUIRE(made.flight_plan.gps.has_value());
+  CHECK(made.flight_plan.gps->fms_file.value_or("") == fp::k_plan_mission_fms);
+  REQUIRE(made.briefer.has_value());
+  std::string briefing;
+  for (const auto& line : made.briefer->text.lines)
+    briefing += line + "\n";
+  CHECK(briefing.find("Route: TV") != std::string::npos);
+  CHECK(briefing.find("Cruise: 6500 ft") != std::string::npos);
+  CHECK(briefing.find("Expect runway 08.") != std::string::npos);
+  CHECK(briefing.find("diverted") != std::string::npos);
+
+  // saved with its .fms; read back and schema-checked
+  std::string error;
+  const auto  file = fp::save_plan_mission_cai(made, folder / "missions", request.fms_text, error);
+  REQUIRE_MESSAGE(!file.empty(), error);
+  CHECK(std::filesystem::is_regular_file(file.parent_path() / fp::k_plan_mission_fms));
+  mx::mission::io::schema_checker_cai checker;
+  mx::mission::io::load_report        schema_report;
+  REQUIRE(checker.load_cai(std::filesystem::path(MX_SOURCE_DIR) / "schema" / "mission.schema.json", schema_report));
+  const auto loaded = mx::mission::io::load_mission_cai(file, checker);
+  CHECK_FALSE(loaded.report.has_errors());
+  REQUIRE(loaded.data.flight_plan.alternate.has_value());
+  CHECK(loaded.data.flight_plan.alternate->icao == "LTST");
+  CHECK(loaded.data.flight_plan.gps->auto_load_to_fms.value_or(false));
+
+  // "where I am", far from From: a warning, the mission is still made; no GPS: no .fms left
+  request.start    = fp::plan_start::plane_position;
+  request.load_gps = false;
+  request.plane_state = { 38.5, 34.8, 1000, 300, 90, 50, false };
+  const auto far = fp::make_plan_mission_cai(q, features, request);
+  REQUIRE(far.made.has_value());
+  REQUIRE_FALSE(far.warnings.empty());
+  CHECK(far.warnings.front().find("from LTST") != std::string::npos);
+  CHECK(fp::save_plan_mission_cai(*far.made, folder / "missions", "", error) == file);
+  CHECK_FALSE(std::filesystem::exists(file.parent_path() / fp::k_plan_mission_fms));
+
+  // an unknown To: a plain error
+  request.plan.to = { "QQQQ", "" };
+  CHECK_FALSE(fp::make_plan_mission_cai(q, features, request).made.has_value());
+  std::filesystem::remove_all(folder, fs_error);
 }

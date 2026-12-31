@@ -626,7 +626,7 @@ TEST_CASE("engine: the last leg's ramp, End now, End this leg here (build 92)")
     CHECK(late.how_finished_cai() == finish_how::end_now);
   }
 
-  SUBCASE("End this leg here: the next leg starts; on the last leg a success")
+  SUBCASE("End this leg here: the next leg starts; on the last leg a success inside its area (108)")
   {
     mx::sim::fake_sim_cai sim;
     sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
@@ -635,11 +635,65 @@ TEST_CASE("engine: the last leg's ramp, End now, End this leg here (build 92)")
     CHECK(r.end_leg_here_cai("LLHA Haifa"));
     REQUIRE(r.active_leg_cai() != nullptr);
     CHECK(r.active_leg_cai()->id == "leg_02");
+    sim.m_plane.lat = 32.2015;   // 108: inside the last leg's area (500 m)
+    sim.m_plane.agl_m = 200;     // in the air over it: the area counts, not the ground
     CHECK(r.end_leg_here_cai("LLIB Rosh Pina"));
     CHECK(r.state_cai() == run_state::success);
     CHECK(r.how_finished_cai() == finish_how::ended_here);
     CHECK(r.legs_ended_here_cai() == 2);
     CHECK_FALSE(r.end_leg_here_cai("again"));
+
+    // 108: the last leg ended far from its area: ended early
+    mx::sim::fake_sim_cai far_sim;
+    far_sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+    mission_runner_cai    far(lmbda_mission(), far_sim);
+    far.start_cai();
+    CHECK(far.end_leg_here_cai("one"));
+    CHECK(far.end_leg_here_cai("two"));
+    CHECK(far.state_cai() == run_state::ended_early);
+  }
+
+  SUBCASE("End now after the last leg, outside the destination: ended early (108)")
+  {
+    mx::sim::fake_sim_cai sim;
+    sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+    mission_runner_cai    r(lmbda_mission(), sim);
+    r.start_cai();
+    fly_cai(sim, r, 32.1, 34.8, 2, true);
+    fly_cai(sim, r, 32.2, 34.8, 2, true);
+    REQUIRE(r.choosing_finish_cai());
+    sim.m_plane.lat = 32.25;   // taxied 5 km away
+    r.end_now_cai();
+    CHECK(r.state_cai() == run_state::ended_early);
+  }
+
+  SUBCASE("landing at the alternate: diverted, a success (108)")
+  {
+    auto m = lmbda_mission();
+    mm::alternate_end alt;
+    alt.icao = "XALT";
+    mm::area_circle circle;
+    mm::center_ref  centre;
+    mm::point spot;
+    spot.lat        = 32.5;
+    spot.lon        = 34.8;
+    centre.at       = spot;
+    circle.center   = centre;
+    circle.radius_m = 1000.0;
+    alt.where.shape = circle;
+    m.flight_plan.alternate = alt;
+    mx::sim::fake_sim_cai sim;
+    sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+    mission_runner_cai    r(m, sim);
+    r.start_cai();
+    fly_cai(sim, r, 32.5, 34.8, 6, true);   // the first leg is still on: not yet
+    CHECK(r.state_cai() == run_state::running);
+    fly_cai(sim, r, 32.1, 34.8, 2, true);   // leg 1 done; the last leg on its way
+    fly_cai(sim, r, 32.5, 34.8, 2, false);  // over the alternate, in the air: no
+    CHECK(r.state_cai() == run_state::running);
+    fly_cai(sim, r, 32.5, 34.8, 6, true);   // on the ground, stopped, 5 s
+    CHECK(r.state_cai() == run_state::success);
+    CHECK(r.how_finished_cai() == finish_how::diverted);
   }
 
   SUBCASE("a checkpoint while waiting at the ramp keeps waiting")

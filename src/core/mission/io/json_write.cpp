@@ -660,9 +660,18 @@ nlohmann::ordered_json write_mission_cai(const mission& m)
       object_writer_cai gw;
       put_opt_cai(gw, "add_waypoints", m.flight_plan.gps->add_waypoints);
       put_opt_cai(gw, "auto_load_to_fms", m.flight_plan.gps->auto_load_to_fms);
+      put_opt_cai(gw, "fms_file", m.flight_plan.gps->fms_file);   // 108
       fw.put_cai("gps", gw.finish_cai(m.flight_plan.gps->comments));
     }
     put_opt_cai(fw, "legs_shown", m.flight_plan.legs_shown);   // 102 fix2
+    if (m.flight_plan.alternate)   // 108
+    {
+      object_writer_cai aw;
+      aw.put_cai("icao", m.flight_plan.alternate->icao);
+      put_opt_cai(aw, "name", m.flight_plan.alternate->name);
+      aw.put_cai("area", area_cai(m.flight_plan.alternate->where));
+      fw.put_cai("alternate", aw.finish_cai(m.flight_plan.alternate->comments));
+    }
     fw.put_cai("legs", list_cai(m.flight_plan.legs, leg_cai));
     w.put_cai("flight_plan", fw.finish_cai(m.flight_plan.comments));
   }

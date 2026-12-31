@@ -1128,10 +1128,26 @@ bool read_mission_cai(const nlohmann::ordered_json& root, mission& out, load_rep
       gps_options g;
       g.add_waypoints    = opt_bool_cai(*git, "add_waypoints", "/flight_plan/gps", report);
       g.auto_load_to_fms = opt_bool_cai(*git, "auto_load_to_fms", "/flight_plan/gps", report);
+      g.fms_file         = opt_string_cai(*git, "fms_file", "/flight_plan/gps", report);   // 108
       g.comments         = read_comments_cai(*git);
       out.flight_plan.gps = std::move(g);
     }
     out.flight_plan.legs_shown = opt_string_cai(*it, "legs_shown", "/flight_plan", report);   // 102 fix2 (the schema checks the value)
+    // 108: the alternate (landing there: "diverted")
+    if (auto ait = it->find("alternate"); ait != it->end() && expect_object_cai(*ait, "/flight_plan/alternate", report))
+    {
+      alternate_end alt;
+      alt.icao = opt_string_cai(*ait, "icao", "/flight_plan/alternate", report).value_or("");
+      alt.name = opt_string_cai(*ait, "name", "/flight_plan/alternate", report);
+      if (auto area_it = ait->find("area"); area_it != ait->end())
+        if (auto a = read_area_cai(*area_it, "/flight_plan/alternate/area", report))
+          alt.where = std::move(*a);
+      alt.comments = read_comments_cai(*ait);
+      if (alt.icao.empty())
+        report.add_error("/flight_plan/alternate", "missing required key 'icao'");
+      else
+        out.flight_plan.alternate = std::move(alt);
+    }
     out.flight_plan.legs     = read_list_cai<leg>(*it, "legs", "/flight_plan", report, read_leg_cai);
     out.flight_plan.comments = read_comments_cai(*it);
   }

@@ -191,8 +191,39 @@
             },
             "auto_load_to_fms": {
               "type": "boolean"
+            },
+            "fms_file": {
+              "description": "108: an X-Plane .fms file, relative to the mission file's folder, that auto_load_to_fms loads into the GPS / FMS.",
+              "type": "string",
+              "minLength": 1
             }
           },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
+        "alternate": {
+          "description": "108: the flight plan's alternate. Landing there (on the ground, stopped, inside the area) during the last leg ends the mission as diverted.",
+          "type": "object",
+          "properties": {
+            "icao": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string"
+            },
+            "area": {
+              "$ref": "#/definitions/area"
+            }
+          },
+          "required": [
+            "icao",
+            "area"
+          ],
           "patternProperties": {
             "^//": {
               "description": "Comment key. Ignored by the plugin."

@@ -9,6 +9,7 @@
 #include "core/mission/io/paths.hpp"
 #include "ui/flight/flight_panel.hpp"
 #include "ui/user/user_panel.hpp"
+#include "core/flightplan/plan_mission.hpp"
 #include "ui/user/flight_plan_page.hpp"
 
 #include "core/engine/plane_move.hpp"
@@ -972,6 +973,20 @@ void user_panel_cai::ui_map_plan_row_cai()
     go_cai(nav::flight_plan);
 }
 
+void user_panel_cai::set_flight_plan_page_cai(flight_plan_page_cai* plan_page)
+{
+  if (m_flight_plan_page != nullptr && m_flight_plan_page != plan_page)
+    m_flight_plan_page->set_open_mission_cai(nullptr);
+  m_flight_plan_page = plan_page;
+  // 108: "Build a mission": its briefing (Back returns to the plan)
+  if (m_flight_plan_page != nullptr)
+    m_flight_plan_page->set_open_mission_cai([this](const std::filesystem::path& file) {
+      open_cai(file);
+      m_listed = false;   // the Missions list shows it
+      go_cai(nav::missions);
+    });
+}
+
 void user_panel_cai::ui_coming_cai(const char* title, const char* text)
 {
   const auto& pal = theme::palette_cai();
@@ -1427,6 +1442,14 @@ void user_panel_cai::ui_briefing_cai()
     ImGui::SmallButton(m.info.difficulty->c_str());
     ImGui::PopStyleColor(4);
     ImGui::PopStyleVar();
+  }
+  // 108: a mission built from the Flight plan page: back to the plan
+  if (m.info.id == mx::flightplan::k_plan_mission_id && m_flight_plan_page != nullptr)
+  {
+    if (ImGui::SmallButton(ICON_FA_ARROW_LEFT " Back to the flight plan##brief_plan"))
+      go_cai(nav::flight_plan);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Change the plan and build the mission again");
   }
   if (m.info.written_by && !m.info.written_by->empty())
   {
@@ -2454,6 +2477,18 @@ void user_panel_cai::start_mission_cai(const mx::mission::mission& m, const std:
     LOG_INFO("mission: start: the plane is not moved ({})", m_start_where_plane_is ? "the pilot's choice" : !m.start.heading_deg ? "the start is where the plane is" : "at the start");
   m_start_where_plane_is = false;   // each start asks again
   m_flight.start_cai(m, mx::mission::io::pack_folder_cai(file), false, file);
+  // 108: the mission's route into X-Plane's GPS / FMS (opt-in: gps.auto_load_to_fms + fms_file)
+  if (m.flight_plan.gps && m.flight_plan.gps->auto_load_to_fms.value_or(false) && m.flight_plan.gps->fms_file)
+  {
+    std::ifstream     in(file.parent_path() / mx::util::from_utf8_cai(*m.flight_plan.gps->fms_file), std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const bool        loaded = !text.empty() && m_sim.load_fms_cai(text);
+    LOG_INFO("mission: the route {} into the GPS ({})", loaded ? "was loaded" : "could not be loaded", *m.flight_plan.gps->fms_file);
+    if (loaded)
+      board.info_cai("The route is in the GPS. Add-on FMCs may need it loaded by hand.");
+    else
+      board.warn_cai("The route could not be loaded into the GPS.");
+  }
   if (auto* runner = m_flight.runner_cai(); runner != nullptr && m_generate != nullptr)
   {
     // Generate's current result: it follows as it is; another generated mission: its plan is read

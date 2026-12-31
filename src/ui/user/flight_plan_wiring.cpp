@@ -8,13 +8,16 @@
 #include "ui/user/flight_plan_wiring.hpp"
 
 #include <algorithm>
+#include <random>
 
 #include "core/db/xp_db_service.hpp"
 #include "core/db/xp_queries.hpp"
 #include "core/designer/mission_list.hpp"
 #include "core/engine/flight_session.hpp"
 #include "core/flightplan/flight_plan.hpp"
+#include "core/flightplan/plan_mission.hpp"
 #include "core/flightplan/simbrief.hpp"
+#include "core/generate/safe_spot.hpp"
 #include "core/flightplan/vfr_data.hpp"
 #include "core/map/airport_start.hpp"
 #include "core/nav/nav_index.hpp"
@@ -159,6 +162,39 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
       const bool             open = queries.open_reader_cai(db_file);
       return mx::flightplan::vfr_candidates_cai(open ? &queries : nullptr, index.get(), boxes, stop);
     };
+  };
+  // 108: Build a mission: the database (a reader on the main thread), Generate's airport
+  // features, the plane, the missions folder
+  s.build_mission = [w](const mx::flightplan::plan_mission_request& asked) {
+    plan_build_answer answer;
+    const auto*       db = w.database ? w.database() : nullptr;
+    mx::db::xp_queries_cai queries;
+    if (db == nullptr || db->busy_cai() || !queries.open_reader_cai(db->db_file_cai()))
+    {
+      answer.error = "The airport database is not ready yet.";
+      return answer;
+    }
+    auto request = asked;
+    if (w.sim != nullptr)
+    {
+      request.plane_state = w.sim->plane_cai();
+      const std::string forced = w.settings != nullptr ? w.settings->forced_plane_type : std::string{};
+      request.plane = mx::map::effective_plane_type_cai("", forced, w.sim->plane_type_guess_cai()).category;
+    }
+    request.seed      = static_cast<std::uint32_t>(std::random_device{}());
+    const auto result = mx::flightplan::make_plan_mission_cai(queries, mx::generate::db_airport_features_cai(db->db_file_cai()), request);
+    answer.warnings   = result.warnings;
+    answer.start_text = result.start_text;
+    answer.park_text  = result.park_text;
+    if (!result.made)
+    {
+      answer.error = result.error;
+      return answer;
+    }
+    const bool named   = w.settings != nullptr && !w.settings->missions_folder.empty();
+    const auto folder  = named ? mx::util::from_utf8_cai(w.settings->missions_folder) : w.default_missions_folder;
+    answer.file        = mx::flightplan::save_plan_mission_cai(*result.made, folder, request.load_gps ? request.fms_text : std::string{}, answer.error);
+    return answer;
   };
   // 107: SimBrief: the fetcher's address with the Pilot ID; the log line has the host only
   s.simbrief_fetch = [](const std::string& pilot_id, const std::atomic<bool>* stop) {

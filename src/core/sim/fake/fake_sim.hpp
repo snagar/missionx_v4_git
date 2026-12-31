@@ -36,6 +36,14 @@ public:
   // 103 fix2: the plane's name for the Flight plan page
   std::string plane_name_cai() const override { return "Fake plane (C172)"; }
 
+  // 108: the last .fms text "loaded into the GPS" (the tests and the test app)
+  bool load_fms_cai(const std::string& fms_text) override
+  {
+    m_loaded_fms = fms_text;
+    return !fms_text.empty();
+  }
+  std::string m_loaded_fms;
+
   // The camera right now (m_camera).
   camera_state camera_cai() const override { return m_camera; }
 

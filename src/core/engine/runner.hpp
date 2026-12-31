@@ -68,6 +68,7 @@ enum class finish_how
   by_action,      // an end_mission action
   failed,
   stopped,
+  diverted,       // 108: landed at the flight plan's alternate (a success)
 };
 const char* finish_how_text_cai(finish_how how);
 
@@ -320,6 +321,10 @@ private:
   void   finish_cai(run_state result, const std::string& why, finish_how how = finish_how::not_yet);
   void   last_leg_done_cai();   // build 92: finish now, or choose the finish (a ramp to park at)
   void   update_finish_cai();   // build 92: parking at the ramp
+  void   update_alternate_cai();   // 108: landed at the alternate: "diverted"
+  // 108: the plane inside the last leg's target area (its airport's boundary, its landing ring):
+  // "End now" / "End this leg here" end the mission as a success only there
+  [[nodiscard]] bool inside_finish_area_cai() const;
 
   void         start_leg_cai(const std::string& leg_id);
   void         end_leg_cai(leg_status& ls, bool success);
@@ -354,6 +359,7 @@ private:
   const mx::sim::sim_interface_cai& m_sim;
   bool m_more_legs_coming{ false };   // build 85
   bool                  m_choosing_finish{ false };   // build 92
+  std::optional<double> m_alternate_since;              // 108: on the ground, stopped, at the alternate since
   std::optional<double> m_park_since;
   finish_how            m_how{ finish_how::not_yet };
   int                   m_legs_ended_here{ 0 };

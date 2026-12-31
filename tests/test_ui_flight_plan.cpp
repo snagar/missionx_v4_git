@@ -35,6 +35,7 @@ struct fake_world
   int                   map_fits{ 0 };
   bool                  map_compact{ false };   // 104
   std::string           simbrief_asked_id;      // 107
+  std::optional<fp::plan_mission_request> build_asked;   // 108
 };
 
 // 107: SimBrief's JSON shape, invented values
@@ -109,6 +110,19 @@ mx::ui::flight_plan_services fake_services_cai(fake_world& world)
     };
   };
   s.helicopter         = [] { return false; };
+  // 108: Build a mission: the request is kept; a file "is written"
+  s.build_mission = [&world](const fp::plan_mission_request& request) {
+    world.build_asked = request;
+    mx::ui::plan_build_answer answer;
+    if (request.plan.to.icao == "XCCC")
+    {
+      answer.error = "XCCC is not an airport in the database.";
+      return answer;
+    }
+    answer.file      = world.folder / "random" / "mission" / "flight_plan.json";
+    answer.park_text = "XBBB ramp A1";
+    return answer;
+  };
   // 107: SimBrief: an invented answer (never a real pilot's file)
   s.simbrief_fetch = [&world](const std::string& pilot_id, const std::atomic<bool>*) {
     world.simbrief_asked_id = pilot_id;
@@ -504,5 +518,75 @@ TEST_CASE("ui: the Flight plan page: SimBrief (107)")
   const std::string text((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
   CHECK(text.find("CARAVAN") != std::string::npos);
   CHECK(text.find("4242") == std::string::npos);
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 108: Build a mission: the row opens from the toolbar; the start choice and the GPS go into
+// the request (the runways "Auto" set, the .fms text when the GPS is on); the briefing opens;
+// an error keeps the row open
+TEST_CASE("ui: the Flight plan page: Build a mission (108)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_build";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+
+  mx::settings::settings_data settings;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  std::filesystem::path         opened;
+  page.set_open_mission_cai([&opened](const std::filesystem::path& file) { opened = file; });
+  static constexpr float       k_small_width  = 820.0f;
+  static constexpr float       k_small_height = 500.0f;
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_build", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(k_small_width, k_small_height));
+  // no From / To: the row does not open
+  page.build_clicked_cai();
+  CHECK_FALSE(page.build_row_open_cai());
+
+  fp::flight_plan plan;
+  plan.from      = { "XAAA", "" };   // Auto: the wind's 28
+  plan.to        = { "XBBB", "21" };
+  plan.alternate = { "XCCC", "" };
+  plan.route     = "FIXAA VORC";
+  page.set_plan_cai(plan);
+  ui.frames(2);
+  page.build_clicked_cai();
+  CHECK(page.build_row_open_cai());
+  page.set_build_start_cai(fp::plan_start::plane_position);
+  page.set_build_gps_cai(true);
+  ui.frames(3);
+  snapshot_cai("flight_plan_15_build_row");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(k_small_width, k_small_height), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+
+  REQUIRE(page.build_mission_cai());
+  REQUIRE(world.build_asked.has_value());
+  CHECK(world.build_asked->start == fp::plan_start::plane_position);
+  CHECK(world.build_asked->load_gps);
+  CHECK(world.build_asked->plan.from.runway.rfind("28", 0) == 0);   // "Auto" set from the wind
+  CHECK(world.build_asked->fms_text.find("1100 Version") != std::string::npos);
+  CHECK(world.build_asked->route.points.size() >= 3);
+  CHECK(opened.filename() == "flight_plan.json");
+  CHECK_FALSE(page.build_row_open_cai());
+  CHECK(page.plan_cai().from.runway.empty());   // the plan keeps "Auto"
+
+  // an error: the row stays, nothing opens
+  opened.clear();
+  plan.to = { "XCCC", "" };
+  page.set_plan_cai(plan);
+  ui.frames(2);
+  page.build_clicked_cai();
+  CHECK_FALSE(page.build_mission_cai());
+  CHECK(page.build_row_open_cai());
+  CHECK(opened.empty());
   std::filesystem::remove_all(world.folder, error);
 }

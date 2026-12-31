@@ -658,7 +658,21 @@ struct gps_options
 {
   std::optional<bool> add_waypoints;
   std::optional<bool> auto_load_to_fms;
-  comment_list        comments;
+  // 108: an X-Plane .fms file (relative to the mission file's folder) that auto_load_to_fms loads
+  // into X-Plane's GPS / FMS when the mission starts
+  std::optional<std::string> fms_file;
+  comment_list               comments;
+};
+
+// alternate_end
+// Role: 108: landing at the alternate (on the ground and stopped inside "where" for
+//       k_park_hold_sec) during the last leg ends the mission as "diverted" (a success).
+struct alternate_end
+{
+  std::string                icao;
+  std::optional<std::string> name;
+  area                       where;
+  comment_list               comments;
 };
 
 // flight_plan_info
@@ -672,6 +686,7 @@ struct flight_plan_info
 {
   std::optional<gps_options> gps;
   std::optional<std::string> legs_shown;   // 102 fix2: k_legs_shown_all (none) or k_legs_shown_one_by_one
+  std::optional<alternate_end> alternate;  // 108: the flight plan's alternate (the Flight plan page)
   std::vector<leg>           legs;
   comment_list               comments;
 };

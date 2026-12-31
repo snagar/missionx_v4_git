@@ -31,6 +31,9 @@ hides itself, and the About page. To do, in this order:
 - [x] Flight plan page layout (build 104): stage tabs, compact airport card, bigger map, Route planning on the Map page.
 - [x] Flight plan phase 2 (build 106): VFR Navaids and Airports, the suggested VFR cruise altitude.
 - [x] Flight plan phase 5 (build 107): SimBrief (latest plan by Pilot ID).
+- [x] Flight plan phase 6a (build 108): Build a mission (start, the ramp at To, End now inside the airport, the alternate as "diverted", the GPS).
+- [ ] Build 109: Advanced settings (date and time: six choices; weight: crew 1 x 85 kg, own payload, SimBrief fuel and SimBrief payload apart; kg / lb fields).
+- [ ] Later (6b): weather saved in the mission and weather sets; the OpenSAM dataref (the user brings it); Stats: time / distance off the route, a start away from From.
 - [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less
       controlled airspace, phase 4 airways (walked in the route, IFR search, SID / STAR / approach
       suggestions), phase 6 Build a mission. (Phase 5 SimBrief: build 107.) Phase 1 is build 103.

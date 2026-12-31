@@ -841,6 +841,13 @@ void flight_plan_page_cai::ui_draw_cai()
     ui_save_row_cai();
   if (m_sb_row_open)
     ui_simbrief_row_cai();   // 107
+  if (m_build_open)
+  {
+    if (locked_cai() || !build_problem_cai().empty())
+      m_build_open = false;   // a mission started, or From / To were cleared
+    else
+      ui_build_row_cai();     // 108
+  }
   if (locked_cai())
   {
     ui_status_strip_cai(ICON_FA_PLANE " In flight: changes here update your plan, not the running mission.", theme::k_warn_yellow,
@@ -1575,10 +1582,108 @@ void flight_plan_page_cai::ui_build_button_cai()
     ImGui::NewLine();
   else
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - width);
-  if (ui_color_button_cai(label, ImVec2(0, 0), theme::k_saved, can))
-    mx::util::status_board_instance_cai().info_cai("Building a mission from the flight plan comes in a later build.");
+  if (ui_color_button_cai(label, ImVec2(0, 0), theme::k_saved, can && m_services.build_mission != nullptr))
+    build_clicked_cai();   // 108: the row under the toolbar
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(locked_cai() ? "Not while flying a mission" : (why.empty() ? "Make a mission from this plan" : why.c_str()));
+}
+
+// ---------------------------------------------------------------- Build a mission (108)
+
+void flight_plan_page_cai::build_clicked_cai()
+{
+  if (locked_cai() || !build_problem_cai().empty() || !m_services.build_mission)
+    return;
+  m_build_open = !m_build_open;
+}
+
+std::optional<double> flight_plan_page_cai::plane_from_nm_cai()
+{
+  const auto from  = airport_cai(m_plan.from.icao);
+  const auto plane = m_services.plane_at ? m_services.plane_at() : std::nullopt;
+  if (!from || !plane)
+    return std::nullopt;
+  return fp::route_distance_nm_cai(plane->first, plane->second, from->lat, from->lon);
+}
+
+bool flight_plan_page_cai::build_mission_cai()
+{
+  if (locked_cai() || !build_problem_cai().empty() || !m_services.build_mission)
+    return false;
+  fp::plan_mission_request request;
+  request.plan     = plan_with_runways_cai();   // "Auto" runways from the wind
+  request.route    = m_route;
+  request.start    = m_build_start;
+  request.load_gps = m_build_gps;
+  if (m_build_gps)
+    request.fms_text = fp::fms_text_cai(request.plan, m_route, m_services.airac ? m_services.airac() : std::string{});
+  const auto answer = m_services.build_mission(request);
+  auto&      board  = mx::util::status_board_instance_cai();
+  if (answer.file.empty())
+  {
+    board.warn_cai(answer.error.empty() ? std::string("The mission could not be made.") : answer.error);
+    return false;
+  }
+  for (const auto& warning : answer.warnings)
+    board.warn_cai(warning);
+  board.info_cai(fmt::format("Mission built: {}{}", fp::plan_mission_title_cai(m_plan), answer.park_text.empty() ? "" : ", park at " + answer.park_text));
+  m_build_open = false;
+  if (m_open_mission)
+    m_open_mission(answer.file);   // its briefing: "Fly this mission", Back to the plan
+  return true;
+}
+
+// the row under the toolbar: where to start, the GPS, Build
+void flight_plan_page_cai::ui_build_row_cai()
+{
+  const float font = ImGui::GetFontSize();
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::palette_cai().popup_bg);
+  ImGui::BeginChild("##plan_build", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders);
+  const std::string title = fmt::format(ICON_FA_ROUTE " Build a mission: {}{}", fp::plan_mission_title_cai(m_plan),
+                                        m_plan.alternate.icao.empty() ? "" : " (alternate " + m_plan.alternate.icao + ")");
+  ui_separator_help_cai(title.c_str(), nullptr, true);
+  // where it starts
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::k_text_dim, "Start");
+  struct start_choice
+  {
+    fp::plan_start start;
+    const char*    label;
+    const char*    tip;
+  };
+  static constexpr start_choice k_starts[] = {
+    { fp::plan_start::ramp_for_plane, ICON_FA_PARKING " A ramp for my plane##plan_build_ramp", "A ramp at From that suits your plane (the plane is moved there)" },
+    { fp::plan_start::plane_position, ICON_FA_PLANE " Where I am now##plan_build_here", "The mission starts where your plane is (it is not moved)" },
+  };
+  for (const auto& choice : k_starts)
+  {
+    ImGui::SameLine();
+    const bool chosen = m_build_start == choice.start;
+    if (ui_color_button_cai(choice.label, ImVec2(0, 0), chosen ? theme::k_button : theme::k_button_off))
+      m_build_start = choice.start;
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(choice.tip);
+  }
+  if (m_build_start == fp::plan_start::plane_position)
+    if (const auto away = plane_from_nm_cai(); away && *away > fp::k_plan_start_near_nm)
+      ui_wrapped_text_cai(fmt::format(ICON_FA_EXCLAMATION_TRIANGLE " Your plane is {:.0f} nm from {}. The mission starts there anyway.", *away, m_plan.from.icao),
+                          &theme::k_warn_text);
+  // the GPS (opt-in)
+  ImGui::Checkbox("Load the route into the GPS##plan_build_gps", &m_build_gps);
+  ImGui::SameLine();
+  ui_help_marker_cai("When the mission starts, the route goes into X-Plane's own GPS / FMS (G1000, GNS 430 / 530, the default FMS). "
+                     "Add-on FMCs (airliners) may need it loaded by hand: the X-Plane FMS button saves the file for that.");
+  ImGui::Spacing();
+  const char* build_label = ICON_FA_PLAY " Build##plan_build_go";
+  if (ui_color_button_cai(build_label, ImVec2(font * 7.0f, 0.0f), theme::k_saved))
+    build_mission_cai();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Make the mission and open its briefing (saved as random/mission/flight_plan.json in your missions folder)");
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel##plan_build_cancel"))
+    m_build_open = false;
+  ImGui::EndChild();
+  ImGui::PopStyleColor();
 }
 
 void flight_plan_page_cai::ui_list_cai()
