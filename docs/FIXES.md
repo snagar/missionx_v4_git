@@ -1846,3 +1846,11 @@ tested here (tests only with approval).
 - [x] The amber names are darker where the card needed it, for at least 4.5:1 contrast
   (Slate 5c3300, Banana 734100, Teal and Sand 8a4f00).
 - Test: snapshots of the cards in the five themes (flight_plan_20_cards_*).
+
+## Build 108 fix11 (2026-12-31): Full mode's From / To / Alt in the card colours
+
+- [x] Full mode: From, To and Alt are each a small rounded box in the theme's card colours
+  (`end_card_bg`, `end_card_line`), on one line; a box that does not fit goes to the next line.
+- [x] Hovering a box shows the airport's name in the theme's amber.
+- [x] "Exit full screen" is its icon only when the line is short (it was cut off).
+- Test: the Full mode snapshot (flight_plan_11_small_map_full) and the ID check.

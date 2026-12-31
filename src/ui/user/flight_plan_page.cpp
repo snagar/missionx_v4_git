@@ -1030,35 +1030,65 @@ void flight_plan_page_cai::ui_ends_line_cai()
       ui_tooltip_cai("In flight: changes here update your plan, not the running mission.");
     ImGui::SameLine();
   }
-  ui_end_compact_cai("From", "##plan_from", m_plan.from, m_from_text, locked_cai() && airborne);
-  ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 3.0f);
-  ui_end_compact_cai("To", "##plan_to", m_plan.to, m_to_text, false);
-  ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 3.0f);
-  ui_end_compact_cai("Alt", "##plan_alternate", m_plan.alternate, m_alternate_text, false);
-  const char* label = ICON_FA_COMPRESS_ARROWS_ALT " Exit full screen##plan_full_exit";
-  const float width = ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-  ImGui::SameLine();
+  // 108 fix11: each end in a small box in the theme's card colours; a box that does not fit goes
+  // to the next line; Exit full screen is its icon only when the line is short
+  const float gap = ImGui::GetStyle().ItemSpacing.x;
+  ui_end_compact_cai("From", "##plan_from", m_plan.from, m_from_text, locked_cai() && airborne, 0);
+  ImGui::SameLine(0.0f, gap);
+  if (ImGui::GetContentRegionAvail().x < m_end_box_w[1])
+    ImGui::NewLine();
+  ui_end_compact_cai("To", "##plan_to", m_plan.to, m_to_text, false, 1);
+  ImGui::SameLine(0.0f, gap);
+  if (ImGui::GetContentRegionAvail().x < m_end_box_w[2])
+    ImGui::NewLine();
+  ui_end_compact_cai("Alt", "##plan_alternate", m_plan.alternate, m_alternate_text, false, 2);
+  const char* full_label = ICON_FA_COMPRESS_ARROWS_ALT " Exit full screen##plan_full_exit";
+  const float full_w     = ImGui::CalcTextSize(full_label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+  ImGui::SameLine(0.0f, gap);
+  const bool  roomy = ImGui::GetContentRegionAvail().x >= full_w;
+  const char* label = roomy ? full_label : ICON_FA_COMPRESS_ARROWS_ALT "##plan_full_exit";
+  const float width = roomy ? full_w : ImGui::CalcTextSize(ICON_FA_COMPRESS_ARROWS_ALT).x + ImGui::GetStyle().FramePadding.x * 2.0f;
   if (ImGui::GetContentRegionAvail().x >= width)
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - width);
+  else
+    ImGui::NewLine();
   if (ui_button_cai(label))
     leave_full_screen_cai();
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Back to the plan (Esc)");
+    ui_tooltip_cai("Exit full screen: back to the plan (Esc)");
 }
 
-void flight_plan_page_cai::ui_end_compact_cai(const char* label, const char* id, fp::plan_airport& end, std::string& text, bool runway_locked)
+void flight_plan_page_cai::ui_end_compact_cai(const char* label, const char* id, fp::plan_airport& end, std::string& text, bool runway_locked, int box)
 {
+  const float font = ImGui::GetFontSize();
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::palette_cai().end_card_bg);
+  ImGui::PushStyleColor(ImGuiCol_Border, theme::palette_cai().end_card_line);
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, font * 0.4f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * 0.4f, font * 0.2f));
+  ImGui::BeginChild(fmt::format("{}_box", id).c_str(), ImVec2(0.0f, 0.0f),
+                    ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding,
+                    ImGuiWindowFlags_NoScrollbar);
+  ImGui::PopStyleColor();   // the border colour: the box's own frame only
   ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(theme::k_text_dim, "%s", label);
+  ImGui::TextUnformatted(label);
   ImGui::SameLine();
   ui_icao_input_cai(id, end, text);
-  if (ImGui::IsItemHovered() && !end.icao.empty())
-  {
-    const auto info = airport_cai(end.icao);
-    ui_tooltip_cai(info ? info->name.c_str() : "No such airport");
-  }
   ImGui::SameLine();
   ui_runway_combo_cai(fmt::format("{}_rwy", id).c_str(), end, runway_locked);
+  // the airport's name: the box's tooltip, in the theme's amber
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && !end.icao.empty() && !ImGui::IsAnyItemActive())
+  {
+    const auto info = airport_cai(end.icao);
+    if (ImGui::BeginTooltip())
+    {
+      ImGui::TextColored(info ? theme::k_name_accent : theme::k_error_text, "%s", info ? info->name.c_str() : "No such airport");
+      ImGui::EndTooltip();
+    }
+  }
+  ImGui::EndChild();
+  m_end_box_w[box] = ImGui::GetItemRectSize().x;
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor();
 }
 
 void flight_plan_page_cai::map_opened_cai()

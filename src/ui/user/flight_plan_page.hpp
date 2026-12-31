@@ -217,7 +217,7 @@ private:
   void ui_map_modes_cai(int mode);
   void ui_big_map_cai();
   void ui_ends_line_cai();
-  void ui_end_compact_cai(const char* label, const char* id, flightplan::plan_airport& end, std::string& text, bool runway_locked);
+  void ui_end_compact_cai(const char* label, const char* id, flightplan::plan_airport& end, std::string& text, bool runway_locked, int box);   // 108 fix11: a box
   void ui_icao_input_cai(const char* id, flightplan::plan_airport& end, std::string& text);
   void ui_vfr_cards_cai(float width);
   void poll_vfr_cai();
@@ -289,6 +289,7 @@ private:
   int                           m_map_frame{ -10 };            // 103 fix3: the last frame the map was drawn
   float                         m_map_w{ 0.0f };               // 108 fix8: the map's size when it was last fitted
   float                         m_map_h{ 0.0f };
+  float                         m_end_box_w[3]{ 0.0f, 0.0f, 0.0f };   // 108 fix11: the Full mode boxes' widths (last frame)
   int                           m_tick_frame{ -10 };           // 104: the last frame tick_cai() ran
   int                           m_stage{ 0 };                  // 104: the stage shown: 0 takeoff, 1 cruise, 2 descent
   bool                          m_stage_tabs{ true };          // 104: tabs (else a drop-down list: a narrow column)
