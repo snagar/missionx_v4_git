@@ -47,6 +47,9 @@ struct palette
   // route squares; never text), the chosen row, the quiet button ("Move the plane"), the tiles
   ImVec4 cat_helicopter, cat_ga, cat_jet, cat_any, cat_other;
   ImVec4 row_chosen, row_chosen_text, soft_button, soft_button_text, tile_bg, tile_label;
+  ImVec4 name_accent{ 0.639f, 0.373f, 0.0f, 1.0f };   // 108 fix8: names that should pop (the plan's airports): amber
+  ImVec4 end_card_bg{ 0.867f, 0.890f, 0.878f, 1.0f };   // 108 fix10: the From / To / Alternate cards
+  ImVec4 end_card_line{ 0.725f, 0.776f, 0.757f, 1.0f }; // 108 fix10: their border
   bool   dark{ false };   // ImGui's dark base style (scroll bars, sliders, ...)
   // 98 fix2: the instrument look (the nav bar and the maps' nav chip): the same in every built-in
   // theme (a custom theme may change them)
@@ -69,6 +72,7 @@ int         theme_revision_cai();                    // goes up on each change
 // Panel and text
 inline const ImVec4& k_panel_bg        = palette_cai().panel_bg;          // window background
 inline const ImVec4& k_panel_bg_dark   = palette_cai().panel_bg_dark;     // headers, separators, neutral strips
+inline const ImVec4& k_name_accent     = palette_cai().name_accent;       // 108 fix8: amber names
 inline const ImVec4& k_popup_bg        = palette_cai().popup_bg;          // group headers, locked fields
 inline const ImVec4& k_popup_window_bg = palette_cai().popup_window_bg;   // popups, menus, tooltips
 inline const ImVec4& k_input_bg        = palette_cai().input_bg;          // inputs, list background

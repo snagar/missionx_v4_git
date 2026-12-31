@@ -163,7 +163,8 @@ constexpr double k_save_delete_arm_sec = 4.0;   // 102 fix1: a checkpoint's Dele
 constexpr const char* k_cheat_word = "shadow";   // build 101: the cheat code (About: the "X")
 constexpr float k_header_pad_part        = 0.6f;   // 98 fix1: the header's buttons: this part of the normal vertical padding
 constexpr float k_header_title_plus_px   = 2.0f;   // 98 fix1: the page title, larger than the text by this   // 97 fix9: "Flight" outlined in green while a mission runs
-constexpr float k_rail_narrow_below_em = 30.0f;   // a narrower window: icons only (fix1: was 36)
+constexpr float k_rail_narrow_below_em = 64.0f;   // 108 fix8: a window narrower than this: icons only (was 30)
+constexpr float k_rail_narrow_height_em = 36.0f;  // 108 fix8: a rail shorter than this (a short window): icons only
 constexpr float k_tile_height_em       = 6.2f;
 constexpr int   k_back_history_max     = 20;
 constexpr float k_rail_edge_em         = 0.9f;    // fix1: the folded rail (Map focus)
@@ -495,7 +496,8 @@ void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at
 {
   const auto&  pal    = theme::palette_cai();
   const float  font   = ImGui::GetFontSize();
-  const bool   narrow = !floating_at && ImGui::GetContentRegionAvail().x < font * k_rail_narrow_below_em;
+  // 108 fix8: every small window (narrow or short): icons only; hovering shows the name
+  const bool   narrow = !floating_at && (ImGui::GetContentRegionAvail().x < font * k_rail_narrow_below_em || height < font * k_rail_narrow_height_em);
   const float  width  = font * (narrow ? k_rail_narrow_width_em : k_rail_width_em);
   // build 102: Flight, Settings and About are on the header's tool row (on every page)
   std::vector<rail_item> items;
@@ -927,22 +929,28 @@ void user_panel_cai::ui_flight_page_cai()
   ui_nav_bar_cai(nav_readout_cai(*runner), m_settings.nav_bar_folded);
   // build 80 fix1: the deck lives here while this window is open (monitor and VR); the small
   // deck window takes over when this window is closed
+  ImGui::BeginChild("##flight_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_None);   // 108 fix9: scrolls when short
   const auto& pal = theme::palette_cai();
   ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.deck_bg);
   ImGui::PushStyleColor(ImGuiCol_Text, pal.deck_text);
   ImGui::PushStyleColor(ImGuiCol_TextDisabled, pal.deck_dim);
-  // build 97: the deck as tall as it needs; the map under it fills the rest
-  const bool with_map = static_cast<bool>(draw_map);
+  // build 97: the deck as tall as it needs; the map under it fills the rest. 108 fix9: the map is
+  // never lower than k_flight_map_keep_em: a short window scrolls the page instead
+  const bool  with_map = static_cast<bool>(draw_map);
+  const float font     = ImGui::GetFontSize();
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * 0.5f, font * 0.35f));   // 108 fix9: tighter
   if (ImGui::BeginChild("##deck_page", ImVec2(0.0f, 0.0f),
                         ImGuiChildFlags_AlwaysUseWindowPadding | (with_map ? ImGuiChildFlags_AutoResizeY : ImGuiChildFlags_None)))
     draw_deck(ui_in_vr_cai());
   ImGui::EndChild();
+  ImGui::PopStyleVar();
   ImGui::PopStyleColor(3);
-  if (with_map && ImGui::GetContentRegionAvail().y >= ImGui::GetFontSize() * k_flight_map_min_em)
+  if (with_map)
   {
     ImGui::Separator();   // 98 fix1: between the deck and the map
+    const float map_h = std::max(ImGui::GetContentRegionAvail().y, font * k_flight_map_keep_em);
     // 97 fix1: the map centres and zooms on the plane by itself when a mission starts
-    if (ImGui::BeginChild("##flight_map", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+    if (ImGui::BeginChild("##flight_map", ImVec2(0.0f, map_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
     {
       if (draw_flight_page_map)
         draw_flight_page_map();
@@ -951,6 +959,7 @@ void user_panel_cai::ui_flight_page_cai()
     }
     ImGui::EndChild();
   }
+  ImGui::EndChild();
 }
 
 // 104: the Map page's "Route planning": the map then works as the Flight plan page's map (the
@@ -1158,17 +1167,9 @@ void user_panel_cai::ui_missions_cai()
     refresh_cai();
   const float font     = ImGui::GetFontSize();
   const float avail    = ImGui::GetContentRegionAvail().x;
-  const bool  two_pane = avail >= font * k_two_pane_min_em;
-  m_two_pane           = two_pane;
-  if (!two_pane)
-  {
-    if (m_page == page::briefing && m_loaded)
-      ui_briefing_cai();
-    else
-      ui_mission_list_cai();
-    return;
-  }
-  const float list_w = std::clamp(avail * 0.36f, font * k_list_pane_min_em, font * k_list_pane_max_em);
+  // 108 fix7: always two panes; a small window makes both narrower (the list keeps its cards)
+  m_two_pane         = true;
+  const float list_w = std::clamp(avail * 0.36f, std::min(font * k_list_pane_min_em, avail * 0.42f), font * k_list_pane_max_em);
   ImGui::BeginChild("##list_pane", ImVec2(list_w, 0.0f), ImGuiChildFlags_None);
   ui_mission_list_cai();
   ImGui::EndChild();
@@ -1338,7 +1339,9 @@ void user_panel_cai::ui_details_header_cai(const mx::designer::mission_entry& en
   const auto&  colours = theme::palette_cai();
   const float  font    = ImGui::GetFontSize();
   const float  width   = ImGui::GetContentRegionAvail().x;
-  const float  height  = std::clamp(width * 5.0f / 16.0f, font * 6.5f, font * 11.0f);   // 16:5, as D1
+  // 108 fix7: a short pane: a shorter header (about a quarter of the pane, never below k_header_min_em)
+  const float  by_height = ImGui::GetContentRegionAvail().y * k_header_height_part;
+  const float  height    = std::max(font * k_header_min_em, std::min(std::clamp(width * 5.0f / 16.0f, font * 6.5f, font * 11.0f), by_height));
   const ImVec2 min     = ImGui::GetCursorScreenPos();
   const ImVec2 max(min.x + width, min.y + height);
   ImDrawList*  draw    = ImGui::GetWindowDrawList();
@@ -1417,7 +1420,13 @@ void user_panel_cai::ui_briefing_cai()
 
   // one page at a time (a narrow window): the header's Back goes back to the list (one Back only)
   // build 90: the big buttons stay at the bottom; everything else scrolls above them
-  const float bar_h = font * k_start_button_em + ImGui::GetStyle().ItemSpacing.y * 2.0f;
+  // 108 fix7: the bar holds the start box (a checkbox and a note) and the button: side by side, or
+  // one above the other in a narrow pane; its height comes from what it holds
+  const auto& spacing  = ImGui::GetStyle().ItemSpacing;
+  const bool  stacked  = ImGui::GetContentRegionAvail().x < font * k_bar_stack_below_em;
+  const float box_h    = ImGui::GetFrameHeight() + ImGui::GetTextLineHeight() + spacing.y;
+  const float button_h = font * k_start_button_em;
+  const float bar_h    = (stacked ? box_h + spacing.y + button_h : std::max(box_h, button_h)) + spacing.y * 2.0f;
   ImGui::BeginChild("##brief", ImVec2(0, -bar_h), ImGuiChildFlags_None);
 
   // step 1: the header (picture, route or icon), the title, the difficulty, the author
@@ -1480,6 +1489,17 @@ void user_panel_cai::ui_briefing_cai()
     if (m.start.cold_and_dark)
       tiles.emplace_back("Start state", *m.start.cold_and_dark ? "Cold and dark" : "Engines running");
     const float avail   = ImGui::GetContentRegionAvail().x;
+    // 108 fix7: a narrow pane: the facts on one line of text instead of tiles
+    if (avail < font * k_tiles_min_em)
+    {
+      std::string line;
+      for (const auto& [label, value] : tiles)
+        if (label == "Start" || label == "Plane" || label == "Legs")
+          line += (line.empty() ? "" : "  \xC2\xB7  ") + (label == "Legs" && value.find_first_not_of("0123456789") == std::string::npos ? value + (value == "1" ? " leg" : " legs") : value);
+      ui_wrapped_text_cai(line, &theme::k_text_dim);
+      tiles.erase(std::remove_if(tiles.begin(), tiles.end(), [](const auto& tile) { return tile.first == "Start" || tile.first == "Plane" || tile.first == "Legs"; }),
+                  tiles.end());
+    }
     const int   columns = avail > font * 40.0f ? 4 : (avail > font * 24.0f ? 3 : 2);
     const float gap     = ImGui::GetStyle().ItemSpacing.x;
     const float tile_w  = (avail - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
@@ -1615,9 +1635,9 @@ void user_panel_cai::ui_briefing_cai()
   ImGui::EndChild();
 
   // step 4: the big buttons (build 90: the quiet one and the main one, side by side)
-  const float buttons_w = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x;
-  const ImVec2 move_size(buttons_w * 0.42f, font * k_start_button_em);
-  const ImVec2 start_size(buttons_w - move_size.x, font * k_start_button_em);
+  const float buttons_w = ImGui::GetContentRegionAvail().x - (stacked ? 0.0f : spacing.x);
+  const ImVec2 move_size(stacked ? buttons_w : buttons_w * 0.42f, button_h);
+  const ImVec2 start_size(stacked ? buttons_w : buttons_w - move_size.x, button_h);
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, font * 0.5f);
   // build 96: Start moves the plane to the start when needed (v3's rule); this box keeps it where it is
   {
@@ -1636,7 +1656,9 @@ void user_panel_cai::ui_briefing_cai()
     else
       ImGui::TextDisabled("%s", m_start_where_plane_is ? "The plane stays where it is." : fmt::format("Start moves the plane ({:.1f} km).", distance / 1000.0).c_str());
     ImGui::EndGroup();
-  }  ImGui::SameLine();
+  }
+  if (!stacked)
+    ImGui::SameLine();
   const bool can_start = !report.has_errors() && m_sim.is_ready_cai();   // not before X-Plane loaded the world
   ImGui::PushStyleColor(ImGuiCol_Text, colours.primary_tile_text);
   ImGui::PushFont(fonts::font_or_regular_cai(fonts::bold), ImGui::GetStyle().FontSizeBase * 1.1f);

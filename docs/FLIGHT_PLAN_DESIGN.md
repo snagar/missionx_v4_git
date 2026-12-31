@@ -247,3 +247,13 @@ About 19-25 h for phases 1-5. Each phase is its own build and can be used on its
 2. Airspace penalty: classes B, C, D and CTR the same, or B the most?
 3. `current.json`: keep only the last plan, or the last few?
 4. The `.fms` file name: `<FROM><TO>.fms`, or the name the plan was saved under?
+
+## SID / STAR names (build 108 fix3)
+
+ICAO Annex 11, Appendix 3: a SID / STAR coded designator is the basic indicator (the name-code of
+the significant point where the SID ends or the STAR begins), the validity indicator (1-9) and,
+when needed, the route indicator (one letter, not I or O): MINNE5 ends at MINNE; BDEGA4 begins at
+BDEGA. Routes may write "SID.TRANSITION" and "TRANSITION.STAR". When the navigation data has the
+procedure, it is used (its transitions, the .fms SID / STAR lines). When it does not (SimBrief's
+AIRAC is newer, or the data is not read yet), the name is read by its shape: the basic indicator
+becomes a waypoint, and no SID / STAR line is written.

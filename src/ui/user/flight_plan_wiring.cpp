@@ -107,6 +107,27 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
         info.transitions.push_back(t.name);
     return info;
   };
+  // 108 fix4: the airport's SIDs / STARs at the same point (another revision), newest first
+  s.finder.procedures_named = [w](const std::string& airport, const std::string& basic, bool departure) {
+    std::vector<std::string> names;
+    auto*                    procs = procedures_cai(w);
+    if (procs == nullptr)
+      return names;
+    mx::db::xp_queries_cai queries;
+    const auto             row = airport_row_cai(w, airport, queries);
+    if (!row)
+      return names;
+    const auto airport_procs = procs->get_cai(airport, row->lat, row->lon);
+    if (airport_procs == nullptr)
+      return names;
+    const auto kind = departure ? mx::nav::proc_kind::sid : mx::nav::proc_kind::star;
+    for (const auto& p : airport_procs->cifp.procedures)
+      if (p.kind == kind && mx::flightplan::procedure_basic_indicator_cai(p.ident) == basic
+          && std::find(names.begin(), names.end(), p.ident) == names.end())
+        names.push_back(p.ident);
+    std::sort(names.begin(), names.end(), std::greater<>());   // MINNE6 before MINNE5
+    return names;
+  };
   s.nav_ready = [w] {
     auto* procs = procedures_cai(w);
     if (procs == nullptr)

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <chrono>
 #include <ctime>
+#include <sstream>
 
 #include <IconsFontAwesome5.h>
 #include <fmt/format.h>
@@ -39,6 +40,8 @@ namespace
 constexpr int    k_transition_ft      = 18000;   // FL from here (a simple rule for the display)
 constexpr int    k_feet_per_level     = 100;
 constexpr int    k_icao_chars         = 7;
+constexpr float  k_beside_map_min_em  = 14.0f;   // 108 fix8: the map beside the plan is never lower than this (x the font size)
+constexpr float  k_map_resize_part    = 0.2f;    // 108 fix8: the map's size changed by more than this: fit it again
 constexpr float  k_map_share          = 0.58f;   // the map's share of the width when it is on
 constexpr double k_map_plane_span_deg = 0.4;
 constexpr int    k_stage_count        = 3;       // 104: takeoff, cruise, descent
@@ -178,7 +181,33 @@ void flight_plan_page_cai::poll_simbrief_cai()
     mx::util::status_board_instance_cai().warn_cai(result.error);
     return;
   }
+  // 108 fix1: SimBrief's METARs into the stages' notes (From: Takeoff; To and the alternate: Descent)
+  {
+    auto&       got = *result.plan;
+    const auto& sb  = got.simbrief;
+    if (sb.is_object())
+    {
+      fp::put_metar_in_notes_cai(got.takeoff.notes, sb.value(fp::k_sb_metar_from, std::string{}));
+      fp::put_metar_in_notes_cai(got.descent.notes, sb.value(fp::k_sb_metar_to, std::string{}));
+      fp::put_metar_in_notes_cai(got.descent.notes, sb.value(fp::k_sb_metar_alt, std::string{}));
+      // 108 fix2: the Cruise notes: the top of climb and the cost index (as v3); an older such
+      // block there is replaced, the rest stays
+      if (const std::string cruise = fp::simbrief_cruise_notes_cai(sb); !cruise.empty())
+      {
+        std::string        kept;
+        std::istringstream lines(got.cruise.notes);
+        std::string        line;
+        while (std::getline(lines, line))
+          if (line.rfind("TOC: ", 0) != 0 && line.rfind("Cost index: ", 0) != 0)
+            kept += line + "\n";
+        while (!kept.empty() && (kept.back() == '\n' || kept.back() == ' '))
+          kept.pop_back();
+        got.cruise.notes = kept.empty() ? cruise : kept + "\n" + cruise;
+      }
+    }
+  }
   set_plan_cai(*result.plan);
+  m_fit_route = true;   // 108 fix2: the map shows the route
   m_saved_name.clear();
   m_vfr_options.clear();
   changed_cai();   // current.json follows; Save keeps it under a name
@@ -266,7 +295,10 @@ void flight_plan_page_cai::ui_simbrief_facts_cai()
     const char* label;
     std::string value;
   };
-  auto lmbda_amount = [&](const char* key) { return lmbda_text(key).empty() ? std::string{} : lmbda_text(key) + " " + units; };
+  // 108 fix2: kg and lb (the plan's unit first)
+  auto lmbda_amount = [&](const char* key) {
+    return lmbda_text(key).empty() ? std::string{} : fp::simbrief_weight_text_cai(lmbda_text(key), lmbda_text(fp::k_sb_units));
+  };
   const std::string oat = lmbda_text(fp::k_sb_toc_oat);
   const fact facts[] = {
     { "Flight", lmbda_text(fp::k_sb_flight) },
@@ -282,7 +314,8 @@ void flight_plan_page_cai::ui_simbrief_facts_cai()
                                                                          lmbda_text(fp::k_sb_toc_isa_dev).rfind('-', 0) == 0 ? "" : "+", lmbda_text(fp::k_sb_toc_isa_dev)) },
   };
   ImGui::Spacing();
-  ui_separator_help_cai(ICON_FA_CLOUD_DOWNLOAD_ALT " SimBrief", nullptr, true);
+  if (!ImGui::CollapsingHeader(ICON_FA_CLOUD_DOWNLOAD_ALT " SimBrief##plan_sb_facts_head", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
   if (ImGui::BeginTable("##plan_sb_facts", 2, ImGuiTableFlags_SizingFixedFit))
   {
     for (const auto& f : facts)
@@ -508,9 +541,10 @@ void flight_plan_page_cai::set_route_text_cai(const std::string& text)
 
 void flight_plan_page_cai::changed_cai()
 {
-  m_dirty      = true;
-  m_changed_at = now_cai();
-  m_new_armed  = false;
+  m_dirty       = true;
+  m_changed_at  = now_cai();
+  m_new_armed   = false;
+  m_parse_after = -1.0;
   parse_cai();
 }
 
@@ -550,7 +584,8 @@ void flight_plan_page_cai::parse_cai()
   const bool nav = m_services.nav_ready && m_services.nav_ready();
   // the words: airports from the database, fixes and navaids from the nav data (when read)
   fp::place_finder finder;
-  finder.procedure = m_services.finder.procedure;
+  finder.procedure         = m_services.finder.procedure;
+  finder.procedures_named = m_services.finder.procedures_named;   // 108 fix4
   finder.places    = [this, nav](const std::string& ident) {
     std::vector<fp::place_candidate> out;
     if (nav && m_services.finder.places)
@@ -655,6 +690,7 @@ bool flight_plan_page_cai::load_cai(const std::string& name)
     return false;
   }
   set_plan_cai(*plan);
+  m_fit_route = true;   // 108 fix2: the map shows the loaded route
   m_saved_name = name;
   m_dirty      = false;
   m_changed_at = now_cai();   // current.json follows
@@ -749,6 +785,8 @@ void flight_plan_page_cai::tick_cai()
   if (m_tick_frame == ImGui::GetFrameCount())
     return;
   m_tick_frame = ImGui::GetFrameCount();
+  if (m_parse_after >= 0.0 && now_cai() >= m_parse_after)
+    changed_cai();       // 108 fix1: typing paused
   poll_vfr_cai();        // 106
   poll_simbrief_cai();   // 107
   // the nav data or an airport's SIDs / STARs arrived: the words are read again
@@ -802,10 +840,30 @@ void flight_plan_page_cai::ui_map_cai(bool compact, bool fit_when_opened)
 {
   if (!m_services.draw_map)
     return;
-  const bool opened = m_map_frame < ImGui::GetFrameCount() - 1;   // 103 fix3: not on screen the frame before
-  m_map_frame       = ImGui::GetFrameCount();
+  const bool   opened = m_map_frame < ImGui::GetFrameCount() - 1;   // 103 fix3: not on screen the frame before
+  m_map_frame         = ImGui::GetFrameCount();
+  // 108 fix8: the window changed size (its toggle): the map fits again, so a smaller map
+  // starts zoomed out enough to show the same place
+  const ImVec2 size    = ImGui::GetContentRegionAvail();
+  const bool   resized = !opened && m_map_w > 0.0f && m_map_h > 0.0f &&
+                       (std::abs(size.x - m_map_w) > m_map_w * k_map_resize_part || std::abs(size.y - m_map_h) > m_map_h * k_map_resize_part);
+  if (opened || resized)
+  {
+    m_map_w = size.x;
+    m_map_h = size.y;
+  }
   m_services.draw_map(map_line_cai(), compact);
-  if (opened && fit_when_opened)   // after the draw: the map knows its size now
+  if (m_fit_route && m_route.points.size() >= 2 && m_services.map_fit)
+  {
+    // 108 fix2: a plan fetched or loaded: the map shows its route (the words not found are
+    // left out of the line; the notes name them)
+    std::vector<std::pair<double, double>> points;
+    for (const auto& p : m_route.points)
+      points.emplace_back(p.lat, p.lon);
+    m_services.map_fit(points);
+    m_fit_route = false;
+  }
+  else if ((opened || resized) && fit_when_opened)   // after the draw: the map knows its size now
     map_opened_cai();
 }
 
@@ -862,19 +920,24 @@ void flight_plan_page_cai::ui_draw_cai()
   ImGui::Spacing();
 
   // 103 fix3: the rows above stay; only the part below scrolls
+  // 108 fix8: beside: a short window keeps the map at k_beside_map_min_em; the page scrolls instead
+  const float lower_h  = ImGui::GetContentRegionAvail().y;
+  const float beside_h = std::max(lower_h, ImGui::GetFontSize() * k_beside_map_min_em);
+  const bool  scrolls  = mode == mx::settings::k_plan_map_beside && beside_h > lower_h + 1.0f;
   ImGui::BeginChild("##plan_lower", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None,
-                    mode == mx::settings::k_plan_map_beside ? (ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) : ImGuiWindowFlags_None);
+                    mode == mx::settings::k_plan_map_beside && !scrolls ? (ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) : ImGuiWindowFlags_None);
   if (mode == mx::settings::k_plan_map_wide)
     ui_big_map_cai();
   else if (mode == mx::settings::k_plan_map_beside)
   {
     const float avail = ImGui::GetContentRegionAvail().x;
-    ImGui::BeginChild("##plan_left", ImVec2(std::floor(avail * (1.0f - k_map_share)), 0.0f), ImGuiChildFlags_None);
+    const float part_h = scrolls ? beside_h : 0.0f;
+    ImGui::BeginChild("##plan_left", ImVec2(std::floor(avail * (1.0f - k_map_share)), part_h), ImGuiChildFlags_None);
     ui_route_cai(ImGui::GetContentRegionAvail().x);
     ui_stages_cai();
     ImGui::EndChild();
     ImGui::SameLine();
-    ImGui::BeginChild("##plan_map", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::BeginChild("##plan_map", ImVec2(0.0f, part_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ui_map_cai(true, true);
     ImGui::EndChild();
   }
@@ -1003,7 +1066,19 @@ void flight_plan_page_cai::map_opened_cai()
   if (!m_services.map_fit)
     return;
   std::vector<std::pair<double, double>> points;
-  const auto plane = m_services.plane_at ? m_services.plane_at() : std::nullopt;
+  auto plane = m_services.plane_at ? m_services.plane_at() : std::nullopt;
+  // 108 fix6: a plan's route wins when the plane is not near it (a plan made elsewhere)
+  if (plane && m_route.points.size() >= 2)
+  {
+    double nearest = -1.0;
+    for (const auto& p : m_route.points)
+    {
+      const double nm = fp::route_distance_nm_cai(plane->first, plane->second, p.lat, p.lon);
+      nearest         = nearest < 0.0 ? nm : std::min(nearest, nm);
+    }
+    if (nearest > k_map_plane_near_nm)
+      plane.reset();
+  }
   if (plane)
   {
     // the plane in the middle, about 50 nm around it
@@ -1019,13 +1094,16 @@ void flight_plan_page_cai::map_opened_cai()
 
 void flight_plan_page_cai::ui_toolbar_cai(int mode)
 {
-  const bool  locked  = locked_cai();
-  const char* why     = "Not while flying a mission";
-  // what plan this is
+  const bool  locked = locked_cai();
+  const char* why    = "Not while flying a mission";
+  // 108 fix8: one line: what plan this is (a small icon), New, SimBrief, the File menu (Load,
+  // Save, X-Plane FMS), Build a mission; the map modes on the right
   const std::string title = m_saved_name.empty() ? std::string(m_plan.source == fp::k_source_simbrief ? "SimBrief plan" : "Your plan") : m_saved_name;
-  ui_chip_cai(fmt::format("{}{}", title, m_dirty && !m_saved_name.empty() ? " *" : "").c_str(), theme::k_panel_bg_dark);
-  if (m_dirty && !m_saved_name.empty() && ImGui::IsItemHovered())
-    ui_tooltip_cai("Changed since it was saved");
+  const bool        marked = m_dirty && !m_saved_name.empty();
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(marked ? theme::k_changed : theme::k_text_dim, "%s", m_plan.source == fp::k_source_simbrief ? ICON_FA_CLOUD : ICON_FA_FILE_ALT);
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(fmt::format("{}{}", title, marked ? ": changed since it was saved" : "").c_str());
   ImGui::SameLine();
 
   if (ui_button_cai(m_new_armed ? ICON_FA_FILE " New: discard the changes?" : ICON_FA_FILE " New", ImVec2(0, 0), !locked))
@@ -1040,31 +1118,50 @@ void flight_plan_page_cai::ui_toolbar_cai(int mode)
   ImGui::SameLine();
   ui_simbrief_button_cai(locked);   // 107
   ImGui::SameLine();
-  if (ui_button_cai(ICON_FA_FOLDER_OPEN " Load", ImVec2(0, 0), !locked && m_services.plans_folder != nullptr))
+  ui_file_menu_cai(locked);         // 108 fix8
+  // the map modes' width: the map icon and four icon buttons (their spacing is 0.3 of the usual)
+  const auto& style   = ImGui::GetStyle();
+  const float icon_w  = ImGui::CalcTextSize(ICON_FA_EXPAND_ARROWS_ALT).x + style.FramePadding.x * 2.0f;
+  const float modes_w = ImGui::CalcTextSize(ICON_FA_MAP).x + (icon_w + style.ItemSpacing.x * 0.3f) * 4.0f + 2.0f;
+  ui_build_button_cai(modes_w + style.ItemSpacing.x * 3.0f);
+  ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
+  // the map modes on the right when there is room (the navigation data: the map icon's tooltip)
+  if (ImGui::GetContentRegionAvail().x > modes_w)
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - modes_w);
+  ui_map_modes_cai(mode);
+}
+
+// 108 fix8: Load, Save and X-Plane FMS under one button (a save icon)
+void flight_plan_page_cai::ui_file_menu_cai(bool locked)
+{
+  const bool can_files = !locked && m_services.plans_folder != nullptr;
+  const bool can_export = m_plan.has_ends_cai() && m_services.fms_folder != nullptr;
+  if (ui_button_cai(ICON_FA_SAVE " " ICON_FA_CARET_DOWN "##plan_file", ImVec2(0, 0), can_files || can_export))
+    ImGui::OpenPopup("##plan_file_menu");
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(locked ? "Not while flying a mission" : "Load, Save, X-Plane FMS");
+  if (!ImGui::BeginPopup("##plan_file_menu"))
+    return;
+  if (ImGui::MenuItem(ICON_FA_FOLDER_OPEN "  Load ...", nullptr, false, can_files))
     show_list_cai(true);
-  if (locked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(why);
-  ImGui::SameLine();
-  if (ui_button_cai(ICON_FA_SAVE " Save", ImVec2(0, 0), !locked && m_services.plans_folder != nullptr))
+  if (ImGui::MenuItem(ICON_FA_SAVE "  Save ...", nullptr, false, can_files))
   {
-    m_save_open    = !m_save_open;
+    m_save_open    = true;
     m_save_text    = !m_saved_name.empty() ? m_saved_name : (m_plan.has_ends_cai() ? m_plan.from.icao + "-" + m_plan.to.icao : std::string{});
     m_save_replace = false;
   }
-  if (locked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(why);
-  ImGui::SameLine();
-  // Export: a second click replaces a file that is there
-  const bool        can_export        = m_plan.has_ends_cai() && m_services.fms_folder != nullptr;
-  const std::string fms_name          = fp::fms_file_name_cai(m_plan, m_saved_name);
-  bool              exists            = false;
+  // X-Plane FMS: a file that is there asks once more (the menu stays open for that click)
+  const std::string fms_name = fp::fms_file_name_cai(m_plan, m_saved_name);
+  bool              exists   = false;
   if (can_export)
   {
     std::error_code error;
     exists = std::filesystem::exists(m_services.fms_folder() / mx::util::from_utf8_cai(fms_name), error);
   }
   const bool armed = exists && now_cai() - m_export_armed_at < k_export_arm_sec;
-  if (ui_button_cai(armed ? ICON_FA_FILE_EXPORT " Replace it?" : ICON_FA_FILE_EXPORT " X-Plane FMS", ImVec2(0, 0), can_export))
+  ImGui::BeginDisabled(!can_export);
+  const char* label = armed ? ICON_FA_FILE_EXPORT "  X-Plane FMS: replace it?##plan_fms" : ICON_FA_FILE_EXPORT "  X-Plane FMS##plan_fms";
+  if (ImGui::Selectable(label, false, exists && !armed ? ImGuiSelectableFlags_NoAutoClosePopups : ImGuiSelectableFlags_None))
   {
     if (exists && !armed)
       m_export_armed_at = now_cai();
@@ -1074,14 +1171,11 @@ void flight_plan_page_cai::ui_toolbar_cai(int mode)
       m_export_armed_at = -100.0;
     }
   }
+  ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(can_export ? fmt::format("Write the plan for X-Plane's own FMS: Output/FMS plans/{}{}", fms_name, exists ? " (it is there: click twice to replace it)" : "").c_str()
                               : "Set From and To first");
-  ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
-  ui_map_modes_cai(mode);
-  ui_build_button_cai();
-  if (m_services.nav_source && mode != mx::settings::k_plan_map_wide)   // 105: wide: in the map icon's tooltip
-    ImGui::TextColored(theme::k_text_dim, "%s", m_services.nav_source().c_str());
+  ImGui::EndPopup();
 }
 
 void flight_plan_page_cai::ui_save_row_cai()
@@ -1121,29 +1215,55 @@ void flight_plan_page_cai::ui_save_row_cai()
 void flight_plan_page_cai::ui_ends_cai()
 {
   const bool airborne = m_services.airborne && m_services.airborne();
-  if (!ImGui::BeginTable("##plan_ends", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInnerV))
+  // 108 fix6: each end in a shaded card with rounded corners (a button's look), its title on top
+  if (!ImGui::BeginTable("##plan_ends", 3, ImGuiTableFlags_SizingStretchSame))
     return;
-  ImGui::TableNextColumn();
-  ui_end_box_cai("From", "##plan_from", m_plan.from, m_from_text, locked_cai() && airborne);
-  ImGui::TableNextColumn();
-  ui_end_box_cai("To", "##plan_to", m_plan.to, m_to_text, false);
-  ImGui::TableNextColumn();
-  ui_end_box_cai("Alternate", "##plan_alternate", m_plan.alternate, m_alternate_text, false);
+  struct end_card
+  {
+    const char*        title;
+    const char*        icon;
+    const char*        id;
+    fp::plan_airport*  end;
+    std::string*       text;
+    bool               runway_locked;
+  };
+  const end_card cards[] = {
+    { "From", ICON_FA_PLANE_DEPARTURE, "##plan_from", &m_plan.from, &m_from_text, locked_cai() && airborne },
+    { "To", ICON_FA_PLANE_ARRIVAL, "##plan_to", &m_plan.to, &m_to_text, false },
+    { "Alternate", ICON_FA_RANDOM, "##plan_alternate", &m_plan.alternate, &m_alternate_text, false },
+  };
+  for (const auto& card : cards)
+  {
+    ImGui::TableNextColumn();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::palette_cai().end_card_bg);   // 108 fix10: the theme's card colour
+    ImGui::PushStyleColor(ImGuiCol_Border, theme::palette_cai().end_card_line);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, ImGui::GetFontSize() * 0.4f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetFontSize() * 0.5f, ImGui::GetFontSize() * 0.3f));   // 108 fix8: tighter
+    ImGui::BeginChild(fmt::format("{}_card", card.id).c_str(), ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor();   // the border colour: the card's own frame only
+    ui_end_box_cai(fmt::format("{} {}:", card.icon, card.title).c_str(), card.id, *card.end, *card.text, card.runway_locked);
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+  }
   ImGui::EndTable();
 }
 
 void flight_plan_page_cai::ui_end_box_cai(const char* label, const char* id, fp::plan_airport& end, std::string& text, bool runway_locked)
 {
-  ImGui::TextColored(theme::k_text_dim, "%s", label);
+  // 108 fix8: the title and the airport's name on one line ("From: Portland Intl", the name in
+  // the theme's amber, cut at the end), then the ICAO and the runway
+  ImGui::TextUnformatted(label);
+  ImGui::SameLine();
+  if (end.icao.empty())
+    ImGui::TextColored(theme::k_hint_text, "%s", "type an ICAO");
+  else if (const auto info = airport_cai(end.icao))
+    ui_text_ellipsis_cai(info->name, ImGui::GetContentRegionAvail().x, &theme::k_name_accent);
+  else
+    ImGui::TextColored(theme::k_error_text, "%s", "no such airport");
   ui_icao_input_cai(id, end, text);
   ImGui::SameLine();
   ui_runway_combo_cai(fmt::format("{}_rwy", id).c_str(), end, runway_locked);
-  if (end.icao.empty())
-    ImGui::TextColored(theme::k_hint_text, "%s", "Type an ICAO");
-  else if (const auto info = airport_cai(end.icao))
-    ui_text_ellipsis_cai(info->name, ImGui::GetContentRegionAvail().x, &theme::k_text_dim);
-  else
-    ImGui::TextColored(theme::k_error_text, "%s", "No such airport");
 }
 
 void flight_plan_page_cai::ui_icao_input_cai(const char* id, fp::plan_airport& end, std::string& text)
@@ -1203,7 +1323,7 @@ void flight_plan_page_cai::ui_route_cai(float width)
   ImGui::SameLine();
   ImGui::TextColored(theme::k_text_dim, "%s", "Make it for me:");
   ImGui::SameLine();
-  if (ui_button_cai("Direct", ImVec2(0, 0), !locked))
+  if (ui_button_cai("D" ICON_FA_LONG_ARROW_ALT_RIGHT "##plan_direct", ImVec2(0, 0), !locked))   // 108 fix8: the Direct-To sign
   {
     if (m_plan.kind.empty() && !trim_cai(m_plan.route).empty())
       m_own_route = m_plan.route;
@@ -1212,7 +1332,7 @@ void flight_plan_page_cai::ui_route_cai(float width)
     changed_cai();
   }
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(locked ? "Not while flying a mission" : "From and To, nothing between");
+    ui_tooltip_cai(locked ? "Not while flying a mission" : "Direct: From and To, nothing between");
   // 106: VFR: Navaids and Airports
   ImGui::SameLine();
   const bool can_vfr = !locked && !m_vfr_job.valid() && m_services.vfr_finder && airport_cai(m_plan.from.icao) && airport_cai(m_plan.to.icao);
@@ -1257,10 +1377,16 @@ void flight_plan_page_cai::ui_route_cai(float width)
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("The route's text size");
   ImGui::SameLine();
-  if (ImGui::SmallButton(m_settings.plan_route_lines ? ICON_FA_LIST "##plan_lines_on" : ICON_FA_LIST "##plan_lines"))
-    m_settings.plan_route_lines = !m_settings.plan_route_lines;
+  // 108 fix1: a toggle that is on is orange (as the window size toggle)
+  if (m_settings.plan_route_lines)
+    ImGui::PushStyleColor(ImGuiCol_Button, theme::k_changed);
+  const bool lines_clicked = ImGui::SmallButton(ICON_FA_LIST "##plan_lines");
+  if (m_settings.plan_route_lines)
+    ImGui::PopStyleColor();
+  if (lines_clicked)
+    toggle_route_table_cai();
   if (ImGui::IsItemHovered())
-    ui_tooltip_cai(m_settings.plan_route_lines ? "One line (now: one waypoint per line)" : "One waypoint per line (easy to read out to the FMS)");
+    ui_tooltip_cai(m_settings.plan_route_lines ? "Back to the words" : "The waypoints as a table (click a row: the map goes there)");
   ImGui::SameLine();
   if (ImGui::SmallButton(ICON_FA_COPY "##plan_copy"))
   {
@@ -1272,18 +1398,23 @@ void flight_plan_page_cai::ui_route_cai(float width)
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Copy the route text");
   ImGui::SameLine();
-  if (ImGui::SmallButton(ICON_FA_PEN "##plan_edit"))
-  {
-    m_route_editing = !m_route_editing;
-    m_route_focus   = m_route_editing;
-  }
+  if (m_route_editing)
+    ImGui::PushStyleColor(ImGuiCol_Button, theme::k_changed);
+  const bool edit_clicked = ImGui::SmallButton(ICON_FA_PEN "##plan_edit");
+  if (m_route_editing)
+    ImGui::PopStyleColor();
+  if (edit_clicked)
+    toggle_route_edit_cai();
   if (ImGui::IsItemHovered())
     ui_tooltip_cai(m_route_editing ? "Done" : "Edit the route (or click the route)");
 
   // the box: the words (click to edit), or the text being edited
   ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + static_cast<float>(m_settings.plan_route_size));
   const float line   = ImGui::GetTextLineHeightWithSpacing();
-  const float height = line * static_cast<float>(k_plan_route_lines) + ImGui::GetStyle().FramePadding.y * 2.0f;
+  const float pad_y  = ImGui::GetStyle().FramePadding.y * 2.0f;
+  // 108 fix5: the edit box as tall as its text wraps (2 lines at least, k_plan_route_lines at most)
+  const float text_h = ImGui::CalcTextSize(m_plan.route.c_str(), nullptr, false, width - ImGui::GetStyle().FramePadding.x * 2.0f).y;
+  const float height = std::clamp(text_h + line + pad_y, line * 2.0f + pad_y, line * static_cast<float>(k_plan_route_lines) + pad_y);
   if (m_route_editing)
   {
     if (m_route_focus)
@@ -1292,28 +1423,268 @@ void flight_plan_page_cai::ui_route_cai(float width)
       m_route_focus = false;
     }
     std::string text = m_plan.route;
-    if (ImGui::InputTextMultiline("##plan_route", &text, ImVec2(width, height), ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_CharsUppercase))
+    // 108 fix1: Enter (and a pasted new line) types a space: the box keeps the same text as the
+    // plan (a new line in the box and a space in the plan made the box "changed" at every frame,
+    // so the route was read again and again while the box was open)
+    auto lmbda_no_new_line = [](ImGuiInputTextCallbackData* data) -> int {
+      if (data->EventChar == '\n' || data->EventChar == '\r' || data->EventChar == '\t')
+        data->EventChar = ' ';
+      return 0;
+    };
+    if (ImGui::InputTextMultiline("##plan_route", &text, ImVec2(width, height),
+                                  ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CallbackCharFilter,
+                                  lmbda_no_new_line))
     {
       std::replace(text.begin(), text.end(), '\n', ' ');
-      set_route_text_cai(text);
+      // 108 fix1: the words are read after a short pause in typing (not at every key: each read
+      // asks the database and the SID / STAR reader)
+      m_plan.route  = text;
+      m_plan.kind.clear();
+      m_dirty       = true;
+      m_changed_at  = now_cai();
+      m_parse_after = now_cai() + k_route_read_pause_sec;
     }
-    if (ImGui::IsItemDeactivated())
-      m_route_editing = false;
+    if (ImGui::IsItemDeactivated() && m_parse_after >= 0.0)
+      changed_cai();   // left the box: read now (108 fix5: still editing until the Edit button)
   }
+  else if (m_settings.plan_route_lines)
+    ui_route_table_cai(width);   // 108 fix5
   else
     ui_route_words_cai(width);
   ImGui::PopFont();
 
   ui_vfr_cards_cai(width);   // 106
 
-  // the notes: words not found (red), remarks (grey); then the length
-  if (!m_parsed_with_nav && m_services.nav_source)
-    ImGui::TextColored(theme::k_text_dim, "%s", "Reading the navigation data: the fixes are checked when it is ready.");
-  for (const auto& note : m_route.notes)
-    ui_wrapped_text_cai(note.text, note.problem ? &theme::k_error_text : &theme::k_text_dim);
+  ui_route_reading_cai(width);   // 108 fix4: in a box of its own
   if (m_plan.has_ends_cai() && m_route.points.size() >= 2)
     ImGui::TextColored(theme::k_text_dim, "%s · %.0f nm · %d waypoint%s", kind_label_cai(m_plan.kind), m_route.length_nm_cai(), m_route.enroute_count_cai(),
                        m_route.enroute_count_cai() == 1 ? "" : "s");
+}
+
+// 108 fix4: under the route, in a box of its own (it scrolls past k_reading_max_lines lines, so
+// many notes do not push the page down): "Read as" (smaller; SID / STAR names bold; words not
+// found red), the data's procedure at the same point ("Use MINNE6"), the words not found (red),
+// other remarks
+void flight_plan_page_cai::ui_route_reading_cai(float width)
+{
+  const bool waiting = !m_parsed_with_nav && m_services.nav_source;
+  if (m_route.words.empty() && !waiting)
+    return;
+  const float max_h = ImGui::GetTextLineHeightWithSpacing() * k_reading_max_lines + ImGui::GetStyle().WindowPadding.y * 2.0f;
+  ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, max_h));
+  if (!ImGui::BeginChild("##plan_reading", ImVec2(width, 0.0f), ImGuiChildFlags_AutoResizeY))
+  {
+    ImGui::EndChild();
+    return;
+  }
+  // "Read as": the parts flow over the lines; SID / STAR names bold (drawn twice, 1 px apart)
+  if (!m_route.words.empty())
+  {
+    ImGui::PushFont(nullptr, std::round(ImGui::GetStyle().FontSizeBase * k_reading_scale));
+    const auto  parts  = fp::read_as_parts_cai(m_route, m_plan.from.icao, m_plan.to.icao);
+    const float right  = ImGui::GetContentRegionAvail().x;
+    const float gap    = ImGui::CalcTextSize(" \xC2\xB7 ").x;
+    float       x      = 0.0f;
+    auto        lmbda_piece = [&](const std::string& text, const ImVec4& colour, bool bold) {
+      const float w = ImGui::CalcTextSize(text.c_str()).x + (bold ? 1.0f : 0.0f);
+      if (x > 0.0f && x + w > right)
+        x = 0.0f;   // a new line
+      else if (x > 0.0f)
+        ImGui::SameLine(0.0f, 0.0f);
+      const ImVec2 at = ImGui::GetCursorScreenPos();
+      ImGui::TextColored(colour, "%s", text.c_str());
+      if (bold)
+        ImGui::GetWindowDrawList()->AddText(ImVec2(at.x + 1.0f, at.y), ImGui::GetColorU32(colour), text.c_str());
+      x += w;
+    };
+    lmbda_piece("Read as: ", theme::k_text_dim, false);
+    for (std::size_t i = 0; i < parts.size(); ++i)
+    {
+      const auto& part = parts[i];
+      if (i > 0)
+        lmbda_piece(part.text.front() == '(' ? " " : " \xC2\xB7 ", theme::k_text_dim, false);
+      lmbda_piece(part.text, part.problem ? theme::k_error_text : (part.bold ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : theme::k_text_dim), part.bold);
+    }
+    (void)gap;
+    ImGui::PopFont();
+  }
+  // the data's procedure at the same point (another revision): only this button changes the text
+  auto lmbda_offer = [&](const std::string& named, const std::string& in_data, fp::word_reading reading, const char* what) {
+    if (in_data.empty())
+      return;
+    for (const auto& w : m_route.words)
+      if (w.reading == reading && w.text == named)
+      {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(theme::k_text_dim, "Your navigation data has %s %s (same point, another revision).", what, in_data.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton(fmt::format("Use {}##plan_use_{}", in_data, what).c_str()))
+          set_route_text_cai(fp::replace_word_cai(m_plan.route, w, in_data));
+        break;
+      }
+  };
+  lmbda_offer(m_route.sid, m_route.sid_in_data, fp::word_reading::sid_by_name, "SID");
+  lmbda_offer(m_route.star, m_route.star_in_data, fp::word_reading::star_by_name, "STAR");
+  if (waiting)
+    ImGui::TextColored(theme::k_text_dim, "%s", "Reading the navigation data: the fixes are checked when it is ready.");
+  for (const auto& note : m_route.notes)
+    if (note.problem)
+      ui_wrapped_text_cai(ICON_FA_EXCLAMATION_TRIANGLE " " + note.text, &theme::k_error_text);
+  // other remarks (the airways and the names read are in "Read as")
+  for (const auto& note : m_route.notes)
+  {
+    if (note.problem || note.word < 0 || note.word >= static_cast<int>(m_route.words.size()))
+    {
+      if (!note.problem && note.word < 0)
+        ui_wrapped_text_cai(note.text, &theme::k_text_dim);
+      continue;
+    }
+    const auto reading = m_route.words[static_cast<std::size_t>(note.word)].reading;
+    if (reading != fp::word_reading::airway && reading != fp::word_reading::sid_by_name && reading != fp::word_reading::star_by_name)
+      ui_wrapped_text_cai(note.text, &theme::k_text_dim);
+  }
+  ImGui::EndChild();
+}
+
+// 108 fix5: the table, or back to the words; never with Edit
+void flight_plan_page_cai::toggle_route_table_cai()
+{
+  m_settings.plan_route_lines = !m_settings.plan_route_lines;
+  if (m_settings.plan_route_lines)
+    leave_route_edit_cai();
+}
+
+// 108 fix5: only this ends editing (clicking elsewhere keeps it); never with the table
+void flight_plan_page_cai::toggle_route_edit_cai()
+{
+  if (m_route_editing)
+  {
+    leave_route_edit_cai();
+    return;
+  }
+  m_route_editing             = true;
+  m_route_focus               = true;
+  m_settings.plan_route_lines = false;
+}
+
+void flight_plan_page_cai::leave_route_edit_cai()
+{
+  m_route_editing = false;
+  m_route_focus   = false;
+  if (m_parse_after >= 0.0)
+    changed_cai();
+}
+
+// 108 fix5: one waypoint per row, in a box of its own (it scrolls): # | Via | Waypoint | Type |
+// Leg nm | Total nm; a word not found is a red row; a click: the map goes there
+std::vector<route_table_row> flight_plan_page_cai::route_table_rows_cai() const
+{
+  using row = route_table_row;
+  std::vector<row> rows;
+  auto lmbda_via = [this](const fp::route_point& p) -> std::string {
+    if (p.via == fp::k_via_departure || p.via == fp::k_via_arrival)
+      return {};
+    if (p.word >= 0 && p.word < static_cast<int>(m_route.words.size()))
+    {
+      const auto& w = m_route.words[static_cast<std::size_t>(p.word)];
+      if (w.reading == fp::word_reading::sid_by_name)
+        return "SID " + w.text;
+      if (w.reading == fp::word_reading::star_by_name)
+        return "STAR " + w.text;
+    }
+    if (p.via == m_route.sid && !m_route.sid.empty())
+      return "SID " + p.via;
+    if (p.via == m_route.star && !m_route.star.empty())
+      return "STAR " + p.via;
+    return p.via;
+  };
+  auto lmbda_type = [this](const fp::route_point& p) {
+    std::string type = fp::point_kind_text_cai(p.kind);
+    if (p.word >= 0 && p.word < static_cast<int>(m_route.words.size()))
+    {
+      const auto reading = m_route.words[static_cast<std::size_t>(p.word)].reading;
+      if (reading == fp::word_reading::sid_transition || reading == fp::word_reading::star_transition)
+        type += " (transition)";
+    }
+    return type;
+  };
+  // the points in route order; a word not found where it was written (before the next point)
+  const auto& words     = m_route.words;
+  std::size_t next_word = 0;
+  auto        lmbda_missing_before = [&](std::size_t up_to) {
+    for (; next_word < up_to && next_word < words.size(); ++next_word)
+      if (words[next_word].reading == fp::word_reading::not_found)
+        rows.push_back({ "", words[next_word].text, "not found", 0.0, 0.0, false });
+  };
+  for (std::size_t k = 0; k < m_route.points.size(); ++k)
+  {
+    const auto& p = m_route.points[k];
+    if (p.word >= 0)
+      lmbda_missing_before(static_cast<std::size_t>(p.word));
+    else if (k > 0)   // To
+      lmbda_missing_before(words.size());
+    rows.push_back({ lmbda_via(p), p.ident, lmbda_type(p), p.lat, p.lon, true });
+  }
+  lmbda_missing_before(words.size());
+  return rows;
+}
+
+void flight_plan_page_cai::focus_table_row_cai(const route_table_row& r)
+{
+  if (r.found && m_services.map_fit)
+    m_services.map_fit({ { r.lat - k_table_focus_deg, r.lon - k_table_focus_deg }, { r.lat + k_table_focus_deg, r.lon + k_table_focus_deg } });
+}
+
+void flight_plan_page_cai::ui_route_table_cai(float width)
+{
+  using row             = route_table_row;
+  const auto rows       = route_table_rows_cai();
+  const float line   = ImGui::GetTextLineHeightWithSpacing();
+  const float height = line * static_cast<float>(k_plan_route_lines + 1) + ImGui::GetStyle().WindowPadding.y * 2.0f;
+  ImGui::BeginChild("##plan_route_table_box", ImVec2(width, height), ImGuiChildFlags_Borders);
+  if (rows.empty())
+    ImGui::TextColored(theme::k_text_dim, "%s", "Type a route, or let \"Make it for me\" make one.");
+  else if (ImGui::BeginTable("##plan_route_table", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY))
+  {
+    ImGui::TableSetupScrollFreeze(0, 1);
+    for (const char* head : { "#", "Via", "Waypoint", "Type", "Leg nm", "Total nm" })
+      ImGui::TableSetupColumn(head);
+    ImGui::TableHeadersRow();
+    double total = 0.0;
+    const row* before = nullptr;
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+      const auto& r = rows[i];
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      const ImVec4 colour = r.found ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : theme::k_error_text;
+      if (ImGui::Selectable(fmt::format("{}##plan_row_{}", i + 1, i).c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
+        focus_table_row_cai(r);
+      if (r.found && ImGui::IsItemHovered())
+        ui_tooltip_cai(fmt::format("{}: show it on the map", r.ident).c_str());
+      ImGui::TableNextColumn();
+      ImGui::TextColored(theme::k_text_dim, "%s", r.via.c_str());
+      ImGui::TableNextColumn();
+      ImGui::TextColored(colour, "%s", r.ident.c_str());
+      ImGui::TableNextColumn();
+      ImGui::TextColored(r.found ? theme::k_text_dim : theme::k_error_text, "%s", r.type.c_str());
+      ImGui::TableNextColumn();
+      if (r.found && before != nullptr)
+      {
+        const double leg = fp::route_distance_nm_cai(before->lat, before->lon, r.lat, r.lon);
+        total += leg;
+        ImGui::Text("%.0f", leg);
+        ImGui::TableNextColumn();
+        ImGui::Text("%.0f", total);
+      }
+      else
+        ImGui::TableNextColumn();
+      if (r.found)
+        before = &r;
+    }
+    ImGui::EndTable();
+  }
+  ImGui::EndChild();
 }
 
 void flight_plan_page_cai::ui_route_words_cai(float width)
@@ -1336,15 +1707,7 @@ void flight_plan_page_cai::ui_route_words_cai(float width)
   {
     const auto& word   = m_route.words[i].text;
     const float w      = ImGui::CalcTextSize(word.c_str()).x;
-    const bool  joiner = word == fp::k_via_direct || fp::is_airway_word_cai(word);
-    bool        wrap   = x > 0.0f && x + w > right;
-    // one per line: a new line for each place, its airway / DCT first ("Q1 ETCHY")
-    if (m_settings.plan_route_lines && x > 0.0f && i > 0)
-    {
-      const auto& before        = m_route.words[i - 1].text;
-      const bool  before_joiner = before == fp::k_via_direct || fp::is_airway_word_cai(before);
-      wrap                      = wrap || joiner || !before_joiner;
-    }
+    const bool wrap = x > 0.0f && x + w > right;   // 108 fix5: one per line is the table now
     if (wrap)
     {
       ++lines;
@@ -1456,15 +1819,56 @@ void flight_plan_page_cai::ui_stages_cai()
     ui_stage_cruise_cai();
   else
     ui_stage_descent_cai();
+  ui_simbrief_facts_cai();   // 108 fix1: under the stages, whichever is shown
 }
 
-void flight_plan_page_cai::ui_metar_cai(const std::string& icao)
+void flight_plan_page_cai::ui_metar_cai(const std::string& icao, std::string& notes)
 {
   if (icao.empty() || !m_services.metar)
     return;
   const std::string metar = m_services.metar(icao);
-  if (!metar.empty())
-    ui_wrapped_text_cai(metar, &theme::k_text_dim);
+  if (metar.empty())
+    return;
+  // 108 fix1: into this stage's notes (it replaces an older METAR of the airport there)
+  if (ImGui::SmallButton(fmt::format(ICON_FA_PLUS "##plan_metar_{}", icao).c_str()))
+  {
+    fp::put_metar_in_notes_cai(notes, metar);
+    changed_cai();
+  }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Put this METAR in the notes");
+  ImGui::SameLine();
+  ui_wrapped_text_cai(metar, &theme::k_text_dim);
+}
+
+// 108 fix1: "Notes" with a Clear button: the first click asks, the second clears
+void flight_plan_page_cai::ui_notes_head_cai(const char* stage, std::string& notes)
+{
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::k_text_dim, "%s", "Notes");
+  if (notes.empty())
+    return;
+  ImGui::SameLine();
+  const bool        armed = m_clear_armed == stage;
+  const std::string label = fmt::format("{}##plan_notes_clear_{}", armed ? "Clear the notes?" : ICON_FA_ERASER " Clear", stage);
+  if (armed)
+    ImGui::PushStyleColor(ImGuiCol_Button, theme::k_changed);
+  const bool clicked = ImGui::SmallButton(label.c_str());
+  if (armed)
+    ImGui::PopStyleColor();
+  if (clicked)
+  {
+    if (armed)
+    {
+      notes.clear();
+      m_clear_armed.clear();
+      changed_cai();
+    }
+    else
+      m_clear_armed = stage;
+  }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(armed ? "Click again to clear this stage's notes" : "Clear this stage's notes");
 }
 
 void flight_plan_page_cai::ui_stage_takeoff_cai()
@@ -1475,8 +1879,11 @@ void flight_plan_page_cai::ui_stage_takeoff_cai()
   ImGui::SameLine();
   ui_runway_combo_cai("##plan_takeoff_rwy", m_plan.from, locked_cai() && airborne);
   ImGui::SameLine();
-  ImGui::TextColored(theme::k_text_dim, "SID: %s", m_route.sid.empty() ? "none in the route"
-                                                                        : (m_route.sid + (m_route.sid_transition.empty() ? "" : "." + m_route.sid_transition)).c_str());
+  ImGui::TextColored(theme::k_text_dim, "SID: %s%s", m_route.sid.empty() ? "none in the route"
+                                                                          : (m_route.sid + (m_route.sid_transition.empty() ? "" : "." + m_route.sid_transition)).c_str(),
+                     m_route.sid.empty() || m_route.sid_checked ? "" : " (by its name)");   // 108 fix3
+  if (!m_route.sid.empty() && !m_route.sid_checked && ImGui::IsItemHovered())
+    ui_tooltip_cai("Not in your navigation data (another AIRAC, or not read yet): its end point is a waypoint, and the FMS file has no SID line");
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("Departure (Z)");
   ImGui::SameLine();
@@ -1488,9 +1895,9 @@ void flight_plan_page_cai::ui_stage_takeoff_cai()
     ImGui::SameLine();
     ImGui::TextColored(theme::k_text_dim, "%s", m_services.time_text().c_str());
   }
-  ui_metar_cai(m_plan.from.icao);
-  ImGui::TextColored(theme::k_text_dim, "%s", "Notes");
-  if (ImGui::InputTextMultiline("##plan_takeoff_notes", &m_plan.takeoff.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 3.5f)))
+  ui_metar_cai(m_plan.from.icao, m_plan.takeoff.notes);
+  ui_notes_head_cai("takeoff", m_plan.takeoff.notes);   // 108 fix1: Clear
+  if (ImGui::InputTextMultiline("##plan_takeoff_notes", &m_plan.takeoff.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * k_notes_lines), ImGuiInputTextFlags_WordWrap))   // 108 fix6: long lines wrap on screen
     changed_cai();
 }
 
@@ -1536,10 +1943,9 @@ void flight_plan_page_cai::ui_stage_cruise_cai()
     ImGui::SameLine();
     ImGui::TextColored(theme::k_text_dim, "%.0f nm · %d waypoint%s", m_route.length_nm_cai(), m_route.enroute_count_cai(), m_route.enroute_count_cai() == 1 ? "" : "s");
   }
-  ImGui::TextColored(theme::k_text_dim, "%s", "Notes");
-  if (ImGui::InputTextMultiline("##plan_cruise_notes", &m_plan.cruise.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 3.5f)))
+  ui_notes_head_cai("cruise", m_plan.cruise.notes);   // 108 fix1: Clear
+  if (ImGui::InputTextMultiline("##plan_cruise_notes", &m_plan.cruise.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * k_notes_lines), ImGuiInputTextFlags_WordWrap))   // 108 fix6: long lines wrap on screen
     changed_cai();
-  ui_simbrief_facts_cai();   // 107
 }
 
 void flight_plan_page_cai::ui_stage_descent_cai()
@@ -1549,11 +1955,14 @@ void flight_plan_page_cai::ui_stage_descent_cai()
   ImGui::SameLine();
   ui_runway_combo_cai("##plan_descent_rwy", m_plan.to, false);
   ImGui::SameLine();
-  ImGui::TextColored(theme::k_text_dim, "STAR: %s", m_route.star.empty() ? "none in the route"
-                                                                          : ((m_route.star_transition.empty() ? "" : m_route.star_transition + ".") + m_route.star).c_str());
-  ui_metar_cai(m_plan.to.icao);
-  ImGui::TextColored(theme::k_text_dim, "%s", "Notes");
-  if (ImGui::InputTextMultiline("##plan_descent_notes", &m_plan.descent.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * 3.5f)))
+  ImGui::TextColored(theme::k_text_dim, "STAR: %s%s", m_route.star.empty() ? "none in the route"
+                                                                            : ((m_route.star_transition.empty() ? "" : m_route.star_transition + ".") + m_route.star).c_str(),
+                     m_route.star.empty() || m_route.star_checked ? "" : " (by its name)");   // 108 fix3
+  if (!m_route.star.empty() && !m_route.star_checked && ImGui::IsItemHovered())
+    ui_tooltip_cai("Not in your navigation data (another AIRAC, or not read yet): its first point is a waypoint, and the FMS file has no STAR line");
+  ui_metar_cai(m_plan.to.icao, m_plan.descent.notes);
+  ui_notes_head_cai("descent", m_plan.descent.notes);   // 108 fix1: Clear
+  if (ImGui::InputTextMultiline("##plan_descent_notes", &m_plan.descent.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * k_notes_lines), ImGuiInputTextFlags_WordWrap))   // 108 fix6: long lines wrap on screen
     changed_cai();
 }
 
@@ -1565,27 +1974,24 @@ std::string flight_plan_page_cai::build_problem_cai()
     return fmt::format("From: {} is not an airport we know", m_plan.from.icao);
   if (!airport_cai(m_plan.to.icao))
     return fmt::format("To: {} is not an airport we know", m_plan.to.icao);
-  if (m_route.has_problems_cai())
-    return "Fix the route: some words are not found";
+  // 108 fix2: words not found do not block it: they are left out (the notes name them)
   return {};
 }
 
 // 103 fix3: on the toolbar's right end, green like "Fly this mission"; on when From and To are set
-void flight_plan_page_cai::ui_build_button_cai()
+void flight_plan_page_cai::ui_build_button_cai(float room)
 {
   const std::string why   = build_problem_cai();
   const bool        can   = why.empty() && !locked_cai();
-  const char*       label = "Build a mission " ICON_FA_ARROW_RIGHT;
-  const float       width = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+  // 108 fix8: on the toolbar's line, after the File menu; a narrow window: the icon only
+  const char*       full  = "Build a mission " ICON_FA_ARROW_RIGHT "##plan_build";
   ImGui::SameLine();
-  if (ImGui::GetContentRegionAvail().x < width)
-    ImGui::NewLine();
-  else
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - width);
+  const bool        wide  = ImGui::GetContentRegionAvail().x > ImGui::CalcTextSize(full, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f + room;
+  const char*       label = wide ? full : ICON_FA_TOOLS "##plan_build";
   if (ui_color_button_cai(label, ImVec2(0, 0), theme::k_saved, can && m_services.build_mission != nullptr))
     build_clicked_cai();   // 108: the row under the toolbar
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(locked_cai() ? "Not while flying a mission" : (why.empty() ? "Make a mission from this plan" : why.c_str()));
+    ui_tooltip_cai(locked_cai() ? "Not while flying a mission" : (why.empty() ? "Build a mission: make a mission from this plan" : why.c_str()));
 }
 
 // ---------------------------------------------------------------- Build a mission (108)
@@ -1644,7 +2050,7 @@ void flight_plan_page_cai::ui_build_row_cai()
   ui_separator_help_cai(title.c_str(), nullptr, true);
   // where it starts
   ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(theme::k_text_dim, "Start");
+  ImGui::TextColored(theme::k_text_dim, "Pick the starting location:");   // 108 fix6
   struct start_choice
   {
     fp::plan_start start;

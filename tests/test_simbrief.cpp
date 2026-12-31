@@ -25,7 +25,7 @@ const char* k_answer = R"({
   "destination": { "icao_code": "XBBB", "plan_rwy": "21", "name": "BRAVO FIELD" },
   "alternate": { "icao_code": "XCCC", "plan_rwy": "35" },
   "navlog": { "fix": [ { "ident": "FIXAA", "wind_dir": "200", "wind_spd": "20" },
-                       { "ident": "TOC", "wind_dir": "237", "wind_spd": "81", "oat": "-50", "oat_isa_dev": "7" } ] },
+                       { "ident": "TOC", "wind_dir": "237", "wind_spd": "81", "oat": "-50", "oat_isa_dev": "7", "altitude_feet": "35000", "via_airway": "Q1" } ] },
   "aircraft": { "icaocode": "B738", "name": "B737-800", "reg": "N12345" },
   "fuel": { "plan_ramp": "7332", "enroute_burn": "4341", "reserve": "988" },
   "weights": { "payload": "13249", "est_tow": "62036" },
@@ -104,4 +104,17 @@ TEST_CASE("simbrief: alternate as a list, no alternate, errors (107)")
 
   CHECK_FALSE(fp::read_simbrief_cai("<html>not json</html>").plan.has_value());
   CHECK_FALSE(fp::read_simbrief_cai(R"({ "fetch": { "status": "Success" }, "origin": {}, "destination": {} })").plan.has_value());
+}
+
+// 108 fix2: the Cruise notes (as v3, with the cost index) and weights in kg and lb
+TEST_CASE("simbrief: the Cruise notes and both weight units (108 fix2)")
+{
+  const auto result = fp::read_simbrief_cai(k_answer);
+  REQUIRE(result.plan.has_value());
+  const std::string notes = fp::simbrief_cruise_notes_cai(result.plan->simbrief);
+  CHECK(notes == "TOC: FL350, wind 237/81, OAT -50 \xC2\xB0" "C, ISA +7, airway Q1\nCost index: 40");
+  CHECK(fp::simbrief_cruise_notes_cai(nlohmann::json::object()).empty());
+  CHECK(fp::simbrief_weight_text_cai("2298", "kgs") == "2298 kg (5066 lb)");
+  CHECK(fp::simbrief_weight_text_cai("5066", "lbs") == "5066 lb (2298 kg)");
+  CHECK(fp::simbrief_weight_text_cai("12.5", "kgs") == "12.5");   // not a whole number: as it is
 }

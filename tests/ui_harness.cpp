@@ -141,6 +141,23 @@ void ui_harness_cai::wheel(ImVec2 at, int steps, bool ctrl)
   frames(2);
 }
 
+void ui_harness_cai::type(const char* text)
+{
+  for (const char* at = text; *at != '\0'; ++at)
+  {
+    ImGui::GetIO().AddInputCharacter(static_cast<unsigned int>(static_cast<unsigned char>(*at)));
+    one_frame_cai();
+  }
+}
+
+void ui_harness_cai::key(ImGuiKey pressed)
+{
+  ImGui::GetIO().AddKeyEvent(pressed, true);
+  one_frame_cai();
+  ImGui::GetIO().AddKeyEvent(pressed, false);
+  one_frame_cai();
+}
+
 void ui_harness_cai::sweep(ImVec2 min, ImVec2 max, float step)
 {
   for (float y = min.y; y <= max.y; y += step)

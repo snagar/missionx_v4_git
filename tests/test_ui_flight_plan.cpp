@@ -16,6 +16,7 @@
 
 #include "core/settings/settings.hpp"
 #include "ui/user/flight_plan_page.hpp"
+#include "ui/common/theme.hpp"
 #include "ui_harness.hpp"
 #include "ui_snapshot.hpp"
 
@@ -34,6 +35,7 @@ struct fake_world
   std::vector<std::pair<double, double>> map_fit;   // 103 fix3: what the map was asked to show
   int                   map_fits{ 0 };
   bool                  map_compact{ false };   // 104
+  float                 map_h{ 0.0f };          // 108 fix8: the map's height on screen
   std::string           simbrief_asked_id;      // 107
   std::optional<fp::plan_mission_request> build_asked;   // 108
 };
@@ -142,6 +144,7 @@ mx::ui::flight_plan_services fake_services_cai(fake_world& world)
     world.map_compact = compact;
     const ImVec2 at   = ImGui::GetCursorScreenPos();
     const ImVec2 size = ImGui::GetContentRegionAvail();
+    world.map_h       = size.y;
     ImGui::GetWindowDrawList()->AddRectFilled(at, ImVec2(at.x + size.x, at.y + size.y), IM_COL32(200, 215, 230, 255));
     for (std::size_t i = 0; i < route.size(); ++i)
     {
@@ -507,6 +510,14 @@ TEST_CASE("ui: the Flight plan page: SimBrief (107)")
   CHECK(page.plan_cai().cruise_ft == 21000);
   CHECK(page.route_cai().sid == "ALPHA1");
   CHECK(page.plan_cai().simbrief.dump().find("4242") == std::string::npos);   // never the id
+  CHECK(page.plan_cai().takeoff.notes.find("XAAA 301200Z") == 0);   // 108 fix1: the METAR in the notes
+  CHECK(page.plan_cai().cruise.notes.find("TOC: wind 270/45, OAT -20") == 0);   // 108 fix2
+  CHECK(page.plan_cai().cruise.notes.find("Cost index: 30") != std::string::npos);
+  // 108 fix2: the map, when shown, goes to the fetched route (not to the plane)
+  settings.plan_map_mode = mx::settings::k_plan_map_beside;
+  ui.frames(2);
+  CHECK(world.map_fit.size() == page.route_cai().points.size());
+  settings.plan_map_mode = mx::settings::k_plan_map_off;
   page.set_stage_cai(1);   // Cruise: the SimBrief part
   ui.frames(3);
   snapshot_cai("flight_plan_14_simbrief_cruise");
@@ -588,5 +599,284 @@ TEST_CASE("ui: the Flight plan page: Build a mission (108)")
   CHECK_FALSE(page.build_mission_cai());
   CHECK(page.build_row_open_cai());
   CHECK(opened.empty());
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 109: typing into the route box (the reported crash): characters, Backspace, Enter, a long route,
+// with the map beside the plan and without; a SimBrief-like plan with a SID and a STAR
+TEST_CASE("ui: the Flight plan page: typing the route (109)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_typing";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  mx::settings::settings_data settings;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_typing", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(820.0f, 500.0f));
+  fp::flight_plan plan;
+  plan.from  = { "XAAA", "28L" };
+  plan.to    = { "XBBB", "21" };
+  plan.route = "ALPHA1 FIXAA Q1 FIXBB DCT VORC";
+  page.set_plan_cai(plan);
+  ui.frames(2);
+  for (int round = 0; round < 2; ++round)
+  {
+    settings.plan_map_mode = round == 0 ? mx::settings::k_plan_map_off : mx::settings::k_plan_map_beside;
+    page.edit_route_cai();
+    ui.frames(3);
+    ui.key(ImGuiKey_End);
+    ui.type(" fixaa vorc 45.5n/122.6w");
+    for (int i = 0; i < 6; ++i)
+      ui.key(ImGuiKey_Backspace);
+    ui.key(ImGuiKey_Enter);   // a new line in the box: read as a space
+    ui.type("VORC DCT FIXBB FIXAA VORC FIXBB FIXAA VORC FIXBB FIXAA VORC FIXBB FIXAA VORC");
+    ui.key(ImGuiKey_Home);
+    for (int i = 0; i < 4; ++i)
+      ui.key(ImGuiKey_Delete);
+    ui.frames(3);
+    // 108 fix1: read after a short pause in typing (or when the box is left)
+    CHECK(page.route_read_pending_cai());   // typing: not read yet
+    world.now += 1.0;                        // the pause
+    ui.frames(2);
+    CHECK_FALSE(page.route_read_pending_cai());
+    CHECK(page.route_cai().points.size() > 5);
+    CHECK(page.plan_cai().route.find("FIXAA VORC") != std::string::npos);
+    CHECK(page.plan_cai().route.find('\n') == std::string::npos);
+  }
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 108 fix4: many notes stay in their own box (it scrolls): the stage tabs stay on screen
+TEST_CASE("ui: the Flight plan page: the notes box under the route (108 fix4)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_reading";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  mx::settings::settings_data settings;
+  settings.plan_map_mode = mx::settings::k_plan_map_beside;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_reading_test", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(820.0f, 500.0f));
+  fp::flight_plan plan;
+  plan.from  = { "XAAA", "28L" };
+  plan.to    = { "XBBB", "21" };
+  plan.route = "ALPHA1 FIXAA Q1 NOPE1X AAAAA BBBBB CCCCC DDDDD EEEEE FFFFF GGGGG HHHHH IIIII JJJJJ FIXBB DCT VORC BRAVO2";
+  page.set_plan_cai(plan);
+  ui.frames(3);
+  CHECK(page.route_cai().has_problems_cai());
+  snapshot_cai("flight_plan_16_reading_box");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(820.0f, 500.0f), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 108 fix5: the route's three views: words, the table, edit; one button lit at a time; clicking
+// elsewhere keeps editing; the table's rows (a word not found is a row); a row's click moves the map
+TEST_CASE("ui: the Flight plan page: route views and the table (108 fix5)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_views";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  mx::settings::settings_data settings;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_views", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(820.0f, 500.0f));
+  fp::flight_plan plan;
+  plan.from  = { "XAAA", "28L" };
+  plan.to    = { "XBBB", "21" };
+  plan.route = "ALPHA1 FIXAA Q1 NOPEX FIXBB DCT VORC BRAVO2";
+  page.set_plan_cai(plan);
+  ui.frames(2);
+
+  // edit, then click elsewhere (the From label): still editing; the Edit button ends it
+  page.toggle_route_edit_cai();
+  ui.frames(3);
+  ui.type(" ");
+  ui.click(ImVec2(30.0f, 60.0f));
+  CHECK(page.route_editing_cai());
+  // the table: Edit ends; Edit again: the table ends
+  page.toggle_route_table_cai();
+  CHECK_FALSE(page.route_editing_cai());
+  CHECK(settings.plan_route_lines);
+  page.toggle_route_edit_cai();
+  CHECK(page.route_editing_cai());
+  CHECK_FALSE(settings.plan_route_lines);
+  page.toggle_route_edit_cai();
+  CHECK_FALSE(page.route_editing_cai());
+
+  // the table's rows: From, the SID's transition, NOPEX (not found), FIXBB, VORC, the STAR's, To
+  page.toggle_route_table_cai();
+  ui.frames(3);
+  snapshot_cai("flight_plan_17_route_table");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(820.0f, 500.0f), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+  const auto rows = page.route_table_rows_cai();
+  REQUIRE(rows.size() >= 6);
+  CHECK(rows.front().ident == "XAAA");
+  CHECK(rows.back().ident == "XBBB");
+  const auto nope = std::find_if(rows.begin(), rows.end(), [](const mx::ui::route_table_row& r) { return r.ident == "NOPEX"; });
+  REQUIRE(nope != rows.end());
+  CHECK_FALSE(nope->found);
+  CHECK(nope->type == "not found");
+  const auto fixaa = std::find_if(rows.begin(), rows.end(), [](const mx::ui::route_table_row& r) { return r.ident == "FIXAA"; });
+  REQUIRE(fixaa != rows.end());
+  CHECK(fixaa->via == "SID ALPHA1");
+  CHECK(nope - rows.begin() > fixaa - rows.begin());   // where it was written
+  // a row's click: the map goes there
+  world.map_fits = 0;
+  page.focus_table_row_cai(*fixaa);
+  CHECK(world.map_fits == 1);
+  REQUIRE(world.map_fit.size() == 2);
+  CHECK((world.map_fit[0].first + world.map_fit[1].first) * 0.5 == doctest::Approx(fixaa->lat));
+  page.focus_table_row_cai(*nope);   // not found: nothing
+  CHECK(world.map_fits == 1);
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 108 fix6: the map opens on the route when the plane is far from it; the ends in cards; notes wrap
+TEST_CASE("ui: the Flight plan page: the map opens on a far route (108 fix6)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_far";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  world.plane = { 35.0, -85.5 };   // far away (another state)
+  mx::settings::settings_data settings;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_far", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(820.0f, 500.0f));
+  fp::flight_plan plan;
+  plan.from          = { "XAAA", "28L" };
+  plan.to            = { "XBBB", "21" };
+  plan.route         = "FIXAA VORC";
+  plan.takeoff.notes = "XAAA 301853Z 20012G23KT 10SM SCT027 BKN033 OVC041 08/04 A2931 RMK AO2 PK WND 20028/2123 SLP924 P0000 T00830044";
+  page.set_plan_cai(plan);
+  ui.frames(2);
+  settings.plan_map_mode = mx::settings::k_plan_map_beside;
+  ui.frames(3);
+  REQUIRE(world.map_fits >= 1);
+  CHECK(world.map_fit.size() == page.route_cai().points.size());   // the route, not the plane
+  snapshot_cai("flight_plan_18_cards_beside");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(820.0f, 500.0f), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 108 fix8: the small window: the toolbar on one line (the File menu holds Load, Save and X-Plane
+// FMS); the map beside the plan keeps a usable height; a window resize fits the map again
+TEST_CASE("ui: the Flight plan page: the small window's toolbar and map (108 fix8)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_small";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  mx::settings::settings_data settings;
+  settings.plan_map_mode = mx::settings::k_plan_map_beside;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  ImVec2 window(820.0f, 500.0f);
+  mx::test::ui_harness_cai ui(
+      [&page, &window] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(window);
+        ImGui::Begin("##plan_small", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(820.0f, 500.0f));
+  fp::flight_plan plan;
+  plan.from  = { "XAAA", "28L" };
+  plan.to    = { "XBBB", "21" };
+  plan.route = "FIXAA VORC";
+  page.set_plan_cai(plan);
+  ui.frames(4);
+  CHECK(world.map_h >= ImGui::GetFontSize() * 13.5f);   // k_beside_map_min_em, or more
+  snapshot_cai("flight_plan_19_small_window");
+
+  // the window gets smaller: the map is fitted again
+  const int fits = world.map_fits;
+  window         = ImVec2(600.0f, 400.0f);
+  ui.frames(3);
+  CHECK(world.map_fits > fits);
+  CHECK(world.map_h >= ImGui::GetFontSize() * 13.5f);   // the page scrolls; the map stays usable
+  window = ImVec2(820.0f, 500.0f);
+  ui.frames(3);
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(820.0f, 500.0f), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 108 fix10: the From / To / Alternate cards in every theme (snapshots to judge the shades)
+TEST_CASE("ui: the Flight plan page: the end cards in each theme (108 fix10)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_themes";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  mx::settings::settings_data settings;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_themes", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(820.0f, 260.0f));
+  fp::flight_plan plan;
+  plan.from = { "XAAA", "28L" };
+  plan.to   = { "XBBB", "21" };
+  page.set_plan_cai(plan);
+  for (const char* key : { "slate", "banana", "teal_sand", "night", "high_contrast" })
+  {
+    REQUIRE(mx::ui::theme::set_theme_cai(key));
+    ui.frames(3);
+    snapshot_cai((std::string("flight_plan_20_cards_") + key).c_str());
+  }
+  mx::ui::theme::set_theme_cai(mx::ui::theme::k_default_theme);   // the other tests use the default
+  CHECK(ui.id_conflicts() == 0);
   std::filesystem::remove_all(world.folder, error);
 }

@@ -260,3 +260,145 @@ TEST_CASE("flight plan: the runway the wind favours (103)")
   CHECK_FALSE(wind_runway_cai({ "10", "28" }, *metar_wind_cai("XAAA 00000KT")).has_value());   // calm
   CHECK_FALSE(metar_wind_cai("").has_value());
 }
+
+// 108 fix1: a METAR into the notes: on its own line; an older one of the same airport is replaced
+TEST_CASE("flight plan: METARs into the notes (108 fix1)")
+{
+  std::string notes;
+  mx::flightplan::put_metar_in_notes_cai(notes, "XAAA 301853Z 27010KT CAVOK 10/05 Q1013");
+  CHECK(notes == "XAAA 301853Z 27010KT CAVOK 10/05 Q1013");
+  notes = "Expect runway 28L.\nXAAA 301753Z 26008KT CAVOK 09/05 Q1012\nCall ground on 121.9";
+  mx::flightplan::put_metar_in_notes_cai(notes, "XAAA 301853Z 27010KT CAVOK 10/05 Q1013");
+  CHECK(notes == "Expect runway 28L.\nCall ground on 121.9\nXAAA 301853Z 27010KT CAVOK 10/05 Q1013");
+  mx::flightplan::put_metar_in_notes_cai(notes, "XCCC 301853Z 18005KT 9999 FEW030 12/07 Q1015");   // another airport: added
+  CHECK(notes.find("XAAA 301853Z") != std::string::npos);
+  CHECK(notes.find("XCCC 301853Z") != std::string::npos);
+  const std::string before = notes;
+  mx::flightplan::put_metar_in_notes_cai(notes, "");             // nothing
+  mx::flightplan::put_metar_in_notes_cai(notes, "not a metar");  // nothing
+  CHECK(notes == before);
+}
+
+// 108 fix3: SIDs and STARs by their names (ICAO Annex 11, Appendix 3: basic indicator, validity
+// digit, route letter), when the navigation data does not have them (another AIRAC, not read yet)
+TEST_CASE("flight plan: SID / STAR by their names (108 fix3)")
+{
+  CHECK(procedure_basic_indicator_cai("MINNE5") == "MINNE");
+  CHECK(procedure_basic_indicator_cai("BDEGA4") == "BDEGA");
+  CHECK(procedure_basic_indicator_cai("LUGEN1N") == "LUGEN");
+  CHECK(procedure_basic_indicator_cai("LUGEN1I").empty());   // I and O are never route letters
+  CHECK(procedure_basic_indicator_cai("Q1").empty());
+  CHECK(procedure_basic_indicator_cai("ETCHY").empty());
+  CHECK(procedure_basic_indicator_cai("J501").empty());
+
+  // the named points are fixes the data knows; the procedures are not known
+  place_finder finder;
+  finder.places = [](const std::string& ident) {
+    std::vector<place_candidate> out;
+    if (ident == "MINNE")
+      out.push_back({ "MINNE", point_kind::fix, 44.9, -120.0, "XX", "" });
+    if (ident == "EASON")
+      out.push_back({ "EASON", point_kind::fix, 44.7, -120.0, "XX", "" });
+    if (ident == "ETCHY")
+      out.push_back({ "ETCHY", point_kind::fix, 44.0, -120.0, "XX", "" });
+    if (ident == "MLBEC")
+      out.push_back({ "MLBEC", point_kind::fix, 43.5, -120.0, "XX", "" });
+    if (ident == "BDEGA")
+      out.push_back({ "BDEGA", point_kind::fix, 43.2, -120.0, "XX", "" });
+    if (ident == "AK5")
+      out.push_back({ "AK5", point_kind::airport, 44.5, -120.0, "", "A small field" });
+    return out;
+  };
+  finder.procedure = [](const std::string&, const std::string&, bool) -> std::optional<procedure_info> { return std::nullopt; };
+
+  for (const char* text : { "MINNE5 EASON Q1 ETCHY DCT MLBEC BDEGA4", "MINNE5.EASON Q1 ETCHY DCT MLBEC.BDEGA4", "XAAA/28L MINNE5 EASON ETCHY MLBEC BDEGA4 XBBB/21" })
+  {
+    CAPTURE(text);
+    const auto route = parse_route_cai(text, k_from, k_to, finder);
+    CHECK_FALSE(route.has_problems_cai());   // nothing "not found"
+    CHECK(route.sid == "MINNE5");
+    CHECK_FALSE(route.sid_checked);
+    CHECK(route.star == "BDEGA4");
+    CHECK_FALSE(route.star_checked);
+    std::string idents;
+    for (const auto& p : route.points)
+      idents += p.ident + " ";
+    CHECK(idents == "XAAA MINNE EASON ETCHY MLBEC BDEGA XBBB ");
+    // the .fms: no SID / STAR lines (X-Plane would not find them); the points as waypoints
+    flight_plan plan;
+    plan.from = { "XAAA", "28L" };
+    plan.to   = { "XBBB", "21" };
+    const std::string fms = fms_text_cai(plan, route, "2612");
+    CHECK(fms.find("SID ") == std::string::npos);
+    CHECK(fms.find("STAR ") == std::string::npos);
+    CHECK(fms.find(" MINNE DRCT") != std::string::npos);
+    CHECK(fms.find(" BDEGA DRCT") != std::string::npos);
+  }
+  // a place shaped as a name stays a place
+  const auto field = parse_route_cai("AK5 ETCHY", k_from, k_to, finder);
+  CHECK(field.sid.empty());
+  REQUIRE(field.points.size() == 4);
+  CHECK(field.points[1].ident == "AK5");
+  // with the data: checked, and no extra point for the name
+  place_finder with_data = finder;
+  with_data.procedure    = [](const std::string& airport, const std::string& name, bool departure) -> std::optional<procedure_info> {
+    if (departure && airport == "XAAA" && name == "MINNE5")
+      return procedure_info{ "MINNE5", { "EASON" } };
+    return std::nullopt;
+  };
+  const auto checked = parse_route_cai("MINNE5 EASON ETCHY", k_from, k_to, with_data);
+  CHECK(checked.sid_checked);
+  CHECK(checked.sid_transition == "EASON");
+  for (const auto& p : checked.points)
+    CHECK(p.ident != "MINNE");
+}
+
+// 108 fix4: how each word is read, the "Read as" parts, and the data's procedure at the same point
+TEST_CASE("flight plan: Read as, and the data's revision of a SID / STAR (108 fix4)")
+{
+  place_finder finder;
+  finder.places = [](const std::string& ident) {
+    std::vector<place_candidate> out;
+    for (const char* known : { "MINNE", "EASON", "ETCHY", "MLBEC", "BDEGA" })
+      if (ident == known)
+        out.push_back({ ident, point_kind::fix, 44.0, -120.0, "XX", "" });
+    return out;
+  };
+  finder.procedure        = [](const std::string&, const std::string&, bool) -> std::optional<procedure_info> { return std::nullopt; };
+  finder.procedures_named = [](const std::string& airport, const std::string& basic, bool departure) {
+    std::vector<std::string> names;
+    if (departure && airport == "XAAA" && basic == "MINNE")
+      names = { "MINNE6" };
+    return names;
+  };
+  const std::string text  = "MINNE5 EASON Q1 ETCHY DCT ZZZZZ MLBEC BDEGA4";
+  const auto        route = parse_route_cai(text, k_from, k_to, finder);
+  REQUIRE(route.words.size() == 8);
+  CHECK(route.words[0].reading == word_reading::sid_by_name);
+  CHECK(route.words[0].detail == "MINNE");
+  CHECK(route.words[2].reading == word_reading::airway);
+  CHECK(route.words[4].reading == word_reading::direct);
+  CHECK(route.words[5].reading == word_reading::not_found);
+  CHECK(route.words[7].reading == word_reading::star_by_name);
+  CHECK(route.sid_in_data == "MINNE6");
+  CHECK(route.star_in_data.empty());
+
+  const auto parts = read_as_parts_cai(route, "XAAA", "XBBB");
+  std::string line;
+  for (const auto& part : parts)
+    line += (part.bold ? "*" : "") + part.text + (part.problem ? "!" : "") + " | ";
+  CHECK(line == "XAAA | *SID MINNE5 | (by its name, ends at MINNE) | EASON | Q1 (airway, not followed) | ETCHY | ZZZZZ (not found)! | "
+                "MLBEC | *STAR BDEGA4 | (by its name, begins at BDEGA) | XBBB | ");
+  // "Use MINNE6": only that word changes
+  CHECK(replace_word_cai(text, route.words[0], "MINNE6") == "MINNE6 EASON Q1 ETCHY DCT ZZZZZ MLBEC BDEGA4");
+  const auto dotted = parse_route_cai("MINNE5.EASON ETCHY", k_from, k_to, finder);
+  CHECK(replace_word_cai("MINNE5.EASON ETCHY", dotted.words[0], "MINNE6") == "MINNE6.EASON ETCHY");
+}
+
+// 108 fix5: a METAR with line breaks inside (as SimBrief's) goes in on one line
+TEST_CASE("flight plan: a METAR on one line in the notes (108 fix5)")
+{
+  std::string notes = "Expect 28L.";
+  mx::flightplan::put_metar_in_notes_cai(notes, "XAAA 301853Z 20012G23KT 10SM SCT027 OVC041 08/04 A2931 RMK\nAO2 PK WND  20028/2123\r\n");
+  CHECK(notes == "Expect 28L.\nXAAA 301853Z 20012G23KT 10SM SCT027 OVC041 08/04 A2931 RMK AO2 PK WND 20028/2123");
+}

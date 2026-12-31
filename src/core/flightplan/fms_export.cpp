@@ -72,7 +72,7 @@ std::string fms_text_cai(const flight_plan& plan, const parsed_route& route, con
   text += fmt::format("ADEP {}\n", plan.from.icao);
   if (!plan.from.runway.empty())
     text += fmt::format("DEPRWY {}\n", runway_word_cai(plan.from.runway));
-  if (!route.sid.empty())
+  if (!route.sid.empty() && route.sid_checked)   // 108 fix3: only one X-Plane knows
   {
     text += fmt::format("SID {}\n", route.sid);
     if (!route.sid_transition.empty())
@@ -82,7 +82,7 @@ std::string fms_text_cai(const flight_plan& plan, const parsed_route& route, con
   // X-Plane needs DESRWY when a STAR is set
   if (!plan.to.runway.empty())
     text += fmt::format("DESRWY {}\n", runway_word_cai(plan.to.runway));
-  if (!route.star.empty() && !plan.to.runway.empty())
+  if (!route.star.empty() && route.star_checked && !plan.to.runway.empty())
   {
     text += fmt::format("STAR {}\n", route.star);
     if (!route.star_transition.empty())

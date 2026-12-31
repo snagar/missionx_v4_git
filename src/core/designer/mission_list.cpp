@@ -66,12 +66,39 @@ std::optional<route_point> leg_target_point_cai(const nlohmann::json& leg)
       if (auto point = point_of_cai(*at))
         return point;
     if (const auto area = task.find("area"); area != task.end() && area->is_object())
+    {
       if (const auto centre = area->find("center"); centre != area->end())
         if (auto point = point_of_cai(*centre))
           return point;
+      // 108 fix7: a polygon (an airport's outline): the middle of its corners
+      if (const auto corners = area->find("points"); corners != area->end() && corners->is_array())
+      {
+        route_point middle;
+        int         count = 0;
+        for (const auto& corner : *corners)
+          if (const auto point = point_of_cai(corner))
+          {
+            middle.lat += point->lat;
+            middle.lon += point->lon;
+            ++count;
+          }
+        if (count > 0)
+        {
+          middle.lat /= count;
+          middle.lon /= count;
+          middle.known = true;
+          return middle;
+        }
+      }
+    }
     if (!target_task.empty())
       break;
   }
+  // 108 fix7: no point in the task: the target's ramp
+  if (const auto target = leg.find("target"); target != leg.end() && target->is_object())
+    if (const auto park = target->find("park"); park != target->end())
+      if (auto point = point_of_cai(*park))
+        return point;
   return std::nullopt;
 }
 
@@ -139,7 +166,11 @@ void read_summary_cai(const nlohmann::json& doc, mission_entry& e)
             point = *found;
         if (point.known)
           if (const auto target = leg.find("target"); target != leg.end() && target->is_object())
-            point.label = text_or_empty_cai(*target, "name");
+          {
+            point.label = text_or_empty_cai(*target, "icao");   // 108 fix7: the ICAO first ("KSFO")
+            if (point.label.empty())
+              point.label = text_or_empty_cai(*target, "name");
+          }
         if (point.known && point.label.empty())
           point.label = text_or_empty_cai(leg, "title");
         e.route.push_back(point);

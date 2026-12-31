@@ -66,6 +66,9 @@ struct place_finder
   std::function<std::vector<place_candidate>(const std::string& ident)> places;
   // a SID (departure = true) or STAR of this airport, when it has one with this name
   std::function<std::optional<procedure_info>(const std::string& airport, const std::string& name, bool departure)> procedure;
+  // 108 fix4: the airport's SIDs / STARs whose name starts with this basic indicator ("MINNE":
+  // MINNE6, MINNE6A); optional
+  std::function<std::vector<std::string>(const std::string& airport, const std::string& basic, bool departure)> procedures_named;
 };
 
 inline constexpr const char* k_via_departure = "ADEP";
@@ -83,11 +86,41 @@ struct route_point
   int         word{ -1 };            // the word of the text it came from (-1: From / To)
 };
 
+// 108 fix4: how a word was read ("Read as" under the route)
+enum class word_reading
+{
+  unread,          // not looked at (yet)
+  airport_end,     // From's / To's ICAO at the ends
+  sid,             // a SID of the data
+  sid_by_name,     // a SID read by its name
+  sid_transition,
+  star,
+  star_by_name,
+  star_transition,
+  airway,
+  direct,          // DCT
+  speed_level,     // N0450F350
+  coordinate,
+  place,           // a fix, navaid or airport found
+  not_found,
+  left_out,        // "SID" / "STAR" written as words
+};
+
 struct route_word
 {
-  std::string text;      // upper case
-  std::size_t start{ 0 };   // in the route text (bytes)
-  std::size_t length{ 0 };
+  std::string  text;      // upper case
+  std::size_t  start{ 0 };   // in the route text (bytes)
+  std::size_t  length{ 0 };
+  word_reading reading{ word_reading::unread };   // 108 fix4
+  std::string  detail;     // 108 fix4: the place's kind / the basic indicator ("MINNE")
+};
+
+// 108 fix4: one piece of the "Read as" line (bold: a SID / STAR name; problem: not found)
+struct read_part
+{
+  std::string text;
+  bool        bold{ false };
+  bool        problem{ false };
 };
 
 struct route_note
@@ -102,6 +135,14 @@ struct parsed_route
   std::vector<route_word>  words;
   std::vector<route_point> points;   // From first (when known), To last (when known)
   std::string              sid, sid_transition, star, star_transition;
+  // 108 fix3: found in the navigation data (its path known; the .fms gets SID / STAR lines).
+  // false: read by its name only (ICAO: basic indicator + validity digit + route letter): its
+  // named point is a waypoint, nothing is written as SID / STAR
+  bool                     sid_checked{ false };
+  bool                     star_checked{ false };
+  // 108 fix4: a SID / STAR read by its name: the data's procedure at the same point (another
+  // revision: "MINNE6"), when there is one ("" = none)
+  std::string              sid_in_data, star_in_data;
   std::optional<int>       cruise_ft;   // from a speed / level word
   std::vector<route_note>  notes;
 
@@ -118,6 +159,15 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
 std::string               coordinate_word_cai(double lat, double lon);
 std::optional<std::pair<double, double>> read_coordinate_cai(std::string_view word);
 bool                      is_airway_word_cai(std::string_view word);
+// 108 fix3: a SID / STAR coded designator (ICAO Annex 11, Appendix 3): the basic indicator (the
+// name-code of the point where the SID ends / the STAR begins: 2 to 5 letters), the validity
+// indicator (a digit 1-9), and a route indicator when needed (one letter, never I or O):
+// MINNE5, BDEGA4, LUGEN1N. Returns the basic indicator ("MINNE"), or "" when it is not one.
+std::string               procedure_basic_indicator_cai(std::string_view word);
+// 108 fix4: the "Read as" line: From, each word as it was read, To
+std::vector<read_part>    read_as_parts_cai(const parsed_route& route, const std::string& from_icao, const std::string& to_icao);
+// the route text with one word replaced (the word's place in the text): "use MINNE6"
+std::string               replace_word_cai(const std::string& text, const route_word& word, const std::string& with);
 std::optional<int>        cruise_from_level_cai(std::string_view word);
 double                    route_distance_nm_cai(double lat1, double lon1, double lat2, double lon2);
 

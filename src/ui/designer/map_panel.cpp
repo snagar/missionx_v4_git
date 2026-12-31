@@ -461,6 +461,21 @@ void map_panel_cai::ui_plane_tools_cai()
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai("Zoom to the plane: centre on it (and zoom in when the map is further out)");
+  // 108 fix6: the flight plan's whole route in view (only while the map shows a plan)
+  if (m_plan_mode && m_plan_line.size() >= 2)
+  {
+    ImGui::SameLine();
+    if (ui_color_button_cai(ICON_FA_ROUTE "##zoom_plan", ImVec2(0.0f, 0.0f), theme::k_changed))
+    {
+      std::vector<std::pair<double, double>> points;
+      for (const auto& p : m_plan_line)
+        points.emplace_back(p.lat, p.lon);   // the route, the alternate and the other options
+      m_session->settings_cai().map_follow_plane = false;   // or the map jumps back to the plane
+      fit_points_cai(points);
+    }
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Zoom to the flight plan: its whole route in view");
+  }
   // build 87: the mission's targets (Settings > Mission map); the command missionx_v4/toggle_map_targets too
   if (m_flight_mode && s.map_flight_targets)
   {
@@ -620,14 +635,39 @@ void map_panel_cai::go_to_airport_cai(const mx::db::airport_row& row)
   m_show_found = false;
 }
 
+constexpr const char* k_search_width_text = "KSFO San F";   // 108 fix8: the box fits about this much
+
 // build 38: ICAO or name. Enter = the first result; the list shows up to 8.
 void map_panel_cai::ui_airport_search_cai()
 {
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
-  const bool enter = ImGui::InputTextWithHint("##airport_search", ICON_FA_SEARCH " ICAO or name", &m_search, ImGuiInputTextFlags_EnterReturnsTrue);
+  // 108 fix8: about 10 characters wide; the search icon after the box (inside it, it covered the cursor)
+  ImGui::SetNextItemWidth(ImGui::CalcTextSize(k_search_width_text).x + ImGui::GetStyle().FramePadding.x * 2.0f);
+  if (m_focus_search)   // 108 fix9: the icon was clicked with an empty box
+  {
+    ImGui::SetKeyboardFocusHere();
+    m_focus_search = false;
+  }
+  bool enter = ImGui::InputTextWithHint("##airport_search", "ICAO/name", &m_search, ImGuiInputTextFlags_EnterReturnsTrue);
   const bool active = ImGui::IsItemActive();
   const ImVec2 below(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 2.0f);
+  const bool hovered = ImGui::IsItemHovered();
+  // 108 fix9: the icon is a small button: with text it searches (as Enter), empty it puts the
+  // cursor in the box
+  ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::k_text_dim);
+  const bool icon_clicked = ImGui::Button(ICON_FA_SEARCH "##airport_search_go");
+  ImGui::PopStyleColor(2);
+  if (icon_clicked)
+  {
+    if (m_search.empty())
+      m_focus_search = true;
+    else
+      enter = true;
+  }
   if (ImGui::IsItemHovered())
+    ui_tooltip_cai(m_search.empty() ? "Find an airport by ICAO or name, and go to it" : fmt::format("Find: {}", m_search).c_str());
+  else if (hovered)
     ui_tooltip_cai("Find an airport by ICAO or name, and go to it");
   if (m_search != m_searched)
   {
@@ -637,6 +677,11 @@ void map_panel_cai::ui_airport_search_cai()
   }
   if (active)
     m_show_found = !m_search.empty();
+  if (enter && m_search != m_searched)   // 108 fix9: the icon in the same frame as typing
+  {
+    m_searched = m_search;
+    m_found    = m_search.size() >= 2 ? m_airports.search_cai(m_search) : std::vector<mx::db::airport_row>{};
+  }
   if (enter && !m_found.empty())
   {
     go_to_airport_cai(m_found.front());

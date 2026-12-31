@@ -40,6 +40,12 @@ namespace mx::ui
 {
 
 inline constexpr double k_plan_autosave_sec = 2.0;   // current.json, this long after the last change
+inline constexpr double k_route_read_pause_sec  = 0.3;
+inline constexpr float  k_reading_max_lines     = 4.5f;    // 108 fix4: the box under the route scrolls past this
+inline constexpr float  k_reading_scale         = 1.0f;    // 108 fix4: "Read as" text size (108 fix5: the normal size)
+inline constexpr float  k_notes_lines           = 5.5f;
+inline constexpr double k_map_plane_near_nm     = 50.0;    // 108 fix6: farther from every route point: the map opens on the route    // 108 fix5: a stage's notes box (was 3.5)
+inline constexpr double k_table_focus_deg       = 0.15;    // 108 fix5: a table row's click: the map this far around it   // 108 fix1: the typed route is read after this pause
 inline constexpr double k_plan_search_limit_sec = 5.0;   // 106: a VFR / IFR search stops after this (it shows what it found)
 inline constexpr int    k_plan_route_lines  = 5;     // the route box grows to this many lines, then scrolls
 inline constexpr double k_airport_retry_sec = 3.0;   // an ICAO not found is asked again (the database may be building)
@@ -70,6 +76,15 @@ struct plan_build_answer
   std::vector<std::string> warnings;
   std::string              start_text;
   std::string              park_text;
+};
+
+// 108 fix5: a row of the route table (a word not found: found false, no place)
+struct route_table_row
+{
+  std::string via, ident, type;
+  double      lat{ 0.0 };
+  double      lon{ 0.0 };
+  bool        found{ true };
 };
 
 struct plan_map_point
@@ -146,6 +161,13 @@ public:
   [[nodiscard]] bool simbrief_row_open_cai() const { return m_sb_row_open; }
   [[nodiscard]] bool simbrief_armed_cai() const { return m_sb_armed; }
   void               simbrief_clicked_cai();   // the toolbar button's click
+  void               edit_route_cai() { m_route_editing = m_route_focus = true; }   // the route box as text (tests)
+  [[nodiscard]] bool route_read_pending_cai() const { return m_parse_after >= 0.0; }   // 108 fix1
+  [[nodiscard]] bool route_editing_cai() const { return m_route_editing; }              // 108 fix5
+  void               toggle_route_table_cai();   // 108 fix5: the "one waypoint per line" button
+  void               toggle_route_edit_cai();    // 108 fix5: the Edit button
+  [[nodiscard]] std::vector<route_table_row> route_table_rows_cai() const;
+  void               focus_table_row_cai(const route_table_row& row);   // a row's click: the map goes there
   // 108: Build a mission: the row under the toolbar; the briefing opens through open_mission
   void set_open_mission_cai(std::function<void(const std::filesystem::path&)> open) { m_open_mission = std::move(open); }
   void build_clicked_cai();
@@ -203,6 +225,10 @@ private:
   void ui_simbrief_button_cai(bool locked);
   void ui_simbrief_row_cai();
   void ui_simbrief_facts_cai();
+  void ui_notes_head_cai(const char* stage, std::string& notes);   // 108 fix1
+  void ui_route_reading_cai(float width);                           // 108 fix4
+  void ui_route_table_cai(float width);                             // 108 fix5
+  void leave_route_edit_cai();                                      // 108 fix5
   void ui_build_row_cai();
   [[nodiscard]] std::optional<double> plane_from_nm_cai();   // the plane's distance from From (nullopt: not known)
   [[nodiscard]] bool   vfr_cards_shown_cai() const;
@@ -220,12 +246,13 @@ private:
   void ui_stage_cruise_cai();
   void ui_stage_descent_cai();
   void ui_runway_combo_cai(const char* id, flightplan::plan_airport& end, bool locked);
-  void ui_metar_cai(const std::string& icao);
-  void ui_build_button_cai();                                   // 103 fix3: in the toolbar
+  void ui_metar_cai(const std::string& icao, std::string& notes);   // 108 fix1: + puts it in the notes
+  void ui_build_button_cai(float room);                         // 103 fix3: in the toolbar (108 fix8: room = what comes after it)
   std::string build_problem_cai();                              // why a mission cannot be built yet ("" = it can)
   void        map_opened_cai();                                 // 103 fix3: the plane (or the route) in view
   std::string runway_text_cai(const flightplan::plan_airport& end);   // "28R", "auto 28R", "auto"
   flightplan::flight_plan plan_with_runways_cai();              // the plan, "Auto" runways set from the wind
+  void ui_file_menu_cai(bool locked);   // 108 fix8
   void ui_save_row_cai();
   void ui_list_cai();
 
@@ -260,6 +287,8 @@ private:
   std::map<std::string, airport_entry> m_airports;   // by ICAO
   bool                          m_nav_was_busy{ false };
   int                           m_map_frame{ -10 };            // 103 fix3: the last frame the map was drawn
+  float                         m_map_w{ 0.0f };               // 108 fix8: the map's size when it was last fitted
+  float                         m_map_h{ 0.0f };
   int                           m_tick_frame{ -10 };           // 104: the last frame tick_cai() ran
   int                           m_stage{ 0 };                  // 104: the stage shown: 0 takeoff, 1 cruise, 2 descent
   bool                          m_stage_tabs{ true };          // 104: tabs (else a drop-down list: a narrow column)
@@ -291,6 +320,9 @@ private:
   std::shared_ptr<std::atomic<bool>>       m_sb_stop;
   bool                                     m_sb_row_open{ false };   // the Pilot ID row under the toolbar
   bool                                     m_sb_armed{ false };      // "Replace your plan?" was shown
+  bool                                     m_fit_route{ false };     // 108 fix2: the map shows the route at its next draw
+  double                                   m_parse_after{ -1.0 };    // 108 fix1: read the typed route at this time (-1: nothing waits)
+  std::string                              m_clear_armed;            // 108 fix1: the stage whose "Clear the notes?" was shown
   std::string                              m_sb_id_text;
   // 108: Build a mission
   bool                                               m_build_open{ false };

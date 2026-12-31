@@ -153,6 +153,7 @@ void ui_pop_map_clip_cai();   // 97 fix3: the next floating child only: not limi
 bool ui_begin_floating_child_cai(const char* id, ImVec2 at, ImVec2 size, ImGuiChildFlags child_flags, ImGuiWindowFlags window_flags);
 
 // One line of text no wider than `max_width`, shortened in the middle when needed.
+// 108 fix8: cut at the end ("San Francisco Int..."), never in the middle; the whole text in a tooltip
 void ui_text_ellipsis_cai(const std::string& text, float max_width, const ImVec4* color = nullptr);
 
 // `text` shortened in the middle ("Cessna_172SP_G1...n_v2.acf") to fit `max_width`.

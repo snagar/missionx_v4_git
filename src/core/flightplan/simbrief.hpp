@@ -21,6 +21,8 @@
 #include <optional>
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 #include "core/flightplan/flight_plan.hpp"
 
 namespace mx::flightplan
@@ -45,6 +47,8 @@ inline constexpr const char* k_sb_takeoff_wt   = "takeoff_weight";
 inline constexpr const char* k_sb_toc_wind     = "toc_wind";        // "237/81"
 inline constexpr const char* k_sb_toc_oat      = "toc_oat";         // degrees C
 inline constexpr const char* k_sb_toc_isa_dev  = "toc_isa_dev";
+inline constexpr const char* k_sb_toc_feet     = "toc_feet";        // 108 fix2: the top of climb's altitude
+inline constexpr const char* k_sb_toc_airway   = "toc_airway";      // 108 fix2: the airway there ("" = none)
 inline constexpr const char* k_sb_metar_from   = "metar_from";
 inline constexpr const char* k_sb_metar_to     = "metar_to";
 inline constexpr const char* k_sb_metar_alt    = "metar_alternate";
@@ -59,5 +63,10 @@ struct simbrief_result
 bool           simbrief_pilot_id_ok_cai(const std::string& pilot_id);
 std::string    simbrief_url_cai(const std::string& pilot_id);
 simbrief_result read_simbrief_cai(const std::string& body);
+// 108 fix2: the Cruise notes from SimBrief (as v3, with the cost index): the top of climb's
+// altitude, wind, OAT, ISA deviation and airway, and the cost index; "" when there is nothing
+std::string    simbrief_cruise_notes_cai(const nlohmann::json& simbrief);
+// a weight both ways: "2298 kg (5066 lb)" or "5066 lb (2298 kg)"; units "kgs" / "lbs"
+std::string    simbrief_weight_text_cai(const std::string& amount, const std::string& units);
 
 } // namespace mx::flightplan

@@ -31,6 +31,9 @@ namespace mx::ui
 {
 namespace
 {
+constexpr float k_deck_small_width_em  = 64.0f;   // 108 fix9: a Mission-X window narrower than this: icon buttons
+constexpr float k_deck_small_height_em = 36.0f;   // 108 fix9: or shorter than this
+constexpr float k_leg_strip_em         = 0.25f;   // 108 fix9: the legs strip's height (x the font size)
 
 using namespace mx::engine;
 
@@ -206,9 +209,9 @@ void flight_panel_cai::ui_leg_strip_cai(const mx::engine::mission_runner_cai& ru
                           : state == mx::engine::leg_state::active ? theme::k_button
                                                                    : colours.soft_button;
     const float  left   = at.x + (piece + gap) * static_cast<float>(index);
-    draw->AddRectFilled(ImVec2(left, at.y), ImVec2(left + piece, at.y + font * 0.4f), ImGui::GetColorU32(colour), font * 0.2f);
+    draw->AddRectFilled(ImVec2(left, at.y), ImVec2(left + piece, at.y + font * k_leg_strip_em), ImGui::GetColorU32(colour), font * 0.12f);
   }
-  ImGui::Dummy(ImVec2(width, font * 0.4f));
+  ImGui::Dummy(ImVec2(width, font * k_leg_strip_em));   // 108 fix9: thinner (was 0.4)
 }
 
 // 98 fix2: what the bar (Flight page) and the chip (the maps) show: the active leg's distance,
@@ -562,6 +565,17 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     float             right  = chip_width_cai(chip.c_str()) + ImGui::GetStyle().ItemSpacing.x;
     if (!big && !in_main)
       right += (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x) * 2.0f;
+    // 108 fix9: the Flight page: a fold button: the card shrinks to this line (more map)
+    if (in_main)
+    {
+      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+      if (ImGui::SmallButton(m_card_folded ? ICON_FA_CHEVRON_RIGHT "##deck_fold" : ICON_FA_CHEVRON_DOWN "##deck_fold"))
+        m_card_folded = !m_card_folded;
+      ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai(m_card_folded ? "Show the whole card" : "Fold the card to this line (more room for the map)");
+      ImGui::SameLine();
+    }
     ImGui::AlignTextToFramePadding();
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase + (big ? 6.0f : 1.0f));
     ui_text_ellipsis_cai(mission.info.title, std::max(font * 4.0f, ImGui::GetContentRegionAvail().x - right));
@@ -588,6 +602,9 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     }
   }
 
+  // 108 fix9: folded: the title line only (a finished mission always shows its end)
+  if (in_main && m_card_folded && !runner->is_finished_cai())
+    return;
   // build 90: the Mission-X window's Flight page: a strip of the legs (done, now, to come)
   if (in_main && !runner->is_finished_cai())
     ui_leg_strip_cai(*runner);
@@ -796,7 +813,12 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   // 88 fix2: the Mission-X window, with a label (the header's small icon was easy to miss)
   // build 91: the floating deck is slim: icons only (the tooltip says what each does); labels
   // where there is room (the Mission-X window's Flight page, VR)
-  const bool labels = in_main || big;
+  // 108 fix9: a small Mission-X window: Map, Notes, Markers, Details and Save as icons (their
+  // names in the tooltips); Stop and End now keep their text
+  const ImVec2 view_size = ImGui::GetMainViewport()->Size;
+  const bool   small     = in_main && !big && (view_size.x < font * k_deck_small_width_em || view_size.y < font * k_deck_small_height_em);
+  const bool   labels    = (in_main || big) && !small;
+  const bool   end_text  = in_main || big;
   // 97 fix9: four groups with a divider between them: [Map Notes Markers] | [Details] | [Save] |
   // [Stop End now] (the last group on the right, away from the others). A group that does not fit
   // goes to the next line whole.
@@ -858,11 +880,11 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   if (scene != nullptr)
   {
     bool markers = scene->markers_visible_cai();
-    if (in_main)   // build 90: labels where there is room
+    if (in_main)   // build 90: labels where there is room (108 fix9: the icon only in a small window)
     {
-      lmbda_wrap(ICON_FA_MAP_MARKER_ALT " Markers##deck_markers");
-      if (markers ? ui_color_button_cai(ICON_FA_MAP_MARKER_ALT " Markers##deck_markers", button, theme::k_saved)
-                  : ui_button_cai(ICON_FA_MAP_MARKER_ALT " Markers##deck_markers", button))
+      const char* markers_label = labels ? ICON_FA_MAP_MARKER_ALT " Markers##deck_markers" : ICON_FA_MAP_MARKER_ALT "##deck_markers";
+      lmbda_wrap(markers_label);
+      if (markers ? ui_color_button_cai(markers_label, button, theme::k_saved) : ui_button_cai(markers_label, button))
         scene->set_markers_visible_cai(!markers);
     }
     else if (ui_icon_toggle_cai("##deck_markers", ICON_FA_MAP_MARKER_ALT, markers))
@@ -874,10 +896,11 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   }
 
   // group 2: Details
-  lmbda_group(in_main ? lmbda_w(ICON_FA_LIST " Details##deck_details") : icon_w + sp);
-  if (in_main)   // build 90: labels where there is room
+  const char* details_label = labels ? ICON_FA_LIST " Details##deck_details" : ICON_FA_LIST "##deck_details";
+  lmbda_group(in_main ? lmbda_w(details_label) : icon_w + sp);
+  if (in_main)   // build 90: labels where there is room (108 fix9: the icon only in a small window)
   {
-    if (m_details ? ui_color_button_cai(ICON_FA_LIST " Details##deck_details", button, theme::k_saved) : ui_button_cai(ICON_FA_LIST " Details##deck_details", button))
+    if (m_details ? ui_color_button_cai(details_label, button, theme::k_saved) : ui_button_cai(details_label, button))
       m_details = !m_details;
   }
   else if (ui_icon_toggle_cai("##deck_details", ICON_FA_LIST, m_details))
@@ -892,7 +915,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
   {
     // 102 fix4: the slot written last: "Save [ ]", "Save [1]" .. "[3]", then "[1]" again
     const std::string mark       = mx::engine::save_slot_mark_cai(m_flight.last_checkpoint_slot_cai());
-    const std::string save_label = in_main ? fmt::format(ICON_FA_SAVE " Save {}##deck_save", mark) : fmt::format(ICON_FA_SAVE " {}##deck_save", mark);
+    const std::string save_label = labels ? fmt::format(ICON_FA_SAVE " Save {}##deck_save", mark) : fmt::format(ICON_FA_SAVE " {}##deck_save", mark);
     lmbda_group(lmbda_w(save_label.c_str()));
     if (ui_button_cai(save_label.c_str(), button))
     {
@@ -920,11 +943,11 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
 
   // group 4: Stop, then End now (End now stays last). 98 fix1: after Save (the compass has the right side)
   const bool  armed      = ui_clock_now_cai() - m_stop_armed_at < k_deck_stop_arm_sec;
-  const char* stop_label = labels ? (armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP " Stop##deck_stop") : ICON_FA_STOP "##deck_stop";
+  const char* stop_label = end_text ? (armed ? ICON_FA_STOP " Stop? click again" : ICON_FA_STOP " Stop##deck_stop") : ICON_FA_STOP "##deck_stop";
   // build 86: "End now" (a generated mission): the mission ends here as "ended early" (click twice)
   const bool  show_end   = can_end_now && end_now && can_end_now();
   const bool  end_armed  = ui_clock_now_cai() - m_end_armed_at < k_deck_stop_arm_sec;
-  const char* end_label  = labels ? (end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now")
+  const char* end_label  = end_text ? (end_armed ? ICON_FA_FLAG_CHECKERED " End now? click again" : ICON_FA_FLAG_CHECKERED " End now")
                                   : ICON_FA_FLAG_CHECKERED "##deck_end_now";
   // 97 fix10: the group's real width (last frame) when known: a guess from the labels was short,
   // so End now went to the next line alone

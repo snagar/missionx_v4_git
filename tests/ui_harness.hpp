@@ -53,6 +53,10 @@ public:
   // the wheel over "at" (steps: + zooms in, - out), one frame each; ctrl = Ctrl held (build 64)
   void wheel(ImVec2 at, int steps, bool ctrl = false);
 
+  // 109: typing: each character in its own frame (as a person types); a key pressed and let go
+  void type(const char* text);
+  void key(ImGuiKey key);
+
   // 103 fix4: the mouse visits a grid of points in the box (one frame each), so Dear ImGui sees
   // every item hovered once; id_conflicts() then tells whether two items had the same ID
   void sweep(ImVec2 min, ImVec2 max, float step);

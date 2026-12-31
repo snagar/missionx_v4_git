@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <ctime>
 
 #include <fmt/format.h>
@@ -155,6 +156,8 @@ simbrief_result read_simbrief_cai(const std::string& body)
   sb[k_sb_toc_wind]     = "";
   sb[k_sb_toc_oat]      = "";
   sb[k_sb_toc_isa_dev]  = "";
+  sb[k_sb_toc_feet]     = "";
+  sb[k_sb_toc_airway]   = "";
   const auto& navlog = child_cai(doc, "navlog");
   if (navlog.contains("fix") && navlog.at("fix").is_array())
     for (const auto& fix : navlog.at("fix"))
@@ -164,11 +167,48 @@ simbrief_result read_simbrief_cai(const std::string& body)
         sb[k_sb_toc_wind]     = dir.empty() ? std::string{} : dir + "/" + speed;
         sb[k_sb_toc_oat]      = text_of_cai(fix, "oat");
         sb[k_sb_toc_isa_dev]  = text_of_cai(fix, "oat_isa_dev");
+        sb[k_sb_toc_feet]     = text_of_cai(fix, "altitude_feet");
+        sb[k_sb_toc_airway]   = text_of_cai(fix, "via_airway");
         break;
       }
   plan.simbrief = std::move(sb);
   result.plan   = std::move(plan);
   return result;
+}
+
+std::string simbrief_cruise_notes_cai(const nlohmann::json& simbrief)
+{
+  if (!simbrief.is_object())
+    return {};
+  auto lmbda_text = [&simbrief](const char* key) { return simbrief.value(key, std::string{}); };
+  std::string toc;
+  if (const auto feet = number_of_cai(lmbda_text(k_sb_toc_feet)); feet && *feet > 0)
+    toc += *feet >= 18000 ? fmt::format("FL{:03}", *feet / 100) : fmt::format("{} ft", *feet);
+  auto lmbda_add = [&toc](const std::string& part) {
+    if (!part.empty())
+      toc += (toc.empty() ? "" : ", ") + part;
+  };
+  lmbda_add(lmbda_text(k_sb_toc_wind).empty() ? std::string{} : "wind " + lmbda_text(k_sb_toc_wind));
+  lmbda_add(lmbda_text(k_sb_toc_oat).empty() ? std::string{} : "OAT " + lmbda_text(k_sb_toc_oat) + " \xC2\xB0" "C");
+  if (const std::string isa = lmbda_text(k_sb_toc_isa_dev); !isa.empty())
+    lmbda_add("ISA " + std::string(isa.rfind('-', 0) == 0 ? "" : "+") + isa);
+  if (const std::string airway = lmbda_text(k_sb_toc_airway); !airway.empty() && airway != "DCT")
+    lmbda_add("airway " + airway);
+  std::string notes = toc.empty() ? std::string{} : "TOC: " + toc;
+  if (const std::string ci = lmbda_text(k_sb_cost_index); !ci.empty())
+    notes += (notes.empty() ? "" : "\n") + std::string("Cost index: ") + ci;
+  return notes;
+}
+
+std::string simbrief_weight_text_cai(const std::string& amount, const std::string& units)
+{
+  constexpr double k_lb_per_kg = 2.2046226;
+  const auto       value       = number_of_cai(amount);
+  if (!value)
+    return amount;
+  const bool pounds = units == "lbs";
+  const auto other  = static_cast<long long>(std::llround(pounds ? static_cast<double>(*value) / k_lb_per_kg : static_cast<double>(*value) * k_lb_per_kg));
+  return pounds ? fmt::format("{} lb ({} kg)", *value, other) : fmt::format("{} kg ({} lb)", *value, other);
 }
 
 } // namespace mx::flightplan

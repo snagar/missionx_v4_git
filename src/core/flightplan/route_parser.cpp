@@ -42,6 +42,28 @@ bool parse_number_cai(const std::string& text, double& value)
   return mx::util::parse_double_cai(p, text.data() + text.size(), value) && p == text.data() + text.size();
 }
 
+// 108 fix3: "MINNE5.EASON" (a SID and its transition) and "MLBEC.BDEGA4" (a STAR's transition and
+// the STAR) are two words; a coordinate ("45.5N/122.6W") stays one. "KPDX/10L" keeps the airport.
+void add_word_cai(std::vector<route_word>& words, std::string_view text, std::size_t start, std::size_t length)
+{
+  const std::string word = upper_cai(text.substr(start, length));
+  const auto        dot  = word.find('.');
+  if (dot != std::string::npos && dot > 0 && dot + 1 < word.size() && word.find('.', dot + 1) == std::string::npos && !read_coordinate_cai(word)
+      && std::all_of(word.begin(), word.end(), [](unsigned char ch) { return std::isalnum(ch) != 0 || ch == '.'; }))
+  {
+    words.push_back({ word.substr(0, dot), start, dot, word_reading::unread, {} });
+    words.push_back({ word.substr(dot + 1), start + dot + 1, length - dot - 1, word_reading::unread, {} });
+    return;
+  }
+  const auto slash = word.find('/');
+  if (slash == 4 && word.size() <= 8 && !read_coordinate_cai(word))   // "KPDX/10L": the airport (the runway is the plan's)
+  {
+    words.push_back({ word.substr(0, slash), start, slash, word_reading::unread, {} });
+    return;
+  }
+  words.push_back({ word, start, length, word_reading::unread, {} });
+}
+
 std::vector<route_word> split_words_cai(std::string_view text)
 {
   std::vector<route_word> words;
@@ -54,7 +76,7 @@ std::vector<route_word> split_words_cai(std::string_view text)
     while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at])) == 0)
       ++at;
     if (at > start)
-      words.push_back({ upper_cai(text.substr(start, at - start)), start, at - start });
+      add_word_cai(words, text, start, at - start);
   }
   return words;
 }
@@ -145,6 +167,58 @@ std::optional<std::pair<double, double>> read_coordinate_cai(std::string_view wo
   return std::make_pair(lat, lon);
 }
 
+std::vector<read_part> read_as_parts_cai(const parsed_route& route, const std::string& from_icao, const std::string& to_icao)
+{
+  std::vector<read_part> parts;
+  if (!from_icao.empty())
+    parts.push_back({ from_icao, false, false });
+  for (const auto& w : route.words)
+    switch (w.reading)
+    {
+      case word_reading::airport_end:
+      case word_reading::direct:
+      case word_reading::left_out:
+      case word_reading::speed_level:
+      case word_reading::unread: break;
+      case word_reading::sid: parts.push_back({ "SID " + w.text, true, false }); break;
+      case word_reading::star: parts.push_back({ "STAR " + w.text, true, false }); break;
+      case word_reading::sid_by_name:
+        parts.push_back({ "SID " + w.text, true, false });
+        parts.push_back({ fmt::format("(by its name, ends at {})", w.detail), false, false });
+        break;
+      case word_reading::star_by_name:
+        parts.push_back({ "STAR " + w.text, true, false });
+        parts.push_back({ fmt::format("(by its name, begins at {})", w.detail), false, false });
+        break;
+      case word_reading::sid_transition:
+      case word_reading::star_transition: parts.push_back({ w.text + " (transition)", false, false }); break;
+      case word_reading::airway: parts.push_back({ w.text + " (airway, not followed)", false, false }); break;
+      case word_reading::coordinate: parts.push_back({ w.text + " (a point)", false, false }); break;
+      case word_reading::place: parts.push_back({ w.text, false, false }); break;
+      case word_reading::not_found: parts.push_back({ w.text + " (not found)", false, true }); break;
+    }
+  if (!to_icao.empty())
+    parts.push_back({ to_icao, false, false });
+  return parts;
+}
+
+std::string replace_word_cai(const std::string& text, const route_word& word, const std::string& with)
+{
+  if (word.start + word.length > text.size())
+    return text;
+  return text.substr(0, word.start) + with + text.substr(word.start + word.length);
+}
+
+std::string procedure_basic_indicator_cai(std::string_view word)
+{
+  static const std::regex k_designator(R"(^([A-Z]{2,5})([1-9])([A-HJ-NP-Z]?)$)");
+  const std::string       text(word);
+  std::smatch             m;
+  if (text.size() > 7 || !std::regex_match(text, m, k_designator))
+    return {};
+  return m[1].str();
+}
+
 bool is_airway_word_cai(std::string_view word_in)
 {
   // one or two letters (an optional U / K / S first) and 1 to 4 digits, an optional letter last:
@@ -203,16 +277,18 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
   // the range of words that are the route (From's / To's ICAO at the ends are skipped)
   int first = 0;
   int end   = static_cast<int>(words.size());
+  auto& marks = out.words;   // 108 fix4: how each word is read
   if (from && first < end && words[static_cast<std::size_t>(first)].text == from->ident)
-    ++first;
+    marks[static_cast<std::size_t>(first++)].reading = word_reading::airport_end;
   if (to && end > first && words[static_cast<std::size_t>(end - 1)].text == to->ident)
-    --end;
+    marks[static_cast<std::size_t>(--end)].reading = word_reading::airport_end;
   // speed / level words, anywhere
   std::vector<bool> used(words.size(), false);
   for (int i = first; i < end; ++i)
     if (is_speed_level_cai(words[static_cast<std::size_t>(i)].text))
     {
-      used[static_cast<std::size_t>(i)] = true;
+      used[static_cast<std::size_t>(i)]          = true;
+      marks[static_cast<std::size_t>(i)].reading = word_reading::speed_level;
       if (const auto ft = cruise_from_level_cai(words[static_cast<std::size_t>(i)].text))
         out.cruise_ft = ft;
       else
@@ -236,24 +312,105 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
     {
       out.sid  = sid->name;
       sid_name = sid->name;
-      used[static_cast<std::size_t>(start)] = true;
+      used[static_cast<std::size_t>(start)]          = true;
+      marks[static_cast<std::size_t>(start)].reading = word_reading::sid;
       const int next = lmbda_next(start);
       if (next < end && std::find(sid->transitions.begin(), sid->transitions.end(), words[static_cast<std::size_t>(next)].text) != sid->transitions.end())
-        out.sid_transition = words[static_cast<std::size_t>(next)].text;
+      {
+        out.sid_transition                            = words[static_cast<std::size_t>(next)].text;
+        marks[static_cast<std::size_t>(next)].reading = word_reading::sid_transition;
+      }
     }
+  // 108 fix3: "SID" / "STAR" written as words (no procedure named): left out
+  for (int i = start; i < end; ++i)
+    if (words[static_cast<std::size_t>(i)].text == "SID" || words[static_cast<std::size_t>(i)].text == "STAR")
+    {
+      used[static_cast<std::size_t>(i)]          = true;
+      marks[static_cast<std::size_t>(i)].reading = word_reading::left_out;
+    }
+  while (start < end && used[static_cast<std::size_t>(start)])
+    ++start;
+  while (last_word >= start && used[static_cast<std::size_t>(last_word)])
+    --last_word;
+  // 108 fix3: not in the data, but shaped as a SID (the first word): read by its name
+  std::string sid_by_name_point;   // its basic indicator: the point where it ends (a waypoint)
+  if (out.sid.empty() && start < end && start < last_word)
+  {
+    const std::string& word = words[static_cast<std::size_t>(start)].text;
+    const bool         known = finder.places && !finder.places(word).empty();   // a place ("AK5", an airport) stays a place
+    if (const std::string point = procedure_basic_indicator_cai(word); !point.empty() && !known)
+    {
+      out.sid           = word;
+      sid_by_name_point = point;
+      used[static_cast<std::size_t>(start)]          = true;
+      marks[static_cast<std::size_t>(start)].reading = word_reading::sid_by_name;
+      marks[static_cast<std::size_t>(start)].detail  = point;
+      if (from && finder.procedures_named)   // the data's procedure at the same point
+        for (const auto& name : finder.procedures_named(from->ident, point, true))
+          if (name != word)
+          {
+            out.sid_in_data = name;
+            break;
+          }
+      lmbda_note(start, false, fmt::format("{}: a SID by its name (not in the navigation data): its path is not drawn; {} is a waypoint", word, point));
+    }
+  }
   if (to && finder.procedure && last_word >= start && !used[static_cast<std::size_t>(last_word)])
     if (const auto star = finder.procedure(to->ident, words[static_cast<std::size_t>(last_word)].text, false))
     {
       out.star = star->name;
+      marks[static_cast<std::size_t>(last_word)].reading = word_reading::star;
       used[static_cast<std::size_t>(last_word)] = true;
       for (int prev = last_word - 1; prev >= start; --prev)
         if (!used[static_cast<std::size_t>(prev)])
         {
           if (std::find(star->transitions.begin(), star->transitions.end(), words[static_cast<std::size_t>(prev)].text) != star->transitions.end())
-            out.star_transition = words[static_cast<std::size_t>(prev)].text;
+          {
+            out.star_transition                           = words[static_cast<std::size_t>(prev)].text;
+            marks[static_cast<std::size_t>(prev)].reading = word_reading::star_transition;
+          }
           break;
         }
     }
+
+  if (!sid_name.empty())
+    out.sid_checked = true;
+  // 108 fix3: not in the data, but shaped as a STAR (the last word): read by its name
+  std::string star_by_name_point;   // its basic indicator: the point where it begins (a waypoint)
+  if (out.star.empty() && last_word > start && !used[static_cast<std::size_t>(last_word)])
+  {
+    const std::string& word = words[static_cast<std::size_t>(last_word)].text;
+    const bool         known = finder.places && !finder.places(word).empty();   // a place ("AK5", an airport) stays a place
+    if (const std::string point = procedure_basic_indicator_cai(word); !point.empty() && !known)
+    {
+      out.star           = word;
+      star_by_name_point = point;
+      used[static_cast<std::size_t>(last_word)]          = true;
+      marks[static_cast<std::size_t>(last_word)].reading = word_reading::star_by_name;
+      marks[static_cast<std::size_t>(last_word)].detail  = point;
+      if (to && finder.procedures_named)
+        for (const auto& name : finder.procedures_named(to->ident, point, false))
+          if (name != word)
+          {
+            out.star_in_data = name;
+            break;
+          }
+      lmbda_note(last_word, false, fmt::format("{}: a STAR by its name (not in the navigation data): its path is not drawn; {} is a waypoint", word, point));
+    }
+  }
+  else if (!out.star.empty())
+    out.star_checked = true;
+  // the point a SID / STAR read by its name ends / begins at (the nearest, when the data has it)
+  auto lmbda_named_point = [&](const std::string& ident, int word_index) {
+    const auto places = finder.places ? finder.places(ident) : std::vector<place_candidate>{};
+    if (const place_candidate* place = nearest_cai(places, last))
+    {
+      out.points.push_back({ place->ident, place->kind, place->lat, place->lon, k_via_direct, false, word_index });
+      last = std::make_pair(place->lat, place->lon);
+    }
+  };
+  if (!sid_by_name_point.empty())
+    lmbda_named_point(sid_by_name_point, start);
 
   std::string via = sid_name.empty() ? std::string(k_via_direct) : sid_name;
   for (int i = start; i < end; ++i)
@@ -263,11 +420,13 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
     const std::string& word = words[static_cast<std::size_t>(i)].text;
     if (word == k_via_direct)
     {
-      via = k_via_direct;
+      via                                        = k_via_direct;
+      marks[static_cast<std::size_t>(i)].reading = word_reading::direct;
       continue;
     }
     if (const auto at = read_coordinate_cai(word))
     {
+      marks[static_cast<std::size_t>(i)].reading = word_reading::coordinate;
       out.points.push_back({ coordinate_word_cai(at->first, at->second), point_kind::map_point, at->first, at->second, via, false, i });
       last = *at;
       via  = k_via_direct;
@@ -276,7 +435,8 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
     // an airway: a word like "Q1" between two other words of the route
     if (i > start && i < last_word && is_airway_word_cai(word))
     {
-      via = word;
+      via                                        = word;
+      marks[static_cast<std::size_t>(i)].reading = word_reading::airway;
       lmbda_note(i, false, fmt::format("{}: the airway is not followed yet: the line goes direct to the next fix", word));
       continue;
     }
@@ -285,7 +445,13 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
     if (place == nullptr)
     {
       lmbda_note(i, true, fmt::format("{}: not found", word));
+      marks[static_cast<std::size_t>(i)].reading = word_reading::not_found;
       continue;
+    }
+    if (marks[static_cast<std::size_t>(i)].reading == word_reading::unread)
+    {
+      marks[static_cast<std::size_t>(i)].reading = word_reading::place;
+      marks[static_cast<std::size_t>(i)].detail  = point_kind_text_cai(place->kind);
     }
     route_point point{ place->ident, place->kind, place->lat, place->lon, via, false, i };
     // the SID's and the STAR's transitions are written by their procedure (.fms SIDTRANS / STARTRANS)
@@ -295,6 +461,8 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
     last = std::make_pair(place->lat, place->lon);
     via  = k_via_direct;
   }
+  if (!star_by_name_point.empty())
+    lmbda_named_point(star_by_name_point, last_word);
   if (to)
     out.points.push_back({ to->ident, point_kind::airport, to->lat, to->lon, k_via_arrival, false, -1 });
   return out;

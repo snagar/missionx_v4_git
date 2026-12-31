@@ -231,4 +231,44 @@ bool delete_plan_cai(const std::filesystem::path& plans_folder, const std::strin
   return true;
 }
 
+void put_metar_in_notes_cai(std::string& notes, const std::string& metar)
+{
+  auto lmbda_words = [](const std::string& line) {
+    std::istringstream in(line);
+    std::string        first, second;
+    in >> first >> second;
+    return std::pair<std::string, std::string>(first, second);
+  };
+  auto lmbda_is_time = [](const std::string& word) {   // "301853Z"
+    return word.size() == 7 && word.back() == 'Z'
+           && std::all_of(word.begin(), word.end() - 1, [](unsigned char ch) { return std::isdigit(ch) != 0; });
+  };
+  // 108 fix5: one line: SimBrief's METARs have line breaks inside; spaces squeezed
+  std::string one_line;
+  for (const char ch : metar)
+  {
+    const char c = (ch == '\n' || ch == '\r' || ch == '\t') ? ' ' : ch;
+    if (c != ' ' || (!one_line.empty() && one_line.back() != ' '))
+      one_line += c;
+  }
+  while (!one_line.empty() && one_line.back() == ' ')
+    one_line.pop_back();
+  const auto [icao, time] = lmbda_words(one_line);
+  if (icao.empty() || !lmbda_is_time(time))
+    return;   // not a METAR
+  std::string        kept;
+  std::istringstream lines(notes);
+  std::string        line;
+  while (std::getline(lines, line))
+  {
+    const auto [first, second] = lmbda_words(line);
+    if (first == icao && lmbda_is_time(second))
+      continue;   // the older METAR of this airport
+    kept += line + "\n";
+  }
+  while (!kept.empty() && (kept.back() == '\n' || kept.back() == ' '))
+    kept.pop_back();
+  notes = kept.empty() ? one_line : kept + "\n" + one_line;
+}
+
 } // namespace mx::flightplan

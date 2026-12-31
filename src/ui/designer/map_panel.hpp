@@ -254,6 +254,7 @@ private:
   map_layer_fn_cai   m_layer_plane{ "plane", "Plane", ICON_FA_PLANE, "Your plane (to scale when zoomed in close)" };
   std::string                       m_search;           // the search box
   std::string                       m_searched;         // the text the results are for
+  bool m_focus_search{ false };   // 108 fix9: put the cursor in the search box next frame
   std::vector<mx::db::airport_row>  m_found;
   bool                              m_show_found{ false };
   const mx::engine::mission_runner_cai* m_zoomed_for{ nullptr };   // 97 fix1: the mission the map last zoomed to the plane for

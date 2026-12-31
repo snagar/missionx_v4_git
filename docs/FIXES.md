@@ -1681,3 +1681,168 @@ tested here (tests only with approval).
   "where I am" far away; an unknown To), `test_engine` (diverted; End now / End this leg here
   outside the area), the UI test (the row, the request, the briefing opens, an error; 820 x 500,
   ID check).
+
+## Build 108 fix1 (2026-12-31): Flight plan page, test notes
+
+- [x] Typing in the route box: Enter (or a pasted new line) types a space. Before, the box kept a
+  new line while the plan kept a space, so the box counted as "changed" at every frame and the
+  route was read again many times a second while the box was open (each read asks the database
+  and the SID / STAR reader). A likely cause of the Windows crash while editing (not reproduced
+  here: Linux, AddressSanitizer, UB checks and bounds checks all clean). Also: while typing, the
+  route is read after a 0.3 s pause (`k_route_read_pause_sec`), or when the box is left.
+- [x] "One waypoint per line" and "Edit the route" are orange while on (as the window size
+  toggle).
+- [x] SimBrief's part is under the stage tabs, whichever tab is shown (a header that folds; open
+  at first), not only in Cruise.
+- [x] SimBrief's METARs go into the notes when the plan is fetched: From's in Takeoff, To's and
+  the alternate's in Descent. An older METAR of the same airport there is replaced; the rest of
+  the notes stays (`put_metar_in_notes_cai`).
+- [x] The live METAR line in Takeoff / Descent has a "+" button: into that stage's notes (same
+  rule).
+- [x] Notes: a "Clear" button beside "Notes" (shown when there are notes): the first click asks
+  "Clear the notes?" (orange), the second clears.
+- Tests: METARs into the notes (`test_flight_plan`), typing into the route box with Backspace,
+  Delete, Enter, Home / End and a long route, with the map on and off; read after the pause
+  (`test_ui_flight_plan`); the harness can type (`type()`, `key()`).
+
+## Build 108 fix2 (2026-12-31): SimBrief: Cruise notes, the map, kg and lb
+
+- [x] Fetching a SimBrief plan writes the Cruise notes as v3 did (`cruise_info`), with the cost
+  index: "TOC: FL450, wind 218/43, OAT -49 °C, ISA +8, airway Q1" and "Cost index: 10". An
+  older such block there is replaced; the rest of the notes stays. SimBrief's set keeps the top of
+  climb's altitude and airway too (`toc_feet`, `toc_airway`).
+- [x] After a SimBrief fetch or a Load, the map goes to the plan's route (when it is shown, or
+  when it is opened next), not to the plane. Words not found are left out of the line (the notes
+  name them).
+- [x] "Build a mission" is no longer blocked by words not found: they are left out.
+- [x] SimBrief's weights show both units, the plan's first: "2298 kg (5066 lb)".
+- Tests: `test_simbrief` (the Cruise notes, both units), the UI test (the notes after a fetch;
+  the map goes to the route).
+
+## Build 108 fix3 (2026-12-31): SIDs and STARs by their names
+
+- [x] The route parser knows the SID / STAR coded designator (ICAO Annex 11, Appendix 3): the
+  basic indicator (the name-code of the point where the SID ends / the STAR begins, 2-5 letters),
+  the validity indicator (a digit 1-9), and the route indicator when needed (one letter, never I
+  or O): MINNE5, BDEGA4, LUGEN1N (`procedure_basic_indicator_cai`).
+- [x] The first / last word shaped like that, when the navigation data does not have it (another
+  AIRAC than SimBrief's, or not read yet), is a SID / STAR "by its name": a grey note (not "not
+  found"), its basic indicator (MINNE, BDEGA) is a waypoint on the line and in the .fms, and no
+  SID / STAR line is written in the .fms (X-Plane would not find it). The stages show
+  "SID: MINNE5.EASON (by its name)". Found in the data: as before (`sid_checked`, `star_checked`).
+- [x] Dotted forms: "MINNE5.EASON" (SID.transition) and "MLBEC.BDEGA4" (transition.STAR) are two
+  words; "KPDX/10L" at the ends is the airport; "SID" / "STAR" written as words are left out.
+- A word that is a known place stays a place (a small airport like "AK5" has the same shape).
+- Tests: `test_flight_plan` (the designator, the three forms of a SimBrief route, the .fms without
+  SID / STAR lines, a place kept, the data's SID checked).
+
+## Build 108 fix4 (2026-12-31): "Read as" under the route, in a box of its own
+
+- [x] Under the route, the notes are in a box of their own: it grows up to 4.5 lines
+  (`k_reading_max_lines`) and then scrolls, so many notes do not push the stage tabs off screen.
+- [x] "Read as" (smaller text, 85%: `k_reading_scale`), first in the box: From, each word as it was
+  read, To. SID / STAR names in bold ("SID MINNE5 (by its name, ends at MINNE)"); transitions,
+  airways ("not followed") and points marked; words not found in red. The route text itself is
+  never changed: the names stay as written (they pick the right procedure).
+- [x] A SID / STAR read by its name: when the navigation data has a procedure at the same point
+  (another revision), "Your navigation data has SID MINNE6 (same point, another revision)" with
+  "Use MINNE6": only that button changes that one word of the route.
+- [x] Then the words not found (red, with a warning sign), then other remarks. The airway and
+  "by its name" remarks are in "Read as" only.
+- Parser: each word keeps how it was read (`route_word::reading`, `detail`); `read_as_parts_cai`,
+  `replace_word_cai`; `place_finder::procedures_named` (the data's SIDs / STARs at a point,
+  newest first), `parsed_route::sid_in_data` / `star_in_data`.
+- Tests: `test_flight_plan` (readings, "Read as" parts, the offer, the word replaced, dotted
+  too), the UI test (many words not found: the box scrolls, the tabs stay; ID check).
+
+## Build 108 fix5 (2026-12-31): route views, the table, notes
+
+- [x] The route has three views, one button lit at a time: the words (default), the table ("one
+  waypoint per line" button) and Edit. Clicking a lit button goes back to the words. Only the
+  buttons change the view: clicking elsewhere keeps editing (the route is still read after a
+  pause in typing, and when the box is left).
+- [x] The table, in its own box (it scrolls): # | Via | Waypoint | Type | Leg nm | Total nm. From
+  and To are the first and last rows; a word not found is a red row where it was written; a
+  row's click moves the map there (`k_table_focus_deg`).
+- [x] Edit: the text box as tall as its text wraps (2 lines at least, 5 at most), no longer the
+  height of the old one-per-line view. The words view always wraps (one per line is the table).
+- [x] "Read as" at the normal text size.
+- [x] The stages' notes boxes are taller: 5.5 lines (`k_notes_lines`, was 3.5).
+- [x] A METAR goes into the notes on one line: line breaks, returns and tabs become spaces and
+  spaces are squeezed (SimBrief's METARs have line breaks inside).
+- Tests: the views (Edit / table exclusive, clicking elsewhere keeps editing), the table's rows
+  (order, a word not found, the SID shown in Via), a row's click moving the map, a METAR on one
+  line.
+
+## Build 108 fix6 (2026-12-31): the map and the plan, the ends' cards
+
+- [x] The map opens on the route when the plane is farther than 50 nm from every point of it
+  (`k_map_plane_near_nm`): a plan made elsewhere is in view at once. Near it (or no route): on
+  the plane, as before. (The route was always drawn; the view was on the plane.)
+- [x] Map toolbar: "Zoom to the flight plan" (route icon), right after "Zoom to the plane", while
+  the map shows a plan (the Flight plan page; the Map page with Route planning on). It fits the
+  route, the alternate and the other options, and stops following the plane.
+- [x] The notes boxes wrap long lines on screen (a METAR stays one line in the text).
+- [x] Build a mission: "Start" reads "Pick the starting location:".
+- [x] From / To / Alternate are shaded cards with rounded corners and an icon in the title.
+- Test: the map opens on a far route (UI test, ID check).
+
+## Build 108 fix7 (2026-12-31): the Missions page in a small window, the route sketch's end
+
+- [x] The Missions page always shows two panes: the list keeps its cards at every size and only
+  gets narrower; the one-page-at-a-time mode is gone.
+- [x] The briefing pane shrinks to fit: the picture/route header takes about a quarter of the
+  pane's height (`k_header_height_part`, at least `k_header_min_em`); below `k_tiles_min_em` the
+  Start/Plane/Legs tiles become one line ("KPDX Portland Intl · props · 1 leg"); the bottom bar's
+  height comes from what it holds, and below `k_bar_stack_below_em` the start box sits above
+  "Start the mission" (the note under the checkbox no longer runs out of the window).
+- [x] The route sketch knows a leg's end inside an airport's outline (the middle of the polygon's
+  corners, else the target's ramp) and labels it with the ICAO: a flight-plan mission shows
+  "KPDX - KSFO", no "?". The same for Generate's GA missions.
+- Test: the saved flight-plan mission's list entry has a known, labelled end (test_db).
+- Not in a test: the Missions page layout (the UI tests do not build the user panel); checked to
+  compile with all warnings.
+
+## Build 108 fix8 (2026-12-31): the Flight plan page in a small window
+
+- [x] The toolbar is one line: a small plan icon (its name and "changed" in the tooltip), New,
+  SimBrief, a File button (save icon) with Load, Save and X-Plane FMS (a file that is there asks
+  once more, the menu stays open for that click), Build a mission (green; the icon only when the
+  line is short), the map modes on the right. The navigation data line is now in the map icon's
+  tooltip.
+- [x] From / To / Alternate: "From: Portland Intl" on the title line, the name in the theme's
+  amber (`palette::name_accent`, set per theme), then the ICAO and the runway; tighter padding.
+- [x] Rule: names are cut at the end ("San Francisco Int..."), never in the middle
+  (`ui_text_ellipsis_cai`), the whole name in a tooltip.
+- [x] Make it for me: Direct is the Direct-To sign ("D->"), its name in the tooltip.
+- [x] The rail shows icons only in every small window (narrower than 64 or shorter than 36 font
+  sizes); hovering shows the names.
+- [x] The map's airport search box is about 10 characters wide; the search icon is after it (it
+  covered the cursor).
+- [x] The map beside the plan is never lower than 14 font sizes: a short window scrolls the page.
+- [x] The window changed size (its toggle): the plan map fits again, so a smaller map starts
+  zoomed out enough.
+- Test: the small window (map height, a resize fits again, ID check); snapshot 19.
+
+## Build 108 fix9 (2026-12-31): the Flight page's map, the search icon
+
+- [x] The map's search icon is a button: with text it searches (as Enter: the first airport);
+  with an empty box it puts the cursor in the box. Tooltip "Find: KSFO".
+- [x] The Flight page: the map is never lower than 14 font sizes (`k_flight_map_keep_em`); a short
+  window scrolls the page (was: no map at all below 10).
+- [x] The card is tighter: smaller padding, a thinner legs strip (`k_leg_strip_em`).
+- [x] A small Mission-X window (narrower than 64 or shorter than 36 font sizes): Map, Notes,
+  Markers, Details and Save as icons (names in the tooltips); Stop and End now keep their text.
+- [x] A fold button before the mission's title: the card shrinks to its title line (this
+  session; a finished mission always shows its end).
+- Not done: the map toolbar's smaller padding in a short window (it saved only a few pixels).
+- Not in a test: the Flight page (the UI tests do not build the deck or the user panel); the
+  files compile with all warnings.
+
+## Build 108 fix10 (2026-12-31): the From / To / Alternate cards' colour
+
+- [x] The cards have their own theme colours: `palette::end_card_bg` and `end_card_line` (the
+  border), set in each theme, a step darker than the page (Night: a step lighter).
+- [x] The amber names are darker where the card needed it, for at least 4.5:1 contrast
+  (Slate 5c3300, Banana 734100, Teal and Sand 8a4f00).
+- Test: snapshots of the cards in the five themes (flight_plan_20_cards_*).

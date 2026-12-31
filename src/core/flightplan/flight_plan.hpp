@@ -102,4 +102,8 @@ struct plan_summary
 std::vector<plan_summary>  list_plans_cai(const std::filesystem::path& plans_folder);
 bool                       delete_plan_cai(const std::filesystem::path& plans_folder, const std::string& name, std::string& error);
 
+// 108 fix1: a METAR into a stage's notes, on its own line; an older METAR of the same airport there
+// (a line "ICAO ddhhmmZ ...") is replaced, the rest of the notes stays. An empty METAR: nothing.
+void put_metar_in_notes_cai(std::string& notes, const std::string& metar);
+
 } // namespace mx::flightplan

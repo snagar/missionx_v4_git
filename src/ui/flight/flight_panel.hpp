@@ -167,6 +167,7 @@ private:
   bool                            m_main_open{ false };
   bool                            m_main_closed_now{ false };   // fix1: the Mission-X window just closed
   bool                            m_details{ false };
+  bool m_card_folded{ false };   // 108 fix9: the Flight page card folded to its title line (this session)
   std::size_t                     m_signature{ 0 };
   double                          m_activity_at{ 0.0 };   // the last new thing (ui clock)
   double                          m_hover_at{ 0.0 };      // the mouse was over the deck

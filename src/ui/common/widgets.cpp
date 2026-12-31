@@ -123,7 +123,7 @@ theme::palette slate_palette_cai()
     .deck_bg = rgb_cai(0xeef4fb), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x14213a), .deck_dim = rgb_cai(0x3d4b63),   // build 88: light, sky
     .cat_helicopter = rgb_cai(0xc08a3e), .cat_ga = rgb_cai(0x5f9a52), .cat_jet = rgb_cai(0x3a9fb0), .cat_any = rgb_cai(0x7b7fc0), .cat_other = rgb_cai(0xc0706a),
     .row_chosen = rgb_cai(0x2f6fd0), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0xd5d8e4), .soft_button_text = rgb_cai(0x1d2233),
-    .tile_bg = rgb_cai(0xf6f7fb), .tile_label = rgb_cai(0x454b60),
+    .tile_bg = rgb_cai(0xf6f7fb), .tile_label = rgb_cai(0x454b60), .name_accent = rgb_cai(0x5c3300), .end_card_bg = rgb_cai(0xaeb2c5), .end_card_line = rgb_cai(0x8e93aa),
     .dark = false
   };
 }
@@ -147,7 +147,7 @@ theme::palette banana_palette_cai()
     .deck_bg = rgb_cai(0xfdf5e2), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x2e2612), .deck_dim = rgb_cai(0x5a4e2e),
     .cat_helicopter = rgb_cai(0xb98a4a), .cat_ga = rgb_cai(0x7d9a5e), .cat_jet = rgb_cai(0x4fa3a0), .cat_any = rgb_cai(0x8a7fb5), .cat_other = rgb_cai(0xc07a62),
     .row_chosen = rgb_cai(0x9a5f24), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0xe8dcbc), .soft_button_text = rgb_cai(0x2e2612),
-    .tile_bg = rgb_cai(0xfffaf0), .tile_label = rgb_cai(0x5e5232),
+    .tile_bg = rgb_cai(0xfffaf0), .tile_label = rgb_cai(0x5e5232), .name_accent = rgb_cai(0x734100), .end_card_bg = rgb_cai(0xe3d3a8), .end_card_line = rgb_cai(0xc9b67f),
     .dark = false
   };
 }
@@ -171,7 +171,7 @@ theme::palette teal_sand_palette_cai()
     .deck_bg = rgb_cai(0xf6f3ec), .deck_panel = rgb_cai(0xffffff), .deck_text = rgb_cai(0x1b1b1b), .deck_dim = rgb_cai(0x4a4a4a),
     .cat_helicopter = rgb_cai(0xc9a46b), .cat_ga = rgb_cai(0x8fb07a), .cat_jet = rgb_cai(0x7fd1cb), .cat_any = rgb_cai(0x8a8fbf), .cat_other = rgb_cai(0xc98a80),
     .row_chosen = rgb_cai(0x0b7a75), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0xe3dfd6), .soft_button_text = rgb_cai(0x1b1b1b),
-    .tile_bg = rgb_cai(0xffffff), .tile_label = rgb_cai(0x5a5a5a),
+    .tile_bg = rgb_cai(0xffffff), .tile_label = rgb_cai(0x5a5a5a), .name_accent = rgb_cai(0x8a4f00), .end_card_bg = rgb_cai(0xdde3e0), .end_card_line = rgb_cai(0xb9c6c1),
     .dark = false
   };
 }
@@ -194,7 +194,7 @@ theme::palette night_palette_cai()
     .deck_bg = rgb_cai(0x0f121b), .deck_panel = rgb_cai(0x1b2030), .deck_text = rgb_cai(0xe3e7f0), .deck_dim = rgb_cai(0xa6adc2),
     .cat_helicopter = rgb_cai(0xd6a45a), .cat_ga = rgb_cai(0x8cc47a), .cat_jet = rgb_cai(0x6cc6d6), .cat_any = rgb_cai(0xa0a5e0), .cat_other = rgb_cai(0xe0907f),
     .row_chosen = rgb_cai(0x3a5fa8), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0x2a3045), .soft_button_text = rgb_cai(0xe3e7f0),
-    .tile_bg = rgb_cai(0x1b2030), .tile_label = rgb_cai(0xa6adc2),
+    .tile_bg = rgb_cai(0x1b2030), .tile_label = rgb_cai(0xa6adc2), .name_accent = rgb_cai(0xffb84d), .end_card_bg = rgb_cai(0x262d42), .end_card_line = rgb_cai(0x3a4360),
     .dark = true
   };
 }
@@ -217,7 +217,7 @@ theme::palette high_contrast_palette_cai()
     .deck_bg = rgb_cai(0xffffff), .deck_panel = rgb_cai(0xf0f0f0), .deck_text = rgb_cai(0x000000), .deck_dim = rgb_cai(0x222222),   // build 88: light
     .cat_helicopter = rgb_cai(0x8a5a00), .cat_ga = rgb_cai(0x1f6a1f), .cat_jet = rgb_cai(0x00607a), .cat_any = rgb_cai(0x3a3aa0), .cat_other = rgb_cai(0xa03020),
     .row_chosen = rgb_cai(0x0040c0), .row_chosen_text = rgb_cai(0xffffff), .soft_button = rgb_cai(0xe0e0e0), .soft_button_text = rgb_cai(0x000000),
-    .tile_bg = rgb_cai(0xf4f4f4), .tile_label = rgb_cai(0x222222),
+    .tile_bg = rgb_cai(0xf4f4f4), .tile_label = rgb_cai(0x222222), .name_accent = rgb_cai(0x7a4200), .end_card_bg = rgb_cai(0xd9d9d9), .end_card_line = rgb_cai(0x222222),
     .dark = false
   };
 }
@@ -1030,7 +1030,7 @@ std::string ellipsis_middle_cai(const std::string& text, float max_width)
 // build 46: a shortened text shows the whole text in a tooltip.
 void ui_text_ellipsis_cai(const std::string& text, float max_width, const ImVec4* color)
 {
-    const std::string shown = ellipsis_middle_cai(text, max_width);
+    const std::string shown = ui_fit_text_cai(text, max_width);   // 108 fix8: names are cut at the end only
     if (color)
         ImGui::TextColored(*color, "%s", shown.c_str());
     else

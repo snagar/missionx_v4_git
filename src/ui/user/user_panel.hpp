@@ -55,14 +55,17 @@ namespace mx::ui
 
 // build 94: the - / + steps (102 fix11: the settings' list)
 inline constexpr const auto& k_gen_step_choices_nm = mx::settings::k_generate_step_choices_nm;
-inline constexpr float k_flight_map_min_em    = 10.0f;   // build 97: the Flight page's map: only with this much room (x the font size)
+inline constexpr float k_flight_map_keep_em   = 14.0f;   // 108 fix9: the Flight page's map is never lower than this; the page scrolls
 
 // build 80 fix1: the Mission-X window's default size ("normal": a part of the screen within
 // these limits, x the text scale; "smaller": two thirds of it)
 inline constexpr int   k_filter_all         = -1;      // build 90: the list's filter chips
 inline constexpr int   k_filter_saved       = -2;
-inline constexpr float k_two_pane_min_em    = 44.0f;   // build 90: list and details side by side from this width (x the font size)
 inline constexpr float k_list_pane_min_em   = 17.0f;
+inline constexpr float k_header_min_em      = 3.5f;    // 108 fix7: the picture/route header's least height
+inline constexpr float k_header_height_part = 0.25f;   // 108 fix7: the header's share of the pane's height
+inline constexpr float k_tiles_min_em       = 22.0f;   // 108 fix7: narrower: the facts on one line
+inline constexpr float k_bar_stack_below_em = 26.0f;   // 108 fix7: narrower: the start box above the button
 inline constexpr float k_list_pane_max_em   = 21.0f;
 inline constexpr float k_start_button_em    = 2.8f;    // build 90: the big buttons' height
 inline constexpr const char* k_briefing_placeholder = "Write the briefing here.";   // the Designer's new briefing: shown as none

@@ -8,6 +8,7 @@
 //   the writer (fixes, duplicates, summary columns, rank, R-tree search).
 // =====================================================================================
 
+#include "core/designer/mission_list.hpp"
 #include <algorithm>
 #include <doctest/doctest.h>
 #include <fmt/format.h>
@@ -1226,6 +1227,11 @@ TEST_CASE("plan mission: a flight plan becomes a mission (108)")
   REQUIRE(loaded.data.flight_plan.alternate.has_value());
   CHECK(loaded.data.flight_plan.alternate->icao == "LTST");
   CHECK(loaded.data.flight_plan.gps->auto_load_to_fms.value_or(false));
+  // 108 fix7: the mission list's route sketch knows the end (the airport's outline, else its ramp)
+  const auto entry = mx::designer::read_mission_entry_cai(file);
+  REQUIRE(entry.route.size() == 2);
+  CHECK(entry.route.back().known);
+  CHECK_FALSE(entry.route.back().label.empty());
 
   // "where I am", far from From: a warning, the mission is still made; no GPS: no .fms left
   request.start    = fp::plan_start::plane_position;
