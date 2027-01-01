@@ -1703,6 +1703,7 @@ constexpr generate_type_tile k_generate_types[] = {
   { mx::generate::mission_type::ga_explore, ICON_FA_PLANE, "GA: explore nearby airports", "Small planes: land at airfields around you" },
 };
 constexpr float k_generate_bar_button_em = 9.0f;   // the bar's buttons (x the font size)
+constexpr float k_generate_bar_narrow_em = 40.0f;  // 111: narrower than this: the buttons as wide as their text
 } // namespace
 
 void user_panel_cai::ui_generate_cai()
@@ -1778,7 +1779,8 @@ void user_panel_cai::ui_generate_cai()
 
   // the bar
   ImGui::Separator();
-  const ImVec2 button(font * k_generate_bar_button_em, 0.0f);
+  // 111: a narrow window: the bar's buttons as wide as their text
+  const ImVec2 button(ImGui::GetContentRegionAvail().x < font * k_generate_bar_narrow_em ? 0.0f : font * k_generate_bar_button_em, 0.0f);
   const bool   free_to_fly = m_sim.is_ready_cai() && m_flight.runner_cai() == nullptr;
   switch (viewing_steps ? mg::generate_phase::idle : phase)
   {
@@ -1846,9 +1848,10 @@ void user_panel_cai::ui_generate_cai()
       ImGui::SameLine();
       ImGui::AlignTextToFramePadding();
       if (!free_to_fly)
-        ImGui::TextDisabled("%s", m_flight.runner_cai() != nullptr ? "A mission is being flown." : "Waiting for X-Plane to load the world.");
+        ui_text_ellipsis_cai(m_flight.runner_cai() != nullptr ? "A mission is being flown." : "Waiting for X-Plane to load the world.", ImGui::GetContentRegionAvail().x,
+                             &theme::k_text_dim);   // 111: cut at the end in a narrow bar
       else if (!m_gen_note.empty())
-        ImGui::TextColored(theme::k_error_text, "%s", m_gen_note.c_str());
+        ui_text_ellipsis_cai(m_gen_note, ImGui::GetContentRegionAvail().x, &theme::k_error_text);   // 111
       break;
   }
 }
@@ -1869,6 +1872,12 @@ void user_panel_cai::ui_generate_steps_cai()
   };
   const step_item steps[] = { { 1, "What to fly", true }, { 2, "Settings", m_gen_type_chosen }, { 3, "Advanced", m_gen_type_chosen }, { 4, "Result", ready } };
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, font);
+  // 111: a narrow window: only the current step keeps its name (the others: their number, the
+  // name in the tooltip)
+  float full_w = 0.0f;
+  for (const auto& item : steps)
+    full_w += ImGui::CalcTextSize(fmt::format("{} {}", item.number, item.label).c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f + font * 1.6f;
+  const bool short_names = full_w > ImGui::GetContentRegionAvail().x;
   for (const auto& item : steps)
   {
     if (item.number > 1)
@@ -1883,7 +1892,12 @@ void user_panel_cai::ui_generate_steps_cai()
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? colours.row_chosen : theme::k_button_hover);
     ImGui::PushStyleColor(ImGuiCol_Text, on ? colours.row_chosen_text : colours.soft_button_text);
     ImGui::BeginDisabled(!item.can);
-    if (ImGui::Button(fmt::format("{} {}##gen_step{}", item.number, item.label, item.number).c_str()) && !on)
+    const bool named   = !short_names || on;
+    const bool clicked = ImGui::Button(named ? fmt::format("{} {}##gen_step{}", item.number, item.label, item.number).c_str()
+                                             : fmt::format("{}##gen_step{}", item.number, item.number).c_str());
+    if (!named && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ui_tooltip_cai(item.label);
+    if (clicked && !on)
     {
       if (item.number == 1)
       {
@@ -1902,7 +1916,7 @@ void user_panel_cai::ui_generate_steps_cai()
     ImGui::PopStyleColor(3);
   }
   ImGui::PopStyleVar();
-  if (ready && m_gen_show_choices)
+  if (ready && m_gen_show_choices && !short_names)
   {
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
@@ -2588,24 +2602,6 @@ void user_panel_cai::start_mission_cai(const mx::mission::mission& m, const std:
   else
     LOG_INFO("mission: start: the plane is not moved ({})", m_start_where_plane_is ? "the pilot's choice" : !m.start.heading_deg ? "the start is where the plane is" : "at the start");
   m_start_where_plane_is = false;   // each start asks again
-  // build 109: the mission's date and time, payload and fuel (when the mission sets them)
-  if (m.info.start_time)
-  {
-    const double local_sec = m.info.start_time->hour * 3600.0 + m.info.start_time->minute * 60.0;
-    const bool   done      = m_sim.set_date_time_cai(m.info.start_time->day_of_year, local_sec);
-    LOG_INFO("mission: start time: day {} {:02}:{:02} local ({})", m.info.start_time->day_of_year, m.info.start_time->hour, m.info.start_time->minute,
-             done ? "set" : "this sim cannot set it");
-    if (!done)
-      board.warn_cai("The mission's start time could not be set.");
-  }
-  if (m.start.payload_kg || m.start.fuel_kg)
-  {
-    const bool done = m_sim.set_weights_cai(m.start.payload_kg, m.start.fuel_kg);
-    LOG_INFO("mission: start weights: payload {}, fuel {} ({})", m.start.payload_kg ? fmt::format("{:.0f} kg", *m.start.payload_kg) : std::string("as it is"),
-             m.start.fuel_kg ? fmt::format("{:.0f} kg", *m.start.fuel_kg) : std::string("as it is"), done ? "set" : "not all could be set");
-    if (!done)
-      board.warn_cai("The mission's payload or fuel could not be set.");
-  }
   m_flight.start_cai(m, mx::mission::io::pack_folder_cai(file), false, file);
   // 108: the mission's route into X-Plane's GPS / FMS (opt-in: gps.auto_load_to_fms + fms_file)
   if (m.flight_plan.gps && m.flight_plan.gps->auto_load_to_fms.value_or(false) && m.flight_plan.gps->fms_file)

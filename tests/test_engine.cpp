@@ -1006,3 +1006,36 @@ TEST_CASE("flight session: the run number counts each start (102 fix16)")
   flight.start_cai(m, std::filesystem::temp_directory_path(), false);   // the same mission again: a new run
   CHECK(flight.run_number_cai() == 2);
 }
+
+// build 111: every start (the Missions page, the Designer's Fly) sets the mission's start time,
+// payload and fuel; a mission without them changes nothing
+TEST_CASE("flight: the start sets the mission's time and weights (111)")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+  mm::mission m;
+  m.info.id    = "start_setup";
+  m.info.title = "Start setup";
+  auto leg     = make_leg_cai("leg_a", 32.1, 34.8);
+  push_task_cai(leg, location_task_cai("reach_a", 1000, 0));
+  m.flight_plan.legs = { leg };
+  {
+    mx::engine::flight_session_cai flight(sim);
+    flight.start_cai(m, fs::temp_directory_path(), true);   // the Designer's Fly
+    CHECK(sim.m_set_day == 0);
+    CHECK_FALSE(sim.m_set_payload_kg.has_value());
+  }
+  mm::mission_info::start_time_info time;
+  time.day_of_year   = 172;
+  time.hour          = 9;
+  time.minute        = 30;
+  m.info.start_time  = time;
+  m.start.payload_kg = 255.0;
+  m.start.fuel_kg    = 400.0;
+  mx::engine::flight_session_cai flight(sim);
+  flight.start_cai(m, fs::temp_directory_path(), true);
+  CHECK(sim.m_set_day == 172);
+  CHECK(sim.m_set_local_sec == doctest::Approx(9 * 3600 + 30 * 60));
+  CHECK(sim.m_set_payload_kg.value_or(0.0) == doctest::Approx(255.0));
+  CHECK(sim.m_set_fuel_kg.value_or(0.0) == doctest::Approx(400.0));
+}

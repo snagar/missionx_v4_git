@@ -25,14 +25,17 @@ TEST_CASE("plan advanced: off by default; the JSON keeps every choice")
   fp::advanced_options options;
   options.time       = fp::time_choice::preferred;
   options.months     = 0x0005;
-  options.part       = fp::day_part::evening;
+  options.parts      = static_cast<std::uint8_t>(fp::day_part_bit_cai(fp::day_part::evening) | fp::day_part_bit_cai(fp::day_part::night));
   options.weight_on  = true;
   options.crew       = 3;
   options.payload_kg = 42.5;
   const auto back    = fp::advanced_from_json_cai(fp::advanced_to_json_cai(options));
   CHECK(back.time == fp::time_choice::preferred);
   CHECK(back.months == 0x0005);
-  CHECK(back.part == fp::day_part::evening);
+  CHECK(back.parts == 0x0C);   // 111: evening and night
+  // older settings: one part (3 = evening); any time without the night
+  CHECK(fp::advanced_from_json_cai(R"({"time": 5, "part": 3})").parts == fp::day_part_bit_cai(fp::day_part::evening));
+  CHECK(fp::advanced_from_json_cai(R"({"time": 3, "night_too": false})").parts == 0x07);
   CHECK(back.crew == 3);
   CHECK(back.payload_kg == doctest::Approx(42.5));
   // bad text: the defaults
@@ -73,19 +76,28 @@ TEST_CASE("plan advanced: the start time choices")
   CHECK(time->hour == 14);
   CHECK(time->minute == 7);
 
-  options.time = fp::time_choice::any_time;   // daytime only: 07:00 to 18:55
-  for (std::uint32_t seed = 1; seed < 60; ++seed)
+  // 111: any time in the morning or at night only: never 12:00 to 20:59
+  options.time  = fp::time_choice::any_time;
+  options.parts = static_cast<std::uint8_t>(fp::day_part_bit_cai(fp::day_part::morning) | fp::day_part_bit_cai(fp::day_part::night));
+  bool saw_morning = false;
+  bool saw_night   = false;
+  for (std::uint32_t seed = 1; seed < 200; ++seed)
   {
     time = fp::pick_start_time_cai(options, plan, 0.0, now, seed);
     REQUIRE(time.has_value());
-    CHECK(time->hour >= 7);
-    CHECK(time->hour <= 18);
+    const bool morning = time->hour >= 6 && time->hour < 12;
+    const bool night   = time->hour >= 21 || time->hour < 6;
+    CHECK((morning || night));
+    saw_morning |= morning;
+    saw_night |= night;
     CHECK(time->minute % 5 == 0);
   }
+  CHECK(saw_morning);
+  CHECK(saw_night);
 
   options.time   = fp::time_choice::preferred;   // March only, the morning
   options.months = 1u << 2;
-  options.part   = fp::day_part::morning;
+  options.parts  = fp::day_part_bit_cai(fp::day_part::morning);
   for (std::uint32_t seed = 1; seed < 60; ++seed)
   {
     time = fp::pick_start_time_cai(options, plan, 0.0, now, seed);

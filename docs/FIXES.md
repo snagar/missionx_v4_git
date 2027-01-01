@@ -1897,3 +1897,20 @@ tested here (tests only with approval).
 - Not in a test: the Generate page itself (the UI tests do not build the user panel); it
   compiles with all warnings.
 - Clean build needed (headers, CMake).
+
+## Build 111 (2027-01-01): parts of the day, the Designer's Fly, Generate in a narrow window
+
+- [x] Advanced settings: the parts of the day are four toggles (Morning 06-12, Afternoon 12-17,
+  Evening 17-21, Night 21-06); several can be on, none = any hour. "Any time" and "Preferred
+  months" both use them ("Also the night hours" is gone). A random start falls in one of the
+  chosen parts (each 5-minute step as likely). Older settings: one part becomes one toggle;
+  "any time" without the night becomes Morning + Afternoon + Evening.
+- [x] The start time, payload and fuel are set in the flight session's start, so every start
+  sets them: the Missions page and the Designer's Fly (was: the Missions page only).
+- [x] Generate in a narrow window: the step bar keeps only the current step's name (the others
+  show their number, the name in a tooltip); the bar's buttons are as wide as their text; its
+  notes are cut at the end.
+- Approaches: still the "coming" page (nothing to fit yet).
+- Tests: the parts (test_plan_advanced: morning or night only, older settings), every start
+  sets the time and weights (test_engine), the toggles' snapshot and IDs (UI).
+- Clean build needed (headers).

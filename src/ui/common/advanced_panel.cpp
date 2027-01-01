@@ -42,13 +42,39 @@ constexpr time_card k_time_cards[] = {
   { fp::time_choice::xplane, ICON_FA_PLANE, "X-Plane's own", "The date and time stay as they are" },
   { fp::time_choice::plan_departure, ICON_FA_PLANE_DEPARTURE, "The plan's departure", "The departure time, as local time at From" },
   { fp::time_choice::computer, ICON_FA_DESKTOP, "The computer's", "Today, now, as your computer's clock" },
-  { fp::time_choice::any_time, ICON_FA_RANDOM, "Any time", "A random day and hour" },
+  { fp::time_choice::any_time, ICON_FA_RANDOM, "Any time", "A random day, in your parts of the day" },
   { fp::time_choice::exact, ICON_FA_CALENDAR_ALT, "An exact time", "The day and the time you choose" },
-  { fp::time_choice::preferred, ICON_FA_CALENDAR_CHECK, "Preferred months", "A random day in your months and part of the day" },
+  { fp::time_choice::preferred, ICON_FA_CALENDAR_CHECK, "Preferred months", "A random day in your months and parts of the day" },
 };
 constexpr const char* k_month_short[]  = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 constexpr int         k_month_length[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-constexpr const char* k_part_names[]   = { "Any part of the day", "Morning (06-12)", "Afternoon (12-17)", "Evening (17-21)", "Night (21-05)" };
+// 111: the parts of the day: toggles, several can be on (none: any hour)
+constexpr const char* k_part_names[] = { "Morning", "Afternoon", "Evening", "Night" };
+constexpr const char* k_part_hours[] = { "06:00 to 12:00", "12:00 to 17:00", "17:00 to 21:00", "21:00 to 06:00" };
+
+bool ui_day_parts_cai(fp::advanced_options& options)
+{
+  bool        changed  = false;
+  const auto& style    = ImGui::GetStyle();
+  ImGui::TextColored(theme::k_text_dim, "%s", "Parts of the day (none chosen: any hour)");
+  const float button_w = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x * 3.0f) / 4.0f;
+  for (int part = 0; part < fp::k_day_part_count; ++part)
+  {
+    if (part > 0)
+      ImGui::SameLine();
+    const auto bit   = fp::day_part_bit_cai(static_cast<fp::day_part>(part));
+    const bool on    = (options.parts & bit) != 0;
+    const auto label = fmt::format("{}##adv_part{}", k_part_names[part], part);
+    if (ui_color_button_cai(label.c_str(), ImVec2(button_w, 0.0f), on ? theme::k_button : theme::k_button_off))
+    {
+      options.parts = static_cast<std::uint8_t>(options.parts ^ bit);
+      changed       = true;
+    }
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(k_part_hours[part]);
+  }
+  return changed;
+}
 
 // "85", "85 kg" or "187 lb": the value in kg; the other unit shown after the box
 bool ui_weight_field_cai(const char* id, std::string& text, double& kg)
@@ -135,9 +161,7 @@ bool ui_time_tab_cai(fp::advanced_options& options, const fp::flight_plan* plan)
       break;
     case fp::time_choice::computer: ImGui::TextColored(theme::k_text_dim, "%s", "The date and time on your computer when the mission is made."); break;
     case fp::time_choice::any_time:
-      changed |= ImGui::Checkbox("Also the night hours##adv_night", &options.night_too);
-      ImGui::SameLine();
-      ImGui::TextColored(theme::k_text_dim, "%s", options.night_too ? "(any hour)" : "(07:00 to 19:00)");
+      changed |= ui_day_parts_cai(options);   // 111
       break;
     case fp::time_choice::exact:
     {
@@ -207,13 +231,7 @@ bool ui_time_tab_cai(fp::advanced_options& options, const fp::flight_plan* plan)
           changed        = true;
         }
       }
-      int part = static_cast<int>(options.part);
-      ImGui::SetNextItemWidth(font * 12.0f);
-      if (ImGui::Combo("Part of the day##adv_part", &part, k_part_names, IM_ARRAYSIZE(k_part_names)))
-      {
-        options.part = static_cast<fp::day_part>(part);
-        changed      = true;
-      }
+      changed |= ui_day_parts_cai(options);   // 111
       break;
     }
   }

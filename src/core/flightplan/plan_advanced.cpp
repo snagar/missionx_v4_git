@@ -29,8 +29,6 @@ namespace
 constexpr int k_days_in_year    = 365;
 constexpr int k_minutes_per_day = 24 * 60;
 constexpr int k_minute_step     = 5;   // a picked time: on a 5-minute step ("10:35")
-constexpr int k_day_first_hour  = 7;   // any_time without the night: 07:00 - 18:59
-constexpr int k_day_last_hour   = 18;
 constexpr int k_max_crew        = 20;
 
 constexpr std::array<int, 12>         k_month_days  = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
@@ -102,17 +100,33 @@ std::pair<int, int> part_hours_cai(day_part part)
     case day_part::morning:   return { 6, 6 };
     case day_part::afternoon: return { 12, 5 };
     case day_part::evening:   return { 17, 4 };
-    case day_part::night:     return { 21, 8 };   // runs past midnight
-    case day_part::any:       break;
+    case day_part::night:     return { 21, 9 };   // runs past midnight, to 05:59
   }
   return { 0, 24 };
 }
 
-int random_minute_in_cai(std::mt19937& rng, int first_hour, int hours)
+// build 111: a random minute in one of the chosen parts (each 5-minute step as likely); no part
+// chosen: any hour
+int random_minute_in_parts_cai(std::mt19937& rng, std::uint8_t parts)
 {
-  const int steps = hours * 60 / k_minute_step;
-  const int step  = std::uniform_int_distribution<int>(0, std::max(0, steps - 1))(rng);
-  return (first_hour * 60 + step * k_minute_step) % k_minutes_per_day;
+  std::vector<std::pair<int, int>> spans;
+  for (int part = 0; part < k_day_part_count; ++part)
+    if ((parts & (1u << part)) != 0)
+      spans.push_back(part_hours_cai(static_cast<day_part>(part)));
+  if (spans.empty())
+    spans.emplace_back(0, 24);
+  int steps = 0;
+  for (const auto& [first, hours] : spans)
+    steps += hours * 60 / k_minute_step;
+  int step = std::uniform_int_distribution<int>(0, steps - 1)(rng);
+  for (const auto& [first, hours] : spans)
+  {
+    const int in_span = hours * 60 / k_minute_step;
+    if (step < in_span)
+      return (first * 60 + step * k_minute_step) % k_minutes_per_day;
+    step -= in_span;
+  }
+  return 0;
 }
 
 std::string lower_cai(std::string text)
@@ -128,12 +142,11 @@ std::string advanced_to_json_cai(const advanced_options& options)
 {
   const nlohmann::json doc = {
     { "time", static_cast<int>(options.time) },
-    { "night_too", options.night_too },
     { "exact_day_of_year", options.exact_day_of_year },
     { "exact_hour", options.exact_hour },
     { "exact_minute", options.exact_minute },
     { "months", options.months },
-    { "part", static_cast<int>(options.part) },
+    { "parts", options.parts },   // 111
     { "weight_on", options.weight_on },
     { "crew", options.crew },
     { "crew_kg", options.crew_kg },
@@ -166,12 +179,17 @@ advanced_options advanced_from_json_cai(const std::string& text)
     return it != doc.end() && it->is_number() ? std::clamp(it->get<double>(), 0.0, k_weight_max_kg) : fallback;
   };
   options.time              = static_cast<time_choice>(lmbda_int("time", 0, 5, 0));
-  options.night_too         = lmbda_bool("night_too", options.night_too);
   options.exact_day_of_year = lmbda_int("exact_day_of_year", 1, k_days_in_year, options.exact_day_of_year);
   options.exact_hour        = lmbda_int("exact_hour", 0, 23, options.exact_hour);
   options.exact_minute      = lmbda_int("exact_minute", 0, 59, options.exact_minute);
   options.months            = static_cast<std::uint16_t>(lmbda_int("months", 0, 0x0FFF, 0));
-  options.part              = static_cast<day_part>(lmbda_int("part", 0, 4, 0));
+  // 111: the parts as bits; older settings: one "part" (1..4, 0 = any), "night_too" for any time
+  if (doc.contains("parts"))
+    options.parts = static_cast<std::uint8_t>(lmbda_int("parts", 0, 0x0F, 0));
+  else if (options.time == time_choice::any_time && !lmbda_bool("night_too", false))
+    options.parts = static_cast<std::uint8_t>(day_part_bit_cai(day_part::morning) | day_part_bit_cai(day_part::afternoon) | day_part_bit_cai(day_part::evening));
+  else if (const int old_part = lmbda_int("part", 0, 4, 0); old_part > 0)
+    options.parts = static_cast<std::uint8_t>(1u << (old_part - 1));
   options.weight_on         = lmbda_bool("weight_on", options.weight_on);
   options.crew              = lmbda_int("crew", 0, k_max_crew, options.crew);
   options.crew_kg           = lmbda_kg("crew_kg", options.crew_kg);
@@ -206,9 +224,8 @@ std::optional<mission::mission_info::start_time_info> pick_start_time_cai(const 
     }
     case time_choice::any_time:
     {
-      const int day    = std::uniform_int_distribution<int>(1, k_days_in_year)(rng);
-      const int minute = options.night_too ? random_minute_in_cai(rng, 0, 24) : random_minute_in_cai(rng, k_day_first_hour, k_day_last_hour - k_day_first_hour + 1);
-      return time_info_cai(day, minute);
+      const int day = std::uniform_int_distribution<int>(1, k_days_in_year)(rng);
+      return time_info_cai(day, random_minute_in_parts_cai(rng, options.parts));
     }
     case time_choice::exact: return time_info_cai(options.exact_day_of_year, options.exact_hour * 60 + options.exact_minute);
     case time_choice::preferred:
@@ -219,8 +236,7 @@ std::optional<mission::mission_info::start_time_info> pick_start_time_cai(const 
           months.push_back(month);
       const int month         = months[std::uniform_int_distribution<std::size_t>(0, months.size() - 1)(rng)];
       const int day           = std::uniform_int_distribution<int>(1, k_month_days[static_cast<std::size_t>(month)])(rng);
-      const auto [first, hours] = part_hours_cai(options.part);
-      return time_info_cai(day_of_year_cai(month, day), random_minute_in_cai(rng, first, hours));
+      return time_info_cai(day_of_year_cai(month, day), random_minute_in_parts_cai(rng, options.parts));
     }
   }
   return std::nullopt;

@@ -50,25 +50,26 @@ enum class time_choice : int
   preferred      = 5,   // a random day in the chosen months, in the chosen part of the day
 };
 
+// build 111: the parts of the day, as bits (several can be chosen; none = any hour)
 enum class day_part : int
 {
-  any       = 0,
-  morning   = 1,   // 06:00 - 11:59
-  afternoon = 2,   // 12:00 - 16:59
-  evening   = 3,   // 17:00 - 20:59
-  night     = 4,   // 21:00 - 04:59
+  morning   = 0,   // 06:00 - 11:59
+  afternoon = 1,   // 12:00 - 16:59
+  evening   = 2,   // 17:00 - 20:59
+  night     = 3,   // 21:00 - 05:59
 };
+inline constexpr int k_day_part_count = 4;
+inline constexpr std::uint8_t day_part_bit_cai(day_part part) { return static_cast<std::uint8_t>(1u << static_cast<int>(part)); }
 
 struct advanced_options
 {
   // the date and time
   time_choice   time{ time_choice::xplane };
-  bool          night_too{ false };          // any_time: also the night hours
   int           exact_day_of_year{ 172 };    // exact: 21 June
   int           exact_hour{ 10 };
   int           exact_minute{ 0 };
   std::uint16_t months{ 0 };                 // preferred: bit 0 = January ... bit 11 = December; 0 = any month
-  day_part      part{ day_part::any };       // preferred
+  std::uint8_t  parts{ 0 };                  // 111: any_time and preferred: day_part bits; 0 = any hour
   // the weight
   bool          weight_on{ false };          // off: X-Plane's own payload and fuel
   int           crew{ 1 };

@@ -35,6 +35,8 @@
 #include "core/log/log.hpp"
 #include "core/mission/io/paths.hpp"
 #include "core/util/utf8_path.hpp"
+#include "core/util/status_board.hpp"   // 111
+#include <fmt/format.h>
 
 namespace mx::engine
 {
@@ -67,6 +69,30 @@ public:
   std::function<bool()>                        read_aloud;
   std::function<double()>                      marker_show_m;   // build 98: the setting (metres)
 
+  // build 109 (111: moved here from the user panel): the mission's start date and time, payload and
+  // fuel, when it sets them
+  void apply_start_setup_cai(const mx::mission::mission& m)
+  {
+    auto& board = mx::util::status_board_instance_cai();
+    if (m.info.start_time)
+    {
+      const double local_sec = m.info.start_time->hour * 3600.0 + m.info.start_time->minute * 60.0;
+      const bool   done      = m_sim.set_date_time_cai(m.info.start_time->day_of_year, local_sec);
+      LOG_INFO("flight: start time: day {} {:02}:{:02} local ({})", m.info.start_time->day_of_year, m.info.start_time->hour, m.info.start_time->minute,
+               done ? "set" : "this sim cannot set it");
+      if (!done)
+        board.warn_cai("The mission's start time could not be set.");
+    }
+    if (m.start.payload_kg || m.start.fuel_kg)
+    {
+      const bool done = m_sim.set_weights_cai(m.start.payload_kg, m.start.fuel_kg);
+      LOG_INFO("flight: start weights: payload {}, fuel {} ({})", m.start.payload_kg ? fmt::format("{:.0f} kg", *m.start.payload_kg) : std::string("as it is"),
+               m.start.fuel_kg ? fmt::format("{:.0f} kg", *m.start.fuel_kg) : std::string("as it is"), done ? "set" : "not all could be set");
+      if (!done)
+        board.warn_cai("The mission's payload or fuel could not be set.");
+    }
+  }
+
   // "mission_file": for checkpoints (empty = <folder>/mission.json).
   void start_cai(const mx::mission::mission& m, const std::filesystem::path& mission_folder, bool is_test,
                  const std::filesystem::path& mission_file = {})
@@ -74,6 +100,7 @@ public:
     m_last_slot = 0;   // 102 fix4: no Save yet in this flight
     prepare_cai(m, mission_folder, is_test, mission_file);
     LOG_INFO("flight: start '{}'{}", m.info.id, is_test ? " (test fly)" : "");
+    apply_start_setup_cai(m);   // 111: every start (the Missions page, the Designer's Fly)
     m_runner->start_cai();
     if (m_scene)
       m_scene->place_mission_items_cai();

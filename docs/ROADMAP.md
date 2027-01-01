@@ -35,6 +35,7 @@ hides itself, and the About page. To do, in this order:
 - [ ] Experiment: Dear ImGui with FreeType (`misc/freetype`) for sharper small text: a new library (needs approval); the test app first, snapshots side by side.
 - [x] Build 109: Advanced settings (date and time: six choices; weight: crew, own payload, SimBrief fuel and payload apart; kg / lb fields). Weather choices beyond X-Plane's own: phase 6b.
 - [x] Build 110: the Advanced settings on Generate too (its step 3), your own fuel on both screens.
+- [x] Build 111: several parts of the day; every start (the Designer's Fly too) sets the time and weights; Generate in a narrow window. Approaches: still "coming" (nothing to fit yet).
 - [ ] Later (6b): weather saved in the mission and weather sets; the OpenSAM dataref (the user brings it); Stats: time / distance off the route, a start away from From.
 - [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less
       controlled airspace, phase 4 airways (walked in the route, IFR search, SID / STAR / approach

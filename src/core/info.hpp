@@ -26,7 +26,7 @@ inline constexpr const char* k_plugin_id   = "missionx_v4";
 inline constexpr const char* k_plugin_name = "Mission-X v4";
 inline constexpr const char* k_version     = "4.0.0";
 inline constexpr const char* k_stage       = "alpha";   // 102 fix21: "" for a release only
-inline constexpr int         k_build       = 110;
+inline constexpr int         k_build       = 111;
 inline constexpr int         k_fix = 0;   // 0 = the build itself; N = its fixN zip (shown as "fix N")
 
 // "v4.0.0 build 49 fix 1 (abc1234, 2026-12-10 00:55)": version, build, git SHA, build time.

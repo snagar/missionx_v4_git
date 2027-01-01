@@ -918,7 +918,7 @@ TEST_CASE("ui: the Flight plan page: the Advanced settings (109)")
   fp::advanced_options options;
   options.time             = fp::time_choice::preferred;
   options.months           = (1u << 5) | (1u << 6);
-  options.part             = fp::day_part::evening;
+  options.parts            = fp::day_part_bit_cai(fp::day_part::evening);
   options.weight_on        = true;
   options.crew             = 2;
   options.simbrief_payload = true;
@@ -957,7 +957,7 @@ TEST_CASE("ui: the Flight plan page: the Advanced settings (109)")
   CHECK(world.build_asked->advanced.time == fp::time_choice::preferred);
   mx::ui::flight_plan_page_cai again(settings, fake_services_cai(world));
   CHECK(again.advanced_cai().simbrief_fuel);
-  CHECK(again.advanced_cai().part == fp::day_part::evening);
+  CHECK(again.advanced_cai().parts == fp::day_part_bit_cai(fp::day_part::evening));
   std::filesystem::remove_all(world.folder, error);
 }
 
@@ -981,6 +981,8 @@ TEST_CASE("ui: the Advanced tabs without a flight plan (Generate, 110)")
   options.weight_on = true;
   options.own_fuel  = true;
   options.fuel_kg   = 300.0;
+  options.time      = fp::time_choice::preferred;   // 111: the parts of the day as toggles
+  options.parts     = static_cast<std::uint8_t>(fp::day_part_bit_cai(fp::day_part::morning) | fp::day_part_bit_cai(fp::day_part::night));
   const char* names[] = { "time", "weight", "weather" };
   for (int tab = 0; tab < 3; ++tab)
   {
@@ -990,10 +992,11 @@ TEST_CASE("ui: the Advanced tabs without a flight plan (Generate, 110)")
     ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(820.0f, 500.0f), 12.0f);
     CHECK(ui.id_conflicts() == 0);
   }
-  // the greyed-out departure card does not take a click; the weights use no SimBrief plan
+  // the weights use no SimBrief plan; the choices stay as set
   state.tab_pick = 0;
   ui.frames(2);
-  CHECK(options.time == fp::time_choice::xplane);
+  CHECK(options.time == fp::time_choice::preferred);
+  CHECK(options.parts == 0x09);
   fp::flight_plan none;
   CHECK(fp::start_fuel_kg_cai(options, none).value_or(0.0) == doctest::Approx(300.0));
   CHECK(fp::start_payload_kg_cai(options, none).value_or(0.0) == doctest::Approx(85.0));
