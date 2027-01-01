@@ -1036,6 +1036,7 @@ TEST_CASE("flight: the start sets the mission's time and weights (111)")
   mx::engine::flight_session_cai flight(sim);
   flight.start_cai(m, fs::temp_directory_path(), true);
   CHECK(sim.m_set_day == 172);
+  flight.update_cai();   // 112 fix5: the clock a tick after the date
   CHECK(sim.m_set_local_sec == doctest::Approx(9 * 3600 + 30 * 60));
   CHECK(sim.m_set_payload_kg.value_or(0.0) == doctest::Approx(255.0));
   CHECK(sim.m_set_fuel_kg.value_or(0.0) == doctest::Approx(400.0));

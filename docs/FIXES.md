@@ -2025,3 +2025,15 @@ tested here (tests only with approval).
 - [x] Fix3 moved the fold button after the content but left the cursor at the button's x: every
   Mission-X window drew its content from the right edge (an empty page, the rail on the right).
   The cursor goes back to the top-left before the content.
+
+## Build 112 fix5 (2027-01-01): the start time across summer time; the nav bar's note and timer
+
+- [x] The start time was an hour off when the sim's date moved across summer time (the log: a
+  mission on day 344 started while X-Plane still had a May date: asked 16:25, it showed 15:25;
+  started again with the date already in December: kept). The date is set first; the clock a
+  tick later, with the new date's offset. A whole number of hours off at the read-back: the
+  clock is set once more. The log shows the local time, Zulu and the offset when the clock is set.
+- [x] The nav bar: "Navigation assistance is inactive" and a timer ("Loading the patient 00:04")
+  are on one line (they were drawn on top of each other); the note is cut at the end, the timer
+  stays whole.
+- Clean build needed (headers).

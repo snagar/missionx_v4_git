@@ -403,8 +403,25 @@ void ui_nav_bar_cai(const nav_readout& nav, bool& folded, bool turn_arrow)
   const float value_fs = font * k_readout_value_scale;
   if (nav.inactive)
   {
-    const char* text = ICON_FA_EYE " Navigation assistance is inactive";
-    draw->AddText(bold, value_fs, ImVec2(x, at.y + (height - value_fs) * 0.5f), instrument_u32_cai(pal.instrument_warn), text);
+    // 112 fix5: the note, then the timer on the same line (they were drawn on top of each
+    // other); with a timer the note is cut at the end, the timer stays whole
+    const char*       text     = ICON_FA_EYE " Navigation assistance is inactive";
+    const float       keep     = nav.timer ? font * k_nav_timer_keep_em : 0.0f;
+    const float       room     = std::max(0.0f, at.x + width - font * 0.5f - x - keep);
+    std::string       shown    = text;
+    while (shown.size() > 3 && bold->CalcTextSizeA(value_fs, FLT_MAX, 0.0f, shown.c_str()).x > room)
+    {
+      shown.pop_back();
+      while (!shown.empty() && (static_cast<unsigned char>(shown.back()) & 0xC0) == 0x80)
+        shown.pop_back();
+      if (bold->CalcTextSizeA(value_fs, FLT_MAX, 0.0f, (shown + "...").c_str()).x <= room)
+      {
+        shown += "...";
+        break;
+      }
+    }
+    draw->AddText(bold, value_fs, ImVec2(x, at.y + (height - value_fs) * 0.5f), instrument_u32_cai(pal.instrument_warn), shown.c_str());
+    x += bold->CalcTextSizeA(value_fs, FLT_MAX, 0.0f, shown.c_str()).x + font * 0.6f;
   }
   else
   {

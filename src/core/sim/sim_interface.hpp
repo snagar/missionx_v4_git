@@ -121,6 +121,10 @@ public:
   // False when this sim cannot do it.
   // 111 fix3: "zulu" = the seconds are Zulu (set as they are), else local
   virtual bool set_date_time_cai(int /*day_of_year*/, double /*sec*/, bool /*zulu*/) { return false; }
+  // 112 fix5: in two steps (a new date can change X-Plane's time-zone offset, e.g. summer time:
+  // the clock is set a tick after the date, with the new offset)
+  virtual bool set_date_cai(int /*day_of_year*/) { return false; }
+  virtual bool set_clock_cai(double /*sec*/, bool /*zulu*/) { return false; }
 
   // 111 fix2: X-Plane's "Always track real date and time" puts the clock back every frame: true
   // when it was on and is now off (so a mission's start time can stay).

@@ -57,6 +57,7 @@ inline constexpr float  k_deck_stop_gap_em     = 0.8f;    // 98 fix3: the floati
 inline constexpr float  k_deck_info_max_em     = 9.0f;    // build 99: the description card's height cap (x the text size)
 inline constexpr float  k_deck_message_max_em  = 7.0f;    // build 99: a message's text, then it scrolls
 inline constexpr float  k_nav_arrow_em         = 1.3f;
+inline constexpr float  k_nav_timer_keep_em    = 9.0f;   // 112 fix5: the room kept for a timer after the "inactive" note
 inline constexpr float  k_nav_chip_height_em   = 1.6f;
 inline constexpr float  k_nav_chip_arrow_em    = 1.05f;
 inline constexpr float  k_nav_chip_scale       = 0.9f;    // the chip's text, x the text size

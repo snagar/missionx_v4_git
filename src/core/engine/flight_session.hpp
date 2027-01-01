@@ -85,12 +85,16 @@ public:
         board.info_cai("X-Plane's \"track real date and time\" was turned off so the mission's start time applies.");
       }
       const bool zulu = m.info.start_time->zulu.value_or(false);   // 111 fix3
-      const bool done = m_sim.set_date_time_cai(m.info.start_time->day_of_year, local_sec, zulu);
+      // 112 fix5: the date now, the clock on the next tick (a new date can change X-Plane's
+      // time-zone offset: summer time; the clock then follows the new offset)
+      const bool done = m_sim.set_date_cai(m.info.start_time->day_of_year);
       if (done)
       {
-        m_time_check_zulu  = zulu;
-        m_time_check_sec = local_sec;   // 111 fix2: read back a moment later (112: in seconds)
-        m_time_check_at  = m_sim.sim_time_sec_cai() + k_time_check_after_sec;
+        m_time_check_zulu   = zulu;
+        m_time_check_sec    = local_sec;
+        m_clock_pending     = true;
+        m_time_check_at     = -1.0;
+        m_clock_corrections = 0;
       }
       LOG_INFO("flight: start time: day {} {:02}:{:02} {} ({})", m.info.start_time->day_of_year, m.info.start_time->hour, m.info.start_time->minute,
                zulu ? "Zulu" : "local", done ? "set" : "this sim cannot set it");
@@ -112,6 +116,8 @@ public:
   static constexpr double k_time_tolerance_sec = 600.0;
   double                  m_time_check_sec{ 0.0 };
   bool                    m_time_check_zulu{ false };
+  bool                    m_clock_pending{ false };   // 112 fix5
+  int                     m_clock_corrections{ 0 };
   double                  m_time_check_at{ -1.0 };
 
   void check_start_time_cai()
@@ -129,6 +135,16 @@ public:
       const int minute = static_cast<int>(sec / 60.0);
       return fmt::format("{:02}:{:02}", (minute / 60) % 24, minute % 60);
     };
+    // 112 fix5: a whole number of hours off (an offset X-Plane changed late): set the clock once more
+    const double hours = off / 3600.0;
+    if (off > k_time_tolerance_sec && std::abs(hours - std::round(hours)) * 3600.0 <= k_time_tolerance_sec && m_clock_corrections == 0)
+    {
+      ++m_clock_corrections;
+      LOG_INFO("flight: start time: {:.0f} hour(s) off: the clock is set again", std::round(hours));
+      if (m_sim.set_clock_cai(m_time_check_sec, m_time_check_zulu))
+        m_time_check_at = m_sim.sim_time_sec_cai() + k_time_check_after_sec;
+      return;
+    }
     if (off <= k_time_tolerance_sec)
       LOG_INFO("flight: start time kept: {} local", text_cai(shown));
     else
@@ -272,6 +288,12 @@ public:
 
   void update_cai()
   {
+    if (m_clock_pending)   // 112 fix5: the clock, a tick after the date
+    {
+      m_clock_pending = false;
+      if (m_sim.set_clock_cai(m_time_check_sec, m_time_check_zulu))
+        m_time_check_at = m_sim.sim_time_sec_cai() + k_time_check_after_sec;   // 111 fix2: read back a moment later
+    }
     check_start_time_cai();   // 111 fix2
     if (m_runner)
       m_runner->update_cai();

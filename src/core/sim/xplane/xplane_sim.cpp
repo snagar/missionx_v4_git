@@ -300,6 +300,37 @@ bool xplane_sim_cai::set_date_time_cai(int day_of_year, double sec, bool zulu)
   return true;
 }
 
+// 112 fix5: the date alone (0-based days)
+bool xplane_sim_cai::set_date_cai(int day_of_year)
+{
+  static XPLMDataRef date_ref = XPLMFindDataRef("sim/time/local_date_days");
+  if (!m_ready || date_ref == nullptr || !XPLMCanWriteDataRef(date_ref))
+    return false;
+  XPLMSetDatai(date_ref, std::clamp(day_of_year - 1, 0, 364));
+  return true;
+}
+
+// 112 fix5: the clock alone, a tick after the date (so local_time_sec has the new date's offset):
+// Zulu as it is, or moved by the difference between the wanted and the current local time (v3)
+bool xplane_sim_cai::set_clock_cai(double sec, bool zulu)
+{
+  constexpr double   k_day_sec = 86400.0;
+  static XPLMDataRef local_ref = XPLMFindDataRef("sim/time/local_time_sec");
+  static XPLMDataRef zulu_ref  = XPLMFindDataRef("sim/time/zulu_time_sec");
+  if (!m_ready || local_ref == nullptr || zulu_ref == nullptr || !XPLMCanWriteDataRef(zulu_ref))
+    return false;
+  const double local_now = static_cast<double>(XPLMGetDataf(local_ref));
+  const double zulu_now  = static_cast<double>(XPLMGetDataf(zulu_ref));
+  double       zulu_new  = zulu ? std::clamp(sec, 0.0, k_day_sec - 1.0) : zulu_now + (std::clamp(sec, 0.0, k_day_sec - 1.0) - local_now);
+  while (zulu_new < 0.0)
+    zulu_new += k_day_sec;
+  while (zulu_new >= k_day_sec)
+    zulu_new -= k_day_sec;
+  LOG_INFO("sim: clock: local {:.0f} s, Zulu {:.0f} s (offset {:+.1f} h) -> Zulu {:.0f} s", local_now, zulu_now, (local_now - zulu_now) / 3600.0, zulu_new);
+  XPLMSetDataf(zulu_ref, static_cast<float>(zulu_new));
+  return true;
+}
+
 // 109: the payload (m_fixed) and the fuel, shared over the tanks by acf_tank_rat (never more
 // than the plane holds)
 bool xplane_sim_cai::set_weights_cai(std::optional<double> payload_kg, std::optional<double> fuel_kg)

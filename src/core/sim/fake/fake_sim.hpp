@@ -52,6 +52,17 @@ public:
     m_set_zulu      = zulu;
     return true;
   }
+  bool set_date_cai(int day_of_year) override
+  {
+    m_set_day = day_of_year;
+    return true;
+  }
+  bool set_clock_cai(double sec, bool zulu) override
+  {
+    m_set_local_sec = sec;
+    m_set_zulu      = zulu;
+    return true;
+  }
   bool                  m_set_zulu{ false };
   bool set_weights_cai(std::optional<double> payload_kg, std::optional<double> fuel_kg) override
   {
