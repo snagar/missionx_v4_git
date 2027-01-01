@@ -36,6 +36,8 @@
 #include "core/mission/io/paths.hpp"
 #include "core/util/utf8_path.hpp"
 #include "core/util/status_board.hpp"   // 111
+#include <algorithm>
+#include <cmath>
 #include <fmt/format.h>
 
 namespace mx::engine
@@ -77,9 +79,21 @@ public:
     if (m.info.start_time)
     {
       const double local_sec = m.info.start_time->hour * 3600.0 + m.info.start_time->minute * 60.0;
-      const bool   done      = m_sim.set_date_time_cai(m.info.start_time->day_of_year, local_sec);
-      LOG_INFO("flight: start time: day {} {:02}:{:02} local ({})", m.info.start_time->day_of_year, m.info.start_time->hour, m.info.start_time->minute,
-               done ? "set" : "this sim cannot set it");
+      if (m_sim.stop_real_time_cai())   // 111 fix2: else X-Plane puts the clock back at once
+      {
+        LOG_INFO("flight: start time: X-Plane's 'track real date and time' turned off");
+        board.info_cai("X-Plane's \"track real date and time\" was turned off so the mission's start time applies.");
+      }
+      const bool zulu = m.info.start_time->zulu.value_or(false);   // 111 fix3
+      const bool done = m_sim.set_date_time_cai(m.info.start_time->day_of_year, local_sec, zulu);
+      if (done)
+      {
+        m_time_check_zulu  = zulu;
+        m_time_check_sec   = local_sec;   // 111 fix2: read back a moment later
+        m_time_check_after = k_time_check_frames;
+      }
+      LOG_INFO("flight: start time: day {} {:02}:{:02} {} ({})", m.info.start_time->day_of_year, m.info.start_time->hour, m.info.start_time->minute,
+               zulu ? "Zulu" : "local", done ? "set" : "this sim cannot set it");
       if (!done)
         board.warn_cai("The mission's start time could not be set.");
     }
@@ -90,6 +104,36 @@ public:
                m.start.fuel_kg ? fmt::format("{:.0f} kg", *m.start.fuel_kg) : std::string("as it is"), done ? "set" : "not all could be set");
       if (!done)
         board.warn_cai("The mission's payload or fuel could not be set.");
+    }
+  }
+
+  // 111 fix2: did X-Plane keep the start time? (read back after some frames; a few minutes off is fine)
+  static constexpr int    k_time_check_frames  = 60;
+  static constexpr double k_time_tolerance_sec = 600.0;
+  double                  m_time_check_sec{ 0.0 };
+  bool                    m_time_check_zulu{ false };
+  int                     m_time_check_after{ 0 };
+
+  void check_start_time_cai()
+  {
+    if (m_time_check_after <= 0 || --m_time_check_after > 0)
+      return;
+    const auto now = m_sim.time_of_day_cai();
+    if (!now)
+      return;
+    const double shown = m_time_check_zulu ? now->zulu_sec : now->local_sec;
+    double       off   = std::abs(shown - m_time_check_sec);
+    off        = std::min(off, 86400.0 - off);   // across midnight
+    const auto text_cai = [](double sec) {
+      const int minute = static_cast<int>(sec / 60.0);
+      return fmt::format("{:02}:{:02}", (minute / 60) % 24, minute % 60);
+    };
+    if (off <= k_time_tolerance_sec)
+      LOG_INFO("flight: start time kept: {} local", text_cai(shown));
+    else
+    {
+      LOG_WARN("flight: X-Plane did not keep the start time (asked {}, it shows {})", text_cai(m_time_check_sec), text_cai(shown));
+      mx::util::status_board_instance_cai().warn_cai(fmt::format("X-Plane did not keep the start time (asked {}, it shows {}).", text_cai(m_time_check_sec), text_cai(shown)));
     }
   }
 
@@ -227,6 +271,7 @@ public:
 
   void update_cai()
   {
+    check_start_time_cai();   // 111 fix2
     if (m_runner)
       m_runner->update_cai();
     if (m_scene)

@@ -557,6 +557,7 @@ json info_cai(const mission_info& i)
     sw.put_cai("day_of_year", i.start_time->day_of_year);
     sw.put_cai("hour", i.start_time->hour);
     sw.put_cai("minute", i.start_time->minute);
+    put_opt_cai(sw, "zulu", i.start_time->zulu);   // 111 fix3
     w.put_cai("start_time", sw.finish_cai(i.start_time->comments));
   }
   put_opt_cai(w, "weather_notes", i.weather_notes);

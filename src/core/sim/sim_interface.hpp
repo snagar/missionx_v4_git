@@ -119,7 +119,12 @@ public:
 
   // build 109: the mission's start date and time (day 1..365, seconds since local midnight).
   // False when this sim cannot do it.
-  virtual bool set_date_time_cai(int /*day_of_year*/, double /*local_sec*/) { return false; }
+  // 111 fix3: "zulu" = the seconds are Zulu (set as they are), else local
+  virtual bool set_date_time_cai(int /*day_of_year*/, double /*sec*/, bool /*zulu*/) { return false; }
+
+  // 111 fix2: X-Plane's "Always track real date and time" puts the clock back every frame: true
+  // when it was on and is now off (so a mission's start time can stay).
+  virtual bool stop_real_time_cai() { return false; }
 
   // build 109: the payload (crew and cargo) and the fuel (shared over the tanks as the plane's
   // tank ratios); an empty value stays as it is. False when this sim cannot do it.

@@ -36,6 +36,13 @@ hides itself, and the About page. To do, in this order:
 - [x] Build 109: Advanced settings (date and time: six choices; weight: crew, own payload, SimBrief fuel and payload apart; kg / lb fields). Weather choices beyond X-Plane's own: phase 6b.
 - [x] Build 110: the Advanced settings on Generate too (its step 3), your own fuel on both screens.
 - [x] Build 111: several parts of the day; every start (the Designer's Fly too) sets the time and weights; Generate in a narrow window. Approaches: still "coming" (nothing to fit yet).
+- [ ] Build 112: one logic flight loop with "gears" (1 s normally, 0.5 s for special actions, -1 for a
+  touchdown window) replacing the every-frame loop; an "after" queue (after N ticks / seconds / a
+  condition); the mission start spread over ticks (real time off, move, then the time, then the
+  read-back); a "Get ready" card after Start (an icon by plane type: helicopter / small plane /
+  airliner; animations later); Generate's terrain probes in one batch.
+- [ ] Later: moving objects get their own -1 frame loop (only while something moves), apart from
+  the logic loop. Stats: a faster read below a set height, until a few seconds after touchdown (as v3).
 - [ ] Later (6b): weather saved in the mission and weather sets; the OpenSAM dataref (the user brings it); Stats: time / distance off the route, a start away from From.
 - [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less
       controlled airspace, phase 4 airways (walked in the route, IFR search, SID / STAR / approach

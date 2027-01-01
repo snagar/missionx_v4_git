@@ -77,3 +77,21 @@ TEST_CASE("about: the core libraries name their versions (build 80)")
   CHECK(sqlite);
   CHECK(mx::about::internet_text_cai().rfind("curl", 0) == 0);
 }
+
+// 111 fix1: a success clears the warnings before it; a warning after it stays
+TEST_CASE("status board: a success clears the warning before it (111 fix1)")
+{
+  mx::util::status_board_cai board;
+  board.warn_cai("SimBrief: Timeout was reached");
+  auto view = board.view_cai();
+  REQUIRE(view.warn.has_value());
+  board.info_cai("SimBrief plan: KAAA to KBBB");
+  view = board.view_cai();
+  CHECK(view.info.has_value());
+  CHECK_FALSE(view.warn.has_value());
+  board.warn_cai("The mission's start time could not be set.");
+  view = board.view_cai();
+  REQUIRE(view.warn.has_value());
+  CHECK(view.warn->text == "The mission's start time could not be set.");
+  CHECK(board.history_cai().size() == 3);   // the history keeps every line
+}

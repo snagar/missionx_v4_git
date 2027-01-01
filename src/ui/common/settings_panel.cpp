@@ -187,6 +187,19 @@ void settings_panel_cai::ui_general_cai()
                      "A mission's designer can set its own distance; that one wins. Other 3D objects keep their own distance "
                      "(10 nm when none is set). Applies at once, also during a mission.");
 
+  // 111 fix3: the nav bar's direction arrow
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Direction arrow");
+  ImGui::SameLine();
+  if (ImGui::RadioButton("Map north##nav_arrow", !m_settings.nav_arrow_turn))
+    m_settings.nav_arrow_turn = false;
+  ImGui::SameLine();
+  if (ImGui::RadioButton("Turn (from the nose)##nav_arrow", m_settings.nav_arrow_turn))
+    m_settings.nav_arrow_turn = true;
+  ImGui::SameLine();
+  ui_help_marker_cai("Map north (default): the arrow points to the target the way the map shows it (north up).\n"
+                     "Turn: the arrow points from your nose (up = ahead, left = turn left); a ring with a tick marks the nose.");
+
   // 102 fix11: Generate's distance step
   ui_separator_help_cai("Generate", nullptr, true);
   ImGui::AlignTextToFramePadding();

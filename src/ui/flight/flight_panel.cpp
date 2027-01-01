@@ -347,7 +347,7 @@ ImU32 instrument_u32_cai(const ImVec4& colour, float alpha = 1.0f)
 } // namespace
 
 // 98 fix2: the Flight page's bar under the header: [fold] arrow, then "DIST 61 nm  BRG 102°  ETE 0:42  LEFT 12:30"
-void ui_nav_bar_cai(const nav_readout& nav, bool& folded)
+void ui_nav_bar_cai(const nav_readout& nav, bool& folded, bool turn_arrow)
 {
   if (!nav.show || folded)
     return;
@@ -376,8 +376,26 @@ void ui_nav_bar_cai(const nav_readout& nav, bool& folded)
   float x = at.x + fold_w;
   if (nav.arrow)
   {
-    const float arrow = font * k_nav_arrow_em;
-    draw_turn_arrow_cai(draw, ImVec2(x + arrow * 0.5f + font * 0.2f, at.y + height * 0.5f), arrow, nav.relative_deg, instrument_u32_cai(pal.instrument_value));
+    const float  arrow  = font * k_nav_arrow_em;
+    const ImVec2 centre(x + arrow * 0.5f + font * 0.2f, at.y + height * 0.5f);
+    // 111 fix3: map north (default): the target's true bearing; turn: from the nose, in a ring
+    // with a tick at the top (the nose)
+    const double angle = turn_arrow ? nav.relative_deg : nav.bearing_true_deg;
+    if (turn_arrow)
+    {
+      const ImU32 ring = instrument_u32_cai(pal.instrument_label);
+      draw->AddCircle(centre, arrow * 0.62f, ring, 24, 1.2f);
+      draw->AddLine(ImVec2(centre.x, centre.y - arrow * 0.62f), ImVec2(centre.x, centre.y - arrow * 0.78f), ring, 2.0f);
+    }
+    draw_turn_arrow_cai(draw, centre, arrow * (turn_arrow ? 0.8f : 1.0f), angle, instrument_u32_cai(pal.instrument_value));
+    // the same place, a tooltip that says it in words
+    if (ImGui::IsMouseHoveringRect(ImVec2(x, at.y), ImVec2(x + arrow + font * 0.4f, at.y + height)))
+    {
+      double turn = std::fmod(nav.relative_deg + 540.0, 360.0) - 180.0;
+      const std::string words = std::abs(turn) < 5.0 ? std::string("The target is ahead")
+                                                     : fmt::format("Turn {} {:.0f}\u00b0{}", turn < 0.0 ? "left" : "right", std::abs(turn), std::abs(turn) > 90.0 ? " (the target is behind you)" : "");
+      ui_tooltip_cai(fmt::format("{}\n{}", words, turn_arrow ? "The arrow points from your nose (Settings: Direction arrow)" : "The arrow points as on the map, north up (Settings: Direction arrow)").c_str());
+    }
     x += arrow + font * 0.8f;
   }
   ImFont*     bold     = fonts::font_or_regular_cai(fonts::bold);

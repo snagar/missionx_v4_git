@@ -1032,10 +1032,13 @@ TEST_CASE("flight: the start sets the mission's time and weights (111)")
   m.info.start_time  = time;
   m.start.payload_kg = 255.0;
   m.start.fuel_kg    = 400.0;
+  sim.m_real_time    = true;   // 111 fix2: "track real date and time" on: turned off first
   mx::engine::flight_session_cai flight(sim);
   flight.start_cai(m, fs::temp_directory_path(), true);
   CHECK(sim.m_set_day == 172);
   CHECK(sim.m_set_local_sec == doctest::Approx(9 * 3600 + 30 * 60));
   CHECK(sim.m_set_payload_kg.value_or(0.0) == doctest::Approx(255.0));
   CHECK(sim.m_set_fuel_kg.value_or(0.0) == doctest::Approx(400.0));
+  CHECK_FALSE(sim.m_real_time);
+  CHECK_FALSE(sim.m_set_zulu);   // a local time
 }

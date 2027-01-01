@@ -573,6 +573,7 @@ struct mission_info
     int          day_of_year{ 1 };
     int          hour{ 0 };
     int          minute{ 0 };
+    std::optional<bool> zulu;   // 111 fix3: true = the time is Zulu (a plan's departure); else local
     comment_list comments;
   };
 

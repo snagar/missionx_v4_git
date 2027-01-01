@@ -1914,3 +1914,42 @@ tested here (tests only with approval).
 - Tests: the parts (test_plan_advanced: morning or night only, older settings), every start
   sets the time and weights (test_engine), the toggles' snapshot and IDs (UI).
 - Clean build needed (headers).
+
+## Build 111 fix1 (2027-01-01): the status bar, the start time in X-Plane, the Advanced settings fit
+
+- [x] Status bar: a success clears the warnings and errors before it (a warning after it stays;
+  the history keeps every line).
+- [x] The start time is set as v3 did it: `local_date_days` (0..364), then `zulu_time_sec` moved
+  by the difference between the wanted and the current local time (`local_time_sec` can only be
+  read: build 109 gave up on it: "this sim cannot set it").
+- [x] Rule: design for the smallest plugin window first; the normal size then just works.
+- [x] The Advanced settings fit with nothing to scroll: the time cards are one line (icon and
+  title, three columns when there is room; their words in the tooltip and under the cards for
+  the chosen one), the months on one row when their names fit, no line above the tabs; the
+  window stays centred (a taller tab grows both ways).
+- Tests: the status board; every tab and time choice at 820 x 500 and 700 x 440 (no scrolling,
+  inside the window, IDs) and Generate's step 3 in a 300 px body; snapshots 23.
+
+## Build 111 fix2 (2027-01-01): the start time kept, the bin on every mission card
+
+- [x] The start time: X-Plane's "Always track real date and time" (`sim/time/use_system_time`)
+  put the clock back every frame. When a mission sets its time and it is on, it is turned off
+  first (a status line says so). About a second later the clock is read back: kept, or a warning
+  "X-Plane did not keep the start time (asked 13:45, it shows 10:26)" (and the log says which).
+- [x] The Missions list: the bin is on every card, in the same place; greyed out where deleting
+  here is not allowed, with the reason ("Only missions made by Generate or Build a mission can be
+  deleted here..."). Generated missions wear a "Generated" pill (a new one: "NEW").
+- Test: every start turns "track real date and time" off when it sets a time (test_engine).
+- Not in a test: the read-back (the fake sim has no clock) and the cards (the UI tests do not
+  build the user panel).
+
+## Build 111 fix3 (2027-01-01): the plan's departure as Zulu, the direction arrow setting
+
+- [x] "The plan's departure" is kept and set as Zulu: `start_time.zulu` (new, optional; schema,
+  reader, writer); X-Plane's `zulu_time_sec` is set as it is (no time-zone guess by longitude).
+  The briefing and the Result say "(Zulu)"; the read-back compares Zulu.
+- [x] Settings > Flying > Direction arrow: "Map north" (default: the arrow points to the target
+  as the map shows it) or "Turn (from the nose)" (a ring with a tick for the nose). A tooltip
+  says it in words ("Turn left 100° (the target is behind you)").
+- Tests: the departure as Zulu (test_plan_advanced), a local time stays local (test_engine).
+- Clean build needed (headers, schema).

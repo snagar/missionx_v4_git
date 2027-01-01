@@ -265,15 +265,38 @@ bool xplane_sim_cai::load_fms_cai(const std::string& fms_text)
 #endif
 }
 
-// 109: the date (0-based days) and the local time; X-Plane works out Zulu from them
-bool xplane_sim_cai::set_date_time_cai(int day_of_year, double local_sec)
+// 111 fix2: "Always track real date and time" resets any time a plugin sets
+bool xplane_sim_cai::stop_real_time_cai()
 {
-  static XPLMDataRef date_ref = XPLMFindDataRef("sim/time/local_date_days");
-  static XPLMDataRef time_ref = XPLMFindDataRef("sim/time/local_time_sec");
-  if (!m_ready || date_ref == nullptr || time_ref == nullptr || !XPLMCanWriteDataRef(date_ref) || !XPLMCanWriteDataRef(time_ref))
+  static XPLMDataRef real_ref = XPLMFindDataRef("sim/time/use_system_time");
+  if (!m_ready || real_ref == nullptr || XPLMGetDatai(real_ref) == 0 || !XPLMCanWriteDataRef(real_ref))
     return false;
-  XPLMSetDatai(date_ref, std::clamp(day_of_year, 1, 365) - 1);
-  XPLMSetDataf(time_ref, static_cast<float>(std::clamp(local_sec, 0.0, 86399.0)));
+  XPLMSetDatai(real_ref, 0);
+  return true;
+}
+
+// 109 (111 fix1: as v3 did it): the date (0-based days, 0..364), then Zulu moved by the difference
+// between the wanted and the current local time (local_time_sec can only be read); X-Plane works
+// out the local time from Zulu
+bool xplane_sim_cai::set_date_time_cai(int day_of_year, double sec, bool zulu)
+{
+  const double local_sec = sec;
+  constexpr double   k_day_sec = 86400.0;
+  static XPLMDataRef date_ref  = XPLMFindDataRef("sim/time/local_date_days");
+  static XPLMDataRef local_ref = XPLMFindDataRef("sim/time/local_time_sec");
+  static XPLMDataRef zulu_ref  = XPLMFindDataRef("sim/time/zulu_time_sec");
+  if (!m_ready || date_ref == nullptr || local_ref == nullptr || zulu_ref == nullptr || !XPLMCanWriteDataRef(date_ref) || !XPLMCanWriteDataRef(zulu_ref))
+    return false;
+  const double local_now = static_cast<double>(XPLMGetDataf(local_ref));
+  const double zulu_now  = static_cast<double>(XPLMGetDataf(zulu_ref));
+  XPLMSetDatai(date_ref, std::clamp(day_of_year - 1, 0, 364));
+  // 111 fix3: a Zulu time is set as it is; a local one moves Zulu by the difference (as v3)
+  double zulu_new = zulu ? std::clamp(sec, 0.0, k_day_sec - 1.0) : zulu_now + (std::clamp(local_sec, 0.0, k_day_sec - 1.0) - local_now);
+  while (zulu_new < 0.0)
+    zulu_new += k_day_sec;
+  while (zulu_new >= k_day_sec)
+    zulu_new -= k_day_sec;
+  XPLMSetDataf(zulu_ref, static_cast<float>(zulu_new));
   return true;
 }
 

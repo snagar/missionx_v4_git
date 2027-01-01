@@ -214,8 +214,11 @@ std::optional<mission::mission_info::start_time_info> pick_start_time_cai(const 
       const auto departure = read_departure_cai(plan.departure_z);
       if (!departure)
         return std::nullopt;   // the plan has no departure: X-Plane's own time
-      const int offset = static_cast<int>(std::lround(from_lon / 15.0)) * 60;   // local = Zulu + 1 hour per 15 degrees east
-      return time_info_cai(departure->first, departure->second + offset);
+      // 111 fix3: kept as Zulu (set as Zulu in X-Plane: no guess of the time zone)
+      (void)from_lon;
+      auto info = time_info_cai(departure->first, departure->second);
+      info.zulu = true;
+      return info;
     }
     case time_choice::computer:
     {
@@ -328,7 +331,7 @@ std::string weight_text_cai(double kg)
 std::string start_time_text_cai(const mission::mission_info::start_time_info& time)
 {
   const auto [month, day] = month_and_day_cai(time.day_of_year);
-  return fmt::format("{} {}, {:02}:{:02} (local)", day, k_month_names[static_cast<std::size_t>(month)], time.hour, time.minute);
+  return fmt::format("{} {}, {:02}:{:02} ({})", day, k_month_names[static_cast<std::size_t>(month)], time.hour, time.minute, time.zulu.value_or(false) ? "Zulu" : "local");
 }
 
 std::string advanced_summary_cai(const advanced_options& options)

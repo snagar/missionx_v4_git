@@ -18,6 +18,7 @@
 #include "ui/user/flight_plan_page.hpp"
 #include "ui/common/theme.hpp"
 #include "ui/common/advanced_panel.hpp"
+#include <imgui_internal.h>
 #include "ui_harness.hpp"
 #include "ui_snapshot.hpp"
 
@@ -1000,4 +1001,90 @@ TEST_CASE("ui: the Advanced tabs without a flight plan (Generate, 110)")
   fp::flight_plan none;
   CHECK(fp::start_fuel_kg_cai(options, none).value_or(0.0) == doctest::Approx(300.0));
   CHECK(fp::start_payload_kg_cai(options, none).value_or(0.0) == doctest::Approx(85.0));
+}
+
+// 111 fix1: the Advanced settings fit the smallest plugin window with nothing to scroll: every tab,
+// every time choice, at 820 x 500 and smaller
+TEST_CASE("ui: the Advanced settings fit the small window (111 fix1)")
+{
+  for (const ImVec2 size : { ImVec2(820.0f, 500.0f), ImVec2(700.0f, 440.0f) })
+  {
+    fake_world world;
+    world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_adv_fit";
+    std::error_code error;
+    std::filesystem::remove_all(world.folder, error);
+    std::filesystem::create_directories(world.folder);
+    mx::settings::settings_data settings;
+    mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+    mx::test::ui_harness_cai ui(
+        [&page] {
+          const ImGuiViewport* view = ImGui::GetMainViewport();
+          ImGui::SetNextWindowPos(view->WorkPos);
+          ImGui::SetNextWindowSize(view->WorkSize);
+          ImGui::Begin("##plan_adv_fit", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+          page.ui_draw_cai();
+          ImGui::End();
+        },
+        size);
+    fp::flight_plan plan;
+    plan.from        = { "XAAA", "28L" };
+    plan.to          = { "XBBB", "21" };
+    plan.departure_z = "2026-06-21T18:55Z";
+    plan.simbrief    = { { "units", "kgs" }, { "payload", "640" }, { "block_fuel", "1200" } };   // invented
+    page.set_plan_cai(plan);
+    ui.frames(2);
+    page.build_clicked_cai();
+    fp::advanced_options options;
+    options.weight_on   = true;
+    options.own_payload = true;
+    options.own_fuel    = true;
+    for (int choice = 0; choice <= 5; ++choice)
+      for (int tab = 0; tab < 3; ++tab)
+      {
+        options.time = static_cast<fp::time_choice>(choice);
+        page.set_advanced_cai(options);
+        page.open_advanced_cai(tab);
+        ui.frames(3);
+        const ImGuiWindow* window = ImGui::FindWindowByName("Advanced settings##plan_adv");
+        REQUIRE(window != nullptr);
+        INFO("size " << size.x << " x " << size.y << ", time choice " << choice << ", tab " << tab);
+        CHECK(window->ScrollMax.y <= 0.5f);   // nothing to scroll
+        CHECK(window->Pos.y >= 0.0f);
+        CHECK(window->Pos.y + window->Size.y <= size.y + 0.5f);
+        CHECK(ui.id_conflicts() == 0);
+        if (size.y < 450.0f && tab == 0 && choice == 5)
+          snapshot_cai("flight_plan_23_advanced_small");
+      }
+    std::filesystem::remove_all(world.folder, error);
+  }
+
+  // Generate's step 3: the body the smallest window leaves it (about 300 px): no scrolling
+  fp::advanced_options         options;
+  mx::ui::advanced_panel_state state;
+  constexpr float              k_generate_body_h = 300.0f;
+  mx::test::ui_harness_cai ui(
+      [&] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(ImVec2(640.0f, k_generate_body_h));
+        ImGui::Begin("##gen_adv_fit", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        mx::ui::ui_advanced_tabs_cai("gen_adv", options, nullptr, state);
+        ImGui::End();
+      },
+      ImVec2(700.0f, 440.0f));
+  options.weight_on = true;
+  options.own_fuel  = true;
+  for (int choice = 0; choice <= 5; ++choice)
+    for (int tab = 0; tab < 3; ++tab)
+    {
+      options.time   = static_cast<fp::time_choice>(choice);
+      state.tab_pick = tab;
+      ui.frames(3);
+      const ImGuiWindow* window = ImGui::FindWindowByName("##gen_adv_fit");
+      REQUIRE(window != nullptr);
+      INFO("generate: time choice " << choice << ", tab " << tab);
+      CHECK(window->ScrollMax.y <= 0.5f);
+      if (tab == 0 && choice == 5)
+        snapshot_cai("generate_23_advanced_small");
+    }
 }

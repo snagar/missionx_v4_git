@@ -2253,8 +2253,9 @@ void flight_plan_page_cai::ui_advanced_cai()
   const float width  = std::min(font * k_adv_width_em, screen.x - font * 2.0f);
   ImGui::SetNextWindowSize(ImVec2(width, 0.0f), ImGuiCond_Always);
   ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, screen.y - font * 2.0f));
-  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-  if (!ImGui::BeginPopupModal(k_popup, nullptr, ImGuiWindowFlags_NoSavedSettings))
+  // 111 fix1: centred every frame: a taller tab grows both ways and stays inside the window
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+  if (!ImGui::BeginPopupModal(k_popup, nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove))
     return;
   m_advanced_state.tab_pick = m_advanced_tab;
   m_advanced_tab            = -1;

@@ -45,18 +45,27 @@ public:
   std::string m_loaded_fms;
 
   // build 109: what a mission's start set (the tests and the test app)
-  bool set_date_time_cai(int day_of_year, double local_sec) override
+  bool set_date_time_cai(int day_of_year, double sec, bool zulu) override
   {
-    m_set_day      = day_of_year;
-    m_set_local_sec = local_sec;
+    m_set_day       = day_of_year;
+    m_set_local_sec = sec;
+    m_set_zulu      = zulu;
     return true;
   }
+  bool                  m_set_zulu{ false };
   bool set_weights_cai(std::optional<double> payload_kg, std::optional<double> fuel_kg) override
   {
     m_set_payload_kg = payload_kg;
     m_set_fuel_kg    = fuel_kg;
     return true;
   }
+  bool stop_real_time_cai() override
+  {
+    const bool was = m_real_time;
+    m_real_time    = false;
+    return was;
+  }
+  bool                  m_real_time{ false };   // 111 fix2: "track real date and time"
   int                   m_set_day{ 0 };
   double                m_set_local_sec{ -1.0 };
   std::optional<double> m_set_payload_kg;

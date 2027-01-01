@@ -54,17 +54,14 @@ TEST_CASE("plan advanced: the start time choices")
 
   fp::advanced_options options;
   options.time = fp::time_choice::plan_departure;
-  // 120 degrees west: Zulu - 8 hours
+  // 111 fix3: kept as Zulu (no time-zone guess)
   auto time = fp::pick_start_time_cai(options, plan, -120.0, now, 1);
   REQUIRE(time.has_value());
   CHECK(time->day_of_year == 172);
-  CHECK(time->hour == 14);
+  CHECK(time->hour == 22);
   CHECK(time->minute == 35);
-  // 30 degrees east: Zulu + 2 hours runs past midnight: the next day
-  time = fp::pick_start_time_cai(options, plan, 30.0, now, 1);
-  REQUIRE(time.has_value());
-  CHECK(time->day_of_year == 173);
-  CHECK(time->hour == 0);
+  CHECK(time->zulu.value_or(false));
+  CHECK(fp::start_time_text_cai(*time) == "21 Jun, 22:35 (Zulu)");
   // no departure: X-Plane's own
   plan.departure_z.clear();
   CHECK_FALSE(fp::pick_start_time_cai(options, plan, 0.0, now, 1).has_value());

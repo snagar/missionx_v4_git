@@ -90,17 +90,21 @@ status_view status_board_cai::view_cai() const
     view.job           = status_job_line{ newest.id, newest.task, newest.stage, now - newest.started_at, newest.can_cancel, newest.cancel_asked };
     view.other_jobs    = static_cast<int>(m_jobs.size()) - 1;
   }
+  // 111 fix1: a success clears the warnings and errors before it: walking from the newest, a
+  // warning counts only until the first info (the history keeps every line)
+  bool seen_info = false;
   for (auto entry = m_history.rbegin(); entry != m_history.rend(); ++entry)
   {
     const double age = now - entry->at_sec;
     if (entry->kind == status_kind::info)
     {
+      seen_info = true;
       if (!view.info && age <= k_status_info_sec)
         view.info = *entry;
     }
-    else if (!view.warn && age <= k_status_warn_sec)
+    else if (!view.warn && !seen_info && age <= k_status_warn_sec)
       view.warn = *entry;
-    if (view.info && view.warn)
+    if (view.info && (view.warn || seen_info))
       break;
   }
   return view;

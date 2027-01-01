@@ -937,7 +937,7 @@ void user_panel_cai::ui_flight_page_cai()
     return;
   }
   // 98 fix2: the nav bar under the header (folded: the map shows a chip)
-  ui_nav_bar_cai(nav_readout_cai(*runner), m_settings.nav_bar_folded);
+  ui_nav_bar_cai(nav_readout_cai(*runner), m_settings.nav_bar_folded, m_settings.nav_arrow_turn);   // 111 fix3
   // build 80 fix1: the deck lives here while this window is open (monitor and VR); the small
   // deck window takes over when this window is closed
   ImGui::BeginChild("##flight_body", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_None);   // 108 fix9: scrolls when short
@@ -1300,20 +1300,26 @@ void user_panel_cai::ui_mission_list_cai()
     const ImVec2 row_max     = ImGui::GetItemRectMax();
     const bool   row_hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
     const ImVec2 after_row   = ImGui::GetCursorScreenPos();
-    if (!m_new_mission_file.empty() && entry.file == m_new_mission_file)   // build 93: a "NEW" pill on the row's corner
+    // build 93: a "NEW" pill on the row's corner; 111 fix2: else "Generated" (these can be deleted)
+    const bool is_new = !m_new_mission_file.empty() && entry.file == m_new_mission_file;
+    if (is_new || generated)
     {
-      const char*  text     = "NEW";
+      const char*  text     = is_new ? "NEW" : "Generated";
       const float  small    = font * 0.75f;
       const ImVec2 text_dim = ImGui::GetFont()->CalcTextSizeA(small, FLT_MAX, 0.0f, text);
       const ImVec2 pill_min(row_max.x - text_dim.x - font * 0.9f, row_min.y + font * 0.25f);
       const ImVec2 pill_max(row_max.x - font * 0.25f, pill_min.y + text_dim.y + font * 0.2f);
       ImDrawList*  draw = ImGui::GetWindowDrawList();
-      draw->AddRectFilled(pill_min, pill_max, ImGui::GetColorU32(theme::k_warn_yellow), font);
+      draw->AddRectFilled(pill_min, pill_max, ImGui::GetColorU32(is_new ? theme::k_warn_yellow : theme::palette_cai().end_card_bg), font);
       draw->AddText(ImGui::GetFont(), small, ImVec2(pill_min.x + font * 0.32f, pill_min.y + font * 0.1f), IM_COL32(0x20, 0x20, 0x20, 0xff), text);
     }
-    if (generated && (row_hovered || chosen || row_armed || ui_in_vr_cai()))
+    // 111 fix2: the bin on every card (the same place); greyed out, with the reason, where deleting
+    // here is not allowed
+    if (row_hovered || chosen || row_armed || ui_in_vr_cai())
     {
-      const std::string why   = m_flight.flies_from_cai(mx::mission::io::pack_folder_cai(entry.file)) ? "It is being flown: stop it first" : std::string{};
+      const std::string why = !generated ? "Only missions made by Generate or Build a mission can be deleted here. Installed missions stay: remove their folder to delete one."
+                              : m_flight.flies_from_cai(mx::mission::io::pack_folder_cai(entry.file)) ? "It is being flown: stop it first"
+                                                                                                      : std::string{};
       const float       btn_w = row_armed ? ImGui::CalcTextSize(ICON_FA_TRASH " Delete? click again").x + ImGui::GetStyle().FramePadding.x * 2.0f
                                           : ImGui::GetFrameHeight() * 1.3f;
       const float       inset = font * 0.35f;

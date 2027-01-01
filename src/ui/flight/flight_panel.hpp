@@ -95,7 +95,7 @@ ImVec4       timer_colour_cai(const mx::engine::mission_runner_cai::running_time
 std::string  timer_text_cai(const mx::engine::mission_runner_cai::running_timer& timer);     // "Landed: stay 0:06"
 std::string  timer_clock_cai(const mx::engine::mission_runner_cai::running_timer& timer);    // "0:06"
 // The Flight page's bar (full width, under the header); the fold button sets "folded".
-void ui_nav_bar_cai(const nav_readout& nav, bool& folded);
+void ui_nav_bar_cai(const nav_readout& nav, bool& folded, bool turn_arrow = false);   // 111 fix3: turn_arrow = from the nose, else map north
 // The chip on a map at "at" (screen). True when clicked; "rect" gets its place.
 // 102 fix6: the floating deck's timer strip (the soonest timer)
 void ui_deck_timer_strip_cai(const mx::engine::mission_runner_cai::running_timer& timer, bool big);

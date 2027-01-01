@@ -26,9 +26,11 @@ namespace fp = mx::flightplan;
 namespace
 {
 
-constexpr float k_adv_choice_h_em = 3.0f;   // a choice card's height (x the font size)
-constexpr float k_weight_field_em = 6.0f;
-constexpr float k_two_columns_em  = 24.0f;  // wider than this: the cards in two columns
+// 111 fix1: designed for the smallest plugin window first: the cards are one line (icon and
+// title; their words in the tooltip and under the cards for the chosen one)
+constexpr float k_adv_choice_h_em  = 1.9f;   // a choice card's height (x the font size)
+constexpr float k_weight_field_em  = 6.0f;
+constexpr float k_three_columns_em = 27.0f;  // wider than this: the cards in three columns (else two)
 constexpr int   k_max_crew        = 20;
 
 struct time_card
@@ -40,7 +42,7 @@ struct time_card
 };
 constexpr time_card k_time_cards[] = {
   { fp::time_choice::xplane, ICON_FA_PLANE, "X-Plane's own", "The date and time stay as they are" },
-  { fp::time_choice::plan_departure, ICON_FA_PLANE_DEPARTURE, "The plan's departure", "The departure time, as local time at From" },
+  { fp::time_choice::plan_departure, ICON_FA_PLANE_DEPARTURE, "The plan's departure", "The departure time (Zulu), as in the plan" },
   { fp::time_choice::computer, ICON_FA_DESKTOP, "The computer's", "Today, now, as your computer's clock" },
   { fp::time_choice::any_time, ICON_FA_RANDOM, "Any time", "A random day, in your parts of the day" },
   { fp::time_choice::exact, ICON_FA_CALENDAR_ALT, "An exact time", "The day and the time you choose" },
@@ -107,12 +109,13 @@ bool ui_time_tab_cai(fp::advanced_options& options, const fp::flight_plan* plan)
   const float font    = ImGui::GetFontSize();
   const auto& style   = ImGui::GetStyle();
   const float avail   = ImGui::GetContentRegionAvail().x;
-  const int   columns = avail > font * k_two_columns_em ? 2 : 1;
+  const int   columns = avail > font * k_three_columns_em ? 3 : 2;
   const float card_w  = (avail - style.ItemSpacing.x * static_cast<float>(columns - 1)) / static_cast<float>(columns);
   const float card_h  = font * k_adv_choice_h_em;
   ImDrawList* draw    = ImGui::GetWindowDrawList();
   const auto& pal     = theme::palette_cai();
   int         index   = 0;
+  const char* chosen_words = nullptr;
   for (const auto& card : k_time_cards)
   {
     if (index % columns != 0)
@@ -134,32 +137,35 @@ bool ui_time_tab_cai(fp::advanced_options& options, const fp::flight_plan* plan)
     const ImVec2 end(at.x + card_w, at.y + card_h);
     draw->AddRectFilled(at, end, ImGui::GetColorU32(chosen ? theme::k_button : (hovered && usable) ? pal.end_card_line : pal.end_card_bg), font * 0.4f);
     draw->AddRect(at, end, ImGui::GetColorU32(chosen ? theme::k_button : pal.end_card_line), font * 0.4f);
-    const ImU32 ink = ImGui::GetColorU32(chosen ? theme::k_text_on_color : usable ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : theme::k_text_dim);
-    const ImU32 dim = ImGui::GetColorU32(chosen ? theme::k_text_on_color : theme::k_text_dim);
-    const char* words_text = usable ? card.words : "Flight plan only";
-    draw->AddText(ImGui::GetFont(), font, ImVec2(at.x + font * 0.5f, at.y + font * 0.35f), ink, card.icon);
-    draw->AddText(ImGui::GetFont(), font, ImVec2(at.x + font * 2.0f, at.y + font * 0.35f), ink, ui_fit_text_cai(card.title, card_w - font * 2.5f).c_str());
-    // the words, cut at the end when the card is narrow (the names rule)
-    draw->AddText(ImGui::GetFont(), font, ImVec2(at.x + font * 2.0f, at.y + font * 1.55f), dim, ui_fit_text_cai(words_text, card_w - font * 2.5f).c_str());
+    const ImU32 ink    = ImGui::GetColorU32(chosen ? theme::k_text_on_color : usable ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : theme::k_text_dim);
+    const float text_y = at.y + (card_h - font) * 0.5f;
+    draw->AddText(ImGui::GetFont(), font, ImVec2(at.x + font * 0.45f, text_y), ink, card.icon);
+    draw->AddText(ImGui::GetFont(), font, ImVec2(at.x + font * 1.75f, text_y), ink, ui_fit_text_cai(card.title, card_w - font * 2.1f).c_str());
     if (hovered)
-      ui_tooltip_cai(usable ? card.words : "Only for a mission built from a flight plan (its departure time)");
+      ui_tooltip_cai(usable ? fmt::format("{}: {}", card.title, card.words).c_str() : "Only for a mission built from a flight plan (its departure time)");
+    if (chosen)
+      chosen_words = card.words;
     ++index;
   }
-  ImGui::Spacing();
+  // the chosen card's words (one line, cut at the end)
+  if (chosen_words != nullptr)
+  {
+    ui_text_ellipsis_cai(chosen_words, ImGui::GetContentRegionAvail().x, &theme::k_text_dim);
+  }
 
   // what the chosen card needs
   switch (options.time)
   {
-    case fp::time_choice::xplane: ImGui::TextColored(theme::k_text_dim, "%s", "Nothing is changed when the mission starts."); break;
+    case fp::time_choice::xplane: break;   // the words above say it
     case fp::time_choice::plan_departure:
       if (plan == nullptr)
         ImGui::TextColored(theme::k_text_dim, "%s", "Only for a flight plan: X-Plane's own time is used.");
       else if (plan->departure_z.empty())
         ui_wrapped_text_cai(ICON_FA_EXCLAMATION_TRIANGLE " This plan has no departure time: X-Plane's own time is used. Set it on the Takeoff tab.", &theme::k_warn_text);
       else
-        ImGui::Text("Departure: %s (Zulu), turned into local time at %s.", plan->departure_z.c_str(), plan->from.icao.c_str());
+        ImGui::Text("Departure: %s, set as Zulu time.", plan->departure_z.c_str());
       break;
-    case fp::time_choice::computer: ImGui::TextColored(theme::k_text_dim, "%s", "The date and time on your computer when the mission is made."); break;
+    case fp::time_choice::computer: break;
     case fp::time_choice::any_time:
       changed |= ui_day_parts_cai(options);   // 111
       break;
@@ -218,10 +224,13 @@ bool ui_time_tab_cai(fp::advanced_options& options, const fp::flight_plan* plan)
     case fp::time_choice::preferred:
     {
       ImGui::TextColored(theme::k_text_dim, "%s", "Months (none chosen: any month)");
-      const float button_w = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x * 5.0f) / 6.0f;
+      // 111 fix1: one row of 12 when the names fit, else two rows of 6
+      const float one_row_w = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x * 11.0f) / 12.0f;
+      const int   per_row   = one_row_w >= ImGui::CalcTextSize("May").x + style.FramePadding.x * 2.0f ? 12 : 6;
+      const float button_w  = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x * static_cast<float>(per_row - 1)) / static_cast<float>(per_row);
       for (int each = 0; each < 12; ++each)
       {
-        if (each % 6 != 0)
+        if (each % per_row != 0)
           ImGui::SameLine();
         const bool on    = (options.months & (1u << each)) != 0;
         const auto label = fmt::format("{}##adv_m{}", k_month_short[each], each);
@@ -336,8 +345,7 @@ bool ui_advanced_tabs_cai(const char* id, fp::advanced_options& options, const f
 {
   bool changed = false;
   ImGui::PushID(id);
-  ImGui::TextColored(theme::k_text_dim, "%s", "All off by default: X-Plane's own time, weight and weather.");
-  if (ImGui::BeginTabBar("##adv_tabs"))
+  if (ImGui::BeginTabBar("##adv_tabs"))   // 111 fix1: no line above (all off by default: the summary says it)
   {
     const auto lmbda_flags = [&state](int tab) { return state.tab_pick == tab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     if (ImGui::BeginTabItem(ICON_FA_CLOCK " Date and time##adv_time", nullptr, lmbda_flags(0)))

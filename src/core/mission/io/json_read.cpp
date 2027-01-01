@@ -986,6 +986,7 @@ void read_info_cai(const json& j, const std::string& path, mission_info& info, l
       st.day_of_year = req_int_cai(*it, "day_of_year", sp, rep);
       st.hour        = req_int_cai(*it, "hour", sp, rep);
       st.minute      = req_int_cai(*it, "minute", sp, rep);
+      st.zulu        = opt_bool_cai(*it, "zulu", sp, rep);   // 111 fix3
       st.comments    = read_comments_cai(*it);
       info.start_time = st;
     }
