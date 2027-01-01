@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <random>
 #include <vector>
 
@@ -84,12 +85,10 @@ mission::mission_info::start_time_info time_info_cai(int day_of_year, int minute
 // "2026-12-30T18:55Z" -> the day of the year and the minute of the day (Zulu)
 std::optional<std::pair<int, int>> read_departure_cai(const std::string& text)
 {
-  int year = 0, month = 0, day = 0, hour = 0, minute = 0;
-  if (std::sscanf(text.c_str(), "%d-%d-%dT%d:%d", &year, &month, &day, &hour, &minute) != 5)
+  const auto parts = departure_parts_cai(text);
+  if (!parts)
     return std::nullopt;
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59)
-    return std::nullopt;
-  return std::pair<int, int>{ day_of_year_cai(month - 1, std::min(day, k_month_days[static_cast<std::size_t>(month - 1)])), hour * 60 + minute };
+  return std::pair<int, int>{ parts->day_of_year, parts->hour * 60 + parts->minute };
 }
 
 // the hours of a part of the day: the first hour and how many hours
@@ -156,6 +155,9 @@ std::string advanced_to_json_cai(const advanced_options& options)
     { "simbrief_fuel", options.simbrief_fuel },
     { "own_fuel", options.own_fuel },   // build 110
     { "fuel_kg", options.fuel_kg },
+    { "weather", static_cast<int>(options.weather) },   // 114
+    { "weather_sets", options.weather_sets },
+    { "change_modes", options.change_modes },
   };
   return doc.dump();
 }
@@ -199,6 +201,9 @@ advanced_options advanced_from_json_cai(const std::string& text)
   options.simbrief_fuel     = lmbda_bool("simbrief_fuel", options.simbrief_fuel);
   options.own_fuel          = lmbda_bool("own_fuel", options.own_fuel);   // build 110
   options.fuel_kg           = lmbda_kg("fuel_kg", options.fuel_kg);
+  options.weather           = static_cast<mx::weather::weather_choice>(lmbda_int("weather", 0, 2, 0));   // 114
+  options.weather_sets      = static_cast<std::uint16_t>(lmbda_int("weather_sets", 0, (1 << mx::weather::k_weather_set_count) - 1, 0));
+  options.change_modes      = static_cast<std::uint8_t>(lmbda_int("change_modes", 0, (1 << mx::weather::k_change_mode_count) - 1, mx::weather::k_default_change_modes));
   return options;
 }
 
@@ -334,6 +339,38 @@ std::string start_time_text_cai(const mission::mission_info::start_time_info& ti
   return fmt::format("{} {}, {:02}:{:02} ({})", day, k_month_names[static_cast<std::size_t>(month)], time.hour, time.minute, time.zulu.value_or(false) ? "Zulu" : "local");
 }
 
+std::optional<mission::mission_info::weather_info> pick_mission_weather_cai(const advanced_options& options, std::uint32_t seed,
+                                                                             const mx::weather::dataref_values* current)
+{
+  mission::mission_info::weather_info weather;
+  switch (options.weather)
+  {
+    case mx::weather::weather_choice::xplane: return std::nullopt;
+    case mx::weather::weather_choice::store:
+      if (current == nullptr || current->empty())
+        return std::nullopt;
+      weather.name   = "Saved from X-Plane";
+      weather.values = *current;
+      weather.change_mode = mx::weather::k_change_mode_static;
+      return weather;
+    case mx::weather::weather_choice::predefined:
+    {
+      const auto picked   = mx::weather::pick_weather_cai(options.weather_sets, options.change_modes, seed);
+      weather.name        = picked.name;
+      weather.values      = picked.values;
+      weather.change_mode = picked.change_mode;
+      return weather;
+    }
+  }
+  return std::nullopt;
+}
+
+std::string weather_text_cai(const mission::mission_info::weather_info& weather)
+{
+  const int mode = std::clamp(weather.change_mode, 0, mx::weather::k_change_mode_count - 1);
+  return fmt::format("{} ({})", weather.name, mx::weather::k_change_mode_names[mode]);
+}
+
 std::string advanced_summary_cai(const advanced_options& options)
 {
   static constexpr std::array<const char*, 6> k_time_names = { "X-Plane's own", "the plan's departure", "the computer's", "any time", "an exact time",
@@ -353,7 +390,89 @@ std::string advanced_summary_cai(const advanced_options& options)
     else if (options.own_fuel)
       text += ", your fuel";
   }
-  return text + " \xC2\xB7 Weather: X-Plane's own";
+  static constexpr std::array<const char*, 3> k_weather_names = { "X-Plane's own", "X-Plane's, saved", "a weather set" };
+  return text + fmt::format(" \xC2\xB7 Weather: {}", k_weather_names[static_cast<std::size_t>(options.weather)]);
+}
+
+// 114 fix1: the plan's departure text
+std::optional<departure_parts> departure_parts_cai(const std::string& text)
+{
+  int year = 0, month = 0, day = 0, hour = 0, minute = 0;
+  departure_parts parts;
+  if (std::sscanf(text.c_str(), "%d-%d-%dT%d:%d", &year, &month, &day, &hour, &minute) == 5)
+  {
+    if (month < 1 || month > 12 || day < 1 || day > 31)
+      return std::nullopt;
+    parts.year        = year;
+    parts.day_of_year = day_of_year_cai(month - 1, std::min(day, k_month_days[static_cast<std::size_t>(month - 1)]));
+  }
+  else if (std::sscanf(text.c_str(), "%d:%d", &hour, &minute) == 2 && text.find('-') == std::string::npos)
+  {
+    const auto today  = departure_parts_cai(departure_now_zulu_cai());   // "18:55" alone: today (Zulu)
+    parts.year        = today ? today->year : parts.year;
+    parts.day_of_year = today ? today->day_of_year : 1;
+  }
+  else
+    return std::nullopt;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59)
+    return std::nullopt;
+  parts.hour   = hour;
+  parts.minute = minute;
+  return parts;
+}
+
+std::string departure_text_cai(int year, int day_of_year, int hour, int minute)
+{
+  int month = 0;
+  int day   = std::clamp(day_of_year, 1, k_days_in_year);
+  while (month < 11 && day > k_month_days[static_cast<std::size_t>(month)])
+  {
+    day -= k_month_days[static_cast<std::size_t>(month)];
+    ++month;
+  }
+  return fmt::format("{:04}-{:02}-{:02}T{:02}:{:02}Z", year, month + 1, day, std::clamp(hour, 0, 23), std::clamp(minute, 0, 59));
+}
+
+std::string departure_now_zulu_cai()
+{
+  const std::time_t now = std::time(nullptr);
+  std::tm           zulu{};
+#if defined(_WIN32)
+  gmtime_s(&zulu, &now);
+#else
+  gmtime_r(&now, &zulu);
+#endif
+  return fmt::format("{:04}-{:02}-{:02}T{:02}:{:02}Z", zulu.tm_year + 1900, zulu.tm_mon + 1, zulu.tm_mday, zulu.tm_hour, zulu.tm_min);
+}
+
+std::string departure_short_cai(const departure_parts& parts)
+{
+  static constexpr std::array<const char*, 12> k_month_names = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+  int month = 0;
+  int day   = parts.day_of_year;
+  while (month < 11 && day > k_month_days[static_cast<std::size_t>(month)])
+  {
+    day -= k_month_days[static_cast<std::size_t>(month)];
+    ++month;
+  }
+  return fmt::format("{} {} {:02}:{:02}Z", day, k_month_names[static_cast<std::size_t>(month)], parts.hour, parts.minute);
+}
+
+std::string start_time_source_cai(const advanced_options& options, const std::string& departure_z)
+{
+  const auto departure = departure_parts_cai(departure_z);
+  const std::string plan_departure = departure ? departure_short_cai(*departure) : std::string("none");
+  switch (options.time)
+  {
+    case time_choice::plan_departure:
+      return departure ? fmt::format("Start: {} (the plan's departure)", plan_departure) : "Start: X-Plane's own time (the plan has no departure yet)";
+    case time_choice::xplane:    return fmt::format("Start: X-Plane's own time \xC2\xB7 the plan's departure: {}", plan_departure);
+    case time_choice::computer:  return "Start: the computer's date and time (Advanced settings)";
+    case time_choice::any_time:  return "Start: a random day and time (Advanced settings)";
+    case time_choice::exact:     return "Start: an exact day and time (Advanced settings)";
+    case time_choice::preferred: return "Start: preferred months (Advanced settings)";
+  }
+  return {};
 }
 
 } // namespace mx::flightplan

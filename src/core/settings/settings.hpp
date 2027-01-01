@@ -201,6 +201,7 @@ struct settings_data
   std::string                            main_window_size{ "normal" };   // build 80 fix1: the Mission-X window's default size: normal, smaller   // build 80: colour theme: slate, banana, night, high_contrast
   int                                    deck_opacity{ k_default_deck_opacity };   // build 88: the floating deck's background (percent)
   int                                    deck_folded_opacity{ k_default_folded_opacity };   // 112 fix2: folded to its header (percent)
+  double                                 settle_after_load_sec{ 4.0 };   // 113: sim seconds after X-Plane loads a plane or scenery
   bool                                   deck_auto_hide{ true };
   bool                                   pause_at_mission_end{ false };   // build 91: pause X-Plane when a mission ends (never in VR)   // build 80: the flight deck hides itself (comes back when something needs you)
   std::string                            tooltip_style{ "yellow_black" };

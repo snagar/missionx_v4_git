@@ -187,33 +187,39 @@ void world_map_view_cai::ui_draw_cai(const char* id, ImVec2 size)
   ImGui::PushID(id);
 
   // tool row: (the host's first tools), zoom buttons, whole world, the level and the mouse position
-  if (ui_leading_tools)   // build 53: for example the airport search, at the start
-  {
-    ui_leading_tools();
-    ImGui::SameLine();
-    ui_toolbar_separator_cai();
-  }
-  if (ui_button_cai(ICON_FA_SEARCH_PLUS "##zin"))
-    zoom_at_cai(ImVec2(m_origin.x + m_size.x * 0.5f, m_origin.y + m_size.y * 0.5f), k_map_button_zoom);
-  ImGui::SameLine();
-  if (ui_button_cai(ICON_FA_SEARCH_MINUS "##zout"))
-    zoom_at_cai(ImVec2(m_origin.x + m_size.x * 0.5f, m_origin.y + m_size.y * 0.5f), 1.0f / k_map_button_zoom);
-  ImGui::SameLine();
-  if (ui_button_cai(ICON_FA_GLOBE " World"))
-  {
-    if (on_user_moved)
-      on_user_moved();   // build 39: the whole world: stop following the plane
-    set_state_cai(map_view_state{});
-  }
-  ImGui::SameLine();
-  if (ui_extra_tools)
-  {
-    ui_toolbar_separator_cai();   // build 45: groups
-    ui_extra_tools();
-    ImGui::SameLine();
-  }
+  // 114 fix1: one row; what does not fit goes behind "..." (the host's tools first, by priority)
+  m_tools.clear_cai();
+  if (add_leading_tools)   // build 53: for example the airport search, at the start
+    add_leading_tools(m_tools);
+  const ImVec2 middle(m_origin.x + m_size.x * 0.5f, m_origin.y + m_size.y * 0.5f);
+  m_tools.add_cai({ "zoom_in", 0, "Zoom in", [] { return tool_row_cai::text_button_width_cai(ICON_FA_SEARCH_PLUS); },
+                    [this, middle](bool in_menu) {
+                      if (in_menu ? tool_row_cai::menu_item_cai(ICON_FA_SEARCH_PLUS, "Zoom in", false, true, true) : ui_button_cai(ICON_FA_SEARCH_PLUS "##zin"))
+                        zoom_at_cai(middle, k_map_button_zoom);
+                      if (!in_menu && ImGui::IsItemHovered())
+                        ui_tooltip_cai("Zoom in");
+                    },
+                    true });
+  m_tools.add_cai({ "zoom_out", 0, "Zoom out", [] { return tool_row_cai::text_button_width_cai(ICON_FA_SEARCH_MINUS); },
+                    [this, middle](bool in_menu) {
+                      if (in_menu ? tool_row_cai::menu_item_cai(ICON_FA_SEARCH_MINUS, "Zoom out", false, true, true) : ui_button_cai(ICON_FA_SEARCH_MINUS "##zout"))
+                        zoom_at_cai(middle, 1.0f / k_map_button_zoom);
+                      if (!in_menu && ImGui::IsItemHovered())
+                        ui_tooltip_cai("Zoom out");
+                    } });
+  m_tools.add_cai({ "world", 2, "The whole world", [] { return tool_row_cai::text_button_width_cai(ICON_FA_GLOBE " World"); },
+                    [this](bool in_menu) {
+                      if (in_menu ? tool_row_cai::menu_item_cai(ICON_FA_GLOBE, "The whole world") : ui_button_cai(ICON_FA_GLOBE " World"))
+                      {
+                        if (on_user_moved)
+                          on_user_moved();   // build 39: the whole world: stop following the plane
+                        set_state_cai(map_view_state{});
+                      }
+                    } });
+  if (add_extra_tools)
+    add_extra_tools(m_tools);   // build 45: groups (the first extra tool starts one)
+  m_tools.draw_cai();
   // build 71: the world data's detail moved to the status bar (ui_status_bar_cai)
-  ImGui::NewLine();
 
   // the map area
   ImVec2 avail = ImGui::GetContentRegionAvail();

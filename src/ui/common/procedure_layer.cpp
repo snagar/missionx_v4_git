@@ -261,13 +261,22 @@ void procedure_layer_cai::set_source_cai(const std::filesystem::path& xplane_roo
   hide_all_cai();
 }
 
+// 114 fix2: the button's text (the map's tool row works out its width from it)
+std::string procedure_layer_cai::source_button_label_cai() const
+{
+  if (!m_service)
+    return {};
+  const auto& src = m_service->source_cai();
+  return fmt::format(ICON_FA_ROUTE " {}{} " ICON_FA_CARET_DOWN, src.source == nav::nav_source::custom ? "Custom" : "X-Plane",
+                     src.cycle.empty() ? std::string{} : " " + src.cycle);
+}
+
 bool procedure_layer_cai::ui_source_button_cai(std::string& source_text)
 {
   if (!m_service)
     return false;
   const auto& src   = m_service->source_cai();
-  const auto  label = fmt::format(ICON_FA_ROUTE " {}{} " ICON_FA_CARET_DOWN, src.source == nav::nav_source::custom ? "Custom" : "X-Plane",
-                                  src.cycle.empty() ? std::string{} : " " + src.cycle);
+  const auto  label = source_button_label_cai();
   if (ui_button_cai(label.c_str()))
     ImGui::OpenPopup("##nav_source");
   if (ImGui::IsItemHovered())

@@ -109,11 +109,13 @@ public:
   map_panel_cai(mx::map::world_data_loader_cai& loader, designer_session_cai* session, const mx::sim::sim_interface_cai* sim)
     : m_view(loader), m_session(session), m_sim(sim), m_cues(m_cue_settings)
   {
-    m_view.ui_extra_tools   = [this] { ui_plane_tools_cai(); };
-    m_view.ui_leading_tools = [this] {
-      ui_back_to_flight_cai();   // build 91: during a flight, the way back first
-      ui_airport_search_cai();
-    };   // build 53: the ICAO search first   // build 36: plane / follow toggles (build 37: markers, labels)
+    m_view.add_extra_tools   = [this](tool_row_cai& row) { add_plane_tools_cai(row); };   // build 36: plane / follow toggles (build 37: markers, labels)
+    m_view.add_leading_tools = [this](tool_row_cai& row) {
+      // 114 fix4: no "Flight" button here: the Mission-X window's header has it on every page
+      // build 53: the ICAO search first (114 fix1: it narrows before any tool is hidden)
+      row.add_cai({ "airport_search", 0, "Find an airport", [this] { return search_width_cai(false); },
+                    [this, &row](bool /*in_menu*/) { ui_airport_search_cai(row.narrow_cai("airport_search")); }, false, search_shrink_cai() });
+    };
     m_view.copy_text      = [](const std::string& text) { return copy_cai(text); };   // build 37: long press
     m_view.on_user_moved  = [this] {   // build 39
       if (m_session != nullptr)
@@ -173,9 +175,6 @@ public:
   world_map_view_cai& view_cai() { return m_view; }
   // build 87: the sim that moves the plane (the map reads through a const sim); nullptr = no moves
   void set_mover_cai(mx::sim::sim_interface_cai* mover) { m_mover = mover; }
-  // build 91: the Mission-X window's Map page during a flight: "Flight" goes back to the Flight page
-  std::function<void()> back_to_flight;
-  void                  ui_back_to_flight_cai();
   // 88 fix2: a move chosen on the map runs here, called by the host's frame loop (outside any
   // window drawing: X-Plane loads the scenery there at once, which hung when done in a draw)
   void run_pending_move_cai();
@@ -191,9 +190,14 @@ private:
   void open_move_menu_cai(const std::string& label, double lat, double lon, std::optional<mx::engine::geo_point> before);   // build 87
   void ui_move_menu_cai();            // build 87
   void update_plane_cai();
-  void ui_plane_tools_cai();
+  void add_plane_tools_cai(tool_row_cai& row);   // 114 fix1
+  void ui_details_button_cai(bool in_menu = false);
+  void ui_fit_plan_tools_cai(bool in_menu);   // 114 fix2
+  [[nodiscard]] std::string ramp_warning_label_cai() const;
+  [[nodiscard]] float search_shrink_cai() const;
+  [[nodiscard]] float search_width_cai(bool narrow) const;   // 114 fix2: the box and its icon
   void draw_airports_cai(ImDrawList* dl, bool hovered, airport_pass pass);
-  void ui_airport_search_cai();
+  void ui_airport_search_cai(bool narrow = false);
   void go_to_airport_cai(const mx::db::airport_row& row);
   // build 40: the airport panel and "Pick on map"
   void on_map_click_cai(double lat, double lon);

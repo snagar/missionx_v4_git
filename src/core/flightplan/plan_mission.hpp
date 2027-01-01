@@ -73,6 +73,7 @@ struct plan_mission_request
   std::uint32_t                     seed{ 0 };
   advanced_options                  advanced;      // build 109: the time and the weight (all off: X-Plane's own)
   std::tm                           now_local{};   // build 109: the computer's local time ("the computer's")
+  mx::weather::dataref_values       current_weather;   // 114: X-Plane's weather now (the wiring reads it for "save X-Plane's")
 };
 
 struct plan_mission_result

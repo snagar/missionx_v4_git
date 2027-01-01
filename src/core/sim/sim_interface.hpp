@@ -27,6 +27,8 @@
 //   The X-Plane version may only be called on the main thread (CODING_STANDARD 9).
 // =====================================================================================
 
+#include "core/util/clocks.hpp"
+#include "core/weather/weather_sets.hpp"
 #include <optional>
 #include <string>
 
@@ -129,6 +131,22 @@ public:
   // 111 fix2: X-Plane's "Always track real date and time" puts the clock back every frame: true
   // when it was on and is now off (so a mission's start time can stay).
   virtual bool stop_real_time_cai() { return false; }
+  // 114: the weather (X-Plane 12's sim/weather/region/*): read now (name, value text), and set
+  // (the values, the change mode, then update_immediately); false when not all could be set
+  virtual mx::weather::dataref_values read_weather_cai() const { return {}; }
+  virtual bool apply_weather_cai(const mx::weather::dataref_values& /*values*/, int /*change_mode*/) { return false; }
+
+  // 113: X-Plane loaded a plane or scenery: starts, moves and the time wait k_settle_sec sim
+  // seconds (v3 waited about 5 s) so X-Plane's internals are ready
+  void loaded_cai() { m_settle.loaded_cai(sim_time_sec_cai(), mx::util::os_clock_sec_cai()); }
+  bool settling_cai() { return m_settle.settling_cai(sim_time_sec_cai(), mx::util::os_clock_sec_cai(), m_settle_sec); }
+  void set_settle_sec_cai(double seconds) { m_settle_sec = seconds; }
+
+private:
+  mx::util::settle_gate_cai m_settle;
+  double                    m_settle_sec{ mx::util::k_default_settle_sec };
+
+public:
 
   // build 109: the payload (crew and cargo) and the fuel (shared over the tanks as the plane's
   // tank ratios); an empty value stays as it is. False when this sim cannot do it.

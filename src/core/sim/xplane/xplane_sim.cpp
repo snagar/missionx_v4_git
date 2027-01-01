@@ -10,6 +10,8 @@
 #include "core/sim/xplane/xplane_sim.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <vector>
 #include <string>
 
 #include <XPLMCamera.h>
@@ -298,6 +300,132 @@ bool xplane_sim_cai::set_date_time_cai(int day_of_year, double sec, bool zulu)
     zulu_new -= k_day_sec;
   XPLMSetDataf(zulu_ref, static_cast<float>(zulu_new));
   return true;
+}
+
+// 114: the weather (as v3): a value is text, "1.,2.,3." for an array (floats or ints)
+namespace
+{
+std::vector<float> weather_numbers_cai(const std::string& text)
+{
+  std::vector<float> numbers;
+  std::size_t        from = 0;
+  while (from <= text.size())
+  {
+    const std::size_t comma = text.find(',', from);
+    const std::string part  = text.substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+    char*             end   = nullptr;
+    const float       value = std::strtof(part.c_str(), &end);
+    if (end != part.c_str())
+      numbers.push_back(value);
+    if (comma == std::string::npos)
+      break;
+    from = comma + 1;
+  }
+  return numbers;
+}
+
+std::string weather_text_of_cai(XPLMDataRef ref)
+{
+  const XPLMDataTypeID types = XPLMGetDataRefTypes(ref);
+  if ((types & xplmType_FloatArray) != 0)
+  {
+    const int          size = XPLMGetDatavf(ref, nullptr, 0, 0);
+    std::vector<float> values(static_cast<std::size_t>(std::max(size, 0)));
+    if (size > 0)
+      XPLMGetDatavf(ref, values.data(), 0, size);
+    std::string text;
+    for (std::size_t each = 0; each < values.size(); ++each)
+      text += fmt::format("{}{}", each == 0 ? "" : ",", values[each]);
+    return text;
+  }
+  if ((types & xplmType_IntArray) != 0)
+  {
+    const int        size = XPLMGetDatavi(ref, nullptr, 0, 0);
+    std::vector<int> values(static_cast<std::size_t>(std::max(size, 0)));
+    if (size > 0)
+      XPLMGetDatavi(ref, values.data(), 0, size);
+    std::string text;
+    for (std::size_t each = 0; each < values.size(); ++each)
+      text += fmt::format("{}{}", each == 0 ? "" : ",", values[each]);
+    return text;
+  }
+  if ((types & xplmType_Float) != 0)
+    return fmt::format("{}", XPLMGetDataf(ref));
+  if ((types & xplmType_Double) != 0)
+    return fmt::format("{}", XPLMGetDatad(ref));
+  if ((types & xplmType_Int) != 0)
+    return fmt::format("{}", XPLMGetDatai(ref));
+  return {};
+}
+
+bool set_weather_dataref_cai(XPLMDataRef ref, const std::string& text)
+{
+  if (ref == nullptr || !XPLMCanWriteDataRef(ref))
+    return false;
+  auto numbers = weather_numbers_cai(text);
+  if (numbers.empty())
+    return false;
+  const XPLMDataTypeID types = XPLMGetDataRefTypes(ref);
+  if ((types & xplmType_FloatArray) != 0)
+  {
+    const int size = std::min(XPLMGetDatavf(ref, nullptr, 0, 0), static_cast<int>(numbers.size()));
+    if (size > 0)
+      XPLMSetDatavf(ref, numbers.data(), 0, size);
+    return size > 0;
+  }
+  if ((types & xplmType_IntArray) != 0)
+  {
+    std::vector<int> whole;
+    for (const float value : numbers)
+      whole.push_back(static_cast<int>(value));
+    const int size = std::min(XPLMGetDatavi(ref, nullptr, 0, 0), static_cast<int>(whole.size()));
+    if (size > 0)
+      XPLMSetDatavi(ref, whole.data(), 0, size);
+    return size > 0;
+  }
+  if ((types & xplmType_Float) != 0)
+    XPLMSetDataf(ref, numbers.front());
+  else if ((types & xplmType_Double) != 0)
+    XPLMSetDatad(ref, static_cast<double>(numbers.front()));
+  else if ((types & xplmType_Int) != 0)
+    XPLMSetDatai(ref, static_cast<int>(numbers.front()));
+  else
+    return false;
+  return true;
+}
+} // namespace
+
+mx::weather::dataref_values xplane_sim_cai::read_weather_cai() const
+{
+  mx::weather::dataref_values values;
+  if (!m_ready)
+    return values;
+  for (const auto& name : mx::weather::weather_dataref_names_cai())
+    if (XPLMDataRef ref = XPLMFindDataRef(name.c_str()); ref != nullptr)
+      if (auto text = weather_text_of_cai(ref); !text.empty())
+        values.emplace_back(name, std::move(text));
+  LOG_INFO("sim: weather read: {} datarefs", values.size());
+  return values;
+}
+
+bool xplane_sim_cai::apply_weather_cai(const mx::weather::dataref_values& values, int change_mode)
+{
+  if (!m_ready)
+    return false;
+  int failed = 0;
+  for (const auto& [name, text] : values)
+    if (name != mx::weather::k_change_mode_dataref && name != mx::weather::k_update_now_dataref && !set_weather_dataref_cai(XPLMFindDataRef(name.c_str()), text))
+    {
+      ++failed;
+      LOG_WARN("sim: weather: {} could not be set", name);
+    }
+  XPLMDataRef mode_ref = XPLMFindDataRef(mx::weather::k_change_mode_dataref);
+  if (!set_weather_dataref_cai(mode_ref, std::to_string(std::clamp(change_mode, 0, mx::weather::k_change_mode_count - 1))))
+    ++failed;
+  XPLMDataRef now_ref = XPLMFindDataRef(mx::weather::k_update_now_dataref);
+  if (!set_weather_dataref_cai(now_ref, "1"))
+    ++failed;
+  return failed == 0;
 }
 
 // 112 fix5: the date alone (0-based days)

@@ -36,6 +36,7 @@ inline constexpr long        k_simbrief_timeout_s     = 20;
 // the keys of flight_plan::simbrief (all text; "" when SimBrief gave none)
 inline constexpr const char* k_sb_flight       = "flight";
 inline constexpr const char* k_sb_aircraft     = "aircraft";        // "B738 B737-800"
+inline constexpr const char* k_sb_aircraft_icao = "aircraft_icao";  // 114 fix2: "B738" (to compare with X-Plane's plane)
 inline constexpr const char* k_sb_registration = "registration";
 inline constexpr const char* k_sb_cost_index   = "cost_index";
 inline constexpr const char* k_sb_units        = "units";           // "kgs" / "lbs"
@@ -68,5 +69,16 @@ simbrief_result read_simbrief_cai(const std::string& body);
 std::string    simbrief_cruise_notes_cai(const nlohmann::json& simbrief);
 // a weight both ways: "2298 kg (5066 lb)" or "5066 lb (2298 kg)"; units "kgs" / "lbs"
 std::string    simbrief_weight_text_cai(const std::string& amount, const std::string& units);
+
+// 114 fix2: SimBrief's plane in a plan ("simbrief" block): its type and its text ("FA8X FALCON 8X");
+// empty when the plan did not come from SimBrief. Older plans: the type is the text's first word.
+struct simbrief_aircraft
+{
+  std::string icao;
+  std::string text;
+};
+simbrief_aircraft simbrief_aircraft_cai(const nlohmann::json& simbrief);
+// "Cessna Citation X (C750)" -> "C750" (X-Plane's plane name ends with its type); "" when none
+std::string icao_in_plane_name_cai(const std::string& name);
 
 } // namespace mx::flightplan

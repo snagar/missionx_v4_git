@@ -154,6 +154,7 @@ public:
 
   // The tool row button: "Nav: Custom Data 2612 ▾" (true = the source changed; "source_text" is updated).
   bool ui_source_button_cai(std::string& source_text);
+  [[nodiscard]] std::string source_button_label_cai() const;   // 114 fix2
 
   // The airport panel section (lists, checkboxes).
   void ui_airport_section_cai(const std::string& icao, double lat, double lon);

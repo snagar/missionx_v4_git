@@ -502,7 +502,6 @@ int main(int argc, char** argv)
   user.draw_flight_page_map = [&] { map_panel.ui_flight_page_draw_cai(); };   // 97 fix1
   user.set_world_loader_cai(&world_loader);   // build 95: the Result step's map
   user.show_on_map = [&](const std::vector<std::pair<double, double>>& points) { map_panel.fit_points_cai(points); };
-  map_panel.back_to_flight = [&] { user.go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
   // 103 fix2: the Flight plan page, wired as in X-Plane (ui/user/flight_plan_wiring); the X-Plane
   // FMS export goes to <X-Plane folder>/Output/FMS plans, or to Output/FMS plans here
   mx::ui::flight_plan_wiring plan_wiring;

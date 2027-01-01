@@ -75,6 +75,34 @@
           },
           "additionalProperties": false
         },
+        "weather": {
+          "description": "114: the weather set when the mission starts (as v3). Absent = X-Plane's own weather.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "change_mode": {
+              "description": "sim/weather/region/change_mode: 0 rapidly improving ... 3 static ... 6 rapidly deteriorating.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "values": {
+              "description": "Dataref name -> value text; an array as comma-separated numbers.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "patternProperties": {
+            "^//": {
+              "description": "Comment key. Ignored by the plugin."
+            }
+          },
+          "additionalProperties": false
+        },
         "weather_notes": {
           "type": "string"
         },

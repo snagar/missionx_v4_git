@@ -273,6 +273,8 @@ private:
   void new_plan_cai();
   bool load_cai(const std::string& name);
   [[nodiscard]] std::optional<plan_airport_info>        airport_cai(const std::string& icao);
+  [[nodiscard]] std::string                             airport_label_cai(const std::string& icao);   // 114 fix1
+  void                                                  ui_plane_line_cai();                           // 114 fix2
   [[nodiscard]] std::optional<flightplan::place_candidate> end_place_cai(const flightplan::plan_airport& end);
   [[nodiscard]] std::optional<std::string>              wind_runway_cai(const std::string& icao);
   [[nodiscard]] bool                                    locked_cai() const;   // in flight
@@ -300,7 +302,20 @@ private:
   int                           m_map_frame{ -10 };            // 103 fix3: the last frame the map was drawn
   float                         m_map_w{ 0.0f };               // 108 fix8: the map's size when it was last fitted
   float                         m_map_h{ 0.0f };
-  float                         m_end_box_w[3]{ 0.0f, 0.0f, 0.0f };   // 108 fix11: the Full mode boxes' widths (last frame)
+  float                         m_end_box_w[3]{ 0.0f, 0.0f, 0.0f };   // 108 fix11: the Full mode boxes' widths as drawn (114 fix3: the tests)
+
+public:
+  // 114 fix3: widths worked out from the font (the full-screen line decides its breaks with them)
+  static float runway_combo_width_cai();
+  static float icao_input_width_cai();
+  static float end_box_width_cai(const char* label);
+  [[nodiscard]] float drawn_end_box_width_cai(int box) const { return m_end_box_w[box]; }
+  [[nodiscard]] bool  ends_wrapped_cai() const { return m_ends_wrapped; }
+  bool                m_ends_wrapped{ false };   // the full-screen line broke (the tests)
+  static constexpr float k_end_box_pad_em   = 0.4f;   // a full-screen box's side padding
+  static constexpr float k_end_box_border_px = 2.0f;  // its border, both sides
+
+private:
   int                           m_tick_frame{ -10 };           // 104: the last frame tick_cai() ran
   int                           m_stage{ 0 };                  // 104: the stage shown: 0 takeoff, 1 cruise, 2 descent
   bool                          m_stage_tabs{ true };          // 104: tabs (else a drop-down list: a narrow column)

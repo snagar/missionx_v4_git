@@ -43,7 +43,10 @@ hides itself, and the About page. To do, in this order:
   airliner; animations later); Generate's terrain probes in one batch.
 - [ ] Later: moving objects get their own -1 frame loop (only while something moves), apart from
   the logic loop. Stats: a faster read below a set height, until a few seconds after touchdown (as v3).
-- [ ] Later (6b): weather saved in the mission and weather sets; the OpenSAM dataref (the user brings it); Stats: time / distance off the route, a start away from From.
+- [x] Build 113: the sim and OS clocks; the settle wait after X-Plane loads (4 sim s, a setting).
+- [x] Build 114: weather as v3: X-Plane's own, save X-Plane's, the nine weather sets and change modes.
+- [ ] Later: the plan's METARs as a weather choice; the weather set names to confirm.
+- [ ] Later (6b): the OpenSAM dataref (the user brings it); Stats: time / distance off the route, a start away from From.
 - [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less
       controlled airspace, phase 4 airways (walked in the route, IFR search, SID / STAR / approach
       suggestions), phase 6 Build a mission. (Phase 5 SimBrief: build 107.) Phase 1 is build 103.

@@ -55,3 +55,19 @@ TEST_CASE("after queue: ticks, seconds, a condition, giving up (112)")
   after.run_cai(3.5);
   CHECK(done.back() == "second");
 }
+
+#include "core/util/clocks.hpp"
+
+TEST_CASE("settle gate: waits sim seconds after a load; gives up on the os clock (113)")
+{
+  mx::util::settle_gate_cai gate;
+  CHECK_FALSE(gate.settling_cai(0.0, 0.0));       // nothing loaded: no wait
+  gate.loaded_cai(100.0, 1000.0);
+  CHECK(gate.settling_cai(102.0, 1002.0, 4.0));   // 2 sim seconds: still settling
+  CHECK(gate.settling_cai(102.0, 1020.0, 4.0));   // paused: the sim clock stands, the os one runs
+  CHECK_FALSE(gate.settling_cai(104.0, 1021.0, 4.0));   // 4 sim seconds: ready
+  CHECK_FALSE(gate.settling_cai(104.5, 1022.0, 4.0));   // and stays ready
+  gate.loaded_cai(200.0, 2000.0);
+  CHECK(gate.settling_cai(200.0, 2029.0, 4.0));          // paused a long time...
+  CHECK_FALSE(gate.settling_cai(200.0, 2030.0, 4.0));    // ...the give-up limit (30 s)
+}

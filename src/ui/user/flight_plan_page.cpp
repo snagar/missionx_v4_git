@@ -560,6 +560,34 @@ void flight_plan_page_cai::save_current_cai()
   m_changed_at = -1.0;
 }
 
+// 114 fix2: the plane in X-Plane, and SimBrief's plane when the plan came from SimBrief (amber
+// when the types differ: SimBrief's fuel, payload and speeds are for its plane)
+void flight_plan_page_cai::ui_plane_line_cai()
+{
+  const std::string plane = m_services.plane_name();
+  std::string       text  = fmt::format(ICON_FA_PLANE " Plane in X-Plane: {}", plane.empty() ? "not known" : plane);
+  const auto        sb    = fp::simbrief_aircraft_cai(m_plan.simbrief);
+  bool              differs = false;
+  if (!sb.icao.empty() || !sb.text.empty())
+  {
+    text += " \xC2\xB7 SimBrief: " + sb.text;
+    const std::string xplane_icao = fp::icao_in_plane_name_cai(plane);
+    differs = !sb.icao.empty() && !xplane_icao.empty() && sb.icao != xplane_icao;
+  }
+  ui_text_ellipsis_cai(text, ImGui::GetContentRegionAvail().x, differs ? &theme::k_warn_text : &theme::k_text_dim);
+  if (differs && ImGui::IsItemHovered())
+    ui_tooltip_cai(fmt::format("SimBrief planned this flight for a {}; X-Plane has a {}. SimBrief's fuel, payload and speeds are for its plane.", sb.icao,
+                               fp::icao_in_plane_name_cai(plane))
+                     .c_str());
+}
+
+// 114 fix1: "Tel Aviv Ben Gurion (LLBG)", or the ICAO alone when the name is not known
+std::string flight_plan_page_cai::airport_label_cai(const std::string& icao)
+{
+  const auto info = airport_cai(icao);
+  return info && !info->name.empty() ? fmt::format("{} ({})", info->name, icao) : icao;
+}
+
 std::optional<plan_airport_info> flight_plan_page_cai::airport_cai(const std::string& icao)
 {
   if (icao.empty() || !m_services.airport)
@@ -751,7 +779,7 @@ void flight_plan_page_cai::pick_airport_cai(plan_pick role, const std::string& i
   // From is fixed once airborne in a mission
   if (role == plan_pick::from && locked_cai() && m_services.airborne && m_services.airborne())
   {
-    mx::util::status_board_instance_cai().warn_cai("From cannot change: you are airborne");
+    mx::util::status_board_instance_cai().warn_cai("The departure cannot change: you are airborne");
     return;
   }
   auto& end  = role == plan_pick::from ? m_plan.from : (role == plan_pick::to ? m_plan.to : m_plan.alternate);
@@ -804,7 +832,7 @@ void flight_plan_page_cai::tick_cai()
 std::string flight_plan_page_cai::summary_cai() const
 {
   if (!m_plan.has_ends_cai())
-    return "No From and To yet";
+    return "No departure and arrival yet";
   const int count = m_route.enroute_count_cai();
   return fmt::format("{} " ICON_FA_ARROW_RIGHT " {} \xC2\xB7 {} waypoint{}", m_plan.from.icao, m_plan.to.icao, count, count == 1 ? "" : "s");
 }
@@ -897,6 +925,7 @@ void flight_plan_page_cai::ui_draw_cai()
     return;
   }
   ui_toolbar_cai(mode);
+  ui_advanced_cai();   // 114 fix1: the popup opens from the Build row or the Takeoff tab's clock
   if (m_save_open)
     ui_save_row_cai();
   if (m_sb_row_open)
@@ -915,10 +944,7 @@ void flight_plan_page_cai::ui_draw_cai()
   }
   ui_ends_cai();
   if (m_services.plane_name && mode != mx::settings::k_plan_map_wide)   // 105: wide: the map gets the line
-  {
-    const std::string plane = m_services.plane_name();
-    ImGui::TextColored(theme::k_text_dim, ICON_FA_PLANE " Plane in X-Plane: %s", plane.empty() ? "not known" : plane.c_str());
-  }
+    ui_plane_line_cai();
   ImGui::Spacing();
 
   // 103 fix3: the rows above stay; only the part below scrolls
@@ -988,6 +1014,8 @@ bool flight_plan_page_cai::leave_full_screen_cai()
 }
 
 // 105: the map modes: Off, Beside, Wide, Full (icons; the words in the tooltips)
+// 114 fix2: toggles: a click on the mode that is on hides the map (no "off" button); in full
+// screen (no toolbar there) Esc or its own button leaves it
 void flight_plan_page_cai::ui_map_modes_cai(int mode)
 {
   struct mode_button
@@ -997,7 +1025,6 @@ void flight_plan_page_cai::ui_map_modes_cai(int mode)
     const char* tip;
   };
   static constexpr mode_button k_modes[] = {
-    { mx::settings::k_plan_map_off, ICON_FA_EYE_SLASH "##plan_map_off", "Map: off" },
     { mx::settings::k_plan_map_beside, ICON_FA_COLUMNS "##plan_map_beside", "Map: beside the plan" },
     { mx::settings::k_plan_map_wide, ICON_FA_ARROWS_ALT_H "##plan_map_wide", "Map: wide (the whole width; the stages under it)" },
     { mx::settings::k_plan_map_full, ICON_FA_EXPAND_ARROWS_ALT "##plan_map_full", "Map: full screen (the toolbar hides, the rail folds; Esc leaves it)" },
@@ -1013,9 +1040,9 @@ void flight_plan_page_cai::ui_map_modes_cai(int mode)
     const bool chosen = mode == button.mode;
     if (chosen ? ui_color_button_cai(button.label, ImVec2(0, 0), theme::k_button) : ui_color_button_cai(button.label, ImVec2(0, 0), theme::k_button_off,
                                                                                                          m_services.draw_map != nullptr))
-      set_map_mode_cai(button.mode);
+      set_map_mode_cai(chosen ? mx::settings::k_plan_map_off : button.mode);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(m_services.draw_map ? button.tip : "The map: not here");
+      ui_tooltip_cai(!m_services.draw_map ? "The map: not here" : chosen ? "Hide the map (click a mode to show it again)" : button.tip);
   }
   ImGui::PopStyleVar();
 }
@@ -1034,15 +1061,23 @@ void flight_plan_page_cai::ui_ends_line_cai()
   }
   // 108 fix11: each end in a small box in the theme's card colours; a box that does not fit goes
   // to the next line; Exit full screen is its icon only when the line is short
+  // 114 fix3: the widths are worked out this frame (the last frame's could be stale)
   const float gap = ImGui::GetStyle().ItemSpacing.x;
-  ui_end_compact_cai("From", "##plan_from", m_plan.from, m_from_text, locked_cai() && airborne, 0);
+  ui_end_compact_cai("Departure", "##plan_from", m_plan.from, m_from_text, locked_cai() && airborne, 0);
   ImGui::SameLine(0.0f, gap);
-  if (ImGui::GetContentRegionAvail().x < m_end_box_w[1])
+  m_ends_wrapped = false;
+  if (ImGui::GetContentRegionAvail().x < end_box_width_cai("Arrival"))
+  {
     ImGui::NewLine();
-  ui_end_compact_cai("To", "##plan_to", m_plan.to, m_to_text, false, 1);
+    m_ends_wrapped = true;
+  }
+  ui_end_compact_cai("Arrival", "##plan_to", m_plan.to, m_to_text, false, 1);
   ImGui::SameLine(0.0f, gap);
-  if (ImGui::GetContentRegionAvail().x < m_end_box_w[2])
+  if (ImGui::GetContentRegionAvail().x < end_box_width_cai("Alt"))
+  {
     ImGui::NewLine();
+    m_ends_wrapped = true;
+  }
   ui_end_compact_cai("Alt", "##plan_alternate", m_plan.alternate, m_alternate_text, false, 2);
   const char* full_label = ICON_FA_COMPRESS_ARROWS_ALT " Exit full screen##plan_full_exit";
   const float full_w     = ImGui::CalcTextSize(full_label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
@@ -1066,7 +1101,7 @@ void flight_plan_page_cai::ui_end_compact_cai(const char* label, const char* id,
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::palette_cai().end_card_bg);
   ImGui::PushStyleColor(ImGuiCol_Border, theme::palette_cai().end_card_line);
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, font * 0.4f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * 0.4f, font * 0.2f));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(font * k_end_box_pad_em, font * 0.2f));
   ImGui::BeginChild(fmt::format("{}_box", id).c_str(), ImVec2(0.0f, 0.0f),
                     ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding,
                     ImGuiWindowFlags_NoScrollbar);
@@ -1088,7 +1123,7 @@ void flight_plan_page_cai::ui_end_compact_cai(const char* label, const char* id,
     }
   }
   ImGui::EndChild();
-  m_end_box_w[box] = ImGui::GetItemRectSize().x;
+  m_end_box_w[box] = ImGui::GetItemRectSize().x;   // the tests compare it with end_box_width_cai()
   ImGui::PopStyleVar(2);
   ImGui::PopStyleColor();
 }
@@ -1206,7 +1241,7 @@ void flight_plan_page_cai::ui_file_menu_cai(bool locked)
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(can_export ? fmt::format("Write the plan for X-Plane's own FMS: Output/FMS plans/{}{}", fms_name, exists ? " (it is there: click twice to replace it)" : "").c_str()
-                              : "Set From and To first");
+                              : "Set the departure and the arrival first");
   ImGui::EndPopup();
 }
 
@@ -1260,8 +1295,8 @@ void flight_plan_page_cai::ui_ends_cai()
     bool               runway_locked;
   };
   const end_card cards[] = {
-    { "From", ICON_FA_PLANE_DEPARTURE, "##plan_from", &m_plan.from, &m_from_text, locked_cai() && airborne },
-    { "To", ICON_FA_PLANE_ARRIVAL, "##plan_to", &m_plan.to, &m_to_text, false },
+    { "Departure", ICON_FA_PLANE_DEPARTURE, "##plan_from", &m_plan.from, &m_from_text, locked_cai() && airborne },
+    { "Arrival", ICON_FA_PLANE_ARRIVAL, "##plan_to", &m_plan.to, &m_to_text, false },
     { "Alternate", ICON_FA_RANDOM, "##plan_alternate", &m_plan.alternate, &m_alternate_text, false },
   };
   for (const auto& card : cards)
@@ -1298,9 +1333,16 @@ void flight_plan_page_cai::ui_end_box_cai(const char* label, const char* id, fp:
   ui_runway_combo_cai(fmt::format("{}_rwy", id).c_str(), end, runway_locked);
 }
 
+// 114 fix3: four characters (the widest, "WWWW") and the field's padding
+float flight_plan_page_cai::icao_input_width_cai()
+{
+  constexpr const char* k_widest_icao = "WWWW";
+  return ImGui::CalcTextSize(k_widest_icao).x + ImGui::GetStyle().FramePadding.x * 2.0f + 2.0f;
+}
+
 void flight_plan_page_cai::ui_icao_input_cai(const char* id, fp::plan_airport& end, std::string& text)
 {
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+  ImGui::SetNextItemWidth(icao_input_width_cai());
   ImGui::InputTextWithHint(id, "ICAO", &text, ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
   if (text.size() > static_cast<std::size_t>(k_icao_chars))
     text.resize(static_cast<std::size_t>(k_icao_chars));
@@ -1312,13 +1354,30 @@ void flight_plan_page_cai::ui_icao_input_cai(const char* id, fp::plan_airport& e
   }
 }
 
+// 114 fix3: the runway list's width: the longest text it shows ("auto" and a runway) and its arrow
+float flight_plan_page_cai::runway_combo_width_cai()
+{
+  constexpr const char* k_longest_runway_text = "auto 88W";   // wider than any real runway name
+  return ImGui::CalcTextSize(k_longest_runway_text).x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetFrameHeight();
+}
+
+// 114 fix3: a full-screen box's width, worked out this frame (no widths from the last frame)
+float flight_plan_page_cai::end_box_width_cai(const char* label)
+{
+  const auto& style = ImGui::GetStyle();
+  const float font  = ImGui::GetFontSize();
+  return font * k_end_box_pad_em * 2.0f + ImGui::CalcTextSize(label).x + style.ItemSpacing.x + icao_input_width_cai() + style.ItemSpacing.x
+         + runway_combo_width_cai() + k_end_box_border_px;
+}
+
 void flight_plan_page_cai::ui_runway_combo_cai(const char* id, fp::plan_airport& end, bool locked)
 {
   const float font = ImGui::GetFontSize();
   const auto  info = airport_cai(end.icao);
   const auto  wind = wind_runway_cai(end.icao);
   const std::string preview = runway_text_cai(end);
-  ImGui::SetNextItemWidth(font * 7.5f);
+  (void)font;
+  ImGui::SetNextItemWidth(runway_combo_width_cai());   // 114 fix3: as wide as its longest text ("auto 28L"); the list opens wider
   ImGui::BeginDisabled(locked || !info || info->runways.empty());
   if (ImGui::BeginCombo(id, preview.c_str()))
   {
@@ -1364,7 +1423,7 @@ void flight_plan_page_cai::ui_route_cai(float width)
     changed_cai();
   }
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(locked ? "Not while flying a mission" : "Direct: From and To, nothing between");
+    ui_tooltip_cai(locked ? "Not while flying a mission" : "Direct: the departure and the arrival, nothing between");
   // 106: VFR: Navaids and Airports
   ImGui::SameLine();
   const bool can_vfr = !locked && !m_vfr_job.valid() && m_services.vfr_finder && airport_cai(m_plan.from.icao) && airport_cai(m_plan.to.icao);
@@ -1373,7 +1432,7 @@ void flight_plan_page_cai::ui_route_cai(float width)
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(locked ? "Not while flying a mission"
                           : (can_vfr ? "Up to two routes: by navaids (VOR, NDB) and airports, or by airports only"
-                                     : (m_vfr_job.valid() ? "Searching ..." : "Set From and To first")));
+                                     : (m_vfr_job.valid() ? "Searching ..." : "Set the departure and the arrival first")));
   ImGui::SameLine();
   ui_button_cai("IFR", ImVec2(0, 0), false);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -1759,7 +1818,7 @@ void flight_plan_page_cai::ui_route_words_cai(float width)
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImDrawList*  draw   = ImGui::GetWindowDrawList();
   if (m_route.words.empty())
-    ImGui::TextColored(theme::k_hint_text, "%s", m_plan.kind == fp::k_kind_direct ? "Direct: From to To. Click to type a route."
+    ImGui::TextColored(theme::k_hint_text, "%s", m_plan.kind == fp::k_kind_direct ? "Direct: the departure to the arrival. Click to type a route."
                                                                                    : "Click to type the route: fixes, navaids, airways, 45.532N/122.613W ...");
   // which words are problems, which one is the next point
   std::vector<bool> problem(m_route.words.size(), false);
@@ -1916,17 +1975,16 @@ void flight_plan_page_cai::ui_stage_takeoff_cai()
                      m_route.sid.empty() || m_route.sid_checked ? "" : " (by its name)");   // 108 fix3
   if (!m_route.sid.empty() && !m_route.sid_checked && ImGui::IsItemHovered())
     ui_tooltip_cai("Not in your navigation data (another AIRAC, or not read yet): its end point is a waypoint, and the FMS file has no SID line");
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Departure (Z)");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
-  if (ImGui::InputTextWithHint("##plan_departure", "18:55", &m_plan.departure_z, ImGuiInputTextFlags_CharsUppercase))
-    changed_cai();
-  if (m_services.time_text)
+  // 114 fix1: where the start time comes from (set in the Advanced settings only)
+  if (ui_button_cai(ICON_FA_CLOCK "##plan_takeoff_time"))
   {
-    ImGui::SameLine();
-    ImGui::TextColored(theme::k_text_dim, "%s", m_services.time_text().c_str());
+    m_advanced_open = true;
+    m_advanced_tab  = 0;
   }
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("The start time and the plan's departure are set in the Advanced settings");
+  ImGui::SameLine();
+  ui_text_ellipsis_cai(fp::start_time_source_cai(advanced_cai(), m_plan.departure_z), ImGui::GetContentRegionAvail().x, &theme::k_text_dim);
   ui_metar_cai(m_plan.from.icao, m_plan.takeoff.notes);
   ui_notes_head_cai("takeoff", m_plan.takeoff.notes);   // 108 fix1: Clear
   if (ImGui::InputTextMultiline("##plan_takeoff_notes", &m_plan.takeoff.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * k_notes_lines), ImGuiInputTextFlags_WordWrap))   // 108 fix6: long lines wrap on screen
@@ -2001,11 +2059,11 @@ void flight_plan_page_cai::ui_stage_descent_cai()
 std::string flight_plan_page_cai::build_problem_cai()
 {
   if (m_plan.from.icao.empty() || m_plan.to.icao.empty())
-    return "Set From and To first";
+    return "Set the departure and the arrival first";
   if (!airport_cai(m_plan.from.icao))
-    return fmt::format("From: {} is not an airport we know", m_plan.from.icao);
+    return fmt::format("Departure: {} is not an airport we know", m_plan.from.icao);
   if (!airport_cai(m_plan.to.icao))
-    return fmt::format("To: {} is not an airport we know", m_plan.to.icao);
+    return fmt::format("Arrival: {} is not an airport we know", m_plan.to.icao);
   // 108 fix2: words not found do not block it: they are left out (the notes name them)
   return {};
 }
@@ -2096,7 +2154,7 @@ void flight_plan_page_cai::ui_build_row_cai()
     const char*    tip;
   };
   static constexpr start_choice k_starts[] = {
-    { fp::plan_start::ramp_for_plane, ICON_FA_PARKING " A ramp for my plane##plan_build_ramp", "A ramp at From that suits your plane (the plane is moved there)" },
+    { fp::plan_start::ramp_for_plane, ICON_FA_PARKING " A ramp for my plane##plan_build_ramp", nullptr },   // 114 fix1: the tip names the airport
     { fp::plan_start::plane_position, ICON_FA_PLANE " Where I am now##plan_build_here", "The mission starts where your plane is (it is not moved)" },
   };
   for (const auto& choice : k_starts)
@@ -2106,7 +2164,9 @@ void flight_plan_page_cai::ui_build_row_cai()
     if (ui_color_button_cai(choice.label, ImVec2(0, 0), chosen ? theme::k_button : theme::k_button_off))
       m_build_start = choice.start;
     if (ImGui::IsItemHovered())
-      ui_tooltip_cai(choice.tip);
+      ui_tooltip_cai((choice.tip != nullptr ? std::string(choice.tip)
+                                            : fmt::format("A ramp at {} that suits your plane (the plane is moved there)", airport_label_cai(m_plan.from.icao)))
+                         .c_str());
   }
   if (m_build_start == fp::plan_start::plane_position)
     if (const auto away = plane_from_nm_cai(); away && *away > fp::k_plan_start_near_nm)
@@ -2124,7 +2184,6 @@ void flight_plan_page_cai::ui_build_row_cai()
     ui_tooltip_cai("When the mission starts (the date and the time), what the plane carries, the weather");
   ImGui::SameLine();
   ui_wrapped_text_cai(fp::advanced_summary_cai(advanced_cai()), &theme::k_text_dim);
-  ui_advanced_cai();
   ImGui::Spacing();
   const char* build_label = ICON_FA_PLAY " Build##plan_build_go";
   if (ui_color_button_cai(build_label, ImVec2(font * 7.0f, 0.0f), theme::k_saved))
@@ -2259,8 +2318,11 @@ void flight_plan_page_cai::ui_advanced_cai()
     return;
   m_advanced_state.tab_pick = m_advanced_tab;
   m_advanced_tab            = -1;
+  const std::string departure_before = m_plan.departure_z;
   if (ui_advanced_tabs_cai("plan_adv", m_advanced, &m_plan, m_advanced_state))
     m_settings.plan_advanced = fp::advanced_to_json_cai(m_advanced);
+  if (m_plan.departure_z != departure_before)   // 114 fix1: the departure is the plan's
+    changed_cai();
   ImGui::Separator();
   ui_wrapped_text_cai(fp::advanced_summary_cai(m_advanced), &theme::k_text_dim);
   if (ui_button_cai(ICON_FA_UNDO " All off##plan_adv_reset"))

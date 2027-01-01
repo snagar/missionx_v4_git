@@ -992,6 +992,24 @@ void read_info_cai(const json& j, const std::string& path, mission_info& info, l
     }
   }
 
+  // 114: the weather ("values": dataref name -> value text)
+  if (auto it = j.find("weather"); it != j.end())
+  {
+    const std::string wp = child_path_cai(path, "weather");
+    if (expect_object_cai(*it, wp, rep))
+    {
+      mission_info::weather_info wx;
+      wx.name        = opt_string_cai(*it, "name", wp, rep).value_or(std::string{});
+      wx.change_mode = it->value("change_mode", 3);
+      if (const auto values = it->find("values"); values != it->end() && values->is_object())
+        for (const auto& [name, value] : values->items())
+          if (value.is_string())
+            wx.values.emplace_back(name, value.get<std::string>());
+      wx.comments  = read_comments_cai(*it);
+      info.weather = std::move(wx);
+    }
+  }
+
   info.weather_notes = opt_string_cai(j, "weather_notes", path, rep);
   info.scenery_notes = opt_string_cai(j, "scenery_notes", path, rep);
   info.comments      = read_comments_cai(j);

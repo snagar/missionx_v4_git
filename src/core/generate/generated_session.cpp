@@ -146,6 +146,13 @@ void put_start_values_cai(nlohmann::json& out, const generate_choices& choices)
     out["payload_kg"] = *choices.payload_kg;
   if (choices.fuel_kg)
     out["fuel_kg"] = *choices.fuel_kg;
+  if (choices.weather)   // 114
+  {
+    nlohmann::json values = nlohmann::json::object();
+    for (const auto& [name, value] : choices.weather->values)
+      values[name] = value;
+    out["weather"] = { { "name", choices.weather->name }, { "change_mode", choices.weather->change_mode }, { "values", values } };
+  }
 }
 
 void read_start_values_cai(const nlohmann::json& in, generate_choices& choices)
@@ -162,6 +169,17 @@ void read_start_values_cai(const nlohmann::json& in, generate_choices& choices)
     choices.payload_kg = std::max(0.0, kg->get<double>());
   if (const auto kg = in.find("fuel_kg"); kg != in.end() && kg->is_number())
     choices.fuel_kg = std::max(0.0, kg->get<double>());
+  if (const auto wx = in.find("weather"); wx != in.end() && wx->is_object())   // 114
+  {
+    mission::mission_info::weather_info weather;
+    weather.name        = wx->value("name", std::string{});
+    weather.change_mode = std::clamp(wx->value("change_mode", 3), 0, 6);
+    if (const auto values = wx->find("values"); values != wx->end() && values->is_object())
+      for (const auto& [name, value] : values->items())
+        if (value.is_string())
+          weather.values.emplace_back(name, value.get<std::string>());
+    choices.weather = std::move(weather);
+  }
 }
 } // namespace
 
@@ -357,6 +375,7 @@ bool generated_session_cai::begin_cai(const generate_choices& choices, const pla
   m_mission->info.start_time = m_plan.choices.start_time;
   m_mission->start.payload_kg = m_plan.choices.payload_kg;
   m_mission->start.fuel_kg    = m_plan.choices.fuel_kg;
+  m_mission->info.weather     = m_plan.choices.weather;   // 114
   m_mission->info.id = m_plan.mission_id;
   // 102 fix2: the Generate choice, written in the mission (its saved copy keeps it)
   if (choices.reveal_one_at_a_time)

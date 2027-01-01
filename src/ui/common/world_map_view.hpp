@@ -27,6 +27,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+
+#include "ui/common/tool_row.hpp"
 #include <optional>
 #include <string>
 #include <utility>
@@ -102,10 +104,11 @@ public:
   void set_overlay_cai(std::vector<map_overlay_item> items) { m_overlay = std::move(items); }
 
   // build 36: extra buttons on the tool row (drawn after "World"); the host's own toggles.
-  std::function<void()> ui_extra_tools;
+  // 114 fix1: the host adds them to the row (a tool that does not fit goes behind "...")
+  std::function<void(tool_row_cai& row)> add_extra_tools;
   bool show_clock{ true };   // build 81 fix1: off where the window shows the clock itself
   // build 53: the host's tools at the start of the tool row (before the zoom buttons).
-  std::function<void()> ui_leading_tools;
+  std::function<void(tool_row_cai& row)> add_leading_tools;
 
   // build 36: the plane (nullopt = not shown). Drawn as a symbol; at close zoom to scale
   // (its wing span), pointing along its heading.
@@ -210,6 +213,7 @@ public:
   void zoom_at_cai(ImVec2 screen, float factor);
 
 private:
+  tool_row_cai m_tools;   // 114 fix1
   std::uint64_t m_hand_moves{ 0 };   // 102 fix11
   void   draw_lines_cai(ImDrawList* dl, const mx::map::world_data& data);
   void   draw_overlay_cai(ImDrawList* dl);

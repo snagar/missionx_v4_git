@@ -587,6 +587,15 @@ struct mission_info
   std::optional<std::string>     image;        // relative to images/
   std::optional<std::string>     based_on;
   std::optional<start_time_info> start_time;
+  // 114: the weather set when the mission starts (as v3): nothing = X-Plane's own
+  struct weather_info
+  {
+    std::string                                      name;
+    int                                              change_mode{ 3 };   // sim/weather/region/change_mode (3 = static)
+    std::vector<std::pair<std::string, std::string>> values;             // dataref name, value text ("1.,2.,3.")
+    comment_list                                     comments;
+  };
+  std::optional<weather_info>    weather;
   std::optional<std::string>     weather_notes;
   std::optional<std::string>     scenery_notes;
   comment_list                   comments;

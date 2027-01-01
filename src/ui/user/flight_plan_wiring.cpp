@@ -199,6 +199,8 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
     if (w.sim != nullptr)
     {
       request.plane_state = w.sim->plane_cai();
+      if (request.advanced.weather == mx::weather::weather_choice::store)   // 114
+        request.current_weather = w.sim->read_weather_cai();
       const std::string forced = w.settings != nullptr ? w.settings->forced_plane_type : std::string{};
       request.plane = mx::map::effective_plane_type_cai("", forced, w.sim->plane_type_guess_cai()).category;
     }

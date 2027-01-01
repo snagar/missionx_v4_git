@@ -404,7 +404,6 @@ public:
     m_user_panel->draw_flight_page_map = [this] { m_map_panel->ui_flight_page_draw_cai(); };   // 97 fix1
     m_user_panel->set_world_loader_cai(m_world_loader.get());   // build 95: the Result step's map
     m_user_panel->show_on_map = [this](const std::vector<std::pair<double, double>>& points) { m_map_panel->fit_points_cai(points); };
-    m_map_panel->back_to_flight = [this] { m_user_panel->go_cai(mx::ui::user_panel_cai::nav::flight); };   // build 91
     m_map_panel->set_mover_cai(m_sim.get());   // build 87: "move the plane" from the map
 
     // 103: the Flight plan page (fix2: its connections in ui/user/flight_plan_wiring, shared with the test app)
@@ -714,6 +713,8 @@ public:
   {
     if (m_dataref_registry)
       m_dataref_registry->refresh_all_cai();
+    if (m_sim)
+      m_sim->loaded_cai();   // 113: settle before starts and moves
     LOG_INFO("plane loaded: datarefs found again; plane type: {}", m_sim ? (m_sim->plane_type_guess_cai().empty() ? std::string("not known") : m_sim->plane_type_guess_cai()) : std::string("-"));
   }
 
@@ -725,6 +726,7 @@ public:
     if (m_sim)
     {
       m_sim->set_ready_cai();
+      m_sim->loaded_cai();   // 113: settle before starts and moves
       LOG_INFO("scenery loaded: plane type: {}", m_sim->plane_type_guess_cai().empty() ? std::string("not known") : m_sim->plane_type_guess_cai());   // build 76
     }
     if (m_flight && m_flight->scene_ptr_cai() != nullptr)
@@ -846,6 +848,8 @@ private:
         if (app->m_sim)
           mx::ui::set_sim_time_text_cai(mx::ui::sim_time_text_from_cai(app->m_sim->time_of_day_cai()));
         app->log_loop_timing_cai(now);
+        if (app->m_sim)
+          app->m_sim->set_settle_sec_cai(app->m_settings.settle_after_load_sec);   // 113
       }
       const auto loop_started = std::chrono::steady_clock::now();
       if (const auto posted = app->m_main_queue.posted_cai(); posted != app->m_posted_seen)
@@ -860,8 +864,19 @@ private:
           app->m_gears.hold_cai(mx::util::loop_gear::fast, now + 0.6);
       }
       app->logic_loop_body_cai();
-      app->m_loop_ticks += 1;
-      app->m_loop_busy_sec += std::chrono::duration<double>(std::chrono::steady_clock::now() - loop_started).count();
+      // 114 fix1: a tick that waited for X-Plane (a plane move loads scenery inside the call) is
+      // counted apart, so the average shows the loop's own cost
+      const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - loop_started).count();
+      if (took >= k_loop_blocked_sec)
+      {
+        app->m_loop_blocked += 1;
+        app->m_loop_blocked_sec = std::max(app->m_loop_blocked_sec, took);
+      }
+      else
+      {
+        app->m_loop_ticks += 1;
+        app->m_loop_busy_sec += took;
+      }
     }
     catch (const std::exception& ex)
     {
@@ -876,10 +891,13 @@ private:
     if (now - m_loop_timing_from < 60.0)
       return;
     if (m_loop_ticks > 0)
-      LOG_INFO("logic loop: {} ticks in the last minute, {:.3f} ms each on average", m_loop_ticks, m_loop_busy_sec * 1000.0 / m_loop_ticks);
+      LOG_INFO("logic loop: {} ticks in the last minute, {:.3f} ms each on average{}", m_loop_ticks, m_loop_busy_sec * 1000.0 / m_loop_ticks,
+               m_loop_blocked > 0 ? fmt::format("; {} waited for X-Plane (a plane move or a load), the longest {:.1f} s", m_loop_blocked, m_loop_blocked_sec) : std::string{});
     m_loop_timing_from = now;
     m_loop_ticks       = 0;
     m_loop_busy_sec    = 0.0;
+    m_loop_blocked     = 0;
+    m_loop_blocked_sec = 0.0;
   }
 
   void logic_loop_body_cai()
@@ -897,7 +915,7 @@ private:
       app->m_main_queue.run_pending_cai();
       // 88 fix2: a plane move chosen on the map runs here, not inside a window's drawing (it hung
       // X-Plane there); before the flight and Generate updates, so they see the new place
-      if (app->m_map_panel)
+      if (app->m_map_panel && !(app->m_sim && app->m_sim->settling_cai()))   // 113: not while X-Plane settles
         app->m_map_panel->run_pending_move_cai();
       // a sound setting changed: a new backend once no mission is flown
       if (app->m_sound_changed && app->m_flight && app->m_flight->runner_cai() == nullptr)
@@ -1121,6 +1139,9 @@ private:
   double                                        m_loop_timing_from{ 0.0 };
   long                                          m_loop_ticks{ 0 };
   double                                        m_loop_busy_sec{ 0.0 };
+  int                                           m_loop_blocked{ 0 };         // 114 fix1: ticks that waited for X-Plane
+  double                                        m_loop_blocked_sec{ 0.0 };   // the longest of them
+  static constexpr double                       k_loop_blocked_sec{ 0.25 };  // a tick this long waited for X-Plane
   static constexpr double                       k_worker_fast_sec = 2.0;   // every frame this long after a worker posts
   std::unique_ptr<mx::sim::xplane_objects_cai>  m_objects;
   std::unique_ptr<mx::sound::sound_backend_cai> m_sound;

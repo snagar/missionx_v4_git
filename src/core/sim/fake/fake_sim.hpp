@@ -70,6 +70,16 @@ public:
     m_set_fuel_kg    = fuel_kg;
     return true;
   }
+  mx::weather::dataref_values read_weather_cai() const override { return m_weather_now; }   // 114
+  bool apply_weather_cai(const mx::weather::dataref_values& values, int change_mode) override
+  {
+    m_set_weather     = values;
+    m_set_change_mode = change_mode;
+    return true;
+  }
+  mx::weather::dataref_values m_weather_now;
+  std::optional<mx::weather::dataref_values> m_set_weather;
+  int                         m_set_change_mode{ -1 };
   bool stop_real_time_cai() override
   {
     const bool was = m_real_time;

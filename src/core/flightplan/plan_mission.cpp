@@ -13,6 +13,7 @@
 #include <fmt/format.h>
 
 #include "core/engine/geo.hpp"
+#include "core/flightplan/plan_advanced.hpp"
 #include "core/flightplan/simbrief.hpp"
 #include "core/generate/leg_builder.hpp"
 #include "core/generate/start_finder.hpp"
@@ -102,8 +103,8 @@ std::string plan_briefing_text_cai(const flight_plan& plan, const parsed_route& 
     text += fmt::format("\nSID: {}  STAR: {}", route.sid.empty() ? "none" : route.sid, route.star.empty() ? "none" : route.star);
   if (plan.cruise_ft > 0)
     text += plan.cruise_ft >= 18000 ? fmt::format("\nCruise: FL{:03}", plan.cruise_ft / 100) : fmt::format("\nCruise: {} ft", plan.cruise_ft);
-  if (!plan.departure_z.empty())
-    text += fmt::format("\nDeparture: {} Z", plan.departure_z);
+  if (const auto departure = departure_parts_cai(plan.departure_z))   // 114 fix1
+    text += fmt::format("\nDeparture: {}", departure_short_cai(*departure));
   for (const auto* stage : { &plan.takeoff, &plan.cruise, &plan.descent })
     if (!stage->notes.empty())
       text += "\n\n" + stage->notes;
@@ -135,7 +136,7 @@ plan_mission_result make_plan_mission_cai(db::xp_queries_cai& queries, const gen
   const auto&         plan = request.plan;
   if (!plan.has_ends_cai())
   {
-    result.error = "Set From and To first.";
+    result.error = "Set the departure and the arrival first.";
     return result;
   }
   if (!queries.ready_cai())
@@ -255,6 +256,12 @@ plan_mission_result make_plan_mission_cai(db::xp_queries_cai& queries, const gen
   }
   else if (request.advanced.time == time_choice::plan_departure)
     result.warnings.push_back("The plan has no departure time: X-Plane's own time is used.");
+  // 114: the weather
+  made.info.weather = pick_mission_weather_cai(request.advanced, request.seed + 11u, &request.current_weather);
+  if (made.info.weather)
+    advanced_text += fmt::format("\nWeather: {}", weather_text_cai(*made.info.weather));
+  else if (request.advanced.weather == mx::weather::weather_choice::store)
+    result.warnings.push_back("X-Plane's weather could not be read: X-Plane's own weather is used.");
   made.start.payload_kg = start_payload_kg_cai(request.advanced, plan);
   made.start.fuel_kg    = start_fuel_kg_cai(request.advanced, plan);
   if (made.start.payload_kg)

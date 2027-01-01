@@ -59,11 +59,12 @@ TEST_CASE("simbrief: an answer becomes a plan (107)")
   CHECK(plan.alternate.runway == "35");
   CHECK(plan.route == "ALPHA1 FIXAA Q1 FIXBB DCT VORC");
   CHECK(plan.cruise_ft == 35000);
-  CHECK(plan.departure_z == "20:55");   // 1797800100 = 20:55 UTC
+  CHECK(plan.departure_z == "2026-12-20T20:55Z");   // 1797800100 = 20:55 UTC (114 fix1: with the date)
   CHECK(plan.airac == "2613");
   const auto& sb = plan.simbrief;
   CHECK(sb.value(fp::k_sb_flight, "") == "XAL77");
   CHECK(sb.value(fp::k_sb_aircraft, "") == "B738 B737-800");
+  CHECK(sb.value(fp::k_sb_aircraft_icao, "") == "B738");   // 114 fix2
   CHECK(sb.value(fp::k_sb_registration, "") == "N12345");
   CHECK(sb.value(fp::k_sb_cost_index, "") == "40");
   CHECK(sb.value(fp::k_sb_units, "") == "kgs");
@@ -117,4 +118,20 @@ TEST_CASE("simbrief: the Cruise notes and both weight units (108 fix2)")
   CHECK(fp::simbrief_weight_text_cai("2298", "kgs") == "2298 kg (5066 lb)");
   CHECK(fp::simbrief_weight_text_cai("5066", "lbs") == "5066 lb (2298 kg)");
   CHECK(fp::simbrief_weight_text_cai("12.5", "kgs") == "12.5");   // not a whole number: as it is
+}
+
+// 114 fix2: SimBrief's plane, to show next to X-Plane's
+TEST_CASE("simbrief: the plan's plane and X-Plane's plane type (114 fix2)")
+{
+  nlohmann::json sb = { { fp::k_sb_aircraft, "FA8X FALCON 8X" }, { fp::k_sb_aircraft_icao, "FA8X" } };
+  auto           plane = fp::simbrief_aircraft_cai(sb);
+  CHECK(plane.icao == "FA8X");
+  CHECK(plane.text == "FA8X FALCON 8X");
+  sb.erase(fp::k_sb_aircraft_icao);   // an older plan: the first word
+  CHECK(fp::simbrief_aircraft_cai(sb).icao == "FA8X");
+  CHECK(fp::simbrief_aircraft_cai(nlohmann::json::object()).text.empty());
+  CHECK(fp::simbrief_aircraft_cai(nlohmann::json{ { fp::k_sb_aircraft, " " } }).icao.empty());
+  CHECK(fp::icao_in_plane_name_cai("Cessna Citation X (C750)") == "C750");
+  CHECK(fp::icao_in_plane_name_cai("Cessna Skyhawk (G1000) (C172)") == "C172");
+  CHECK(fp::icao_in_plane_name_cai("Test plane").empty());
 }

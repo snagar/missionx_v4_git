@@ -101,6 +101,8 @@ public:
       if (!done)
         board.warn_cai("The mission's start time could not be set.");
     }
+    // 114: the weather, on the next tick (after the date; X-Plane's weather follows the time)
+    m_weather_pending = m.info.weather.has_value();
     if (m.start.payload_kg || m.start.fuel_kg)
     {
       const bool done = m_sim.set_weights_cai(m.start.payload_kg, m.start.fuel_kg);
@@ -117,6 +119,7 @@ public:
   double                  m_time_check_sec{ 0.0 };
   bool                    m_time_check_zulu{ false };
   bool                    m_clock_pending{ false };   // 112 fix5
+  bool                    m_weather_pending{ false };   // 114
   int                     m_clock_corrections{ 0 };
   double                  m_time_check_at{ -1.0 };
 
@@ -293,6 +296,19 @@ public:
       m_clock_pending = false;
       if (m_sim.set_clock_cai(m_time_check_sec, m_time_check_zulu))
         m_time_check_at = m_sim.sim_time_sec_cai() + k_time_check_after_sec;   // 111 fix2: read back a moment later
+    }
+    if (m_weather_pending)   // 114: the mission's weather, after the date and clock
+    {
+      m_weather_pending = false;
+      const auto* m     = m_runner ? &m_runner->mission_cai() : nullptr;
+      if (m != nullptr && m->info.weather)
+      {
+        const auto& wx   = *m->info.weather;
+        const bool  done = m_sim.apply_weather_cai(wx.values, wx.change_mode);
+        LOG_INFO("flight: weather: {} ({} datarefs, change mode {}) {}", wx.name, wx.values.size(), wx.change_mode, done ? "set" : "not all could be set");
+        if (!done)
+          mx::util::status_board_instance_cai().warn_cai("The mission's weather could not be set.");
+      }
     }
     check_start_time_cai();   // 111 fix2
     if (m_runner)

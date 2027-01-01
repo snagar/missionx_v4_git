@@ -31,6 +31,7 @@
 
 #include "core/flightplan/flight_plan.hpp"
 #include "core/mission/types.hpp"
+#include "core/weather/weather_sets.hpp"
 
 namespace mx::flightplan
 {
@@ -80,6 +81,10 @@ struct advanced_options
   bool          simbrief_fuel{ false };      // SimBrief's block fuel
   bool          own_fuel{ false };           // build 110: fuel the pilot types (when SimBrief's is not used)
   double        fuel_kg{ 0.0 };
+  // 114: the weather (as v3)
+  mx::weather::weather_choice weather{ mx::weather::weather_choice::xplane };
+  std::uint16_t weather_sets{ 0 };                                     // predefined: bit n = set n; 0 = any
+  std::uint8_t  change_modes{ mx::weather::k_default_change_modes };   // bit n = change mode n; 0 = any
 };
 
 std::string      advanced_to_json_cai(const advanced_options& options);
@@ -90,6 +95,12 @@ advanced_options advanced_from_json_cai(const std::string& text);
 std::optional<mission::mission_info::start_time_info> pick_start_time_cai(const advanced_options& options, const flight_plan& plan, double from_lon,
                                                                           const std::tm& now_local, std::uint32_t seed);
 
+// 114: the mission's weather: nothing = X-Plane's own. "current": X-Plane's weather now (for
+// "store"; nothing when it could not be read)
+std::optional<mission::mission_info::weather_info> pick_mission_weather_cai(const advanced_options& options, std::uint32_t seed,
+                                                                             const mx::weather::dataref_values* current);
+std::string weather_text_cai(const mission::mission_info::weather_info& weather);
+
 std::optional<double> start_payload_kg_cai(const advanced_options& options, const flight_plan& plan);
 std::optional<double> start_fuel_kg_cai(const advanced_options& options, const flight_plan& plan);
 
@@ -98,5 +109,20 @@ std::optional<double> parse_weight_kg_cai(const std::string& text);
 std::string           weight_text_cai(double kg);
 std::string           advanced_summary_cai(const advanced_options& options);
 std::string           start_time_text_cai(const mission::mission_info::start_time_info& time);
+
+// 114 fix1: the plan's departure text ("2026-12-30T18:55Z"; "18:55" alone = today, Zulu)
+struct departure_parts
+{
+  int year{ 2026 };
+  int day_of_year{ 1 };
+  int hour{ 0 };
+  int minute{ 0 };
+};
+std::optional<departure_parts> departure_parts_cai(const std::string& text);
+std::string                    departure_text_cai(int year, int day_of_year, int hour, int minute);   // "2026-12-30T18:55Z"
+std::string                    departure_now_zulu_cai();                                              // the computer's clock, Zulu
+std::string                    departure_short_cai(const departure_parts& parts);                     // "30 Dec 18:55Z"
+// 114 fix1: the start time line on the Takeoff tab: where the start time comes from
+std::string start_time_source_cai(const advanced_options& options, const std::string& departure_z);
 
 } // namespace mx::flightplan

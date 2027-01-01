@@ -64,7 +64,7 @@ std::optional<long long> number_of_cai(const std::string& text)
   }
 }
 
-// unix time -> "HH:MM" (UTC)
+// unix time -> "2026-12-19T20:55Z" (UTC; 114 fix1: the date too, so "the plan's departure" can use it)
 std::string zulu_text_cai(long long unix_time)
 {
   const std::time_t when = static_cast<std::time_t>(unix_time);
@@ -74,7 +74,7 @@ std::string zulu_text_cai(long long unix_time)
 #else
   gmtime_r(&when, &utc);
 #endif
-  return fmt::format("{:02}:{:02}", utc.tm_hour, utc.tm_min);
+  return fmt::format("{:04}-{:02}-{:02}T{:02}:{:02}Z", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour, utc.tm_min);   // 114 fix1: with the date
 }
 
 plan_airport airport_of_cai(const json& node)
@@ -141,6 +141,7 @@ simbrief_result read_simbrief_cai(const std::string& body)
   json        sb       = json::object();
   sb[k_sb_flight]       = text_of_cai(general, "icao_airline") + text_of_cai(general, "flight_number");
   sb[k_sb_aircraft]     = fmt::format("{} {}", text_of_cai(aircraft, "icaocode"), text_of_cai(aircraft, "name"));
+  sb[k_sb_aircraft_icao] = text_of_cai(aircraft, "icaocode");   // 114 fix2
   sb[k_sb_registration] = text_of_cai(aircraft, "reg");
   sb[k_sb_cost_index]   = text_of_cai(general, "costindex");
   sb[k_sb_units]        = text_of_cai(params, "units");
@@ -209,6 +210,31 @@ std::string simbrief_weight_text_cai(const std::string& amount, const std::strin
   const bool pounds = units == "lbs";
   const auto other  = static_cast<long long>(std::llround(pounds ? static_cast<double>(*value) / k_lb_per_kg : static_cast<double>(*value) * k_lb_per_kg));
   return pounds ? fmt::format("{} lb ({} kg)", *value, other) : fmt::format("{} kg ({} lb)", *value, other);
+}
+
+simbrief_aircraft simbrief_aircraft_cai(const nlohmann::json& simbrief)
+{
+  simbrief_aircraft plane;
+  if (!simbrief.is_object())
+    return plane;
+  plane.text = simbrief.value(k_sb_aircraft, std::string{});
+  plane.icao = simbrief.value(k_sb_aircraft_icao, std::string{});
+  if (plane.icao.empty())
+    plane.icao = plane.text.substr(0, plane.text.find(' '));
+  while (!plane.text.empty() && plane.text.back() == ' ')
+    plane.text.pop_back();
+  while (!plane.text.empty() && plane.text.front() == ' ')
+    plane.text.erase(plane.text.begin());
+  return plane;
+}
+
+std::string icao_in_plane_name_cai(const std::string& name)
+{
+  const auto open  = name.rfind('(');
+  const auto close = name.rfind(')');
+  if (open == std::string::npos || close == std::string::npos || close <= open + 1 || close != name.size() - 1)
+    return {};
+  return name.substr(open + 1, close - open - 1);
 }
 
 } // namespace mx::flightplan

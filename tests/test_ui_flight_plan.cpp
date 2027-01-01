@@ -14,6 +14,9 @@
 #include <fstream>
 #include <thread>
 
+#include <IconsFontAwesome5.h>
+#include <fmt/format.h>
+
 #include "core/settings/settings.hpp"
 #include "ui/user/flight_plan_page.hpp"
 #include "ui/common/theme.hpp"
@@ -331,6 +334,18 @@ TEST_CASE("ui: the Flight plan page in a small window, Auto runways (103 fix3)")
   ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(k_small_width, k_small_height), 12.0f);
   CHECK(ui.id_conflicts() == 0);
   snapshot_cai("flight_plan_11_small_map_full");
+  // 114 fix3: the three boxes and "Exit full screen" on one line in the smallest window; the
+  // widths worked out from the font are the drawn ones
+  CHECK_FALSE(page.ends_wrapped_cai());
+  CHECK(page.drawn_end_box_width_cai(0) == doctest::Approx(mx::ui::flight_plan_page_cai::end_box_width_cai("Departure")).epsilon(0.02));
+  CHECK(page.drawn_end_box_width_cai(1) == doctest::Approx(mx::ui::flight_plan_page_cai::end_box_width_cai("Arrival")).epsilon(0.02));
+  CHECK(page.drawn_end_box_width_cai(2) == doctest::Approx(mx::ui::flight_plan_page_cai::end_box_width_cai("Alt")).epsilon(0.02));
+  {
+    const float gap   = ImGui::GetStyle().ItemSpacing.x;
+    const float boxes = page.drawn_end_box_width_cai(0) + page.drawn_end_box_width_cai(1) + page.drawn_end_box_width_cai(2) + gap * 3.0f;
+    const float exit  = ImGui::CalcTextSize(ICON_FA_COMPRESS_ARROWS_ALT " Exit full screen").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    CHECK(boxes + exit <= 780.0f);   // the plugin's small window, less the folded rail
+  }
   CHECK(page.leave_full_screen_cai());
   CHECK(settings.plan_map_mode == mx::settings::k_plan_map_wide);
   CHECK_FALSE(page.leave_full_screen_cai());
@@ -984,6 +999,8 @@ TEST_CASE("ui: the Advanced tabs without a flight plan (Generate, 110)")
   options.fuel_kg   = 300.0;
   options.time      = fp::time_choice::preferred;   // 111: the parts of the day as toggles
   options.parts     = static_cast<std::uint8_t>(fp::day_part_bit_cai(fp::day_part::morning) | fp::day_part_bit_cai(fp::day_part::night));
+  options.weather   = mx::weather::weather_choice::predefined;   // 114
+  options.weather_sets = 0x05;
   const char* names[] = { "time", "weight", "weather" };
   for (int tab = 0; tab < 3; ++tab)
   {
@@ -1038,6 +1055,7 @@ TEST_CASE("ui: the Advanced settings fit the small window (111 fix1)")
     options.weight_on   = true;
     options.own_payload = true;
     options.own_fuel    = true;
+    options.weather     = mx::weather::weather_choice::predefined;   // 114
     for (int choice = 0; choice <= 5; ++choice)
       for (int tab = 0; tab < 3; ++tab)
       {
@@ -1054,6 +1072,10 @@ TEST_CASE("ui: the Advanced settings fit the small window (111 fix1)")
         CHECK(ui.id_conflicts() == 0);
         if (size.y < 450.0f && tab == 0 && choice == 5)
           snapshot_cai("flight_plan_23_advanced_small");
+        if (size.y < 450.0f && tab == 2 && choice == 5)
+          snapshot_cai("flight_plan_23_advanced_weather_small");   // 114
+        if (size.y < 450.0f && tab == 0 && choice == 1)
+          snapshot_cai("flight_plan_23_advanced_departure_small");   // 114 fix1
       }
     std::filesystem::remove_all(world.folder, error);
   }
@@ -1074,6 +1096,7 @@ TEST_CASE("ui: the Advanced settings fit the small window (111 fix1)")
       ImVec2(700.0f, 440.0f));
   options.weight_on = true;
   options.own_fuel  = true;
+  options.weather   = mx::weather::weather_choice::predefined;   // 114: the tallest weather tab
   for (int choice = 0; choice <= 5; ++choice)
     for (int tab = 0; tab < 3; ++tab)
     {
@@ -1086,5 +1109,100 @@ TEST_CASE("ui: the Advanced settings fit the small window (111 fix1)")
       CHECK(window->ScrollMax.y <= 0.5f);
       if (tab == 0 && choice == 5)
         snapshot_cai("generate_23_advanced_small");
+      if (tab == 2 && choice == 5)
+        snapshot_cai("generate_23_advanced_weather_small");   // 114
     }
+}
+
+// 114 fix1: the tool row: what does not fit goes behind "..."; priority 0 always stays; the
+// search shrinks first
+#include "ui/common/tool_row.hpp"
+#include "ui/common/widgets.hpp"
+
+TEST_CASE("ui: a tool row shows every tool when they fit, hides the least needed when not (114 fix1, fix2)")
+{
+  using row_t = mx::ui::tool_row_cai;
+  row_t row;
+  float row_width   = 900.0f;
+  int   must_drawn  = 0;
+  bool  last_narrow = false;
+  float right_edge  = 0.0f;   // the row's last item, this frame
+  float left_edge   = 0.0f;
+  std::vector<std::pair<float, float>> declared_vs_drawn;
+  mx::test::ui_harness_cai ui(
+      [&] {
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+        ImGui::SetNextWindowSize(ImVec2(row_width, 120.0f));
+        ImGui::Begin("##tool_row", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+        left_edge = ImGui::GetCursorScreenPos().x;
+        row.clear_cai();
+        declared_vs_drawn.clear();
+        row.add_cai({ "search", 0, "Find", [] { return row_t::text_button_width_cai("ICAO/name wide box"); },
+                      [&](bool) {
+                        last_narrow = row.narrow_cai("search");
+                        ImGui::Button(last_narrow ? "ICAO" : "ICAO/name wide box");
+                      },
+                      false, row_t::text_button_width_cai("ICAO/name wide box") - row_t::text_button_width_cai("ICAO") });
+        row.add_cai({ "must", 0, "Zoom in", [] { return row_t::text_button_width_cai("Zoom in"); }, [&](bool) { ++must_drawn; ImGui::Button("Zoom in"); }, true });
+        for (int each = 0; each < 8; ++each)
+        {
+          const std::string text = fmt::format("Tool {}", each);
+          row.add_cai({ fmt::format("tool{}", each), 1 + each % 3, text, [text] { return row_t::text_button_width_cai(text.c_str()); },
+                        [&, text](bool in_menu) {
+                          if (in_menu)
+                            row_t::menu_item_cai("*", text);
+                          else
+                          {
+                            ImGui::Button(text.c_str());
+                            declared_vs_drawn.emplace_back(row_t::text_button_width_cai(text.c_str()), ImGui::GetItemRectSize().x);
+                          }
+                        },
+                        each == 4 });
+        }
+        row.add_cai({ "icon", 2, "An icon", [] { return row_t::icon_button_width_cai("X"); },
+                      [&](bool in_menu) {
+                        if (in_menu)
+                          row_t::menu_item_cai("X", "An icon");
+                        else
+                        {
+                          mx::ui::ui_icon_button_cai("##icon", "X");
+                          declared_vs_drawn.emplace_back(row_t::icon_button_width_cai("X"), ImGui::GetItemRectSize().x);
+                        }
+                      } });
+        row.draw_cai();
+        right_edge = ImGui::GetItemRectMax().x;
+        ImGui::End();
+      },
+      ImVec2(1000.0f, 300.0f));
+  ui.frames(2);
+  // wide: everything in the row, nothing behind "..." (the first frame already: no guessing)
+  CHECK_FALSE(last_narrow);
+  CHECK(row.hidden_count_cai() == 0);
+  for (const auto& [declared, drawn] : declared_vs_drawn)
+    CHECK(declared == doctest::Approx(drawn).epsilon(0.01));   // the declared widths are the drawn ones
+  // just wide enough for all: still nothing hidden
+  row_width = row.needed_width_cai() + ImGui::GetStyle().WindowPadding.x * 2.0f + 2.0f;
+  ui.frames(2);
+  CHECK(row.hidden_count_cai() == 0);
+  CHECK(right_edge <= left_edge + row.needed_width_cai() + 1.0f);
+  // narrow: the search gives up its room first, then tools go behind "..."; nothing is cut off
+  row_width = 300.0f;
+  ui.frames(2);
+  CHECK(last_narrow);
+  CHECK(row.hidden_count_cai() > 0);
+  CHECK(right_edge <= left_edge + 300.0f - ImGui::GetStyle().WindowPadding.x * 2.0f + 1.0f);
+  must_drawn = 0;
+  ui.frames(1);
+  CHECK(must_drawn == 1);   // priority 0 is always in the row
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(300.0f, 40.0f), 8.0f);
+  CHECK(ui.id_conflicts() == 0);
+  snapshot_cai("tool_row_narrow");
+  // the "..." menu: a line per hidden tool, with its name
+  ui.click(ImVec2(right_edge - 6.0f, 18.0f));
+  ui.frames(2);
+  snapshot_cai("tool_row_menu");
+  // wide again: all back
+  row_width = 900.0f;
+  ui.frames(2);
+  CHECK(row.hidden_count_cai() == 0);
 }

@@ -755,3 +755,25 @@ TEST_CASE("info: the stage is in every version text, once (102 fix21)")
   CHECK(mx::info::short_version_text_cai().rfind(fmt::format("v{} {} build {}", mx::info::k_version, stage, mx::info::k_build), 0) == 0);
   CHECK(mx::info::stage_suffix_cai() == " (" + stage + ")");
 }
+
+// 114: the weather is kept in the mission file (and passes the schema)
+TEST_CASE("mission io: the weather saves and loads (114)")
+{
+  const fs::path in  = source_dir_cai() / "examples" / "random.json";
+  const fs::path out = temp_dir_cai("weather") / "mission.json";
+  auto           res = load_mission_cai(in, checker_cai());
+  REQUIRE(res.parsed);
+  mx::mission::mission_info::weather_info weather;
+  weather.name        = "Invented";
+  weather.change_mode = 5;
+  weather.values      = { { "sim/weather/region/rain_percent", "0.25" }, { "sim/weather/region/cloud_type", "1.,2.,3." } };   // invented
+  res.data.info.weather = weather;
+  CHECK_FALSE(save_mission_cai(res.data, out).has_errors());
+  auto again = load_mission_cai(out, checker_cai());
+  INFO(dump_cai(again.report));
+  CHECK_FALSE(again.report.has_errors());
+  REQUIRE(again.data.info.weather);
+  CHECK(again.data.info.weather->name == "Invented");
+  CHECK(again.data.info.weather->change_mode == 5);
+  CHECK(again.data.info.weather->values.size() == 2);
+}

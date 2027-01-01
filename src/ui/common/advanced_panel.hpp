@@ -35,6 +35,6 @@ struct advanced_panel_state
   }
 };
 
-bool ui_advanced_tabs_cai(const char* id, flightplan::advanced_options& options, const flightplan::flight_plan* plan, advanced_panel_state& state);
+bool ui_advanced_tabs_cai(const char* id, flightplan::advanced_options& options, flightplan::flight_plan* plan, advanced_panel_state& state);
 
 } // namespace mx::ui

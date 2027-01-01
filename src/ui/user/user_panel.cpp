@@ -21,6 +21,7 @@
 #include "core/map/map_cues.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <numbers>
 #include <set>
 #include <chrono>
@@ -526,7 +527,7 @@ void user_panel_cai::ui_get_ready_cai()
   const ImVec2 card_end(card_at.x + card_w, card_at.y + card_h);
   draw->AddRectFilled(card_at, card_end, ImGui::GetColorU32(pal.end_card_bg), font * 0.6f);
   draw->AddRect(card_at, card_end, ImGui::GetColorU32(pal.end_card_line), font * 0.6f, 0, 1.5f);
-  const double since = ui_clock_now_cai() - m_starting->began_at;
+  const double since = mx::util::os_clock_sec_cai() - m_starting->began_at;
   const float  pulse = 1.0f + 0.08f * static_cast<float>(std::sin(since * 5.0));
   const float  icon_size = font * 2.2f * pulse;
   const ImVec2 icon_dim  = ImGui::GetFont()->CalcTextSizeA(icon_size, FLT_MAX, 0.0f, icon);
@@ -534,7 +535,7 @@ void user_panel_cai::ui_get_ready_cai()
   const std::string title = ui_fit_text_cai(m_starting->m.info.title, card_w - font * 1.5f);
   const ImVec2      title_dim = ImGui::CalcTextSize(title.c_str());
   draw->AddText(ImVec2(card_at.x + (card_w - title_dim.x) * 0.5f, card_at.y + font * 3.4f), ImGui::GetColorU32(ImGuiCol_Text), title.c_str());
-  const char*  ready     = "Get ready...";
+  const char*  ready     = m_sim.settling_cai() ? "Waiting for X-Plane to settle..." : "Get ready...";   // 113
   const ImVec2 ready_dim = ImGui::CalcTextSize(ready);
   draw->AddText(ImVec2(card_at.x + (card_w - ready_dim.x) * 0.5f, card_at.y + font * 4.7f), ImGui::GetColorU32(theme::k_text_dim), ready);
   // a thin line that fills over the least time
@@ -2390,6 +2391,9 @@ void user_panel_cai::start_generate_cai()
     choices.start_time = mx::flightplan::pick_start_time_cai(options, none, found.start->lon, now_local, static_cast<std::uint32_t>(rng()));
     choices.payload_kg = mx::flightplan::start_payload_kg_cai(options, none);
     choices.fuel_kg    = mx::flightplan::start_fuel_kg_cai(options, none);
+    // 114: the weather (a set picked now, or X-Plane's read now)
+    const mx::weather::dataref_values current = options.weather == mx::weather::weather_choice::store ? m_sim.read_weather_cai() : mx::weather::dataref_values{};
+    choices.weather = mx::flightplan::pick_mission_weather_cai(options, static_cast<std::uint32_t>(rng()), &current);
   }
   m_gen_pack_note.clear();
   // fix4: one slot in the missions folder, as v3 (random/mission/generated.json)
@@ -2419,12 +2423,19 @@ void user_panel_cai::set_world_loader_cai(mx::map::world_data_loader_cai* loader
   {
     m_result_map->show_clock      = false;
     m_result_map->show_status_bar = false;
-    m_result_map->ui_extra_tools  = [this] {
-      if (show_on_map && ui_button_cai(ICON_FA_EXPAND_ARROWS_ALT " Open on the big map"))
-      {
-        show_on_map(m_result_points);
-        go_cai(nav::map);
-      }
+    m_result_map->add_extra_tools = [this](tool_row_cai& row) {   // 114 fix1
+      if (show_on_map)
+        row.add_cai({ "open_big_map", 1, "Open on the big map",
+                      [] { return tool_row_cai::text_button_width_cai(ICON_FA_EXPAND_ARROWS_ALT " Open on the big map"); },
+                      [this](bool in_menu) {
+                        if (in_menu ? tool_row_cai::menu_item_cai(ICON_FA_EXPAND_ARROWS_ALT, "Open on the big map")
+                                    : ui_button_cai(ICON_FA_EXPAND_ARROWS_ALT " Open on the big map"))
+                        {
+                          show_on_map(m_result_points);
+                          go_cai(nav::map);
+                        }
+                      },
+                      true });
     };
     m_result_map->draw_layers = [this](ImDrawList* draw, bool /*hovered*/) {
       if (!m_result_sketch || !m_result_map)
@@ -2599,6 +2610,8 @@ void user_panel_cai::ui_generate_review_cai()
     std::string set;
     if (plan.choices.start_time)
       set += "Start: " + mx::flightplan::start_time_text_cai(*plan.choices.start_time);
+    if (plan.choices.weather)   // 114
+      set += std::string(set.empty() ? "" : " \xC2\xB7 ") + "Weather: " + mx::flightplan::weather_text_cai(*plan.choices.weather);
     if (plan.choices.payload_kg)
       set += (set.empty() ? "" : "  \xC2\xB7  ") + std::string("Payload ") + mx::flightplan::weight_text_cai(*plan.choices.payload_kg);
     if (plan.choices.fuel_kg)
@@ -2657,11 +2670,12 @@ void user_panel_cai::start_mission_cai(const mx::mission::mission& m, const std:
   m_starting.emplace();
   m_starting->m        = m;
   m_starting->file     = file;
-  m_starting->began_at = ui_clock_now_cai();
+  m_starting->began_at = mx::util::os_clock_sec_cai();   // 113: the os clock (the card is the pilot's)
   m_starting->category = mx::designer::category_for_cai(m.info.plane_type.value_or(""), m.info.id);
   const bool stay      = m_start_where_plane_is;
   m_start_where_plane_is = false;   // each start asks again
-  m_after.after_ticks_cai("start: move", 1, [this, stay]() {
+  // 113: the first step waits while X-Plane settles after a load (at most the give-up limit)
+  m_after.when_cai("start: move", mx::util::os_clock_sec_cai(), [this]() { return !m_sim.settling_cai(); }, [this, stay]() {
     if (!m_starting)
       return;
     auto& board = mx::util::status_board_instance_cai();
@@ -2672,32 +2686,52 @@ void user_panel_cai::start_mission_cai(const mx::mission::mission& m, const std:
       std::string note;
       moved = mx::engine::move_to_start_cai(m_sim, start, note);
       board.post_cai(moved ? mx::util::status_kind::info : mx::util::status_kind::warning, note);
+      // 114 fix1: a long move loads scenery inside the call (and X-Plane goes on loading after
+      // it): settle again from now, on the sim clock (it stands still while X-Plane loads)
+      if (moved)
+        m_sim.loaded_cai();
     }
     else
       LOG_INFO("mission: start: the plane is not moved ({})", stay ? "the pilot's choice" : !start.heading_deg ? "the start is where the plane is" : "at the start");
-    // step 2: once X-Plane reports the plane at the start (its local time follows the place)
+    // step 2: once X-Plane has settled and reports the plane at the start (its local time follows
+    // the place). 114 fix1: the wait counts X-Plane seconds after the settle (the computer's
+    // clock ran on while X-Plane loaded scenery, and gave up too early); the os clock only as the
+    // last limit
     const double target_lat = start.lat;
     const double target_lon = start.lon;
+    auto         settled_at = std::make_shared<double>(-1.0);
     m_after.when_cai(
-        "start: the flight", ui_clock_now_cai(),
-        [this, moved, target_lat, target_lon]() {
+        "start: the flight", mx::util::os_clock_sec_cai(),
+        [this, moved, target_lat, target_lon, settled_at]() {
           if (!moved)
             return true;
+          if (m_sim.settling_cai())
+            return false;
+          const double sim_now = m_sim.sim_time_sec_cai();
+          if (*settled_at < 0.0)
+            *settled_at = sim_now;
           const auto plane = m_sim.plane_cai();
-          return mx::engine::distance_m_cai({ plane.lat, plane.lon }, { target_lat, target_lon }) < k_start_near_m;
+          if (mx::engine::distance_m_cai({ plane.lat, plane.lon }, { target_lat, target_lon }) < k_start_near_m)
+            return true;
+          if (sim_now - *settled_at >= k_start_move_wait_sec)
+          {
+            LOG_WARN("mission: start: X-Plane did not report the plane at the start {} X-Plane seconds after it settled; starting anyway", k_start_move_wait_sec);
+            return true;
+          }
+          return false;
         },
-        [this]() { start_flight_now_cai(); }, k_start_move_wait_sec, [this]() {
-          LOG_WARN("mission: start: X-Plane did not report the plane at the start in {} s; starting anyway", k_start_move_wait_sec);
+        [this]() { start_flight_now_cai(); }, mx::util::k_settle_give_up_sec * 2.0, [this]() {
+          LOG_WARN("mission: start: X-Plane was busy for {} s; starting anyway", mx::util::k_settle_give_up_sec * 2.0);
           start_flight_now_cai();
         });
-  });
+  }, mx::util::k_settle_give_up_sec * 2.0);   // the settle gate itself ends by k_settle_give_up_sec
 }
 
 // 112: one logic-loop tick (the plugin's loop, the test app's loop)
 void user_panel_cai::tick_cai()
 {
-  m_after.run_cai(ui_clock_now_cai());
-  if (m_starting && m_starting->flight_started && ui_clock_now_cai() - m_starting->began_at >= k_start_card_min_sec)
+  m_after.run_cai(mx::util::os_clock_sec_cai());   // 113: give-up limits on the os clock
+  if (m_starting && m_starting->flight_started && mx::util::os_clock_sec_cai() - m_starting->began_at >= k_start_card_min_sec)
     m_starting.reset();   // the card closes
 }
 

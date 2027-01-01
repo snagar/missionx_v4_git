@@ -97,6 +97,7 @@ struct generate_choices
   std::optional<mission::mission_info::start_time_info> start_time;
   std::optional<double>                                 payload_kg;
   std::optional<double>                                 fuel_kg;
+  std::optional<mission::mission_info::weather_info>    weather;   // 114
 };
 
 // build 93: the loop's side: the first turn's side in the targets so far (-1 left, +1 right, 0 none yet)

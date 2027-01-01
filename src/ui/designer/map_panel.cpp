@@ -418,145 +418,199 @@ void map_panel_cai::ui_nav_chip_cai()
   LOG_TRACE(ui, "map: the nav chip {}", m_on_flight_page ? "opened the bar" : (s.nav_chip_folded ? "folded" : "opened"));
 }
 
-// build 91: "Flight" (the start colour) at the start of the tool row, while a mission runs
-void map_panel_cai::ui_back_to_flight_cai()
-{
-  if (!m_flight_mode || m_on_flight_page || !back_to_flight || m_session == nullptr)
-    return;
-  auto* flight = m_session->flight_cai();
-  if (flight == nullptr || flight->runner_cai() == nullptr)
-    return;
-  const auto& colours = theme::palette_cai();
-  ImGui::PushStyleColor(ImGuiCol_Text, colours.primary_tile_text);
-  const bool clicked = ui_color_button_cai(ICON_FA_PLANE " Flight##back_to_flight", ImVec2(0.0f, 0.0f), colours.primary_tile);
-  ImGui::PopStyleColor();
-  if (ImGui::IsItemHovered())
-    ui_tooltip_cai("Back to the flight (the Flight page)");
-  if (clicked)
-    back_to_flight();
-  ImGui::SameLine();
-  ui_toolbar_separator_cai();
-}
 
-void map_panel_cai::ui_plane_tools_cai()
+// 114 fix1: the tools go into the map's tool row; what does not fit goes behind "..."
+// (priority: 0 always shown, 1 kept longest ... 3 first to go). 114 fix2: each declares its
+// width and name; in the "..." menu it is a line with its icon and name.
+void map_panel_cai::add_plane_tools_cai(tool_row_cai& row)
 {
   if (m_session == nullptr)
     return;
-  auto& s = m_session->settings_cai();
+  const auto& s = m_session->settings_cai();
+  using row_t   = tool_row_cai;
   // build 91: colour roles: view toggles light green when on; actions are orange
-  if (ui_icon_button_cai("##show_plane", ICON_FA_PLANE, theme::k_saved, s.map_show_plane))
-    s.map_show_plane = !s.map_show_plane;
-  if (ImGui::IsItemHovered())
-    ui_tooltip_cai(s.map_show_plane ? "Hide the plane" : "Show the plane (to scale when zoomed in close)");
-  ImGui::SameLine();
-  if (ui_icon_button_cai("##follow_plane", ICON_FA_CROSSHAIRS, theme::k_saved, s.map_follow_plane, s.map_show_plane))
-    s.map_follow_plane = !s.map_follow_plane;
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai(s.map_follow_plane ? "Stop following the plane" : "Follow the plane: keep it in the centre");
+  row.add_cai({ "show_plane", 2, "Show the plane", [] { return row_t::icon_button_width_cai(ICON_FA_PLANE); },
+                [this](bool in_menu) {
+                  auto& settings = m_session->settings_cai();
+                  if (in_menu ? row_t::menu_item_cai(ICON_FA_PLANE, "Show the plane", settings.map_show_plane, true, true)
+                              : ui_icon_button_cai("##show_plane", ICON_FA_PLANE, theme::k_saved, settings.map_show_plane))
+                    settings.map_show_plane = !settings.map_show_plane;
+                  if (!in_menu && ImGui::IsItemHovered())
+                    ui_tooltip_cai(settings.map_show_plane ? "Hide the plane" : "Show the plane (to scale when zoomed in close)");
+                },
+                true });
+  row.add_cai({ "follow_plane", 2, "Follow the plane", [] { return row_t::icon_button_width_cai(ICON_FA_CROSSHAIRS); },
+                [this](bool in_menu) {
+                  auto& settings = m_session->settings_cai();
+                  if (in_menu ? row_t::menu_item_cai(ICON_FA_CROSSHAIRS, "Follow the plane", settings.map_follow_plane, settings.map_show_plane, true)
+                              : ui_icon_button_cai("##follow_plane", ICON_FA_CROSSHAIRS, theme::k_saved, settings.map_follow_plane, settings.map_show_plane))
+                    settings.map_follow_plane = !settings.map_follow_plane;
+                  if (!in_menu && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ui_tooltip_cai(settings.map_follow_plane ? "Stop following the plane" : "Follow the plane: keep it in the centre");
+                } });
   // build 87: centre on the plane (and zoom in to level 11 when further out)
-  ImGui::SameLine();
-  ImGui::BeginDisabled(m_sim == nullptr || !m_sim->is_ready_cai());
-  if (ui_color_button_cai(ICON_FA_SEARCH_LOCATION "##zoom_plane", ImVec2(0.0f, 0.0f), theme::k_changed))   // an action
-    zoom_to_plane_cai();
-  ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai("Zoom to the plane: centre on it (and zoom in when the map is further out)");
+  row.add_cai({ "zoom_plane", 1, "Zoom to the plane", [] { return row_t::text_button_width_cai(ICON_FA_SEARCH_LOCATION); },
+                [this](bool in_menu) {
+                  const bool ready = m_sim != nullptr && m_sim->is_ready_cai();
+                  if (in_menu)
+                  {
+                    if (row_t::menu_item_cai(ICON_FA_SEARCH_LOCATION, "Zoom to the plane", false, ready))
+                      zoom_to_plane_cai();
+                    return;
+                  }
+                  ImGui::BeginDisabled(!ready);
+                  if (ui_color_button_cai(ICON_FA_SEARCH_LOCATION "##zoom_plane", ImVec2(0.0f, 0.0f), theme::k_changed))   // an action
+                    zoom_to_plane_cai();
+                  ImGui::EndDisabled();
+                  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ui_tooltip_cai("Zoom to the plane: centre on it (and zoom in when the map is further out)");
+                } });
   // 108 fix6: the flight plan's whole route in view (only while the map shows a plan)
   if (m_plan_mode && m_plan_line.size() >= 2)
-  {
-    ImGui::SameLine();
-    if (ui_color_button_cai(ICON_FA_ROUTE "##zoom_plan", ImVec2(0.0f, 0.0f), theme::k_changed))
-    {
-      std::vector<std::pair<double, double>> points;
-      for (const auto& p : m_plan_line)
-        points.emplace_back(p.lat, p.lon);   // the route, the alternate and the other options
-      m_session->settings_cai().map_follow_plane = false;   // or the map jumps back to the plane
-      fit_points_cai(points);
-    }
-    if (ImGui::IsItemHovered())
-      ui_tooltip_cai("Zoom to the flight plan: its whole route in view");
-  }
+    row.add_cai({ "zoom_plan", 1, "Zoom to the flight plan", [] { return row_t::text_button_width_cai(ICON_FA_ROUTE); },
+                  [this](bool in_menu) {
+                    if (in_menu ? row_t::menu_item_cai(ICON_FA_ROUTE, "Zoom to the flight plan")
+                                : ui_color_button_cai(ICON_FA_ROUTE "##zoom_plan", ImVec2(0.0f, 0.0f), theme::k_changed))
+                    {
+                      std::vector<std::pair<double, double>> points;
+                      for (const auto& p : m_plan_line)
+                        points.emplace_back(p.lat, p.lon);   // the route, the alternate and the other options
+                      m_session->settings_cai().map_follow_plane = false;   // or the map jumps back to the plane
+                      fit_points_cai(points);
+                    }
+                    if (!in_menu && ImGui::IsItemHovered())
+                      ui_tooltip_cai("Zoom to the flight plan: its whole route in view");
+                  } });
   // build 87: the mission's targets (Settings > Mission map); the command missionx_v4/toggle_map_targets too
   if (m_flight_mode && s.map_flight_targets)
-  {
-    ImGui::SameLine();
-    if (ui_icon_button_cai("##flight_targets", ICON_FA_MAP_MARKER_ALT, theme::k_saved, s.map_targets_visible))
-      s.map_targets_visible = !s.map_targets_visible;
-    if (ImGui::IsItemHovered())
-      ui_tooltip_cai(s.map_targets_visible ? "Hide the mission's targets" : "Show the mission's targets");
-  }
-  // 97 fix10: the Designer's group (focus, fit) has its divider only when it is shown
-  if (!m_flight_mode)
-  {
-    ImGui::SameLine();
-    ui_toolbar_separator_cai();
-  }
+    row.add_cai({ "flight_targets", 2, "The mission's targets", [] { return row_t::icon_button_width_cai(ICON_FA_MAP_MARKER_ALT); },
+                  [this](bool in_menu) {
+                    auto& settings = m_session->settings_cai();
+                    if (in_menu ? row_t::menu_item_cai(ICON_FA_MAP_MARKER_ALT, "The mission's targets", settings.map_targets_visible, true, true)
+                                : ui_icon_button_cai("##flight_targets", ICON_FA_MAP_MARKER_ALT, theme::k_saved, settings.map_targets_visible))
+                      settings.map_targets_visible = !settings.map_targets_visible;
+                    if (!in_menu && ImGui::IsItemHovered())
+                      ui_tooltip_cai(settings.map_targets_visible ? "Hide the mission's targets" : "Show the mission's targets");
+                  } });
   // build 45: focus on the node selected in the outline (fix1: Designer only)
   if (!m_flight_mode)
   {
-    const auto pos = selected_position_cai();
-    ImGui::BeginDisabled(!pos);
-    if (ui_icon_button_cai("##focus_sel", ICON_FA_BULLSEYE, theme::k_changed) && pos)
-      show_point_cai(pos->first, pos->second, m_session->doc_cai().selected_cai().id.empty() ? m_session->doc_cai().selected_cai().leg
-                                                                                             : m_session->doc_cai().selected_cai().id);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ui_tooltip_cai(pos ? "Focus on the node selected in the outline" : "Select a node with a position in the outline (start, leg, task, marker, ...)");
+    row.add_cai({ "focus_sel", 2, "Focus on the selected node", [] { return row_t::icon_button_width_cai(ICON_FA_BULLSEYE); },
+                  [this](bool in_menu) {
+                    const auto pos  = selected_position_cai();
+                    const auto lmbda_go = [this, &pos] {
+                      show_point_cai(pos->first, pos->second, m_session->doc_cai().selected_cai().id.empty() ? m_session->doc_cai().selected_cai().leg
+                                                                                                             : m_session->doc_cai().selected_cai().id);
+                    };
+                    if (in_menu)
+                    {
+                      if (row_t::menu_item_cai(ICON_FA_BULLSEYE, "Focus on the selected node", false, pos.has_value()) && pos)
+                        lmbda_go();
+                      return;
+                    }
+                    ImGui::BeginDisabled(!pos);
+                    if (ui_icon_button_cai("##focus_sel", ICON_FA_BULLSEYE, theme::k_changed) && pos)
+                      lmbda_go();
+                    ImGui::EndDisabled();
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                      ui_tooltip_cai(pos ? "Focus on the node selected in the outline" : "Select a node with a position in the outline (start, leg, task, marker, ...)");
+                  },
+                  true });   // 97 fix10: the Designer's group (focus, fit)
+    // build 48: zoom to the whole flight plan, or to one leg (fix1: Designer only)
+    row.add_cai({ "fit_plan", 2, "Zoom to the flight plan",
+                  [] { return row_t::icon_button_width_cai(ICON_FA_EXPAND_ARROWS_ALT) + 1.0f + row_t::text_button_width_cai(ICON_FA_CARET_DOWN); },
+                  [this](bool in_menu) { ui_fit_plan_tools_cai(in_menu); } });
   }
-  // build 48: zoom to the whole flight plan, or to one leg (fix1: Designer only)
+  // build 37: the labels (every layer's)
+  row.add_cai({ "show_labels", 3, "Labels", [] { return row_t::icon_button_width_cai(ICON_FA_TAG); },
+                [this](bool in_menu) {
+                  auto& settings = m_session->settings_cai();
+                  if (in_menu ? row_t::menu_item_cai(ICON_FA_TAG, "Labels", settings.map_show_labels, true, true)
+                              : ui_icon_button_cai("##show_labels", ICON_FA_TAG, theme::k_saved, settings.map_show_labels))
+                    settings.map_show_labels = !settings.map_show_labels;
+                  if (!in_menu && ImGui::IsItemHovered())
+                    ui_tooltip_cai(settings.map_show_labels ? "Hide the labels (every layer)" : "Show the labels (every layer)");
+                },
+                true });
+  // 97 fix9: in the Mission-X window the header has Notes; only the map's own window keeps one
   if (!m_flight_mode)
+    row.add_cai({ "notes", 3, "Notes", [] { return row_t::text_button_width_cai(ICON_FA_STICKY_NOTE); },
+                  [this](bool in_menu) {
+                    notes_cai().ui_toggle_button_cai(id_cai(), true);   // build 79
+                    if (in_menu)
+                    {
+                      ImGui::SameLine();
+                      ImGui::TextUnformatted("Notes");
+                    }
+                  } });
+  // build 55 / 71: "Details": what the map shows
+  row.add_cai({ "details", 1, "Details", [] { return row_t::text_button_width_cai(ICON_FA_LAYER_GROUP " Details " ICON_FA_CARET_DOWN); },
+                [this](bool in_menu) { ui_details_button_cai(in_menu); } });
+  if (!m_ramp_issues.empty())   // build 62
+    row.add_cai({ "ramp_warn", 1, "Ramp warnings", [this] { return row_t::text_button_width_cai(ramp_warning_label_cai().c_str()); },
+                  [this](bool /*in_menu*/) { ui_ramp_warnings_cai(); } });
+  // build 53: the airport search is at the start of the tool row (add_leading_tools)
+  // build 51: where the procedures come from
+  if (!m_flight_mode)   // fix1: set in the map window / the Designer
+    row.add_cai({ "nav_source", 3, "Procedures from",
+                  [this] { return row_t::text_button_width_cai(m_procs.source_button_label_cai().c_str()); },
+                  [this](bool /*in_menu*/) { m_procs.ui_source_button_cai(m_session->settings_cai().nav_data_source); }, true });
+}
+
+// build 48: zoom to the whole flight plan, or to one leg (the Designer); 114 fix2: as menu lines too
+void map_panel_cai::ui_fit_plan_tools_cai(bool in_menu)
+{
+  const bool has_mission = designing_cai();
+  bool       open_legs   = false;
+  if (in_menu)
   {
-    const bool has_mission = designing_cai();
-    ImGui::SameLine();
+    if (tool_row_cai::menu_item_cai(ICON_FA_EXPAND_ARROWS_ALT, "Zoom to the flight plan", false, has_mission))
+      fit_points_cai(mx::designer::ops::flight_plan_points_cai(m_session->doc_cai().mission_cai()));
+    open_legs = tool_row_cai::menu_item_cai(ICON_FA_CARET_DOWN, "Zoom to the start or a leg", false, has_mission, true);
+  }
+  else
+  {
     ImGui::BeginDisabled(!has_mission);
     if (ui_icon_button_cai("##fit_plan", ICON_FA_EXPAND_ARROWS_ALT, theme::k_button))
       fit_points_cai(mx::designer::ops::flight_plan_points_cai(m_session->doc_cai().mission_cai()));
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       ui_tooltip_cai(has_mission ? "Zoom to the flight plan: the start and every leg" : "Open a mission first.");
     ImGui::SameLine(0.0f, 1.0f);
-    if (ui_button_cai(ICON_FA_CARET_DOWN "##fit_leg"))
-      ImGui::OpenPopup("##fit_leg_menu");
+    open_legs = ui_button_cai(ICON_FA_CARET_DOWN "##fit_leg");
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("Zoom to the start, or to one leg");
-    if (has_mission && ImGui::BeginPopup("##fit_leg_menu"))
-    {
-      const auto& m = m_session->doc_cai().mission_cai();
-      if (ImGui::MenuItem(ICON_FA_EXPAND_ARROWS_ALT "  The whole flight plan"))
-        fit_points_cai(mx::designer::ops::flight_plan_points_cai(m));
-      ImGui::Separator();
-      const std::string start_text = std::string(ICON_FA_PLANE_DEPARTURE "  Start") + (m.start.icao ? "  " + *m.start.icao : std::string{});
-      if (ImGui::MenuItem(start_text.c_str()))
-        show_point_cai(m.start.lat, m.start.lon, "Start");
-      for (const auto& l : m.flight_plan.legs)
-      {
-        // build 73 fix1: every leg has an icon too, like the Start
-        const std::string text = std::string(ICON_FA_ROUTE "  ") + l.id + (l.target.icao ? "  " + *l.target.icao : (l.title ? "  " + *l.title : std::string{}));
-        if (ImGui::MenuItem(text.c_str()))
-          fit_points_cai(mx::designer::ops::flight_plan_points_cai(m, l.id));
-      }
-      ImGui::EndPopup();
-    }
   }
-  ImGui::SameLine();
-  ui_toolbar_separator_cai();
-  // build 37: the labels (every layer's)
-  if (ui_icon_button_cai("##show_labels", ICON_FA_TAG, theme::k_saved, s.map_show_labels))
-    s.map_show_labels = !s.map_show_labels;
-  if (ImGui::IsItemHovered())
-    ui_tooltip_cai(s.map_show_labels ? "Hide the labels (every layer)" : "Show the labels (every layer)");
-  ImGui::SameLine();
-  // build 55: the layers (airports, procedures, mission, plane): on / off, opacity, order, options
-  // 97 fix9: in the Mission-X window the header has Notes; only the map's own window keeps one
-  if (!m_flight_mode)
+  if (open_legs)
+    ImGui::OpenPopup("##fit_leg_menu");
+  if (has_mission && ImGui::BeginPopup("##fit_leg_menu"))
   {
-    notes_cai().ui_toggle_button_cai(id_cai(), true);   // build 79
-    ImGui::SameLine();
+    const auto& m = m_session->doc_cai().mission_cai();
+    if (ImGui::MenuItem(ICON_FA_EXPAND_ARROWS_ALT "  The whole flight plan"))
+      fit_points_cai(mx::designer::ops::flight_plan_points_cai(m));
+    ImGui::Separator();
+    const std::string start_text = std::string(ICON_FA_PLANE_DEPARTURE "  Start") + (m.start.icao ? "  " + *m.start.icao : std::string{});
+    if (ImGui::MenuItem(start_text.c_str()))
+      show_point_cai(m.start.lat, m.start.lon, "Start");
+    for (const auto& l : m.flight_plan.legs)
+    {
+      // build 73 fix1: every leg has an icon too, like the Start
+      const std::string text = std::string(ICON_FA_ROUTE "  ") + l.id + (l.target.icao ? "  " + *l.target.icao : (l.title ? "  " + *l.title : std::string{}));
+      if (ImGui::MenuItem(text.c_str()))
+        fit_points_cai(mx::designer::ops::flight_plan_points_cai(m, l.id));
+    }
+    ImGui::EndPopup();
   }
-  // build 71: "Details" (the plate's button has the same name): what the map shows
-  if (ui_button_cai(ICON_FA_LAYER_GROUP " Details " ICON_FA_CARET_DOWN))
+}
+
+// build 71: "Details" (the plate's button has the same name): what the map shows
+void map_panel_cai::ui_details_button_cai(bool in_menu)
+{
+  auto& s = m_session->settings_cai();
+  if (in_menu ? tool_row_cai::menu_item_cai(ICON_FA_LAYER_GROUP, "Details: what the map shows", false, true, true)
+              : ui_button_cai(ICON_FA_LAYER_GROUP " Details " ICON_FA_CARET_DOWN))
     ImGui::OpenPopup("##layers_menu");
-  if (ImGui::IsItemHovered())
+  if (!in_menu && ImGui::IsItemHovered())
     ui_tooltip_cai("What the map shows: each part on / off, how solid, its order and its options; and the procedure details");
   ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * (k_layer_menu_width_em + 1.5f), 0.0f), ImVec2(ImGui::GetFontSize() * 44.0f, FLT_MAX));   // build 74: the table fits
   if (ImGui::BeginPopup("##layers_menu"))
@@ -573,15 +627,6 @@ void map_panel_cai::ui_plane_tools_cai()
       ImGui::EndMenu();
     }
     ImGui::EndPopup();
-  }
-  ui_ramp_warnings_cai();   // build 62
-  // build 53: the airport search is at the start of the tool row (ui_leading_tools)
-  // build 51: where the procedures come from
-  if (m_session != nullptr && !m_flight_mode)   // fix1: set in the map window / the Designer
-  {
-    ImGui::SameLine();
-    ui_toolbar_separator_cai();
-    m_procs.ui_source_button_cai(m_session->settings_cai().nav_data_source);
   }
 }
 
@@ -635,19 +680,32 @@ void map_panel_cai::go_to_airport_cai(const mx::db::airport_row& row)
   m_show_found = false;
 }
 
-constexpr const char* k_search_width_text = "KSFO San F";   // 108 fix8: the box fits about this much
+constexpr const char* k_search_width_text  = "KSFO San F";   // 108 fix8: the box fits about this much
+constexpr const char* k_search_narrow_text = "KSFOW";        // 114 fix1: a narrow window: an ICAO
+
+float map_panel_cai::search_shrink_cai() const
+{
+  return ImGui::CalcTextSize(k_search_width_text).x - ImGui::CalcTextSize(k_search_narrow_text).x;
+}
+
+float map_panel_cai::search_width_cai(bool narrow) const
+{
+  const auto& style = ImGui::GetStyle();
+  return ImGui::CalcTextSize(narrow ? k_search_narrow_text : k_search_width_text).x + style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x
+         + tool_row_cai::text_button_width_cai(ICON_FA_SEARCH);
+}
 
 // build 38: ICAO or name. Enter = the first result; the list shows up to 8.
-void map_panel_cai::ui_airport_search_cai()
+void map_panel_cai::ui_airport_search_cai(bool narrow)
 {
   // 108 fix8: about 10 characters wide; the search icon after the box (inside it, it covered the cursor)
-  ImGui::SetNextItemWidth(ImGui::CalcTextSize(k_search_width_text).x + ImGui::GetStyle().FramePadding.x * 2.0f);
+  ImGui::SetNextItemWidth(ImGui::CalcTextSize(narrow ? k_search_narrow_text : k_search_width_text).x + ImGui::GetStyle().FramePadding.x * 2.0f);
   if (m_focus_search)   // 108 fix9: the icon was clicked with an empty box
   {
     ImGui::SetKeyboardFocusHere();
     m_focus_search = false;
   }
-  bool enter = ImGui::InputTextWithHint("##airport_search", "ICAO/name", &m_search, ImGuiInputTextFlags_EnterReturnsTrue);
+  bool enter = ImGui::InputTextWithHint("##airport_search", narrow ? "ICAO" : "ICAO/name", &m_search, ImGuiInputTextFlags_EnterReturnsTrue);
   const bool active = ImGui::IsItemActive();
   const ImVec2 below(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 2.0f);
   const bool hovered = ImGui::IsItemHovered();
@@ -926,13 +984,17 @@ void map_panel_cai::check_ramps_cai()
 }
 
 // build 62: the ramp warnings on the tool row: each one, and "pick a suitable ramp" (asks first)
+std::string map_panel_cai::ramp_warning_label_cai() const
+{
+  return fmt::format(ICON_FA_EXCLAMATION_TRIANGLE " {} ramp{}", m_ramp_issues.size(), m_ramp_issues.size() > 1 ? "s" : "");
+}
+
 void map_panel_cai::ui_ramp_warnings_cai()
 {
   if (m_ramp_issues.empty())
     return;
-  ImGui::SameLine();
   ImGui::PushStyleColor(ImGuiCol_Text, theme::k_warn_text);
-  const bool open = ui_button_cai(fmt::format(ICON_FA_EXCLAMATION_TRIANGLE " {} ramp{}##ramp_warn", m_ramp_issues.size(), m_ramp_issues.size() > 1 ? "s" : "").c_str());
+  const bool open = ui_button_cai((ramp_warning_label_cai() + "##ramp_warn").c_str());
   ImGui::PopStyleColor();
   if (ImGui::IsItemHovered())
     ui_tooltip_cai("Ramps that may not suit the plane type (the start, leg targets). Click for the list and a fix.");
@@ -1143,7 +1205,7 @@ void map_panel_cai::ui_plan_menus_cai()
 
 void map_panel_cai::ui_flight_page_draw_cai()
 {
-  m_on_flight_page = true;   // 97 fix1: no "Flight" button there
+  m_on_flight_page = true;   // 97 fix1: the nav chip folds into the Flight page's bar
   ui_flight_draw_cai();
   m_on_flight_page = false;
 }
@@ -2013,10 +2075,10 @@ void map_panel_cai::ui_airport_panel_cai()
     if (m_plan_mode && plan_pick_airport)
     {
       const std::string icao = a.icao;
-      if (ui_button_cai(ICON_FA_PLANE_DEPARTURE " From"))
+      if (ui_button_cai(ICON_FA_PLANE_DEPARTURE " Departure"))
         plan_pick_airport(plan_role::from, icao);
       ImGui::SameLine();
-      if (ui_button_cai(ICON_FA_PLANE_ARRIVAL " To"))
+      if (ui_button_cai(ICON_FA_PLANE_ARRIVAL " Arrival"))
         plan_pick_airport(plan_role::to, icao);
       ImGui::SameLine();
       if (ui_button_cai("Alternate"))

@@ -560,6 +560,17 @@ json info_cai(const mission_info& i)
     put_opt_cai(sw, "zulu", i.start_time->zulu);   // 111 fix3
     w.put_cai("start_time", sw.finish_cai(i.start_time->comments));
   }
+  if (i.weather)   // 114
+  {
+    object_writer_cai ww;
+    ww.put_cai("name", i.weather->name);
+    ww.put_cai("change_mode", i.weather->change_mode);
+    json values = json::object();
+    for (const auto& [name, value] : i.weather->values)
+      values[name] = value;
+    ww.put_cai("values", values);
+    w.put_cai("weather", ww.finish_cai(i.weather->comments));
+  }
   put_opt_cai(w, "weather_notes", i.weather_notes);
   put_opt_cai(w, "scenery_notes", i.scenery_notes);
   return w.finish_cai(i.comments);

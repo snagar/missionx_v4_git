@@ -2037,3 +2037,90 @@ tested here (tests only with approval).
   are on one line (they were drawn on top of each other); the note is cut at the end, the timer
   stays whole.
 - Clean build needed (headers).
+
+## Build 113 (2027-01-01): two clocks, and a settle wait after loading (in the build 114 zip)
+
+- [x] Two clocks by name (`core/util/clocks.hpp`): the sim clock (X-Plane seconds; stops while
+  paused or loading) for the flight: tasks, countdowns, the time read-back, the settle wait. The
+  OS clock (the computer's steady clock) for the pilot and the computer: the "Get ready" card's
+  least time, the start steps' give-up limits, so nothing waits forever while X-Plane is paused.
+- [x] A settle wait, as v3: after X-Plane loads a plane or scenery, Mission-X waits 4 sim seconds
+  (setting `settle_after_load_sec`, 0-20) before it starts a mission or moves the plane from the
+  map. The OS clock ends the wait after 30 s whatever happens. The "Get ready" card says
+  "Waiting for X-Plane to settle..." meanwhile.
+
+## Build 114 (2027-01-01): the mission's weather (as v3)
+
+- [x] Advanced settings, Weather tab: X-Plane's own / Save X-Plane's (read when the mission is
+  made and kept in it) / Weather sets: v3's nine X-Plane 12 sets (Clear, Few clouds, Scattered,
+  Broken, Overcast, Low visibility, Foggy, Rain showers, Stormy; names to confirm) and the change
+  modes, several can be on (none: any; Static by default). One set and one change mode are
+  picked at random when the mission is built (Flight plan) or generated (Generate).
+- [x] The mission file keeps `info.weather` (name, change_mode, values: dataref -> value text);
+  the schema has it. Every start sets it a tick after the date, then change_mode and
+  update_immediately. The briefing lines and Generate's summary show it.
+- [x] Fits the smallest window (no scrolling; names never cut in the middle).
+- Clean build needed (headers, CMake, schema).
+
+## Build 114 fix1 (2027-01-02): the departure time, the map's tool row, Departure / Arrival, a long move
+
+- [x] The Takeoff tab's departure is no longer an input: a line says where the start time comes
+  from ("Start: 20 Dec 20:55Z (the plan's departure)", "Start: preferred months (Advanced
+  settings)") with a clock button that opens the Advanced settings. The old "Sim 10:05L 17:05Z"
+  beside it (the sim's clock now, not the departure) is gone. The log showed the confusion: the
+  field said 08:00Z, the mission started at 08:00 local (preferred months).
+- [x] The plan's departure is set in the Advanced settings ("The plan's departure" card: day and
+  time, Zulu; the same controls as the exact time). SimBrief's departure keeps its date now
+  ("2026-12-20T20:55Z"; it was the time alone, so "the plan's departure" never used it). An older
+  plan with a time alone ("08:00") counts as today, Zulu.
+- [x] The map's tool row never cuts buttons off: the search box narrows first ("ICAO"), then
+  the least needed tools go behind a "..." button (the same tools in a menu). Kept longest:
+  zoom in / out, the back-to-flight button, zoom to the plane / the plan, Details, ramp warnings.
+- [x] "From" / "To" are "Departure" / "Arrival" everywhere (the cards, the map's airport card,
+  messages, tips). The "A ramp for my plane" tip names the airport: "A ramp at Tel Aviv Ben
+  Gurion (LLBG) ..." (the ICAO alone when the name is not known).
+- [x] A start after a long move (the log: LLBG, 11 000 km): X-Plane loads the scenery inside the
+  move call and after it, so the settle wait had started too early and the 3 s "is the plane
+  there?" wait ran out on the computer's clock ("starting anyway"). Now the settle wait starts
+  again after the move, and the 3 s count X-Plane seconds after it; the computer's clock only
+  as the last limit (60 s).
+- [x] The loop's timing log counts a tick that waited for X-Plane (a move, a load) apart: "...;
+  1 waited for X-Plane (a plane move or a load), the longest 4.2 s" (it was averaged in: 182 ms).
+- Clean build needed (headers, CMake).
+
+## Build 114 fix2 (2027-01-02): the tool row knows its width; names in "..."; SimBrief's plane; map toggles
+
+- [x] The map's tool row showed "..." with room to spare (wide map: twice the room), and cut
+  "Details" off in the beside map: it learned each button's width by drawing it and kept old or
+  guessed widths for the hidden ones. Now every tool declares its width from the current font,
+  every frame (nothing kept): a wide window shows every tool, a narrow one hides only what
+  does not fit. A test checks the declared widths against the drawn ones, nothing hidden when
+  all fit, and nothing past the row's end.
+- [x] The "..." menu: a line per tool with its icon and name ("Show the plane", "Follow the
+  plane", "Labels", "Details: what the map shows", ...); toggles show as on / off and keep the
+  menu open.
+- [x] SimBrief's plane beside X-Plane's: "Plane in X-Plane: Cessna Citation X (C750) · SimBrief:
+  FA8X FALCON 8X", amber with a tip when the types differ (SimBrief's fuel, payload and speeds
+  are for its plane). The plan keeps SimBrief's type ("aircraft_icao"); older plans use the first
+  word of the aircraft text.
+- [x] The map mode buttons toggle: a click on the mode that is on hides the map; the "hide"
+  button is gone (beside, wide, full). Full screen is left with Esc or its own button, as before.
+- Clean build needed (headers).
+
+## Build 114 fix3 (2027-01-02): the full-screen line on one line
+
+- [x] The runway list was 7.5 characters wide for at most "auto 28L": it is as wide as that
+  text and its arrow now (the list that opens is as wide as it needs). The ICAO field fits four
+  characters. Departure, Arrival, Alternate and "Exit full screen" fit one line in the smallest
+  window (the Alternate box went to a second line); the cards above get the room too.
+- [x] The line decides where to break from widths worked out this frame, not the last frame's.
+- Clean build needed (flight_plan_page.hpp).
+
+## Build 114 fix4 (2027-01-02): the map's own "Flight" button is gone
+
+- [x] The map showed its "Flight" button (build 91) during every mission on the Flight plan and
+  Map pages, beside the header's "Flight" (build 102, on every page); and could show it on the
+  Flight page when that page's map was drawn through the other call (no "Flight page" flag
+  there). The map's button, its tool-row entry and its hook (plugin, test app) are removed: the
+  header's button is the way back. The map's tool row has one button more room.
+- Clean build needed (map_panel.hpp).

@@ -1044,6 +1044,37 @@ TEST_CASE("flight: the start sets the mission's time and weights (111)")
   CHECK_FALSE(sim.m_set_zulu);   // a local time
 }
 
+// 114: the mission's weather is set a tick after the start (after the date)
+TEST_CASE("flight: the start sets the mission's weather (114)")
+{
+  mx::sim::fake_sim_cai sim;
+  sim.m_plane = { 32.0, 34.8, 100, 300, 90, 50, false };
+  mm::mission m;
+  m.info.id    = "start_weather";
+  m.info.title = "Start weather";
+  auto leg     = make_leg_cai("leg_a", 32.1, 34.8);
+  push_task_cai(leg, location_task_cai("reach_a", 1000, 0));
+  m.flight_plan.legs = { leg };
+  {
+    mx::engine::flight_session_cai flight(sim);
+    flight.start_cai(m, fs::temp_directory_path(), true);
+    flight.update_cai();
+    CHECK_FALSE(sim.m_set_weather.has_value());   // no weather: X-Plane's own
+  }
+  mm::mission_info::weather_info weather;
+  weather.name        = "Invented";
+  weather.change_mode = 4;
+  weather.values      = { { "sim/weather/region/rain_percent", "0.1" } };   // invented
+  m.info.weather      = weather;
+  mx::engine::flight_session_cai flight(sim);
+  flight.start_cai(m, fs::temp_directory_path(), true);
+  CHECK_FALSE(sim.m_set_weather.has_value());   // the next tick
+  flight.update_cai();
+  REQUIRE(sim.m_set_weather.has_value());
+  CHECK(sim.m_set_weather->size() == 1);
+  CHECK(sim.m_set_change_mode == 4);
+}
+
 // 112 fix1: a generated mission made on the ground is tied to its place: moved back, also an older
 // file without a heading (the plane keeps its own heading then); one made in the air is not
 TEST_CASE("plane move: a generated mission moves back to where it was made (112 fix1)")

@@ -151,3 +151,29 @@ TEST_CASE("plan advanced: the payload and the fuel")
   CHECK_FALSE(fp::parse_weight_kg_cai("-3").has_value());
   CHECK(fp::weight_text_cai(85.0) == "85 kg (187 lb)");
 }
+
+// 114 fix1: the plan's departure text, and where the start time comes from
+TEST_CASE("plan advanced: the departure text and the start line (114 fix1)")
+{
+  const auto full = fp::departure_parts_cai("2026-12-20T20:55Z");
+  REQUIRE(full);
+  CHECK(full->year == 2026);
+  CHECK(full->day_of_year == 354);
+  CHECK(full->hour == 20);
+  CHECK(full->minute == 55);
+  CHECK(fp::departure_text_cai(2026, 354, 20, 55) == "2026-12-20T20:55Z");
+  CHECK(fp::departure_short_cai(*full) == "20 Dec 20:55Z");
+  const auto alone = fp::departure_parts_cai("08:00");   // older plans: the time alone = today
+  REQUIRE(alone);
+  CHECK(alone->hour == 8);
+  CHECK_FALSE(fp::departure_parts_cai("08"));
+  CHECK_FALSE(fp::departure_parts_cai("25:00"));
+  CHECK(fp::departure_parts_cai(fp::departure_now_zulu_cai()).has_value());
+
+  fp::advanced_options options;
+  options.time = fp::time_choice::plan_departure;
+  CHECK(fp::start_time_source_cai(options, "2026-12-20T20:55Z") == "Start: 20 Dec 20:55Z (the plan's departure)");
+  CHECK(fp::start_time_source_cai(options, "").find("no departure") != std::string::npos);
+  options.time = fp::time_choice::preferred;
+  CHECK(fp::start_time_source_cai(options, "").find("preferred months") != std::string::npos);
+}
