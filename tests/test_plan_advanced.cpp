@@ -1,0 +1,144 @@
+// =====================================================================================
+// tests/test_plan_advanced.cpp
+// Developer: Snagar.Dev
+//
+// Role: build 109: the Advanced settings of Build a mission (the start time, the weights).
+//       All the numbers are invented.
+// =====================================================================================
+
+#include <doctest/doctest.h>
+
+#include "core/flightplan/plan_advanced.hpp"
+
+namespace fp = mx::flightplan;
+
+TEST_CASE("plan advanced: off by default; the JSON keeps every choice")
+{
+  const fp::advanced_options none;
+  fp::flight_plan            plan;
+  std::tm                    now{};
+  CHECK_FALSE(fp::pick_start_time_cai(none, plan, 0.0, now, 1).has_value());
+  CHECK_FALSE(fp::start_payload_kg_cai(none, plan).has_value());
+  CHECK_FALSE(fp::start_fuel_kg_cai(none, plan).has_value());
+  CHECK(fp::advanced_summary_cai(none).find("Time: X-Plane's own") == 0);
+
+  fp::advanced_options options;
+  options.time       = fp::time_choice::preferred;
+  options.months     = 0x0005;
+  options.part       = fp::day_part::evening;
+  options.weight_on  = true;
+  options.crew       = 3;
+  options.payload_kg = 42.5;
+  const auto back    = fp::advanced_from_json_cai(fp::advanced_to_json_cai(options));
+  CHECK(back.time == fp::time_choice::preferred);
+  CHECK(back.months == 0x0005);
+  CHECK(back.part == fp::day_part::evening);
+  CHECK(back.crew == 3);
+  CHECK(back.payload_kg == doctest::Approx(42.5));
+  // bad text: the defaults
+  CHECK(fp::advanced_from_json_cai("not json").time == fp::time_choice::xplane);
+  CHECK(fp::advanced_from_json_cai(R"({"time": 99, "crew": -4})").crew == 0);
+}
+
+TEST_CASE("plan advanced: the start time choices")
+{
+  fp::flight_plan plan;
+  plan.departure_z = "2026-06-21T22:35Z";
+  std::tm now{};
+  now.tm_yday = 9;   // 10 January
+  now.tm_hour = 14;
+  now.tm_min  = 7;
+
+  fp::advanced_options options;
+  options.time = fp::time_choice::plan_departure;
+  // 120 degrees west: Zulu - 8 hours
+  auto time = fp::pick_start_time_cai(options, plan, -120.0, now, 1);
+  REQUIRE(time.has_value());
+  CHECK(time->day_of_year == 172);
+  CHECK(time->hour == 14);
+  CHECK(time->minute == 35);
+  // 30 degrees east: Zulu + 2 hours runs past midnight: the next day
+  time = fp::pick_start_time_cai(options, plan, 30.0, now, 1);
+  REQUIRE(time.has_value());
+  CHECK(time->day_of_year == 173);
+  CHECK(time->hour == 0);
+  // no departure: X-Plane's own
+  plan.departure_z.clear();
+  CHECK_FALSE(fp::pick_start_time_cai(options, plan, 0.0, now, 1).has_value());
+
+  options.time = fp::time_choice::computer;
+  time         = fp::pick_start_time_cai(options, plan, 0.0, now, 1);
+  REQUIRE(time.has_value());
+  CHECK(time->day_of_year == 10);
+  CHECK(time->hour == 14);
+  CHECK(time->minute == 7);
+
+  options.time = fp::time_choice::any_time;   // daytime only: 07:00 to 18:55
+  for (std::uint32_t seed = 1; seed < 60; ++seed)
+  {
+    time = fp::pick_start_time_cai(options, plan, 0.0, now, seed);
+    REQUIRE(time.has_value());
+    CHECK(time->hour >= 7);
+    CHECK(time->hour <= 18);
+    CHECK(time->minute % 5 == 0);
+  }
+
+  options.time   = fp::time_choice::preferred;   // March only, the morning
+  options.months = 1u << 2;
+  options.part   = fp::day_part::morning;
+  for (std::uint32_t seed = 1; seed < 60; ++seed)
+  {
+    time = fp::pick_start_time_cai(options, plan, 0.0, now, seed);
+    REQUIRE(time.has_value());
+    CHECK(time->day_of_year >= 60);   // 1 March
+    CHECK(time->day_of_year <= 90);   // 31 March
+    CHECK(time->hour >= 6);
+    CHECK(time->hour <= 11);
+  }
+
+  options.time              = fp::time_choice::exact;
+  options.exact_day_of_year = 1;
+  options.exact_hour        = 23;
+  options.exact_minute      = 55;
+  time                      = fp::pick_start_time_cai(options, plan, 0.0, now, 1);
+  REQUIRE(time.has_value());
+  CHECK(fp::start_time_text_cai(*time) == "1 Jan, 23:55 (local)");
+}
+
+TEST_CASE("plan advanced: the payload and the fuel")
+{
+  fp::flight_plan plan;
+  plan.simbrief = { { "units", "lbs" }, { "payload", "2204.6226" }, { "block_fuel", "4409.2452" } };   // invented
+  fp::advanced_options options;
+  options.weight_on = true;   // one crew of 85 kg
+  CHECK(fp::start_payload_kg_cai(options, plan).value_or(0.0) == doctest::Approx(85.0));
+  CHECK_FALSE(fp::start_fuel_kg_cai(options, plan).has_value());   // SimBrief fuel not chosen
+  options.simbrief_payload = true;
+  options.simbrief_fuel    = true;
+  CHECK(fp::start_payload_kg_cai(options, plan).value_or(0.0) == doctest::Approx(1085.0));   // lb turned into kg, the crew added
+  CHECK(fp::start_fuel_kg_cai(options, plan).value_or(0.0) == doctest::Approx(2000.0));
+  // no SimBrief payload: your own
+  plan.simbrief            = nlohmann::json::object();
+  options.own_payload      = true;
+  options.payload_kg       = 50.0;
+  options.crew             = 2;
+  CHECK(fp::start_payload_kg_cai(options, plan).value_or(0.0) == doctest::Approx(220.0));
+  CHECK_FALSE(fp::start_fuel_kg_cai(options, plan).has_value());
+  // 110: your fuel (no SimBrief plan, as on Generate)
+  options.simbrief_fuel = false;
+  options.own_fuel      = true;
+  options.fuel_kg       = 180.0;
+  CHECK(fp::start_fuel_kg_cai(options, plan).value_or(0.0) == doctest::Approx(180.0));
+  CHECK(fp::advanced_summary_cai(options).find("your fuel") != std::string::npos);
+  CHECK(fp::advanced_from_json_cai(fp::advanced_to_json_cai(options)).own_fuel);
+
+  // typed weights: kg or lb
+  CHECK(fp::parse_weight_kg_cai("85").value_or(0.0) == doctest::Approx(85.0));
+  CHECK(fp::parse_weight_kg_cai("85 kg").value_or(0.0) == doctest::Approx(85.0));
+  CHECK(fp::parse_weight_kg_cai("187.39 lb").value_or(0.0) == doctest::Approx(85.0).epsilon(0.001));
+  CHECK(fp::parse_weight_kg_cai("187LBS").has_value());
+  CHECK_FALSE(fp::parse_weight_kg_cai("heavy").has_value());
+  CHECK_FALSE(fp::parse_weight_kg_cai("85 stone").has_value());
+  CHECK_FALSE(fp::parse_weight_kg_cai("-3").has_value());
+  CHECK(fp::weight_text_cai(85.0) == "85 kg (187 lb)");
+}

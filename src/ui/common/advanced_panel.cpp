@@ -1,0 +1,347 @@
+// =====================================================================================
+// src/ui/common/advanced_panel.cpp
+// Developer: Snagar.Dev
+//
+// Role: see advanced_panel.hpp (build 110; the tabs came from the Flight plan page, build 109).
+// =====================================================================================
+
+#include "ui/common/advanced_panel.hpp"
+
+#include <algorithm>
+
+#include <IconsFontAwesome5.h>
+#include <fmt/format.h>
+#include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include "core/flightplan/simbrief.hpp"
+#include "ui/common/theme.hpp"
+#include "ui/common/widgets.hpp"
+
+namespace mx::ui
+{
+
+namespace fp = mx::flightplan;
+
+namespace
+{
+
+constexpr float k_adv_choice_h_em = 3.0f;   // a choice card's height (x the font size)
+constexpr float k_weight_field_em = 6.0f;
+constexpr float k_two_columns_em  = 24.0f;  // wider than this: the cards in two columns
+constexpr int   k_max_crew        = 20;
+
+struct time_card
+{
+  fp::time_choice choice;
+  const char*     icon;
+  const char*     title;
+  const char*     words;
+};
+constexpr time_card k_time_cards[] = {
+  { fp::time_choice::xplane, ICON_FA_PLANE, "X-Plane's own", "The date and time stay as they are" },
+  { fp::time_choice::plan_departure, ICON_FA_PLANE_DEPARTURE, "The plan's departure", "The departure time, as local time at From" },
+  { fp::time_choice::computer, ICON_FA_DESKTOP, "The computer's", "Today, now, as your computer's clock" },
+  { fp::time_choice::any_time, ICON_FA_RANDOM, "Any time", "A random day and hour" },
+  { fp::time_choice::exact, ICON_FA_CALENDAR_ALT, "An exact time", "The day and the time you choose" },
+  { fp::time_choice::preferred, ICON_FA_CALENDAR_CHECK, "Preferred months", "A random day in your months and part of the day" },
+};
+constexpr const char* k_month_short[]  = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+constexpr int         k_month_length[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+constexpr const char* k_part_names[]   = { "Any part of the day", "Morning (06-12)", "Afternoon (12-17)", "Evening (17-21)", "Night (21-05)" };
+
+// "85", "85 kg" or "187 lb": the value in kg; the other unit shown after the box
+bool ui_weight_field_cai(const char* id, std::string& text, double& kg)
+{
+  if (text.empty())
+    text = fmt::format("{:.0f}", kg);
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * k_weight_field_em);
+  ImGui::InputText(id, &text);
+  const bool done = ImGui::IsItemDeactivatedAfterEdit();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("A weight in kg, or in lb (\"187 lb\")");
+  bool changed = false;
+  if (done)
+  {
+    if (const auto parsed = fp::parse_weight_kg_cai(text))
+    {
+      kg      = *parsed;
+      changed = true;
+    }
+    text = fmt::format("{:.0f}", kg);   // shown in kg again (a bad value: the old one)
+  }
+  ImGui::SameLine();
+  ImGui::TextColored(theme::k_text_dim, "kg (%.0f lb)", kg * fp::k_lb_per_kg);
+  return changed;
+}
+
+bool ui_time_tab_cai(fp::advanced_options& options, const fp::flight_plan* plan)
+{
+  bool        changed = false;
+  const float font    = ImGui::GetFontSize();
+  const auto& style   = ImGui::GetStyle();
+  const float avail   = ImGui::GetContentRegionAvail().x;
+  const int   columns = avail > font * k_two_columns_em ? 2 : 1;
+  const float card_w  = (avail - style.ItemSpacing.x * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+  const float card_h  = font * k_adv_choice_h_em;
+  ImDrawList* draw    = ImGui::GetWindowDrawList();
+  const auto& pal     = theme::palette_cai();
+  int         index   = 0;
+  for (const auto& card : k_time_cards)
+  {
+    if (index % columns != 0)
+      ImGui::SameLine();
+    // Generate has no flight plan: "The plan's departure" is greyed out
+    const bool   usable = plan != nullptr || card.choice != fp::time_choice::plan_departure;
+    const bool   chosen = options.time == card.choice && usable;
+    const ImVec2 at     = ImGui::GetCursorScreenPos();
+    ImGui::PushID(index);
+    ImGui::BeginDisabled(!usable);
+    if (ImGui::InvisibleButton("##adv_card", ImVec2(card_w, card_h)))
+    {
+      options.time = card.choice;
+      changed      = true;
+    }
+    ImGui::EndDisabled();
+    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+    ImGui::PopID();
+    const ImVec2 end(at.x + card_w, at.y + card_h);
+    draw->AddRectFilled(at, end, ImGui::GetColorU32(chosen ? theme::k_button : (hovered && usable) ? pal.end_card_line : pal.end_card_bg), font * 0.4f);
+    draw->AddRect(at, end, ImGui::GetColorU32(chosen ? theme::k_button : pal.end_card_line), font * 0.4f);
+    const ImU32 ink = ImGui::GetColorU32(chosen ? theme::k_text_on_color : usable ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : theme::k_text_dim);
+    const ImU32 dim = ImGui::GetColorU32(chosen ? theme::k_text_on_color : theme::k_text_dim);
+    const char* words_text = usable ? card.words : "Flight plan only";
+    draw->AddText(ImGui::GetFont(), font, ImVec2(at.x + font * 0.5f, at.y + font * 0.35f), ink, card.icon);
+    draw->AddText(ImGui::GetFont(), font, ImVec2(at.x + font * 2.0f, at.y + font * 0.35f), ink, ui_fit_text_cai(card.title, card_w - font * 2.5f).c_str());
+    // the words, cut at the end when the card is narrow (the names rule)
+    draw->AddText(ImGui::GetFont(), font, ImVec2(at.x + font * 2.0f, at.y + font * 1.55f), dim, ui_fit_text_cai(words_text, card_w - font * 2.5f).c_str());
+    if (hovered)
+      ui_tooltip_cai(usable ? card.words : "Only for a mission built from a flight plan (its departure time)");
+    ++index;
+  }
+  ImGui::Spacing();
+
+  // what the chosen card needs
+  switch (options.time)
+  {
+    case fp::time_choice::xplane: ImGui::TextColored(theme::k_text_dim, "%s", "Nothing is changed when the mission starts."); break;
+    case fp::time_choice::plan_departure:
+      if (plan == nullptr)
+        ImGui::TextColored(theme::k_text_dim, "%s", "Only for a flight plan: X-Plane's own time is used.");
+      else if (plan->departure_z.empty())
+        ui_wrapped_text_cai(ICON_FA_EXCLAMATION_TRIANGLE " This plan has no departure time: X-Plane's own time is used. Set it on the Takeoff tab.", &theme::k_warn_text);
+      else
+        ImGui::Text("Departure: %s (Zulu), turned into local time at %s.", plan->departure_z.c_str(), plan->from.icao.c_str());
+      break;
+    case fp::time_choice::computer: ImGui::TextColored(theme::k_text_dim, "%s", "The date and time on your computer when the mission is made."); break;
+    case fp::time_choice::any_time:
+      changed |= ImGui::Checkbox("Also the night hours##adv_night", &options.night_too);
+      ImGui::SameLine();
+      ImGui::TextColored(theme::k_text_dim, "%s", options.night_too ? "(any hour)" : "(07:00 to 19:00)");
+      break;
+    case fp::time_choice::exact:
+    {
+      // the day as a month and a day
+      int month = 0;
+      int day   = options.exact_day_of_year;
+      while (month < 11 && day > k_month_length[month])
+      {
+        day -= k_month_length[month];
+        ++month;
+      }
+      bool edited = false;
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted("Day");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(font * 4.0f);
+      if (ImGui::BeginCombo("##adv_month", k_month_short[month]))
+      {
+        for (int each = 0; each < 12; ++each)
+          if (ImGui::Selectable(k_month_short[each], each == month))
+          {
+            month  = each;
+            edited = true;
+          }
+        ImGui::EndCombo();
+      }
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(font * 5.0f);
+      edited |= ImGui::InputInt("##adv_day", &day);
+      ImGui::SameLine();
+      ImGui::TextUnformatted("Time");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(font * 5.0f);
+      edited |= ImGui::InputInt("##adv_hour", &options.exact_hour);
+      ImGui::SameLine();
+      ImGui::TextUnformatted(":");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(font * 5.0f);
+      edited |= ImGui::InputInt("##adv_minute", &options.exact_minute, 5, 15);
+      if (edited)
+      {
+        day             = std::clamp(day, 1, k_month_length[month]);
+        int day_of_year = day;
+        for (int each = 0; each < month; ++each)
+          day_of_year += k_month_length[each];
+        options.exact_day_of_year = day_of_year;
+        options.exact_hour        = std::clamp(options.exact_hour, 0, 23);
+        options.exact_minute      = std::clamp(options.exact_minute, 0, 59);
+        changed                   = true;
+      }
+      ImGui::TextColored(theme::k_text_dim, "Local time at the start: %02d %s, %02d:%02d", day, k_month_short[month], options.exact_hour, options.exact_minute);
+      break;
+    }
+    case fp::time_choice::preferred:
+    {
+      ImGui::TextColored(theme::k_text_dim, "%s", "Months (none chosen: any month)");
+      const float button_w = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x * 5.0f) / 6.0f;
+      for (int each = 0; each < 12; ++each)
+      {
+        if (each % 6 != 0)
+          ImGui::SameLine();
+        const bool on    = (options.months & (1u << each)) != 0;
+        const auto label = fmt::format("{}##adv_m{}", k_month_short[each], each);
+        if (ui_color_button_cai(label.c_str(), ImVec2(button_w, 0.0f), on ? theme::k_button : theme::k_button_off))
+        {
+          options.months = static_cast<std::uint16_t>(options.months ^ (1u << each));
+          changed        = true;
+        }
+      }
+      int part = static_cast<int>(options.part);
+      ImGui::SetNextItemWidth(font * 12.0f);
+      if (ImGui::Combo("Part of the day##adv_part", &part, k_part_names, IM_ARRAYSIZE(k_part_names)))
+      {
+        options.part = static_cast<fp::day_part>(part);
+        changed      = true;
+      }
+      break;
+    }
+  }
+  if (options.time == fp::time_choice::any_time || options.time == fp::time_choice::preferred)
+    ImGui::TextColored(theme::k_text_dim, "%s", plan != nullptr ? "The day and the hour are picked when you press Build." : "The day and the hour are picked when you press Generate.");
+  return changed;
+}
+
+bool ui_weight_tab_cai(fp::advanced_options& options, const fp::flight_plan* plan, advanced_panel_state& state)
+{
+  bool changed = ImGui::Checkbox("Set the weight when the mission starts##adv_weight_on", &options.weight_on);
+  ImGui::SameLine();
+  ui_help_marker_cai("Off: the payload and the fuel stay as they are in X-Plane. On: the crew and the payload below are loaded, "
+                     "and the fuel when you choose it.");
+  ImGui::BeginDisabled(!options.weight_on);
+  // the crew
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(ICON_FA_USER " Crew");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+  if (ImGui::InputInt("##adv_crew", &options.crew))
+  {
+    options.crew = std::clamp(options.crew, 0, k_max_crew);
+    changed      = true;
+  }
+  ImGui::SameLine();
+  ImGui::TextUnformatted("each");
+  ImGui::SameLine();
+  changed |= ui_weight_field_cai("##adv_crew_kg", state.crew_kg_text, options.crew_kg);
+
+  // the payload: SimBrief's, or your own (the crew is added)
+  const fp::flight_plan none;
+  const fp::flight_plan& source           = plan != nullptr ? *plan : none;
+  const auto             simbrief_payload = fp::simbrief_kg_cai(source, fp::k_sb_payload);
+  const auto             simbrief_fuel    = fp::simbrief_kg_cai(source, fp::k_sb_block_fuel);
+  const char*            no_simbrief      = plan != nullptr ? "(no SimBrief plan)" : "(flight plan only)";
+  ImGui::Spacing();
+  ImGui::TextColored(theme::k_text_dim, "%s", "Payload (the crew is added)");
+  ImGui::BeginDisabled(!simbrief_payload);
+  bool use_simbrief = options.simbrief_payload && simbrief_payload.has_value();
+  if (ImGui::Checkbox("SimBrief payload##adv_sb_payload", &use_simbrief))
+  {
+    options.simbrief_payload = use_simbrief;
+    changed                  = true;
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  ImGui::TextColored(theme::k_text_dim, "%s", simbrief_payload ? fp::weight_text_cai(*simbrief_payload).c_str() : no_simbrief);
+  ImGui::BeginDisabled(use_simbrief);
+  changed |= ImGui::Checkbox("Your payload##adv_own_payload", &options.own_payload);
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!options.own_payload);
+  changed |= ui_weight_field_cai("##adv_payload_kg", state.payload_text, options.payload_kg);
+  ImGui::EndDisabled();
+  ImGui::EndDisabled();
+
+  // the fuel: SimBrief's block fuel, or your own (110)
+  ImGui::Spacing();
+  ImGui::TextColored(theme::k_text_dim, "%s", "Fuel (never more than the plane holds)");
+  ImGui::BeginDisabled(!simbrief_fuel);
+  bool use_fuel = options.simbrief_fuel && simbrief_fuel.has_value();
+  if (ImGui::Checkbox("SimBrief fuel (block)##adv_sb_fuel", &use_fuel))
+  {
+    options.simbrief_fuel = use_fuel;
+    changed               = true;
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  ImGui::TextColored(theme::k_text_dim, "%s", simbrief_fuel ? fp::weight_text_cai(*simbrief_fuel).c_str() : no_simbrief);
+  ImGui::BeginDisabled(use_fuel);
+  changed |= ImGui::Checkbox("Your fuel##adv_own_fuel", &options.own_fuel);
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!options.own_fuel);
+  changed |= ui_weight_field_cai("##adv_fuel_kg", state.fuel_text, options.fuel_kg);
+  ImGui::EndDisabled();
+  ImGui::EndDisabled();
+
+  // what will be loaded
+  ImGui::Spacing();
+  if (const auto payload = fp::start_payload_kg_cai(options, source))
+    ImGui::Text(ICON_FA_ARROW_RIGHT " Payload to load: %s", fp::weight_text_cai(*payload).c_str());
+  if (const auto fuel = fp::start_fuel_kg_cai(options, source))
+    ImGui::Text(ICON_FA_ARROW_RIGHT " Fuel to load: %s", fp::weight_text_cai(*fuel).c_str());
+  ImGui::EndDisabled();
+  return changed;
+}
+
+void ui_weather_tab_cai()
+{
+  int chosen = 0;
+  ImGui::RadioButton("X-Plane's own (as it is)##adv_wx_xp", &chosen, 0);
+  ImGui::BeginDisabled();
+  ImGui::RadioButton("The plan's METARs (a later build)##adv_wx_metar", &chosen, 1);
+  ImGui::RadioButton("A weather set saved with the mission (a later build)##adv_wx_set", &chosen, 2);
+  ImGui::EndDisabled();
+  ImGui::TextColored(theme::k_text_dim, "%s", "The weather is not changed when the mission starts.");
+}
+
+} // namespace
+
+bool ui_advanced_tabs_cai(const char* id, fp::advanced_options& options, const fp::flight_plan* plan, advanced_panel_state& state)
+{
+  bool changed = false;
+  ImGui::PushID(id);
+  ImGui::TextColored(theme::k_text_dim, "%s", "All off by default: X-Plane's own time, weight and weather.");
+  if (ImGui::BeginTabBar("##adv_tabs"))
+  {
+    const auto lmbda_flags = [&state](int tab) { return state.tab_pick == tab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
+    if (ImGui::BeginTabItem(ICON_FA_CLOCK " Date and time##adv_time", nullptr, lmbda_flags(0)))
+    {
+      changed |= ui_time_tab_cai(options, plan);
+      ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem(ICON_FA_WEIGHT_HANGING " Weight##adv_weight", nullptr, lmbda_flags(1)))
+    {
+      changed |= ui_weight_tab_cai(options, plan, state);
+      ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem(ICON_FA_CLOUD_SUN " Weather##adv_weather", nullptr, lmbda_flags(2)))
+    {
+      ui_weather_tab_cai();
+      ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
+    state.tab_pick = -1;
+  }
+  ImGui::PopID();
+  return changed;
+}
+
+} // namespace mx::ui

@@ -1,0 +1,101 @@
+// =====================================================================================
+// src/core/flightplan/plan_advanced.hpp
+// Developer: Snagar.Dev
+//
+// Role: build 109: the "Advanced settings" of Build a mission: when the mission starts (the
+//       date and the time) and what the plane carries (crew, payload, fuel). Every option is
+//       off by default: X-Plane's own time, weight and weather stay as they are.
+//
+//   advanced_options          - what the pilot chose (kept in the settings as JSON text).
+//   advanced_to_json_cai()    - the options as JSON (the settings file).
+//   advanced_from_json_cai()  - back again (unknown or bad values keep the defaults).
+//   pick_start_time_cai()     - the mission's start date and time (local time at From), or
+//                               nothing for X-Plane's own time.
+//   start_payload_kg_cai()    - the payload to load (crew and cargo), or nothing.
+//   start_fuel_kg_cai()       - the fuel to load (SimBrief's block fuel), or nothing.
+//   simbrief_kg_cai()         - a SimBrief amount in kg (its units: "kgs" / "lbs").
+//   parse_weight_kg_cai()     - "85", "85 kg", "187 lb" in kg.
+//   weight_text_cai()         - "85 kg (187 lb)".
+//   advanced_summary_cai()    - one line for the Build row ("Time: X-Plane's own · Weight: off").
+//   start_time_text_cai()     - "21 Jun, 10:00 (local)".
+//
+// Reusable by Generate: nothing here knows the Flight plan page.
+// =====================================================================================
+
+#pragma once
+
+#include <cstdint>
+#include <ctime>
+#include <optional>
+#include <string>
+
+#include "core/flightplan/flight_plan.hpp"
+#include "core/mission/types.hpp"
+
+namespace mx::flightplan
+{
+
+inline constexpr double k_crew_kg_default = 85.0;   // one crew member (SimBrief does not count the crew)
+inline constexpr double k_lb_per_kg       = 2.2046226;
+inline constexpr double k_weight_max_kg   = 500000.0; // above this a typed weight is a mistake
+
+// When the mission starts.
+enum class time_choice : int
+{
+  xplane         = 0,   // X-Plane's own date and time (default)
+  plan_departure = 1,   // the plan's departure (Zulu), as local time at From
+  computer       = 2,   // the computer's date and time
+  any_time       = 3,   // a random day and hour (night hours only when asked)
+  exact          = 4,   // a day and a time the pilot types
+  preferred      = 5,   // a random day in the chosen months, in the chosen part of the day
+};
+
+enum class day_part : int
+{
+  any       = 0,
+  morning   = 1,   // 06:00 - 11:59
+  afternoon = 2,   // 12:00 - 16:59
+  evening   = 3,   // 17:00 - 20:59
+  night     = 4,   // 21:00 - 04:59
+};
+
+struct advanced_options
+{
+  // the date and time
+  time_choice   time{ time_choice::xplane };
+  bool          night_too{ false };          // any_time: also the night hours
+  int           exact_day_of_year{ 172 };    // exact: 21 June
+  int           exact_hour{ 10 };
+  int           exact_minute{ 0 };
+  std::uint16_t months{ 0 };                 // preferred: bit 0 = January ... bit 11 = December; 0 = any month
+  day_part      part{ day_part::any };       // preferred
+  // the weight
+  bool          weight_on{ false };          // off: X-Plane's own payload and fuel
+  int           crew{ 1 };
+  double        crew_kg{ k_crew_kg_default };   // each
+  bool          own_payload{ false };        // cargo the pilot types (plans without SimBrief)
+  double        payload_kg{ 0.0 };
+  bool          simbrief_payload{ false };   // SimBrief's payload (the crew is added)
+  bool          simbrief_fuel{ false };      // SimBrief's block fuel
+  bool          own_fuel{ false };           // build 110: fuel the pilot types (when SimBrief's is not used)
+  double        fuel_kg{ 0.0 };
+};
+
+std::string      advanced_to_json_cai(const advanced_options& options);
+advanced_options advanced_from_json_cai(const std::string& text);
+
+// The start time, as local time at From ("from_lon" turns Zulu into local: 15 degrees an hour).
+// "now_local": the computer's local time. Nothing = X-Plane's own time.
+std::optional<mission::mission_info::start_time_info> pick_start_time_cai(const advanced_options& options, const flight_plan& plan, double from_lon,
+                                                                          const std::tm& now_local, std::uint32_t seed);
+
+std::optional<double> start_payload_kg_cai(const advanced_options& options, const flight_plan& plan);
+std::optional<double> start_fuel_kg_cai(const advanced_options& options, const flight_plan& plan);
+
+std::optional<double> simbrief_kg_cai(const flight_plan& plan, const char* key);
+std::optional<double> parse_weight_kg_cai(const std::string& text);
+std::string           weight_text_cai(double kg);
+std::string           advanced_summary_cai(const advanced_options& options);
+std::string           start_time_text_cai(const mission::mission_info::start_time_info& time);
+
+} // namespace mx::flightplan
