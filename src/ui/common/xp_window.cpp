@@ -185,7 +185,14 @@ void xp_window_cai::hide_cai()
 // No scroll bar on the window itself.
 ImGuiWindowFlags_ xp_window_cai::beforeBegin()
 {
-  if (const float alpha = m_panel.window_bg_alpha_cai(); alpha < 1.0f)   // build 88: the deck draws its own
+  // build 88: the deck draws its own background; 112: not when minimized (its content is not
+  // drawn then: the header was fully transparent)
+  if (m_minimized)
+  {
+    if (const float folded = m_panel.folded_bg_alpha_cai(); folded < 1.0f)   // 112 fix2: see-through, not empty
+      ImGui::SetNextWindowBgAlpha(folded);
+  }
+  else if (const float alpha = m_panel.window_bg_alpha_cai(); alpha < 1.0f)
     ImGui::SetNextWindowBgAlpha(alpha);
   return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 }
@@ -279,6 +286,7 @@ void xp_window_cai::buildInterface()
   // step 2: the minimize / restore button, top right (not in VR or popped out: their
   //         size belongs to the OS / headset)
   const bool can_minimize = IsInsideSim();
+  ImVec2     fold_button_at(0.0f, 0.0f);   // 112 fix3
   if (can_minimize)
   {
     const float side = ImGui::GetFontSize() + 8.0f;
@@ -290,12 +298,13 @@ void xp_window_cai::buildInterface()
       ImGui::SameLine();
     }
     ImGui::SetCursorPosX(x);
-    if (ui_icon_button_cai("##minimize", m_minimized ? ICON_FA_WINDOW_RESTORE : ICON_FA_WINDOW_MINIMIZE))
-      toggle_minimized_cai();
-    if (ImGui::IsItemHovered())
-      ui_tooltip_cai(m_minimized ? "Restore the window" : "Minimize to the header (the world below can be clicked)");
-    if (!m_minimized)
-      ImGui::SetCursorPosY(ImGui::GetStyle().WindowPadding.y);   // the panel starts at the top, next to the button
+    // 112 fix3: open, the button is drawn after the content (the deck paints its own background
+    // over the whole window, which hid the "^"); folded, there is no content: drawn now
+    fold_button_at = ImGui::GetCursorScreenPos();
+    if (m_minimized)
+      ui_fold_button_cai();
+    else
+      ImGui::SetCursorPos(ImGui::GetStyle().WindowPadding);   // 112 fix4: back to the top-left (fix3 left the cursor at the button's x: the panel drew at the right edge)
   }
 
   // step 3: the content; the panel keeps the minimize button's corner free (FIXES D62)
@@ -306,6 +315,14 @@ void xp_window_cai::buildInterface()
     ui_panel_notes_cai(m_panel);   // build 79
   }
   set_top_right_reserve_cai(0.0f);
+  if (can_minimize && !m_minimized)   // 112 fix3: on top of the content
+  {
+    const ImVec2 after = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(fold_button_at);
+    ui_fold_button_cai();
+    ImGui::SetCursorScreenPos(after);
+    ImGui::Dummy(ImVec2(0.0f, 0.0f));   // an item after moving the cursor back (ImGui asks for one)
+  }
 
   // build 88: a panel that fits its content (the deck): the height follows it, the top stays
   if (const float wanted = m_panel.wanted_content_height_cai(); wanted > 0.0f && !m_minimized && IsInsideSim() && !IsInVR())
@@ -323,6 +340,17 @@ void xp_window_cai::buildInterface()
   theme::pop_text_size_cai();
   set_ui_mouse_outside_cai(nullptr);   // build 82: the source above belongs to this frame of this window only
   remember_geometry_cai();
+}
+
+// 112 fix3: the fold "^" / open "v" button (drawn last while open: on top of the content)
+void xp_window_cai::ui_fold_button_cai()
+{
+  // 112: fold up to the header / open down again (the window icons looked like "open the
+  // Mission-X window")
+  if (ui_icon_button_cai("##minimize", m_minimized ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_UP))
+    toggle_minimized_cai();
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai(m_minimized ? "Open the window again" : "Fold up to the header line (the world below can be clicked)");
 }
 
 // Shrinks the window to its header, or restores it.

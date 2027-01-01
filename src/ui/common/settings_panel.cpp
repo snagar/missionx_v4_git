@@ -413,18 +413,23 @@ void settings_panel_cai::ui_appearance_cai()
     ImGui::SameLine();
     ui_help_marker_cai("In X-Plane: a Mission-X window comes to the front when the mouse rests on it for a second "
                        "(not while a mouse button is held). Off: click a window to bring it to the front.");
-    // build 88: the floating deck lets the sky show through
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
     // build 91: the end of a mission: the Mission-X window opens on its result; this pauses too
     ImGui::Checkbox("Pause X-Plane when a mission ends", &m_settings.pause_at_mission_end);
     ImGui::SameLine();
     ui_help_marker_cai("When a mission ends, the Mission-X window opens on the Flight page with the result. "
                        "This also pauses X-Plane, so you can read it in peace. Never in VR.");
-    if (ImGui::SliderInt("Deck opacity (%)", &m_settings.deck_opacity, ms::k_min_deck_opacity, 100) && on_deck_opacity_changed)
+    // build 88: the floating deck lets the sky show through (112 fix2: each slider its own width)
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+    if (ImGui::SliderInt("Deck opacity (%)", &m_settings.deck_opacity, ms::k_min_deck_opacity, ms::k_max_deck_opacity) && on_deck_opacity_changed)
       on_deck_opacity_changed();   // 88 fix2: the deck shows for a moment, so the change is seen
     ImGui::SameLine();
     ui_help_marker_cai("How much the floating flight deck covers the view: lower lets the sky show through. The text stays fully readable. "
                        "During a flight the deck shows for a moment while you move the slider.");
+    // 112 fix2: folded to its header: see-through by default (50%)
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+    ImGui::SliderInt("Folded deck opacity (%)", &m_settings.deck_folded_opacity, ms::k_min_folded_opacity, ms::k_max_deck_opacity);
+    ImGui::SameLine();
+    ui_help_marker_cai("The deck folded to its header line: 50% by default, so the view shows through it.");
   }
 
 }

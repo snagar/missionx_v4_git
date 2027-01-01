@@ -1042,3 +1042,32 @@ TEST_CASE("flight: the start sets the mission's time and weights (111)")
   CHECK_FALSE(sim.m_real_time);
   CHECK_FALSE(sim.m_set_zulu);   // a local time
 }
+
+// 112 fix1: a generated mission made on the ground is tied to its place: moved back, also an older
+// file without a heading (the plane keeps its own heading then); one made in the air is not
+TEST_CASE("plane move: a generated mission moves back to where it was made (112 fix1)")
+{
+  mm::mission m;
+  m.info.id       = "generated_medevac_20270101_122614";
+  m.start.lat     = 45.58627;
+  m.start.lon     = -122.58425;
+  m.start.icao    = "KAAA";   // invented
+  mx::sim::plane_state plane;
+  plane.lat       = 45.5337;   // about 15 km away, on the ground
+  plane.lon       = -122.3883;
+  plane.on_ground = true;
+  CHECK(mx::engine::mission_tied_to_place_cai(m));
+  CHECK(mx::engine::start_needs_move_cai(plane, m.start, true));
+  CHECK_FALSE(mx::engine::start_needs_move_cai(plane, m.start));   // a hand-made mission without a heading: where the plane is
+  // made in the air: no ICAO, no heading: not tied
+  m.start.icao.reset();
+  CHECK_FALSE(mx::engine::mission_tied_to_place_cai(m));
+  // a new file keeps the heading: the usual rule moves it
+  m.start.heading_deg = 241.0;
+  CHECK(mx::engine::start_needs_move_cai(plane, m.start));
+  // a hand-made mission is never "tied"
+  m.info.id = "kpdx_to_ksfo";
+  m.start.heading_deg.reset();
+  m.start.icao = "KAAA";
+  CHECK_FALSE(mx::engine::mission_tied_to_place_cai(m));
+}

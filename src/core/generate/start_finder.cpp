@@ -98,6 +98,11 @@ start_result find_start_cai(db::xp_queries_cai& queries, start_kind kind, const 
     start.lat   = plane.lat;
     start.lon   = plane.lon;
     result.air  = !plane.on_ground;
+    // 112 fix1: on the ground the plane's heading is kept too: the mission is tied to this place
+    // (its targets are around it), so a start from the Missions list later moves the plane back.
+    // In the air: no heading (where the plane is: a flight state cannot be made again).
+    if (!result.air)
+      start.heading_deg = plane.heading_deg;
     if (here && !result.air)
     {
       start.icao  = here->row.icao;

@@ -94,6 +94,7 @@
 #include "core/generate/scenario_data.hpp"
 #include "core/util/status_board.hpp"
 #include "core/util/main_queue.hpp"
+#include "core/util/loop_gears.hpp"
 
 namespace
 {
@@ -493,9 +494,9 @@ public:
     // build 91: Esc hides the Mission-X window (as v3: a key sniffer sees keys before the windows)
     XPLMRegisterKeySniffer(key_sniffer_cai, 1, this);
 
-    // step 5: the flight loop: once a second (log lines from other threads)
-    XPLMRegisterFlightLoopCallback(flight_loop_cai, 1.0f, this);
-    XPLMRegisterFlightLoopCallback(frame_loop_cai, -1.0f, this);
+    // step 5 (112): one logic loop with gears: once a second normally, faster while something
+    // asks (a worker waiting, a start's steps); it returns its next interval to X-Plane
+    XPLMRegisterFlightLoopCallback(logic_loop_cai, -1.0f, this);
     LOG_INFO("enable: done");
     return true;
   }
@@ -544,7 +545,7 @@ public:
     mx::util::set_http_stopping_cai(true);
     stop_timer timer("disable");
     XPLMUnregisterKeySniffer(key_sniffer_cai, 1, this);   // build 91
-    XPLMUnregisterFlightLoopCallback(flight_loop_cai, this);
+    XPLMUnregisterFlightLoopCallback(logic_loop_cai, this);
     if (m_cmd_ui_check != nullptr)
       XPLMUnregisterCommandHandler(m_cmd_ui_check, command_cai, 1, this);
     if (m_cmd_designer != nullptr)
@@ -572,7 +573,7 @@ public:
     m_menu = nullptr;
 
     // Windows first, then the font atlas they use.
-    XPLMUnregisterFlightLoopCallback(frame_loop_cai, this);
+
     m_main_queue.cancel_all_cai();
     if (m_user_panel)
       m_user_panel->set_generate_cai(nullptr, nullptr);
@@ -828,10 +829,62 @@ private:
     return 0;
   }
 
-  static float frame_loop_cai(float /*since_last*/, float /*since_loop*/, int /*counter*/, void* ref)
+  // 112: the one logic loop (was: a loop every frame and one every second). Gears: once a second;
+  // every frame for 2 s after a worker posts a job (Generate's terrain probes); twice a second
+  // while the user panel's start runs. The once-a-second chores (the log, the sim clock) run when
+  // a second has passed.
+  static float logic_loop_cai(float /*since_last*/, float /*since_loop*/, int /*counter*/, void* ref)
   {
-    auto* app = static_cast<plugin_app_cai*>(ref);
+    auto*        app = static_cast<plugin_app_cai*>(ref);
+    const double now = static_cast<double>(XPLMGetElapsedTime());
     try
+    {
+      if (now - app->m_last_second_chores >= 1.0)
+      {
+        app->m_last_second_chores = now;
+        mx::log::flush_mirror_cai();
+        if (app->m_sim)
+          mx::ui::set_sim_time_text_cai(mx::ui::sim_time_text_from_cai(app->m_sim->time_of_day_cai()));
+        app->log_loop_timing_cai(now);
+      }
+      const auto loop_started = std::chrono::steady_clock::now();
+      if (const auto posted = app->m_main_queue.posted_cai(); posted != app->m_posted_seen)
+      {
+        app->m_posted_seen = posted;
+        app->m_gears.hold_cai(mx::util::loop_gear::every_frame, now + k_worker_fast_sec);
+      }
+      if (app->m_user_panel)
+      {
+        app->m_user_panel->tick_cai();
+        if (app->m_user_panel->wants_fast_ticks_cai())
+          app->m_gears.hold_cai(mx::util::loop_gear::fast, now + 0.6);
+      }
+      app->logic_loop_body_cai();
+      app->m_loop_ticks += 1;
+      app->m_loop_busy_sec += std::chrono::duration<double>(std::chrono::steady_clock::now() - loop_started).count();
+    }
+    catch (const std::exception& ex)
+    {
+      LOG_ERROR("logic loop: {}", ex.what());
+    }
+    return app->m_gears.next_interval_cai(now);
+  }
+
+  // 112: once a minute: how often the loop ran and how long it took
+  void log_loop_timing_cai(double now)
+  {
+    if (now - m_loop_timing_from < 60.0)
+      return;
+    if (m_loop_ticks > 0)
+      LOG_INFO("logic loop: {} ticks in the last minute, {:.3f} ms each on average", m_loop_ticks, m_loop_busy_sec * 1000.0 / m_loop_ticks);
+    m_loop_timing_from = now;
+    m_loop_ticks       = 0;
+    m_loop_busy_sec    = 0.0;
+  }
+
+  void logic_loop_body_cai()
+  {
+    auto* app = this;
     {
       // flight loops only run in a running sim: the world is there now
       if (app->m_sim && !app->m_sim->is_ready_cai())
@@ -884,11 +937,6 @@ private:
       }
       app->update_map_cues_cai();
     }
-    catch (const std::exception& ex)
-    {
-      LOG_ERROR("frame loop: {}", ex.what());
-    }
-    return -1.0f;
   }
 
   // X-Plane command handler: runs on "begin" only.
@@ -1037,21 +1085,6 @@ private:
   }
 
   // X-Plane flight loop: writes log lines other threads left for Log.txt.
-  static float flight_loop_cai(float, float, int, void* refcon)
-  {
-    try
-    {
-      mx::log::flush_mirror_cai();
-      // build 79: the sim's clock for the status bars (once a second)
-      auto* app = static_cast<plugin_app_cai*>(refcon);
-      if (app != nullptr && app->m_sim)
-        mx::ui::set_sim_time_text_cai(mx::ui::sim_time_text_from_cai(app->m_sim->time_of_day_cai()));
-    }
-    catch (...)
-    {
-    }
-    return 1.0f;
-  }
 
   std::filesystem::path                       m_plugin_dir;
   mx::settings::settings_data                 m_settings;
@@ -1082,6 +1115,13 @@ private:
   std::unique_ptr<mx::ui::xp_window_cai>        m_outline_window;
   mx::ui::window_list_cai                       m_windows;   // for the Designer's "Windows" button
   mx::util::main_queue_cai                      m_main_queue;   // jobs from worker threads
+  mx::util::loop_gears_cai                      m_gears;                  // 112
+  std::uint64_t                                 m_posted_seen{ 0 };
+  double                                        m_last_second_chores{ -10.0 };
+  double                                        m_loop_timing_from{ 0.0 };
+  long                                          m_loop_ticks{ 0 };
+  double                                        m_loop_busy_sec{ 0.0 };
+  static constexpr double                       k_worker_fast_sec = 2.0;   // every frame this long after a worker posts
   std::unique_ptr<mx::sim::xplane_objects_cai>  m_objects;
   std::unique_ptr<mx::sound::sound_backend_cai> m_sound;
   std::unique_ptr<mx::engine::flight_session_cai> m_flight;

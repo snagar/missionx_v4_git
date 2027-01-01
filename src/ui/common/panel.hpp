@@ -72,6 +72,8 @@ public:
 
   // build 88: the window's own background alpha (1 = the theme's; the deck draws its own, 0)
   virtual float window_bg_alpha_cai() const { return 1.0f; }
+  // 112 fix2: the background when the window is folded to its header (1 = solid)
+  virtual float folded_bg_alpha_cai() const { return 1.0f; }
   // build 88: the content height the window should have (pixels, from the window's top inside,
   // padding included; 0 = the user's size). The deck fits its content.
   virtual float wanted_content_height_cai() const { return 0.0f; }

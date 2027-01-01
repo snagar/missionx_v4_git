@@ -23,6 +23,10 @@
 #include <optional>
 #include <string>
 
+#include <type_traits>
+#include <utility>
+#include <vector>
+
 #include "core/sim/sim_interface.hpp"
 #include "core/util/main_queue.hpp"
 
@@ -34,7 +38,45 @@ inline constexpr double k_max_landing_slope_deg  = 8.0;    // steeper: no landin
 inline constexpr int    k_probe_wait_ms          = 2000;   // a worker waits this long for the main thread
 
 // a terrain probe at a place (std::nullopt = not known)
-using terrain_fn = std::function<std::optional<sim::terrain_sample>(double lat, double lon)>;
+using terrain_one_fn  = std::function<std::optional<sim::terrain_sample>(double lat, double lon)>;
+// 112: many places at once (one trip to the main thread); the answers in the same order
+using terrain_many_fn = std::function<std::vector<std::optional<sim::terrain_sample>>(const std::vector<std::pair<double, double>>& places)>;
+
+// terrain_fn: a probe that can also answer many places at once. Made from a plain lambda (one
+// place), it asks them one by one; main_thread_terrain_cai() gives it a batch (build 112).
+class terrain_fn
+{
+public:
+  terrain_fn() = default;
+  template <class Fn, class = std::enable_if_t<std::is_invocable_r_v<std::optional<sim::terrain_sample>, Fn, double, double> &&
+                                                !std::is_same_v<std::decay_t<Fn>, terrain_fn>>>
+  terrain_fn(Fn&& one) : m_one(std::forward<Fn>(one))   // NOLINT: made from a lambda on purpose
+  {
+  }
+  terrain_fn(terrain_one_fn one, terrain_many_fn many) : m_one(std::move(one)), m_many(std::move(many)) {}
+
+  explicit operator bool() const { return static_cast<bool>(m_one) || static_cast<bool>(m_many); }
+  std::optional<sim::terrain_sample> operator()(double lat, double lon) const
+  {
+    if (m_one)
+      return m_one(lat, lon);
+    return many_cai({ { lat, lon } }).front();
+  }
+  std::vector<std::optional<sim::terrain_sample>> many_cai(const std::vector<std::pair<double, double>>& places) const
+  {
+    if (m_many)
+      return m_many(places);
+    std::vector<std::optional<sim::terrain_sample>> out;
+    out.reserve(places.size());
+    for (const auto& [lat, lon] : places)
+      out.push_back(m_one ? m_one(lat, lon) : std::nullopt);
+    return out;
+  }
+
+private:
+  terrain_one_fn  m_one;
+  terrain_many_fn m_many;
+};
 
 struct point_check
 {

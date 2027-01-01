@@ -107,9 +107,16 @@ bool execute_move_cai(sim::sim_interface_cai& sim, const move_request& request, 
 
 // build 96 -------------------------------------------------------------------------------
 
-bool start_needs_move_cai(const mx::sim::plane_state& plane, const mx::mission::start_location& start)
+bool mission_tied_to_place_cai(const mx::mission::mission& m)
 {
-  if (!start.heading_deg || (start.lat == 0.0 && start.lon == 0.0))
+  // an older generated file keeps no heading; an airport's ICAO at the start says it was made on
+  // the ground (Generate writes the ICAO only for a ground start); new files keep the heading
+  return m.info.id.rfind("generated_", 0) == 0 && !m.start.heading_deg && !m.start.elev_ft && m.start.icao.has_value() && (m.start.lat != 0.0 || m.start.lon != 0.0);
+}
+
+bool start_needs_move_cai(const mx::sim::plane_state& plane, const mx::mission::start_location& start, bool tied_to_place)
+{
+  if ((!start.heading_deg && !tied_to_place) || (start.lat == 0.0 && start.lon == 0.0))
     return false;   // where the plane is: never moved
   if (!plane.on_ground)
     return true;
@@ -123,7 +130,8 @@ bool move_to_start_cai(mx::sim::sim_interface_cai& sim, const mx::mission::start
   std::optional<double> elev;
   if (start.elev_ft)
     elev = *start.elev_ft * k_m_per_ft;
-  bool moved = sim.place_plane_cai(start.lat, start.lon, elev, start.heading_deg.value_or(0.0), elev ? k_start_air_speed_mps : 0.0);
+  // 112 fix1: no heading known (an older generated mission): the plane keeps its own heading
+  bool moved = sim.place_plane_cai(start.lat, start.lon, elev, start.heading_deg.value_or(plane.heading_deg), elev ? k_start_air_speed_mps : 0.0);
   if (!moved && start.icao)
     moved = sim.place_at_airport_cai(*start.icao);
   note = moved ? fmt::format("The plane was moved to the start ({:.1f} km away).", distance / 1000.0)

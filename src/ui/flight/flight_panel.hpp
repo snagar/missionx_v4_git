@@ -112,6 +112,7 @@ public:
   ImVec2      min_size_cai() const override { return ImVec2(300.0f, 100.0f); }
   // build 88: the floating deck draws its own background (Deck opacity) and fits its content
   float       window_bg_alpha_cai() const override { return 0.0f; }
+  float       folded_bg_alpha_cai() const override { return static_cast<float>(m_settings.deck_folded_opacity) / 100.0f; }   // 112 fix2
   float       wanted_content_height_cai() const override { return m_content_height; }
   bool        self_decorated_cai() const override { return true; }   // 88 fix2: no X-Plane frame behind it
   // 88 fix2: the deck shows for a moment (also while the Mission-X window is open): the

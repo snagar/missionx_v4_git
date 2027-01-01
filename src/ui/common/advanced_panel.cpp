@@ -260,11 +260,24 @@ bool ui_weight_tab_cai(fp::advanced_options& options, const fp::flight_plan* pla
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted(ICON_FA_USER " Crew");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
-  if (ImGui::InputInt("##adv_crew", &options.crew))
+  // 112 fix2: one step per click; holding the button does not repeat (InputInt's buttons did)
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 2.2f);
+  if (ImGui::InputInt("##adv_crew", &options.crew, 0, 0))
   {
     options.crew = std::clamp(options.crew, 0, k_max_crew);
     changed      = true;
+  }
+  ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+  if (ImGui::Button("-##adv_crew_less", ImVec2(ImGui::GetFrameHeight(), 0.0f)) && options.crew > 0)
+  {
+    --options.crew;
+    changed = true;
+  }
+  ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+  if (ImGui::Button("+##adv_crew_more", ImVec2(ImGui::GetFrameHeight(), 0.0f)) && options.crew < k_max_crew)
+  {
+    ++options.crew;
+    changed = true;
   }
   ImGui::SameLine();
   ImGui::TextUnformatted("each");
@@ -277,20 +290,29 @@ bool ui_weight_tab_cai(fp::advanced_options& options, const fp::flight_plan* pla
   const auto             simbrief_payload = fp::simbrief_kg_cai(source, fp::k_sb_payload);
   const auto             simbrief_fuel    = fp::simbrief_kg_cai(source, fp::k_sb_block_fuel);
   const char*            no_simbrief      = plan != nullptr ? "(no SimBrief plan)" : "(flight plan only)";
-  ImGui::Spacing();
-  ImGui::TextColored(theme::k_text_dim, "%s", "Payload (the crew is added)");
-  ImGui::BeginDisabled(!simbrief_payload);
-  bool use_simbrief = options.simbrief_payload && simbrief_payload.has_value();
-  if (ImGui::Checkbox("SimBrief payload##adv_sb_payload", &use_simbrief))
-  {
-    options.simbrief_payload = use_simbrief;
-    changed                  = true;
-  }
-  ImGui::EndDisabled();
+  // 112 fix2: each on one line: "Payload: [ ] SimBrief ... [x] Yours [100] kg" (the smallest window)
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::k_text_dim, "%s", "Payload:");
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("The crew is added to it");
   ImGui::SameLine();
-  ImGui::TextColored(theme::k_text_dim, "%s", simbrief_payload ? fp::weight_text_cai(*simbrief_payload).c_str() : no_simbrief);
+  bool use_simbrief = false;
+  if (plan != nullptr)   // 112 fix2: Generate has no flight plan: no SimBrief choice (room in the smallest window)
+  {
+    ImGui::BeginDisabled(!simbrief_payload);
+    use_simbrief = options.simbrief_payload && simbrief_payload.has_value();
+    if (ImGui::Checkbox("SimBrief payload##adv_sb_payload", &use_simbrief))
+    {
+      options.simbrief_payload = use_simbrief;
+      changed                  = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextColored(theme::k_text_dim, "%s", simbrief_payload ? fp::weight_text_cai(*simbrief_payload).c_str() : no_simbrief);
+  }
+  ImGui::SameLine();
   ImGui::BeginDisabled(use_simbrief);
-  changed |= ImGui::Checkbox("Your payload##adv_own_payload", &options.own_payload);
+  changed |= ImGui::Checkbox("Yours##adv_own_payload", &options.own_payload);
   ImGui::SameLine();
   ImGui::BeginDisabled(!options.own_payload);
   changed |= ui_weight_field_cai("##adv_payload_kg", state.payload_text, options.payload_kg);
@@ -298,32 +320,44 @@ bool ui_weight_tab_cai(fp::advanced_options& options, const fp::flight_plan* pla
   ImGui::EndDisabled();
 
   // the fuel: SimBrief's block fuel, or your own (110)
-  ImGui::Spacing();
-  ImGui::TextColored(theme::k_text_dim, "%s", "Fuel (never more than the plane holds)");
-  ImGui::BeginDisabled(!simbrief_fuel);
-  bool use_fuel = options.simbrief_fuel && simbrief_fuel.has_value();
-  if (ImGui::Checkbox("SimBrief fuel (block)##adv_sb_fuel", &use_fuel))
-  {
-    options.simbrief_fuel = use_fuel;
-    changed               = true;
-  }
-  ImGui::EndDisabled();
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme::k_text_dim, "%s", "Fuel:");
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Never more than the plane holds");
   ImGui::SameLine();
-  ImGui::TextColored(theme::k_text_dim, "%s", simbrief_fuel ? fp::weight_text_cai(*simbrief_fuel).c_str() : no_simbrief);
+  bool use_fuel = false;
+  if (plan != nullptr)   // 112 fix2: Generate has no flight plan: no SimBrief choice (room in the smallest window)
+  {
+    ImGui::BeginDisabled(!simbrief_fuel);
+    use_fuel = options.simbrief_fuel && simbrief_fuel.has_value();
+    if (ImGui::Checkbox("SimBrief fuel (block)##adv_sb_fuel", &use_fuel))
+    {
+      options.simbrief_fuel = use_fuel;
+      changed               = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextColored(theme::k_text_dim, "%s", simbrief_fuel ? fp::weight_text_cai(*simbrief_fuel).c_str() : no_simbrief);
+  }
+  ImGui::SameLine();
   ImGui::BeginDisabled(use_fuel);
-  changed |= ImGui::Checkbox("Your fuel##adv_own_fuel", &options.own_fuel);
+  changed |= ImGui::Checkbox("Yours##adv_own_fuel", &options.own_fuel);
   ImGui::SameLine();
   ImGui::BeginDisabled(!options.own_fuel);
   changed |= ui_weight_field_cai("##adv_fuel_kg", state.fuel_text, options.fuel_kg);
   ImGui::EndDisabled();
   ImGui::EndDisabled();
 
-  // what will be loaded
-  ImGui::Spacing();
-  if (const auto payload = fp::start_payload_kg_cai(options, source))
-    ImGui::Text(ICON_FA_ARROW_RIGHT " Payload to load: %s", fp::weight_text_cai(*payload).c_str());
-  if (const auto fuel = fp::start_fuel_kg_cai(options, source))
-    ImGui::Text(ICON_FA_ARROW_RIGHT " Fuel to load: %s", fp::weight_text_cai(*fuel).c_str());
+  // what will be loaded (one line)
+  {
+    std::string loads;
+    if (const auto payload = fp::start_payload_kg_cai(options, source))
+      loads = "Payload " + fp::weight_text_cai(*payload);
+    if (const auto fuel = fp::start_fuel_kg_cai(options, source))
+      loads += (loads.empty() ? "" : "  \xC2\xB7  ") + std::string("Fuel ") + fp::weight_text_cai(*fuel);
+    if (!loads.empty())
+      ui_text_ellipsis_cai(ICON_FA_ARROW_RIGHT " To load: " + loads, ImGui::GetContentRegionAvail().x);
+  }
   ImGui::EndDisabled();
   return changed;
 }

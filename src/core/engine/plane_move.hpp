@@ -89,7 +89,10 @@ bool       execute_move_cai(sim::sim_interface_cai& sim, const move_request& req
 // where it was saved instead (no start move).
 inline constexpr double k_start_move_radius_m = 20.0;
 inline constexpr double k_start_air_speed_mps = 60.0;   // a start in the air: this fast (as before)
-bool start_needs_move_cai(const mx::sim::plane_state& plane, const mx::mission::start_location& start);
+// 112 fix1: "tied_to_place": a mission made around its start (a generated one): moved back even
+// without a heading (older generated files; the plane's own heading is used then)
+bool start_needs_move_cai(const mx::sim::plane_state& plane, const mx::mission::start_location& start, bool tied_to_place = false);
+bool mission_tied_to_place_cai(const mx::mission::mission& m);   // 112 fix1: a generated mission with a ground start
 // Moves the plane to the start (on the ground; in the air at the start's elevation when it has
 // one); the airport's default start when the scenery is not loaded there. "note" says what happened.
 bool move_to_start_cai(mx::sim::sim_interface_cai& sim, const mx::mission::start_location& start, std::string& note);

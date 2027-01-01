@@ -89,8 +89,8 @@ public:
       if (done)
       {
         m_time_check_zulu  = zulu;
-        m_time_check_sec   = local_sec;   // 111 fix2: read back a moment later
-        m_time_check_after = k_time_check_frames;
+        m_time_check_sec = local_sec;   // 111 fix2: read back a moment later (112: in seconds)
+        m_time_check_at  = m_sim.sim_time_sec_cai() + k_time_check_after_sec;
       }
       LOG_INFO("flight: start time: day {} {:02}:{:02} {} ({})", m.info.start_time->day_of_year, m.info.start_time->hour, m.info.start_time->minute,
                zulu ? "Zulu" : "local", done ? "set" : "this sim cannot set it");
@@ -108,16 +108,17 @@ public:
   }
 
   // 111 fix2: did X-Plane keep the start time? (read back after some frames; a few minutes off is fine)
-  static constexpr int    k_time_check_frames  = 60;
+  static constexpr double k_time_check_after_sec = 1.5;   // 112: the loop ticks once a second
   static constexpr double k_time_tolerance_sec = 600.0;
   double                  m_time_check_sec{ 0.0 };
   bool                    m_time_check_zulu{ false };
-  int                     m_time_check_after{ 0 };
+  double                  m_time_check_at{ -1.0 };
 
   void check_start_time_cai()
   {
-    if (m_time_check_after <= 0 || --m_time_check_after > 0)
+    if (m_time_check_at < 0.0 || m_sim.sim_time_sec_cai() < m_time_check_at)
       return;
+    m_time_check_at = -1.0;
     const auto now = m_sim.time_of_day_cai();
     if (!now)
       return;

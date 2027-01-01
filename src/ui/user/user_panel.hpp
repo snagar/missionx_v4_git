@@ -50,6 +50,7 @@
 #include "ui/common/world_map_view.hpp"
 #include "ui/common/settings_panel.hpp"
 #include "ui/common/advanced_panel.hpp"   // 110
+#include "core/util/after_queue.hpp"       // 112
 
 namespace mx::ui
 {
@@ -93,6 +94,11 @@ class flight_plan_page_cai;   // 103
 class user_panel_cai : public panel_cai
 {
 public:
+  // 112: one logic-loop tick (the start's steps); the loop runs faster while this is true
+  void tick_cai();
+  [[nodiscard]] bool wants_fast_ticks_cai() const;
+  [[nodiscard]] bool starting_cai() const { return m_starting.has_value(); }   // the "Get ready" card is up
+
   user_panel_cai(mx::settings::settings_data& settings, mx::engine::flight_session_cai& flight, mx::sim::sim_interface_cai& sim,
                  const mx::mission::io::schema_checker_cai& checker, const mx::mission::io::object_finder_cai* finder,
                  std::filesystem::path default_missions_folder);
@@ -296,6 +302,21 @@ private:
   void                                       ui_result_map_cai();
   // build 96: the one start; "Start where the plane is" (not saved)
   void                                       start_mission_cai(const mx::mission::mission& m, const std::filesystem::path& file);
+  void                                       start_flight_now_cai();       // 112: the start's second step
+  void                                       ui_get_ready_cai();           // 112: the card
+  static constexpr double                    k_start_card_min_sec  = 1.5;  // 112: the card's least time
+  static constexpr double                    k_start_move_wait_sec = 3.0;  // 112: wait this long for X-Plane to show the plane moved
+  static constexpr double                    k_start_near_m        = 200.0;
+  struct starting_state
+  {
+    mx::mission::mission             m;
+    std::filesystem::path            file;
+    double                           began_at{ 0.0 };
+    mx::designer::mission_category   category{ mx::designer::mission_category::any };
+    bool                             flight_started{ false };
+  };
+  std::optional<starting_state>              m_starting;
+  mx::util::after_queue_cai                  m_after;
   bool                                       m_start_where_plane_is{ false };
   mx::map::world_data_loader_cai*            m_world_loader{ nullptr };
   std::unique_ptr<world_map_view_cai>        m_result_map;

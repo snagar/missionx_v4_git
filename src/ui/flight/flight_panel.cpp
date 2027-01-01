@@ -581,8 +581,8 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
           leg_number = static_cast<int>(index) + 1;
     const std::string chip   = leg_number > 0 ? fmt::format("Leg {} of {}", leg_number, mission.flight_plan.legs.size()) : std::string(run_state_name_cai(runner->state_cai()));
     float             right  = chip_width_cai(chip.c_str()) + ImGui::GetStyle().ItemSpacing.x;
-    if (!big && !in_main)
-      right += (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x) * 2.0f;
+    if (!big && !in_main)   // the pin; 112 fix2: and the window's fold "^" corner (it was covered)
+      right += ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x + ui_top_right_reserve_cai();
     // 108 fix9: the Flight page: a fold button: the card shrinks to this line (more map)
     if (in_main)
     {
@@ -612,11 +612,8 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
       if (ImGui::IsItemHovered())
         ui_tooltip_cai(pinned ? "Pinned open: the deck stays (click: let it hide when nothing is new)"
                               : "The deck hides when nothing is new and comes back when something needs you (click: keep it open)");
-      ImGui::SameLine();
-      if (ImGui::Button(ICON_FA_EXPAND_ALT "##deck_main", ImVec2(ImGui::GetFrameHeight(), 0.0f)) && show_main)
-        show_main();
-      if (ImGui::IsItemHovered())
-        ui_tooltip_cai("Open the Mission-X window");
+      // 112 fix2: no "open the Mission-X window" here (the buttons row has it): this corner is the
+      // window's fold "^" (this green button covered it and looked like a minimize button)
     }
   }
 
@@ -883,7 +880,7 @@ void flight_panel_cai::ui_deck_body_cai(bool big, bool in_main)
     ImGui::SameLine();
     line_has_item = true;
   }
-  if (show_notes)
+  if (show_notes && !in_main)   // 112: the Mission-X window has Notes on its top toolbar already
   {
     // build 87: a toggle, lit (green, as on the rail) while the notes are open
     const bool open = notes_open && notes_open();

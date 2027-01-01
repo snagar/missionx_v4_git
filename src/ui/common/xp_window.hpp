@@ -95,6 +95,7 @@ protected:
 private:
   // Shrinks the window to its header, or restores it.
   void toggle_minimized_cai();
+  void ui_fold_button_cai();   // 112 fix3
 
   // Keeps the current geometry in the settings.
   void remember_geometry_cai();

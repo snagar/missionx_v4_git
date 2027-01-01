@@ -495,6 +495,54 @@ void user_panel_cai::ui_draw_cai()
       m_rail_peek = false;
   }
   ui_status_bar_cai(view, idle, board);
+  ui_get_ready_cai();   // 112: over everything while a start runs
+}
+
+// 112: "Get ready": a card over the window while the start's steps run (at least
+// k_start_card_min_sec); the icon by the mission's plane (animations later)
+void user_panel_cai::ui_get_ready_cai()
+{
+  if (!m_starting)
+    return;
+  namespace md          = mx::designer;
+  const float  font     = ImGui::GetFontSize();
+  const ImVec2 win_at   = ImGui::GetWindowPos();
+  const ImVec2 win_size = ImGui::GetWindowSize();
+  ImDrawList*  draw     = ImGui::GetForegroundDrawList();
+  const auto&  pal      = theme::palette_cai();
+  draw->AddRectFilled(win_at, ImVec2(win_at.x + win_size.x, win_at.y + win_size.y), IM_COL32(0, 0, 0, 110));
+  const char* icon = ICON_FA_PLANE;
+  switch (m_starting->category)
+  {
+    case md::mission_category::helicopter: icon = ICON_FA_HELICOPTER; break;
+    case md::mission_category::jet:        icon = ICON_FA_PLANE_DEPARTURE; break;
+    case md::mission_category::ga:         icon = ICON_FA_PAPER_PLANE; break;
+    default:                               break;
+  }
+  // the card: designed for the smallest window first
+  const float  card_w = std::min(font * 20.0f, win_size.x - font * 2.0f);
+  const float  card_h = font * 7.0f;
+  const ImVec2 card_at(win_at.x + (win_size.x - card_w) * 0.5f, win_at.y + (win_size.y - card_h) * 0.5f);
+  const ImVec2 card_end(card_at.x + card_w, card_at.y + card_h);
+  draw->AddRectFilled(card_at, card_end, ImGui::GetColorU32(pal.end_card_bg), font * 0.6f);
+  draw->AddRect(card_at, card_end, ImGui::GetColorU32(pal.end_card_line), font * 0.6f, 0, 1.5f);
+  const double since = ui_clock_now_cai() - m_starting->began_at;
+  const float  pulse = 1.0f + 0.08f * static_cast<float>(std::sin(since * 5.0));
+  const float  icon_size = font * 2.2f * pulse;
+  const ImVec2 icon_dim  = ImGui::GetFont()->CalcTextSizeA(icon_size, FLT_MAX, 0.0f, icon);
+  draw->AddText(ImGui::GetFont(), icon_size, ImVec2(card_at.x + (card_w - icon_dim.x) * 0.5f, card_at.y + font * 0.6f), ImGui::GetColorU32(theme::k_button), icon);
+  const std::string title = ui_fit_text_cai(m_starting->m.info.title, card_w - font * 1.5f);
+  const ImVec2      title_dim = ImGui::CalcTextSize(title.c_str());
+  draw->AddText(ImVec2(card_at.x + (card_w - title_dim.x) * 0.5f, card_at.y + font * 3.4f), ImGui::GetColorU32(ImGuiCol_Text), title.c_str());
+  const char*  ready     = "Get ready...";
+  const ImVec2 ready_dim = ImGui::CalcTextSize(ready);
+  draw->AddText(ImVec2(card_at.x + (card_w - ready_dim.x) * 0.5f, card_at.y + font * 4.7f), ImGui::GetColorU32(theme::k_text_dim), ready);
+  // a thin line that fills over the least time
+  const float part   = static_cast<float>(std::clamp(since / k_start_card_min_sec, 0.0, 1.0));
+  const float line_y = card_end.y - font * 0.9f;
+  draw->AddRectFilled(ImVec2(card_at.x + font, line_y), ImVec2(card_end.x - font, line_y + font * 0.2f), ImGui::GetColorU32(pal.end_card_line), font * 0.1f);
+  draw->AddRectFilled(ImVec2(card_at.x + font, line_y), ImVec2(card_at.x + font + (card_w - font * 2.0f) * part, line_y + font * 0.2f),
+                      ImGui::GetColorU32(theme::k_button), font * 0.1f);
 }
 
 void user_panel_cai::ui_rail_cai(float height, std::optional<ImVec2> floating_at)
@@ -1659,15 +1707,17 @@ void user_panel_cai::ui_briefing_cai()
   // build 96: Start moves the plane to the start when needed (v3's rule); this box keeps it where it is
   {
     const auto   plane    = m_sim.plane_cai();
-    const bool   needs    = mx::engine::start_needs_move_cai(plane, m.start);
+    const bool   tied     = mx::engine::mission_tied_to_place_cai(m);   // 112 fix1
+    const bool   needs    = mx::engine::start_needs_move_cai(plane, m.start, tied);
     const double distance = mx::engine::distance_m_cai({ plane.lat, plane.lon }, { m.start.lat, m.start.lon });
     ImGui::BeginGroup();
     ImGui::Dummy(ImVec2(move_size.x, 0.0f));
     ImGui::Checkbox("Start where the plane is", &m_start_where_plane_is);
     if (ImGui::IsItemHovered())
       ui_tooltip_cai("Do not move the plane to the mission's start (it is not saved: each start asks again).");
-    if (!m.start.heading_deg)
-      ImGui::TextDisabled("The mission starts where the plane is.");
+    if (!m.start.heading_deg && !tied)   // 112 fix1: say why (the mission, not the box)
+      ImGui::TextDisabled("%s", m.info.id.rfind("generated_", 0) == 0 ? "Made in the air (or away from an airport): it starts wherever the plane is."
+                                                                      : "This mission starts wherever the plane is.");
     else if (!needs)
       ImGui::TextDisabled("The plane is at the start.");
     else
@@ -2594,20 +2644,77 @@ void user_panel_cai::fly_generated_cai()
 // needed (v3's rule; "Start where the plane is" keeps it), then the flight, and Generate follows a
 // generated mission from anywhere (its plan next to the file: legs made on the way); the pauses
 // between legs are in the mission file ("wait_after")
+// 112: Start: a "Get ready" card while the start runs over the next ticks of the logic loop
+// (outside any window's drawing): step 1 moves the plane; step 2, once X-Plane has it at the
+// start (or after k_start_move_wait_sec), starts the flight (the time is set there, after the
+// move). The card stays at least k_start_card_min_sec.
 void user_panel_cai::start_mission_cai(const mx::mission::mission& m, const std::filesystem::path& file)
 {
+  if (m_starting)
+    return;   // one start at a time
   if (before_mission_use)
     before_mission_use();
-  auto& board = mx::util::status_board_instance_cai();
-  if (!m_start_where_plane_is && mx::engine::start_needs_move_cai(m_sim.plane_cai(), m.start))
-  {
-    std::string note;
-    const bool  moved = mx::engine::move_to_start_cai(m_sim, m.start, note);
-    board.post_cai(moved ? mx::util::status_kind::info : mx::util::status_kind::warning, note);
-  }
-  else
-    LOG_INFO("mission: start: the plane is not moved ({})", m_start_where_plane_is ? "the pilot's choice" : !m.start.heading_deg ? "the start is where the plane is" : "at the start");
+  m_starting.emplace();
+  m_starting->m        = m;
+  m_starting->file     = file;
+  m_starting->began_at = ui_clock_now_cai();
+  m_starting->category = mx::designer::category_for_cai(m.info.plane_type.value_or(""), m.info.id);
+  const bool stay      = m_start_where_plane_is;
   m_start_where_plane_is = false;   // each start asks again
+  m_after.after_ticks_cai("start: move", 1, [this, stay]() {
+    if (!m_starting)
+      return;
+    auto& board = mx::util::status_board_instance_cai();
+    const auto& start = m_starting->m.start;
+    bool moved = false;
+    if (!stay && mx::engine::start_needs_move_cai(m_sim.plane_cai(), start, mx::engine::mission_tied_to_place_cai(m_starting->m)))
+    {
+      std::string note;
+      moved = mx::engine::move_to_start_cai(m_sim, start, note);
+      board.post_cai(moved ? mx::util::status_kind::info : mx::util::status_kind::warning, note);
+    }
+    else
+      LOG_INFO("mission: start: the plane is not moved ({})", stay ? "the pilot's choice" : !start.heading_deg ? "the start is where the plane is" : "at the start");
+    // step 2: once X-Plane reports the plane at the start (its local time follows the place)
+    const double target_lat = start.lat;
+    const double target_lon = start.lon;
+    m_after.when_cai(
+        "start: the flight", ui_clock_now_cai(),
+        [this, moved, target_lat, target_lon]() {
+          if (!moved)
+            return true;
+          const auto plane = m_sim.plane_cai();
+          return mx::engine::distance_m_cai({ plane.lat, plane.lon }, { target_lat, target_lon }) < k_start_near_m;
+        },
+        [this]() { start_flight_now_cai(); }, k_start_move_wait_sec, [this]() {
+          LOG_WARN("mission: start: X-Plane did not report the plane at the start in {} s; starting anyway", k_start_move_wait_sec);
+          start_flight_now_cai();
+        });
+  });
+}
+
+// 112: one logic-loop tick (the plugin's loop, the test app's loop)
+void user_panel_cai::tick_cai()
+{
+  m_after.run_cai(ui_clock_now_cai());
+  if (m_starting && m_starting->flight_started && ui_clock_now_cai() - m_starting->began_at >= k_start_card_min_sec)
+    m_starting.reset();   // the card closes
+}
+
+bool user_panel_cai::wants_fast_ticks_cai() const
+{
+  return m_starting.has_value() || !m_after.empty_cai();
+}
+
+// 112: the start's second step (the rest of the old start_mission_cai)
+void user_panel_cai::start_flight_now_cai()
+{
+  if (!m_starting)
+    return;
+  const mx::mission::mission      m    = m_starting->m;
+  const std::filesystem::path     file = m_starting->file;
+  m_starting->flight_started           = true;
+  auto& board                          = mx::util::status_board_instance_cai();
   m_flight.start_cai(m, mx::mission::io::pack_folder_cai(file), false, file);
   // 108: the mission's route into X-Plane's GPS / FMS (opt-in: gps.auto_load_to_fms + fms_file)
   if (m.flight_plan.gps && m.flight_plan.gps->auto_load_to_fms.value_or(false) && m.flight_plan.gps->fms_file)

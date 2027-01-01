@@ -637,6 +637,7 @@ int main(int argc, char** argv)
     // the fake sim's clock follows real time; the mission engine runs every frame
     sim.m_time_sec += ImGui::GetIO().DeltaTime;
     map_panel.run_pending_move_cai();   // 88 fix2: a move from the map, outside the drawing
+    user.tick_cai();                    // 112: the start's steps ("Get ready")
     flight.update_cai();
     generate.update_cai(flight.runner_cai());   // build 86 fix1: the next leg of a generated mission
     {

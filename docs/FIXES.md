@@ -1953,3 +1953,75 @@ tested here (tests only with approval).
   says it in words ("Turn left 100° (the target is behind you)").
 - Tests: the departure as Zulu (test_plan_advanced), a local time stays local (test_engine).
 - Clean build needed (headers, schema).
+
+## Build 112 (2027-01-01): one logic loop with gears, "Get ready", batched probes
+
+- [x] One logic loop (was: one every frame and one every second). Gears: once a second; every
+  frame for 2 s after a worker posts a job (Generate's terrain probes); twice a second while a
+  start runs. The once-a-second chores (the log, the sim clock) run inside it. Once a minute the
+  log says how many ticks ran and their average time. (`core/util/loop_gears.hpp`)
+- [x] An "after" queue (v3's "next flight loop" list): after N ticks, after N seconds, or once a
+  condition is true (with a time to give up). (`core/util/after_queue.hpp`)
+- [x] Start: a "Get ready" card (an icon by the mission's plane: helicopter, small plane,
+  airliner; a pulse and a progress line; animations later), at least 1.5 s. The start runs in
+  steps outside the window's drawing: the move first; the flight (and its time) once X-Plane
+  shows the plane at the start (or after 3 s). The time read-back waits 1.5 s (not 60 frames).
+- [x] Generate's landing-spot check asks its five places in one job (one trip to the main
+  thread instead of five).
+- [x] The deck in the Mission-X window has no Notes button (the window's toolbar has it).
+- [x] The floating deck: fold-up / open icons (chevrons; the window icons looked like "open the
+  Mission-X window"); folded, its header has its background (it was fully transparent).
+- [x] A Designer warning (-Wmissing-field-initializers) after `start_time.zulu` was added.
+- Tests: tests/test_loop.cpp (gears, the after queue), a spot check is one main-thread job
+  (test_generate).
+- Not in a test: the plugin loop, the card, the deck (they need X-Plane or the user panel).
+- Note: scoring (pitch, roll, g-force) is now sampled once a second; the faster stats reading
+  near touchdown comes with the stats work.
+- Clean build needed (headers, CMake).
+
+## Build 112 fix1 (2027-01-01): a generated mission starts where it was made
+
+- [x] Start did not move the plane for a generated mission started from the Missions list: a
+  "where the plane is" start was saved without a heading, and a start without a heading means
+  "start wherever the plane is" (build 96). A medevac's targets are around its start, so it must
+  start there.
+- [x] Generate's "where the plane is" start on the ground keeps the plane's heading (the ramp
+  heading for a ramp start, as before); in the air it keeps none (a flight state cannot be made
+  again: it starts wherever the plane is).
+- [x] Older generated files (no heading): one made on the ground (its start has an airport's
+  ICAO) is moved back too; the plane keeps its own heading then (the edge case: a new place, no
+  known heading).
+- [x] The briefing says why a plane is not moved: "Made in the air (or away from an airport): it
+  starts wherever the plane is." or "This mission starts wherever the plane is."
+- Tests: test_generate (the heading on the ground, none in the air), test_engine (moved back,
+  an older file, a hand-made mission is not).
+
+## Build 112 fix2 (2027-01-01): crew buttons, the Weight tab fits, the folded deck
+
+- [x] Crew "+" / "-": one step per click; holding does not repeat (ImGui's InputInt buttons did);
+  0..20; the number can still be typed.
+- [x] The Weight tab fits Generate's step 3 in the smallest window (it scrolled): Payload and
+  Fuel are one line each ("Payload: [ ] Yours [100] kg"; their notes in tooltips); no SimBrief
+  choices on Generate (it has no flight plan); "To load" on one line. The fit test uses a 250 px
+  body (what the small window leaves).
+- [x] The folded deck's header: 50% opacity by default (Settings: "Folded deck opacity", 10 to
+  100%); other windows stay solid when folded. The "Deck opacity" slider's width no longer goes
+  to the checkbox above it.
+- [x] The deck's top-right corner: the window's fold "^" shows (the deck's green "open the
+  Mission-X window" button covered it and looked like a minimize button); that button is gone
+  from the header (the buttons row has it).
+- Clean build needed (headers).
+
+## Build 112 fix3 (2027-01-01): the deck's "^" shows
+
+- [x] The window's fold "^" is drawn after the content while open: the deck paints its own
+  background over the whole window, which covered the button (greyed outline, no icon).
+- [x] Deck opacity: the least is 20% (Snagar's change); `k_max_deck_opacity` = 100 keeps the
+  limits in one place (settings.hpp).
+- Clean build needed (headers).
+
+## Build 112 fix4 (2027-01-01): the windows drew at the right edge (fix3)
+
+- [x] Fix3 moved the fold button after the content but left the cursor at the button's x: every
+  Mission-X window drew its content from the right edge (an empty page, the rail on the right).
+  The cursor goes back to the top-left before the content.

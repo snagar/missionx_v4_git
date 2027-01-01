@@ -510,7 +510,13 @@ void inspector_panel_cai::ui_mission_info_cai(const form_ctx& ctx)
   if (ImGui::Checkbox("Set the time when the mission starts", &use_time))
   {
     if (use_time)
-      e.start_time = mm::mission_info::start_time_info{ 172, 10, 0, {} };
+    {
+      mm::mission_info::start_time_info first_time;   // 112: by name (no missing-initializer warning)
+      first_time.day_of_year = 172;
+      first_time.hour        = 10;
+      first_time.minute      = 0;
+      e.start_time           = first_time;
+    }
     else
       e.start_time.reset();
     ch = true;

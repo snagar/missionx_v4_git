@@ -1061,7 +1061,7 @@ TEST_CASE("ui: the Advanced settings fit the small window (111 fix1)")
   // Generate's step 3: the body the smallest window leaves it (about 300 px): no scrolling
   fp::advanced_options         options;
   mx::ui::advanced_panel_state state;
-  constexpr float              k_generate_body_h = 300.0f;
+  constexpr float              k_generate_body_h = 250.0f;   // 112 fix2: the real small window (the screenshot) left about this
   mx::test::ui_harness_cai ui(
       [&] {
         const ImGuiViewport* view = ImGui::GetMainViewport();

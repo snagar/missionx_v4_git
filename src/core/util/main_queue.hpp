@@ -23,7 +23,9 @@
 //   cancel_all_cai()  - drops every waiting job.
 // =====================================================================================
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <future>
@@ -51,6 +53,7 @@ public:
       // a job dropped without running sets "broken promise" on its future
       m_jobs.push_back([task] { (*task)(); });
     }
+    m_posted.fetch_add(1);   // 112: the logic loop wakes up faster for a while
     return future;
   }
 
@@ -77,6 +80,9 @@ public:
     return count;
   }
 
+  // 112: how many jobs were ever posted (the loop sees a worker at work)
+  std::uint64_t posted_cai() const { return m_posted.load(); }
+
   std::size_t pending_cai() const
   {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -97,8 +103,9 @@ public:
 private:
   using job = std::function<void()>;
 
-  mutable std::mutex m_mutex;
-  std::deque<job>    m_jobs;
+  mutable std::mutex         m_mutex;
+  std::deque<job>            m_jobs;
+  std::atomic<std::uint64_t> m_posted{ 0 };
 };
 
 } // namespace mx::util

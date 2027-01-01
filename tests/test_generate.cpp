@@ -902,6 +902,23 @@ TEST_CASE("generate: terrain checks: flat and dry, steep, water, not known")
   worker.join();
   REQUIRE(answer.has_value());
   CHECK(answer->elev_m == doctest::Approx(55.0));
+
+  // 112: a landing-spot check asks its five places in one job (one trip to the main thread)
+  point_check batched;
+  bool        done = false;
+  int         jobs = 0;
+  std::thread checker([&]() {
+    batched = check_point_cai(32.0, 35.0, probe);
+    done  = true;
+  });
+  for (int round = 0; round < 400 && !done; ++round)
+  {
+    jobs += queue.run_pending_cai();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  checker.join();
+  CHECK(batched.known);
+  CHECK(jobs == 1);
 }
 
 TEST_CASE("generate: a medevac pick up skips spots that are not landing spots")
@@ -1799,11 +1816,13 @@ TEST_CASE("generate: the start: where the plane is, a ramp here, a chosen airpor
   CHECK_FALSE(result.air);
   CHECK(result.start->icao == "AAA1");
   CHECK(result.text == "AAA1 Home Field");
-  CHECK_FALSE(plane_needs_move_cai(plane, *result.start, result.air));   // where the plane is: never moved
+  CHECK_FALSE(plane_needs_move_cai(plane, *result.start, result.air));   // the plane is there: not moved now
+  CHECK(result.start->heading_deg.has_value());   // 112 fix1: on the ground the heading is kept (moved back later)
   // in the air: an air start, "your position"
   plane.on_ground = false;
   result          = find_start_cai(queries, start_kind::plane_position, plane, std::nullopt, "", rng);
   CHECK(result.air);
+  CHECK_FALSE(result.start->heading_deg.has_value());   // 112 fix1: in the air: where the plane is
   CHECK(result.text == "your position (in the air)");
   plane.on_ground = true;
 
