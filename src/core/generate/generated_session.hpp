@@ -93,6 +93,10 @@ struct generate_choices
   // search marker 0.4-0.6 nm away (no marker or rings at the scene)
   bool          unknown_location{ false };
   route_weights custom_weights;
+  // build 110: the Advanced settings, resolved when Generate is pressed (nothing = X-Plane's own)
+  std::optional<mission::mission_info::start_time_info> start_time;
+  std::optional<double>                                 payload_kg;
+  std::optional<double>                                 fuel_kg;
 };
 
 // build 93: the loop's side: the first turn's side in the targets so far (-1 left, +1 right, 0 none yet)

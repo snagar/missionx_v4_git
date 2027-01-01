@@ -17,6 +17,7 @@
 #include "core/settings/settings.hpp"
 #include "ui/user/flight_plan_page.hpp"
 #include "ui/common/theme.hpp"
+#include "ui/common/advanced_panel.hpp"
 #include "ui_harness.hpp"
 #include "ui_snapshot.hpp"
 
@@ -879,4 +880,121 @@ TEST_CASE("ui: the Flight plan page: the end cards in each theme (108 fix10)")
   mx::ui::theme::set_theme_cai(mx::ui::theme::k_default_theme);   // the other tests use the default
   CHECK(ui.id_conflicts() == 0);
   std::filesystem::remove_all(world.folder, error);
+}
+
+// build 109: the Advanced settings window: its three tabs, kept in the settings, sent with Build
+TEST_CASE("ui: the Flight plan page: the Advanced settings (109)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_advanced";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  mx::settings::settings_data settings;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  page.set_open_mission_cai([](const std::filesystem::path&) {});
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_advanced", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(820.0f, 500.0f));
+  fp::flight_plan plan;
+  plan.from        = { "XAAA", "28L" };
+  plan.to          = { "XBBB", "21" };
+  plan.departure_z = "2026-06-21T18:55Z";
+  plan.source      = fp::k_source_simbrief;
+  plan.simbrief    = { { "units", "kgs" }, { "payload", "640" }, { "block_fuel", "1200" } };   // invented
+  page.set_plan_cai(plan);
+  ui.frames(2);
+  page.build_clicked_cai();
+  REQUIRE(page.build_row_open_cai());
+  CHECK(page.advanced_cai().time == fp::time_choice::xplane);   // all off by default
+
+  fp::advanced_options options;
+  options.time             = fp::time_choice::preferred;
+  options.months           = (1u << 5) | (1u << 6);
+  options.part             = fp::day_part::evening;
+  options.weight_on        = true;
+  options.crew             = 2;
+  options.simbrief_payload = true;
+  options.simbrief_fuel    = true;
+  page.set_advanced_cai(options);
+  CHECK(settings.plan_advanced.find("\"months\":96") != std::string::npos);   // kept in the settings
+
+  const char* names[] = { "time", "weight", "weather" };
+  for (int tab = 0; tab < 3; ++tab)
+  {
+    page.open_advanced_cai(tab);
+    ui.frames(3);
+    snapshot_cai((std::string("flight_plan_21_advanced_") + names[tab]).c_str());
+    ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(820.0f, 500.0f), 12.0f);
+    CHECK(ui.id_conflicts() == 0);
+  }
+  // every time choice draws (its own controls)
+  for (int choice = 0; choice <= 5; ++choice)
+  {
+    options.time = static_cast<fp::time_choice>(choice);
+    page.set_advanced_cai(options);
+    page.open_advanced_cai(0);
+    ui.frames(2);
+    CHECK(ui.id_conflicts() == 0);
+  }
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);   // closes the window
+  ui.frames(1);
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+  ui.frames(1);
+
+  // Build sends the options; a new page reads them back from the settings
+  REQUIRE(page.build_mission_cai());
+  REQUIRE(world.build_asked.has_value());
+  CHECK(world.build_asked->advanced.weight_on);
+  CHECK(world.build_asked->advanced.crew == 2);
+  CHECK(world.build_asked->advanced.time == fp::time_choice::preferred);
+  mx::ui::flight_plan_page_cai again(settings, fake_services_cai(world));
+  CHECK(again.advanced_cai().simbrief_fuel);
+  CHECK(again.advanced_cai().part == fp::day_part::evening);
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// build 110: the shared Advanced tabs as Generate shows them (no flight plan: its departure and
+// SimBrief's weights greyed out; your fuel works)
+TEST_CASE("ui: the Advanced tabs without a flight plan (Generate, 110)")
+{
+  fp::advanced_options             options;
+  mx::ui::advanced_panel_state     state;
+  bool                             changed = false;
+  mx::test::ui_harness_cai ui(
+      [&] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##gen_adv_test", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        changed |= mx::ui::ui_advanced_tabs_cai("gen_adv", options, nullptr, state);
+        ImGui::End();
+      },
+      ImVec2(820.0f, 500.0f));
+  options.weight_on = true;
+  options.own_fuel  = true;
+  options.fuel_kg   = 300.0;
+  const char* names[] = { "time", "weight", "weather" };
+  for (int tab = 0; tab < 3; ++tab)
+  {
+    state.tab_pick = tab;
+    ui.frames(3);
+    snapshot_cai((std::string("generate_22_advanced_") + names[tab]).c_str());
+    ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(820.0f, 500.0f), 12.0f);
+    CHECK(ui.id_conflicts() == 0);
+  }
+  // the greyed-out departure card does not take a click; the weights use no SimBrief plan
+  state.tab_pick = 0;
+  ui.frames(2);
+  CHECK(options.time == fp::time_choice::xplane);
+  fp::flight_plan none;
+  CHECK(fp::start_fuel_kg_cai(options, none).value_or(0.0) == doctest::Approx(300.0));
+  CHECK(fp::start_payload_kg_cai(options, none).value_or(0.0) == doctest::Approx(85.0));
 }

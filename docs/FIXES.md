@@ -1854,3 +1854,46 @@ tested here (tests only with approval).
 - [x] Hovering a box shows the airport's name in the theme's amber.
 - [x] "Exit full screen" is its icon only when the line is short (it was cut off).
 - Test: the Full mode snapshot (flight_plan_11_small_map_full) and the ID check.
+
+## Build 109 (2027-01-01): Build a mission's Advanced settings
+
+- [x] An "Advanced settings ..." button on the Build row opens a window with three tabs; a
+  summary line under it says what is on. All off by default (X-Plane's own time, weight and
+  weather); kept in the settings (`plan_advanced`, JSON text); "All off" resets.
+- [x] Date and time: six choice cards (X-Plane's own; the plan's departure, Zulu turned into
+  local time at From by its longitude; the computer's; any time, daytime unless "also the night
+  hours"; an exact day and time; preferred months and part of the day). Random picks: on a
+  5-minute step, made when Build is pressed.
+- [x] Weight: crew (1 x 85 kg by default), SimBrief payload or your own payload (the crew is
+  added), SimBrief block fuel; weight boxes take kg or lb ("187 lb"); the loads are shown.
+- [x] Weather: X-Plane's own; the plan's METARs and weather sets are shown as a later build.
+- [x] The mission keeps them: `info.start_time` (local), new `start.payload_kg` / `start.fuel_kg`
+  (schema, reader, writer); the briefing lists them.
+- [x] When any mission starts (the Missions page): its start time is set
+  (`sim/time/local_date_days`, `local_time_sec`) and its payload / fuel (`m_fixed`; `m_fuel[]` by
+  the tank ratios, never above the plane's capacity). Note: missions that already had a
+  `start_time` (v3 style) now set it too; before, it was ignored.
+- Core: `core/flightplan/plan_advanced.hpp/.cpp` (reusable by Generate).
+- Tests: tests/test_plan_advanced.cpp (choices, JSON, weights, kg/lb), test_db (the built
+  mission and its file), UI test (the three tabs, IDs, settings, Build sends them); snapshots 21.
+- Clean build needed (headers, CMake, schema).
+
+## Build 110 (2027-01-01): the Advanced settings on Generate
+
+- [x] Generate has a step 3, "Advanced": 1 What to fly > 2 Settings > 3 Advanced > 4 Result.
+  Step 2's bar: "Next: Advanced" and Generate (the step can be skipped); step 3's bar: Back,
+  All off, Generate. The step bar and the header's Back move between the steps.
+- [x] The tabs are shared (`ui/common/advanced_panel`): the Flight plan page shows them in its
+  window, Generate in its step 3. Without a flight plan, "The plan's departure" and SimBrief's
+  payload and fuel are greyed out ("Flight plan only").
+- [x] Your fuel: a weight box (kg or lb) on both screens; SimBrief's fuel wins when chosen;
+  never more than the plane holds.
+- [x] Generate keeps its own Advanced settings (`generate_advanced`, apart from the Flight
+  plan's). They are resolved when Generate is pressed (a random time is picked then), kept in
+  generate.json (a checkpoint), put in the generated mission, and set when it starts. The Result
+  step lists them ("Start: 21 Jun, 09:30 (local) · Payload 85 kg (187 lb)").
+- Tests: own fuel (test_plan_advanced), the generated mission and the plan file keep the
+  values (test_generate), the shared tabs without a flight plan (UI, snapshots 22, IDs).
+- Not in a test: the Generate page itself (the UI tests do not build the user panel); it
+  compiles with all warnings.
+- Clean build needed (headers, CMake).

@@ -7,6 +7,8 @@
 
 #include "ui/user/flight_plan_page.hpp"
 
+#include "ui/common/advanced_panel.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -2051,6 +2053,12 @@ bool flight_plan_page_cai::build_mission_cai()
   request.route    = m_route;
   request.start    = m_build_start;
   request.load_gps = m_build_gps;
+  request.advanced = advanced_cai();   // 109
+  {
+    const std::time_t now = std::time(nullptr);
+    if (const std::tm* local = std::localtime(&now))
+      request.now_local = *local;
+  }
   if (m_build_gps)
     request.fms_text = fp::fms_text_cai(request.plan, m_route, m_services.airac ? m_services.airac() : std::string{});
   const auto answer = m_services.build_mission(request);
@@ -2109,6 +2117,14 @@ void flight_plan_page_cai::ui_build_row_cai()
   ImGui::SameLine();
   ui_help_marker_cai("When the mission starts, the route goes into X-Plane's own GPS / FMS (G1000, GNS 430 / 530, the default FMS). "
                      "Add-on FMCs (airliners) may need it loaded by hand: the X-Plane FMS button saves the file for that.");
+  // build 109: the Advanced settings (the time and the weight; all off: X-Plane's own)
+  if (ui_button_cai(ICON_FA_SLIDERS_H " Advanced settings ...##plan_build_adv"))
+    m_advanced_open = true;
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("When the mission starts (the date and the time), what the plane carries, the weather");
+  ImGui::SameLine();
+  ui_wrapped_text_cai(fp::advanced_summary_cai(advanced_cai()), &theme::k_text_dim);
+  ui_advanced_cai();
   ImGui::Spacing();
   const char* build_label = ICON_FA_PLAY " Build##plan_build_go";
   if (ui_color_button_cai(build_label, ImVec2(font * 7.0f, 0.0f), theme::k_saved))
@@ -2198,6 +2214,64 @@ void flight_plan_page_cai::ui_list_cai()
       mx::util::status_board_instance_cai().warn_cai(fmt::format("Flight plan {}: {}", remove_name, error));
     m_list = fp::list_plans_cai(m_services.plans_folder());
   }
+}
+
+
+// =====================================================================================
+// build 109: the Advanced settings window (build 110: its tabs are ui/common/advanced_panel)
+// =====================================================================================
+const fp::advanced_options& flight_plan_page_cai::advanced_cai()
+{
+  if (!m_advanced_read)
+  {
+    m_advanced      = fp::advanced_from_json_cai(m_settings.plan_advanced);
+    m_advanced_read = true;
+  }
+  return m_advanced;
+}
+
+void flight_plan_page_cai::set_advanced_cai(const fp::advanced_options& options)
+{
+  m_advanced      = options;
+  m_advanced_read = true;
+  m_advanced_state.clear_texts_cai();
+  m_settings.plan_advanced = fp::advanced_to_json_cai(m_advanced);
+}
+
+void flight_plan_page_cai::ui_advanced_cai()
+{
+  constexpr const char* k_popup        = "Advanced settings##plan_adv";
+  constexpr float       k_adv_width_em = 38.0f;
+  if (m_advanced_open)
+  {
+    ImGui::OpenPopup(k_popup);
+    m_advanced_open = false;
+  }
+  advanced_cai();
+  const float font   = ImGui::GetFontSize();
+  const auto& screen = ImGui::GetMainViewport()->WorkSize;
+  const float width  = std::min(font * k_adv_width_em, screen.x - font * 2.0f);
+  ImGui::SetNextWindowSize(ImVec2(width, 0.0f), ImGuiCond_Always);
+  ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, screen.y - font * 2.0f));
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  if (!ImGui::BeginPopupModal(k_popup, nullptr, ImGuiWindowFlags_NoSavedSettings))
+    return;
+  m_advanced_state.tab_pick = m_advanced_tab;
+  m_advanced_tab            = -1;
+  if (ui_advanced_tabs_cai("plan_adv", m_advanced, &m_plan, m_advanced_state))
+    m_settings.plan_advanced = fp::advanced_to_json_cai(m_advanced);
+  ImGui::Separator();
+  ui_wrapped_text_cai(fp::advanced_summary_cai(m_advanced), &theme::k_text_dim);
+  if (ui_button_cai(ICON_FA_UNDO " All off##plan_adv_reset"))
+    set_advanced_cai(fp::advanced_options{});
+  if (ImGui::IsItemHovered())
+    ui_tooltip_cai("Back to X-Plane's own time, weight and weather");
+  ImGui::SameLine();
+  const float done_w = font * 6.0f;
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - done_w));
+  if (ui_color_button_cai(ICON_FA_CHECK " Done##plan_adv_done", ImVec2(done_w, 0.0f), theme::k_saved) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
 }
 
 } // namespace mx::ui

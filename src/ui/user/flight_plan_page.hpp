@@ -27,6 +27,8 @@
 
 #include "core/flightplan/flight_plan.hpp"
 #include "core/flightplan/plan_mission.hpp"
+#include "core/flightplan/plan_advanced.hpp"
+#include "ui/common/advanced_panel.hpp"
 #include "core/flightplan/route_parser.hpp"
 #include "core/flightplan/simbrief.hpp"
 #include "core/flightplan/vfr_route.hpp"
@@ -175,6 +177,14 @@ public:
   [[nodiscard]] bool build_row_open_cai() const { return m_build_open; }
   void set_build_start_cai(flightplan::plan_start start) { m_build_start = start; }
   void set_build_gps_cai(bool on) { m_build_gps = on; }
+  // build 109: the tests
+  const flightplan::advanced_options& advanced_cai();
+  void                                set_advanced_cai(const flightplan::advanced_options& options);
+  void                                open_advanced_cai(int tab = -1)   // tab: 0 time, 1 weight, 2 weather
+  {
+    m_advanced_open = true;
+    m_advanced_tab  = tab;
+  }
   // 104: the Map page's "Route planning": the same map and picks, without the page around it
   void ui_draw_map_only_cai();
   [[nodiscard]] std::string summary_cai() const;   // "KPDX → KSLC · 2 waypoints"
@@ -230,6 +240,7 @@ private:
   void ui_route_table_cai(float width);                             // 108 fix5
   void leave_route_edit_cai();                                      // 108 fix5
   void ui_build_row_cai();
+  void ui_advanced_cai();                      // 109: the Advanced settings window
   [[nodiscard]] std::optional<double> plane_from_nm_cai();   // the plane's distance from From (nullopt: not known)
   [[nodiscard]] bool   vfr_cards_shown_cai() const;
   [[nodiscard]] double magnetic_course_cai();       // From -> To; the true course when the variation is not known
@@ -329,6 +340,12 @@ private:
   bool                                               m_build_open{ false };
   flightplan::plan_start                             m_build_start{ flightplan::plan_start::ramp_for_plane };
   bool                                               m_build_gps{ false };
+  // build 109: the Advanced settings (kept in the settings as JSON text)
+  flightplan::advanced_options                       m_advanced;
+  bool                                               m_advanced_read{ false };
+  bool                                               m_advanced_open{ false };
+  int                                                m_advanced_tab{ -1 };   // a tab to show (the tests), -1 = as it is
+  advanced_panel_state                               m_advanced_state;   // 110: the shared tabs' state
   std::function<void(const std::filesystem::path&)> m_open_mission;       // 105: the map mode before full screen (Esc goes back to it)
 };
 

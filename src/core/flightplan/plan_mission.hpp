@@ -35,6 +35,7 @@
 
 #include "core/db/xp_queries.hpp"
 #include "core/flightplan/flight_plan.hpp"
+#include "core/flightplan/plan_advanced.hpp"
 #include "core/flightplan/route_parser.hpp"
 #include "core/generate/safe_spot.hpp"
 #include "core/mission/types.hpp"
@@ -70,6 +71,8 @@ struct plan_mission_request
   std::optional<db::plane_category> plane;     // the plane in X-Plane (none: as props)
   sim::plane_state                  plane_state;
   std::uint32_t                     seed{ 0 };
+  advanced_options                  advanced;      // build 109: the time and the weight (all off: X-Plane's own)
+  std::tm                           now_local{};   // build 109: the computer's local time ("the computer's")
 };
 
 struct plan_mission_result

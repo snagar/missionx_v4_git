@@ -265,6 +265,59 @@ bool xplane_sim_cai::load_fms_cai(const std::string& fms_text)
 #endif
 }
 
+// 109: the date (0-based days) and the local time; X-Plane works out Zulu from them
+bool xplane_sim_cai::set_date_time_cai(int day_of_year, double local_sec)
+{
+  static XPLMDataRef date_ref = XPLMFindDataRef("sim/time/local_date_days");
+  static XPLMDataRef time_ref = XPLMFindDataRef("sim/time/local_time_sec");
+  if (!m_ready || date_ref == nullptr || time_ref == nullptr || !XPLMCanWriteDataRef(date_ref) || !XPLMCanWriteDataRef(time_ref))
+    return false;
+  XPLMSetDatai(date_ref, std::clamp(day_of_year, 1, 365) - 1);
+  XPLMSetDataf(time_ref, static_cast<float>(std::clamp(local_sec, 0.0, 86399.0)));
+  return true;
+}
+
+// 109: the payload (m_fixed) and the fuel, shared over the tanks by acf_tank_rat (never more
+// than the plane holds)
+bool xplane_sim_cai::set_weights_cai(std::optional<double> payload_kg, std::optional<double> fuel_kg)
+{
+  constexpr int      k_tanks    = 9;
+  static XPLMDataRef fixed_ref  = XPLMFindDataRef("sim/flightmodel/weight/m_fixed");
+  static XPLMDataRef fuel_ref   = XPLMFindDataRef("sim/flightmodel/weight/m_fuel");
+  static XPLMDataRef ratio_ref  = XPLMFindDataRef("sim/aircraft/overflow/acf_tank_rat");
+  static XPLMDataRef max_ref    = XPLMFindDataRef("sim/aircraft/weight/acf_m_fuel_tot");
+  if (!m_ready)
+    return false;
+  bool done = true;
+  if (payload_kg)
+  {
+    if (fixed_ref != nullptr && XPLMCanWriteDataRef(fixed_ref))
+      XPLMSetDataf(fixed_ref, static_cast<float>(std::max(0.0, *payload_kg)));
+    else
+      done = false;
+  }
+  if (fuel_kg)
+  {
+    float ratios[k_tanks]{};
+    const int read  = ratio_ref != nullptr ? XPLMGetDatavf(ratio_ref, ratios, 0, k_tanks) : 0;
+    float     total = 0.0f;
+    for (int tank = 0; tank < read; ++tank)
+      total += std::max(0.0f, ratios[tank]);
+    const double most = max_ref != nullptr ? static_cast<double>(XPLMGetDataf(max_ref)) : *fuel_kg;
+    const double load = std::clamp(*fuel_kg, 0.0, most > 0.0 ? most : *fuel_kg);
+    if (fuel_ref != nullptr && XPLMCanWriteDataRef(fuel_ref) && total > 0.0f)
+    {
+      float tanks[k_tanks]{};
+      for (int tank = 0; tank < read; ++tank)
+        tanks[tank] = static_cast<float>(load * std::max(0.0f, ratios[tank]) / total);
+      XPLMSetDatavf(fuel_ref, tanks, 0, read);
+    }
+    else
+      done = false;
+  }
+  return done;
+}
+
 double xplane_sim_cai::wing_span_m_cai() const
 {
   if (!m_ready)

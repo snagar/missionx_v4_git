@@ -1191,6 +1191,17 @@ TEST_CASE("plan mission: a flight plan becomes a mission (108)")
   request.seed           = 7;
   request.load_gps       = true;
   request.fms_text       = "I\n1100 Version\n";
+  // 109: the Advanced settings: an exact time, two crew and an own payload (invented SimBrief fuel)
+  request.advanced.time              = fp::time_choice::exact;
+  request.advanced.exact_day_of_year = 172;
+  request.advanced.exact_hour        = 9;
+  request.advanced.exact_minute      = 30;
+  request.advanced.weight_on         = true;
+  request.advanced.crew              = 2;
+  request.advanced.own_payload       = true;
+  request.advanced.payload_kg        = 100.0;
+  request.advanced.simbrief_fuel     = true;
+  request.plan.simbrief              = { { "units", "kgs" }, { "block_fuel", "300" } };
   const auto result = fp::make_plan_mission_cai(q, features, request);
   REQUIRE_MESSAGE(result.made.has_value(), result.error);
   const auto& made = *result.made;
@@ -1213,6 +1224,14 @@ TEST_CASE("plan mission: a flight plan becomes a mission (108)")
   CHECK(briefing.find("Cruise: 6500 ft") != std::string::npos);
   CHECK(briefing.find("Expect runway 08.") != std::string::npos);
   CHECK(briefing.find("diverted") != std::string::npos);
+  // 109: the start time and the weights, in the mission and in the briefing
+  REQUIRE(made.info.start_time.has_value());
+  CHECK(made.info.start_time->day_of_year == 172);
+  CHECK(made.info.start_time->hour == 9);
+  CHECK(made.start.payload_kg.value_or(0.0) == doctest::Approx(270.0));   // 2 x 85 + 100
+  CHECK(made.start.fuel_kg.value_or(0.0) == doctest::Approx(300.0));
+  CHECK(briefing.find("Start time: 21 Jun, 09:30 (local)") != std::string::npos);
+  CHECK(briefing.find("Payload: 270 kg") != std::string::npos);
 
   // saved with its .fms; read back and schema-checked
   std::string error;
@@ -1227,6 +1246,8 @@ TEST_CASE("plan mission: a flight plan becomes a mission (108)")
   REQUIRE(loaded.data.flight_plan.alternate.has_value());
   CHECK(loaded.data.flight_plan.alternate->icao == "LTST");
   CHECK(loaded.data.flight_plan.gps->auto_load_to_fms.value_or(false));
+  CHECK(loaded.data.start.payload_kg.value_or(0.0) == doctest::Approx(270.0));   // 109: kept in the file
+  CHECK(loaded.data.start.fuel_kg.value_or(0.0) == doctest::Approx(300.0));
   // 108 fix7: the mission list's route sketch knows the end (the airport's outline, else its ramp)
   const auto entry = mx::designer::read_mission_entry_cai(file);
   REQUIRE(entry.route.size() == 2);

@@ -575,6 +575,8 @@ json start_cai(const start_location& s)
   put_opt_cai(w, "elev_ft", s.elev_ft);
   put_opt_cai(w, "heading_deg", heading_2dp_cai(s.heading_deg));   // build 48
   put_opt_cai(w, "cold_and_dark", s.cold_and_dark);
+  put_opt_cai(w, "payload_kg", s.payload_kg);   // build 109
+  put_opt_cai(w, "fuel_kg", s.fuel_kg);         // build 109
   return w.finish_cai(s.comments);
 }
 

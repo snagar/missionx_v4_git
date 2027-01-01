@@ -228,6 +228,8 @@ struct settings_data
   int                                    generate_step_nm{ k_default_generate_step_nm };
   int                                    plan_route_size{ 0 };        // 103: the flight plan's route text (A- / A+)
   bool                                   plan_route_lines{ false };   // 103: one waypoint per line
+  std::string                            plan_advanced;               // 109: Build a mission's Advanced settings (JSON text; "" = all off)
+  std::string                            generate_advanced;           // 110: Generate's own Advanced settings (JSON text)
   // 105: the Flight plan page's map: 0 off, 1 beside the plan, 2 wide, 3 full screen
   // (before 105: "plan_map" true / false, read as 1 / 0)
   int                                    plan_map_mode{ 0 };

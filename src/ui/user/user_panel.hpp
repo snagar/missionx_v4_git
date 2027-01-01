@@ -49,6 +49,7 @@
 #include "core/map/search_sketch.hpp"
 #include "ui/common/world_map_view.hpp"
 #include "ui/common/settings_panel.hpp"
+#include "ui/common/advanced_panel.hpp"   // 110
 
 namespace mx::ui
 {
@@ -278,6 +279,12 @@ private:
   int                                        m_gen_last_phase{ -1 };
   std::filesystem::path                      m_new_mission_file;
   void                                       ui_generate_steps_cai();
+  void                                       ui_generate_advanced_cai();   // 110: step 3
+  const mx::flightplan::advanced_options&    gen_advanced_cai();
+  mx::flightplan::advanced_options           m_gen_advanced;               // 110: kept in the settings (generate_advanced)
+  bool                                       m_gen_advanced_read{ false };
+  bool                                       m_gen_on_advanced{ false };   // 110: step 3 is shown
+  advanced_panel_state                       m_gen_adv_state;
   // build 94: the landings choice, the airports opt-out, the - / + step (and what its default is for)
   bool                                       m_gen_landings_random{ true };
   bool                                       m_nav_by_button{ false };   // build 94 (Esc rule B): this page was reached by a button

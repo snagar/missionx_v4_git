@@ -602,6 +602,8 @@ struct start_location
   std::optional<double>      elev_ft;
   std::optional<double>      heading_deg;
   std::optional<bool>        cold_and_dark;
+  std::optional<double>      payload_kg;   // build 109: loaded when the mission starts (crew and cargo)
+  std::optional<double>      fuel_kg;      // build 109: the fuel loaded when the mission starts
   comment_list               comments;
 };
 

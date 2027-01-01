@@ -9,6 +9,11 @@
 #include "core/mission/io/paths.hpp"
 #include "ui/flight/flight_panel.hpp"
 #include "ui/user/user_panel.hpp"
+
+#include <ctime>
+
+#include "core/flightplan/plan_advanced.hpp"
+#include "ui/common/advanced_panel.hpp"
 #include "core/flightplan/plan_mission.hpp"
 #include "ui/user/flight_plan_page.hpp"
 
@@ -770,7 +775,13 @@ bool user_panel_cai::step_back_cai(bool from_esc)
   {
     if (gen_ready && !m_gen_show_choices)
     {
-      m_gen_show_choices = true;   // back to the choices; the result stays (step 3)
+      m_gen_show_choices = true;   // back to the choices; the result stays (step 4)
+      m_gen_on_advanced  = true;   // 110: the step before the result: Advanced
+      return true;
+    }
+    if (m_gen_on_advanced && m_gen_type_chosen)
+    {
+      m_gen_on_advanced = false;   // 110: Advanced -> Settings
       return true;
     }
     if ((gen_ready || gen_phase == mg::generate_phase::idle || gen_phase == mg::generate_phase::failed) && m_gen_type_chosen)
@@ -1754,7 +1765,9 @@ void user_panel_cai::ui_generate_cai()
       case mg::generate_phase::ready: ui_generate_review_cai(); break;
       case mg::generate_phase::flying: ui_wrapped_text_cai("A generated mission is being flown: its legs are built as you chose."); break;
       default:
-        if (m_gen_type_chosen)
+        if (m_gen_type_chosen && m_gen_on_advanced)
+          ui_generate_advanced_cai();   // 110: step 3
+        else if (m_gen_type_chosen)
           ui_generate_choices_cai();
         else
           ui_generate_types_cai();
@@ -1800,6 +1813,30 @@ void user_panel_cai::ui_generate_cai()
         ImGui::TextDisabled("Pick what to fly.");
         break;
       }
+      // 110: step 2 goes on to step 3 (Advanced); Generate works from both steps
+      if (m_gen_on_advanced)
+      {
+        if (ui_button_cai(ICON_FA_ARROW_LEFT " Back##gen_adv_back"))
+          m_gen_on_advanced = false;
+        ImGui::SameLine();
+        if (ui_button_cai(ICON_FA_UNDO " All off##gen_adv_reset"))
+        {
+          m_gen_advanced = mx::flightplan::advanced_options{};
+          m_gen_adv_state.clear_texts_cai();
+          m_settings.generate_advanced = mx::flightplan::advanced_to_json_cai(m_gen_advanced);
+        }
+        if (ImGui::IsItemHovered())
+          ui_tooltip_cai("Back to X-Plane's own time, weight and weather");
+        ImGui::SameLine();
+      }
+      else
+      {
+        if (ui_button_cai("Next: Advanced " ICON_FA_ARROW_RIGHT "##gen_adv_next"))
+          m_gen_on_advanced = true;
+        if (ImGui::IsItemHovered())
+          ui_tooltip_cai("The date and time, the weight and the weather (all optional)");
+        ImGui::SameLine();
+      }
       if (ui_color_button_cai(viewing_steps ? ICON_FA_MAGIC " Generate again" : ICON_FA_MAGIC " Generate", button, theme::k_saved, free_to_fly))
       {
         if (viewing_steps)
@@ -1823,14 +1860,14 @@ void user_panel_cai::ui_generate_steps_cai()
   const auto& colours = theme::palette_cai();
   const float font    = ImGui::GetFontSize();
   const bool  ready   = m_generate->phase_cai() == mg::generate_phase::ready;
-  const int   current = ready && !m_gen_show_choices ? 3 : m_gen_type_chosen ? 2 : 1;
+  const int   current = ready && !m_gen_show_choices ? 4 : m_gen_type_chosen ? (m_gen_on_advanced ? 3 : 2) : 1;   // 110: 3 = Advanced
   struct step_item
   {
     int         number;
     const char* label;
     bool        can;
   };
-  const step_item steps[] = { { 1, "What to fly", true }, { 2, "Settings", m_gen_type_chosen }, { 3, "Result", ready } };
+  const step_item steps[] = { { 1, "What to fly", true }, { 2, "Settings", m_gen_type_chosen }, { 3, "Advanced", m_gen_type_chosen }, { 4, "Result", ready } };
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, font);
   for (const auto& item : steps)
   {
@@ -1853,8 +1890,11 @@ void user_panel_cai::ui_generate_steps_cai()
         m_gen_type_chosen  = false;
         m_gen_show_choices = true;
       }
-      else if (item.number == 2)
+      else if (item.number == 2 || item.number == 3)
+      {
         m_gen_show_choices = true;
+        m_gen_on_advanced  = item.number == 3;   // 110
+      }
       else
         m_gen_show_choices = false;
     }
@@ -1868,6 +1908,28 @@ void user_panel_cai::ui_generate_steps_cai()
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("The result stays until you generate again.");
   }
+}
+
+// 110: Generate's step 3: the Advanced settings (the shared tabs; no flight plan: its departure
+// and SimBrief's weights are greyed out)
+const mx::flightplan::advanced_options& user_panel_cai::gen_advanced_cai()
+{
+  if (!m_gen_advanced_read)
+  {
+    m_gen_advanced      = mx::flightplan::advanced_from_json_cai(m_settings.generate_advanced);
+    m_gen_advanced_read = true;
+  }
+  return m_gen_advanced;
+}
+
+void user_panel_cai::ui_generate_advanced_cai()
+{
+  gen_advanced_cai();
+  ui_separator_help_cai("Advanced settings (optional)", "When the mission starts, what the plane carries, the weather. Generate works without them.", true);
+  if (ui_advanced_tabs_cai("gen_adv", m_gen_advanced, nullptr, m_gen_adv_state))
+    m_settings.generate_advanced = mx::flightplan::advanced_to_json_cai(m_gen_advanced);
+  ImGui::Spacing();
+  ui_wrapped_text_cai(mx::flightplan::advanced_summary_cai(m_gen_advanced), &theme::k_text_dim);
 }
 
 void user_panel_cai::ui_generate_types_cai()
@@ -1894,6 +1956,7 @@ void user_panel_cai::ui_generate_types_cai()
       m_gen_choices.type = item.type;
       m_gen_type_chosen  = true;
       m_gen_show_choices = true;   // build 93: with a result: its step 2 (step 3 stays)
+      m_gen_on_advanced  = false;  // 110
       if (item.type == mx::generate::mission_type::ga_explore)
       {
         // build 96: a number of landings picked now (by the weights), so the pilot knows; "Random" stays
@@ -2246,6 +2309,18 @@ void user_panel_cai::start_generate_cai()
   }
   m_gen_start_text = found.text;
   m_gen_air        = found.air;
+  // 110: the Advanced settings, resolved now (a random time is picked now)
+  {
+    const auto&                options = gen_advanced_cai();
+    const mx::flightplan::flight_plan none;
+    std::tm                    now_local{};
+    const std::time_t          now = std::time(nullptr);
+    if (const std::tm* local = std::localtime(&now))
+      now_local = *local;
+    choices.start_time = mx::flightplan::pick_start_time_cai(options, none, found.start->lon, now_local, static_cast<std::uint32_t>(rng()));
+    choices.payload_kg = mx::flightplan::start_payload_kg_cai(options, none);
+    choices.fuel_kg    = mx::flightplan::start_fuel_kg_cai(options, none);
+  }
   m_gen_pack_note.clear();
   // fix4: one slot in the missions folder, as v3 (random/mission/generated.json)
   m_generate->set_output_folder_cai(missions_folder_cai() / mx::util::from_utf8_cai(mg::k_generated_folder));
@@ -2253,6 +2328,9 @@ void user_panel_cai::start_generate_cai()
   {
     auto kept = mg::choices_to_json_cai(choices);
     kept.erase("seed");
+    kept.erase("start_time");   // 110: resolved each time
+    kept.erase("payload_kg");
+    kept.erase("fuel_kg");
     kept["start_kind"]               = mg::start_kind_key_cai(m_gen_start_kind);
     kept["start_icao"]               = m_gen_icao;
     kept["step_nm"]                  = m_gen_step_nm;    // 102 fix11
@@ -2446,6 +2524,18 @@ void user_panel_cai::ui_generate_review_cai()
   // where it starts, and whether the plane is moved there
   ImGui::Spacing();
   ImGui::Text(ICON_FA_PLANE_DEPARTURE " Starts: %s", m_gen_start_text.empty() ? plan.start.name.c_str() : m_gen_start_text.c_str());
+  // 110: what the Advanced settings set when the mission starts
+  {
+    std::string set;
+    if (plan.choices.start_time)
+      set += "Start: " + mx::flightplan::start_time_text_cai(*plan.choices.start_time);
+    if (plan.choices.payload_kg)
+      set += (set.empty() ? "" : "  \xC2\xB7  ") + std::string("Payload ") + mx::flightplan::weight_text_cai(*plan.choices.payload_kg);
+    if (plan.choices.fuel_kg)
+      set += (set.empty() ? "" : "  \xC2\xB7  ") + std::string("Fuel ") + mx::flightplan::weight_text_cai(*plan.choices.fuel_kg);
+    if (!set.empty())
+      ui_wrapped_text_cai(ICON_FA_SLIDERS_H " " + set, &theme::k_text_dim);
+  }
   if (mx::generate::plane_needs_move_cai(m_sim.plane_cai(), plan.start, plan.air_start))
     ImGui::TextColored(theme::k_warn_text, "The plane will be moved there (%.1f km away).",
                        mx::engine::distance_m_cai({ m_sim.plane_cai().lat, m_sim.plane_cai().lon }, { plan.start.lat, plan.start.lon }) / 1000.0);
@@ -2498,6 +2588,24 @@ void user_panel_cai::start_mission_cai(const mx::mission::mission& m, const std:
   else
     LOG_INFO("mission: start: the plane is not moved ({})", m_start_where_plane_is ? "the pilot's choice" : !m.start.heading_deg ? "the start is where the plane is" : "at the start");
   m_start_where_plane_is = false;   // each start asks again
+  // build 109: the mission's date and time, payload and fuel (when the mission sets them)
+  if (m.info.start_time)
+  {
+    const double local_sec = m.info.start_time->hour * 3600.0 + m.info.start_time->minute * 60.0;
+    const bool   done      = m_sim.set_date_time_cai(m.info.start_time->day_of_year, local_sec);
+    LOG_INFO("mission: start time: day {} {:02}:{:02} local ({})", m.info.start_time->day_of_year, m.info.start_time->hour, m.info.start_time->minute,
+             done ? "set" : "this sim cannot set it");
+    if (!done)
+      board.warn_cai("The mission's start time could not be set.");
+  }
+  if (m.start.payload_kg || m.start.fuel_kg)
+  {
+    const bool done = m_sim.set_weights_cai(m.start.payload_kg, m.start.fuel_kg);
+    LOG_INFO("mission: start weights: payload {}, fuel {} ({})", m.start.payload_kg ? fmt::format("{:.0f} kg", *m.start.payload_kg) : std::string("as it is"),
+             m.start.fuel_kg ? fmt::format("{:.0f} kg", *m.start.fuel_kg) : std::string("as it is"), done ? "set" : "not all could be set");
+    if (!done)
+      board.warn_cai("The mission's payload or fuel could not be set.");
+  }
   m_flight.start_cai(m, mx::mission::io::pack_folder_cai(file), false, file);
   // 108: the mission's route into X-Plane's GPS / FMS (opt-in: gps.auto_load_to_fms + fms_file)
   if (m.flight_plan.gps && m.flight_plan.gps->auto_load_to_fms.value_or(false) && m.flight_plan.gps->fms_file)

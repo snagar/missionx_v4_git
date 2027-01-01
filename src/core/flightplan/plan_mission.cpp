@@ -245,7 +245,28 @@ plan_mission_result make_plan_mission_cai(db::xp_queries_cai& queries, const gen
       result.warnings.push_back(fmt::format("The alternate {} is not in the database: no \"diverted\" ending.", plan.alternate.icao));
   }
 
-  // step 5: the GPS (opt-in): the .fms file next to the mission, loaded when it starts
+  // step 5 (build 109): the Advanced settings: the start time, the payload and the fuel; the
+  // briefing says what was set
+  std::string advanced_text;
+  if (const auto time = pick_start_time_cai(request.advanced, plan, from_row->lon, request.now_local, request.seed + 7u))
+  {
+    made.info.start_time = *time;
+    advanced_text += fmt::format("\nStart time: {}", start_time_text_cai(*time));
+  }
+  else if (request.advanced.time == time_choice::plan_departure)
+    result.warnings.push_back("The plan has no departure time: X-Plane's own time is used.");
+  made.start.payload_kg = start_payload_kg_cai(request.advanced, plan);
+  made.start.fuel_kg    = start_fuel_kg_cai(request.advanced, plan);
+  if (made.start.payload_kg)
+    advanced_text += fmt::format("\nPayload: {} (crew {})", weight_text_cai(*made.start.payload_kg), request.advanced.crew);
+  if (made.start.fuel_kg)
+    advanced_text += fmt::format("\nFuel: {}", weight_text_cai(*made.start.fuel_kg));
+  else if (request.advanced.weight_on && request.advanced.simbrief_fuel)
+    result.warnings.push_back("The plan has no SimBrief fuel: the fuel stays as it is.");
+  if (!advanced_text.empty() && made.briefer)
+    made.briefer->text = text_block_cai(plan_briefing_text_cai(plan, request.route) + "\n" + advanced_text);
+
+  // step 6: the GPS (opt-in): the .fms file next to the mission, loaded when it starts
   if (request.load_gps && !request.fms_text.empty())
   {
     mission::gps_options gps;

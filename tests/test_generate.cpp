@@ -1489,6 +1489,13 @@ TEST_CASE("generate: the full flight plan: every leg at Generate, revealed one a
   choices.plane_type           = "helos";
   choices.reveal_one_at_a_time = true;
   choices.seed                 = 5;
+  // 110: the Advanced settings, resolved (the mission keeps them)
+  choices.start_time = mx::mission::mission_info::start_time_info{};
+  choices.start_time->day_of_year = 60;
+  choices.start_time->hour        = 7;
+  choices.start_time->minute      = 45;
+  choices.payload_kg = 170.0;
+  choices.fuel_kg    = 250.0;
   CHECK(choices.legs == legs_plan::full);
   place start = make_place_cai(place_kind::airport, "icao:AAA1", 32.0, 35.0);
   REQUIRE(session.begin_cai(choices, start));
@@ -1500,6 +1507,10 @@ TEST_CASE("generate: the full flight plan: every leg at Generate, revealed one a
   REQUIRE(session.phase_cai() == generate_phase::ready);
   const auto& legs = session.mission_cai()->flight_plan.legs;
   REQUIRE(legs.size() == 3);
+  REQUIRE(session.mission_cai()->info.start_time.has_value());   // 110
+  CHECK(session.mission_cai()->info.start_time->day_of_year == 60);
+  CHECK(session.mission_cai()->start.payload_kg.value_or(0.0) == doctest::Approx(170.0));
+  CHECK(session.mission_cai()->start.fuel_kg.value_or(0.0) == doctest::Approx(250.0));
   CHECK_FALSE(legs[0].hidden.value_or(false));
   CHECK(legs[1].hidden == true);
   CHECK(legs[2].hidden == true);
@@ -2667,6 +2678,19 @@ TEST_CASE("generate: the choices to JSON and back (102 fix10)")
   CHECK(back.call_min_nm == doctest::Approx(7.0));
   CHECK(back.call_max_nm == doctest::Approx(22.0));
   CHECK(back.scenario_id == "mountain_rescue");
+  CHECK_FALSE(back.start_time.has_value());   // 110: none set, none back
+  // 110: the resolved Advanced settings go through the plan file
+  chosen.start_time              = mx::mission::mission_info::start_time_info{};
+  chosen.start_time->day_of_year = 200;
+  chosen.start_time->hour        = 18;
+  chosen.start_time->minute      = 5;
+  chosen.fuel_kg         = 90.0;
+  const auto with_values = choices_from_json_cai(nlohmann::json::parse(choices_to_json_cai(chosen).dump()));
+  REQUIRE(with_values.start_time.has_value());
+  CHECK(with_values.start_time->hour == 18);
+  CHECK(with_values.start_time->minute == 5);
+  CHECK_FALSE(with_values.payload_kg.has_value());
+  CHECK(with_values.fuel_kg.value_or(0.0) == doctest::Approx(90.0));
   // not an object, or missing values: the defaults
   const auto empty = choices_from_json_cai(nlohmann::json::array());
   CHECK_FALSE(empty.reveal_one_at_a_time);

@@ -117,6 +117,14 @@ public:
   // units: the G1000, the GNS 430 / 530, the default FMS). False when it cannot.
   virtual bool load_fms_cai(const std::string& /*fms_text*/) { return false; }
 
+  // build 109: the mission's start date and time (day 1..365, seconds since local midnight).
+  // False when this sim cannot do it.
+  virtual bool set_date_time_cai(int /*day_of_year*/, double /*local_sec*/) { return false; }
+
+  // build 109: the payload (crew and cargo) and the fuel (shared over the tanks as the plane's
+  // tank ratios); an empty value stays as it is. False when this sim cannot do it.
+  virtual bool set_weights_cai(std::optional<double> /*payload_kg*/, std::optional<double> /*fuel_kg*/) { return false; }
+
   // build 42: the user's plane as a Mission-X plane type ("helos", "props", "prop_floats",
   // "turboprops", "jets", "airliner", "heavy_airliner"), guessed from the plane's
   // datarefs. "" = not known (the test app; a dataref missing).

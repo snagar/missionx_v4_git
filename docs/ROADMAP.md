@@ -33,7 +33,8 @@ hides itself, and the About page. To do, in this order:
 - [x] Flight plan phase 5 (build 107): SimBrief (latest plan by Pilot ID).
 - [x] Flight plan phase 6a (build 108): Build a mission (start, the ramp at To, End now inside the airport, the alternate as "diverted", the GPS).
 - [ ] Experiment: Dear ImGui with FreeType (`misc/freetype`) for sharper small text: a new library (needs approval); the test app first, snapshots side by side.
-- [ ] Build 109: Advanced settings (date and time: six choices; weight: crew 1 x 85 kg, own payload, SimBrief fuel and SimBrief payload apart; kg / lb fields).
+- [x] Build 109: Advanced settings (date and time: six choices; weight: crew, own payload, SimBrief fuel and payload apart; kg / lb fields). Weather choices beyond X-Plane's own: phase 6b.
+- [x] Build 110: the Advanced settings on Generate too (its step 3), your own fuel on both screens.
 - [ ] Later (6b): weather saved in the mission and weather sets; the OpenSAM dataref (the user brings it); Stats: time / distance off the route, a start away from From.
 - [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less
       controlled airspace, phase 4 airways (walked in the route, IFR search, SID / STAR / approach

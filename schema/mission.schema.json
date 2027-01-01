@@ -114,6 +114,16 @@
         },
         "cold_and_dark": {
           "type": "boolean"
+        },
+        "payload_kg": {
+          "description": "Build 109: the payload (crew and cargo) loaded when the mission starts.",
+          "type": "number",
+          "minimum": 0
+        },
+        "fuel_kg": {
+          "description": "Build 109: the fuel loaded when the mission starts.",
+          "type": "number",
+          "minimum": 0
         }
       },
       "required": [

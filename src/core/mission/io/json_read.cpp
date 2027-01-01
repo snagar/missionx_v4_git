@@ -1008,6 +1008,8 @@ void read_start_cai(const json& j, const std::string& path, start_location& s, l
   s.elev_ft       = opt_number_cai(j, "elev_ft", path, rep);
   s.heading_deg   = opt_number_cai(j, "heading_deg", path, rep);
   s.cold_and_dark = opt_bool_cai(j, "cold_and_dark", path, rep);
+  s.payload_kg    = opt_number_cai(j, "payload_kg", path, rep);   // build 109
+  s.fuel_kg       = opt_number_cai(j, "fuel_kg", path, rep);      // build 109
   s.comments      = read_comments_cai(j);
 }
 

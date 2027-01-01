@@ -90,6 +90,8 @@ public:
   // XPLMPlaceUserAtAirport (X-Plane picks the runway).
   bool place_at_airport_cai(const std::string& icao) override;
   bool load_fms_cai(const std::string& fms_text) override;   // 108
+  bool set_date_time_cai(int day_of_year, double local_sec) override;   // 109: sim/time/local_date_days, local_time_sec
+  bool set_weights_cai(std::optional<double> payload_kg, std::optional<double> fuel_kg) override;   // 109: m_fixed, m_fuel[]
 
   // True when the path is a virtual path in X-Plane's library.
   bool find_virtual_cai(const std::string& virtual_path) const override;

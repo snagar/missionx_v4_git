@@ -116,7 +116,7 @@ std::optional<legs_plan> legs_plan_from_key_cai(std::string_view key)
 // --- generate.json --------------------------------------------------------------------
 
 // 102 fix10: the choices as JSON (generate.json, and the settings: the last Generate's choices)
-nlohmann::json choices_to_json_cai(const generate_choices& choices)
+static nlohmann::json choices_to_json_plain_cai(const generate_choices& choices)
 {
   return { { "type", mission_type_key_cai(choices.type) },
             { "scenario_id", choices.scenario_id },
@@ -135,11 +135,49 @@ nlohmann::json choices_to_json_cai(const generate_choices& choices)
             { "route_weights", { choices.custom_weights.straight, choices.custom_weights.turn, choices.custom_weights.back } } };
 }
 
+// build 110: the resolved Advanced settings (kept in generate.json for a checkpoint)
+namespace
+{
+void put_start_values_cai(nlohmann::json& out, const generate_choices& choices)
+{
+  if (choices.start_time)
+    out["start_time"] = { { "day_of_year", choices.start_time->day_of_year }, { "hour", choices.start_time->hour }, { "minute", choices.start_time->minute } };
+  if (choices.payload_kg)
+    out["payload_kg"] = *choices.payload_kg;
+  if (choices.fuel_kg)
+    out["fuel_kg"] = *choices.fuel_kg;
+}
+
+void read_start_values_cai(const nlohmann::json& in, generate_choices& choices)
+{
+  if (const auto time = in.find("start_time"); time != in.end() && time->is_object())
+  {
+    mission::mission_info::start_time_info info;
+    info.day_of_year   = std::clamp(time->value("day_of_year", 172), 1, 365);
+    info.hour          = std::clamp(time->value("hour", 10), 0, 23);
+    info.minute        = std::clamp(time->value("minute", 0), 0, 59);
+    choices.start_time = info;
+  }
+  if (const auto kg = in.find("payload_kg"); kg != in.end() && kg->is_number())
+    choices.payload_kg = std::max(0.0, kg->get<double>());
+  if (const auto kg = in.find("fuel_kg"); kg != in.end() && kg->is_number())
+    choices.fuel_kg = std::max(0.0, kg->get<double>());
+}
+} // namespace
+
+nlohmann::json choices_to_json_cai(const generate_choices& choices)
+{
+  auto out = choices_to_json_plain_cai(choices);
+  put_start_values_cai(out, choices);
+  return out;
+}
+
 generate_choices choices_from_json_cai(const nlohmann::json& in)
 {
   generate_choices choices;
   if (!in.is_object())
     return choices;
+  read_start_values_cai(in, choices);   // build 110
   choices.type         = mission_type_from_key_cai(in.value("type", std::string("medevac"))).value_or(mission_type::medevac);
   choices.scenario_id  = in.value("scenario_id", std::string(k_scenario_any));
   choices.ga_landings   = in.value("ga_landings", in.value("cargo_legs", k_ga_default_landings));
@@ -315,6 +353,10 @@ bool generated_session_cai::begin_cai(const generate_choices& choices, const pla
     story += " You start in the air: the first leg begins as you fly.";
 
   m_mission          = new_generated_mission_cai(used, m_plan.start, story);
+  // build 110: the Advanced settings (the start time, payload and fuel)
+  m_mission->info.start_time = m_plan.choices.start_time;
+  m_mission->start.payload_kg = m_plan.choices.payload_kg;
+  m_mission->start.fuel_kg    = m_plan.choices.fuel_kg;
   m_mission->info.id = m_plan.mission_id;
   // 102 fix2: the Generate choice, written in the mission (its saved copy keeps it)
   if (choices.reveal_one_at_a_time)
