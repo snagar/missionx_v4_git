@@ -631,3 +631,34 @@ TEST_CASE("nav: the grid MORA (116 fix1)")
   CHECK(index.highest_mora_ft_cai(10.5, 22.1, 10.5, 23.9).value_or(0) == 3500);
   CHECK_FALSE(index.highest_mora_ft_cai(40.0, 20.0, 41.0, 21.0).has_value());
 }
+
+// build 117: an approach's first fixes (its transitions' first fixes, else the final part's) and
+// which approach kinds come first
+TEST_CASE("cifp: approach first fixes and rank (117)")
+{
+  using namespace mx::nav;
+  procedure approach;
+  approach.kind  = proc_kind::approach;
+  approach.ident = "I28";
+  proc_transition final_part;
+  final_part.route_type = 'I';
+  proc_leg faf;
+  faf.fix.ident = "BRAVO";
+  final_part.legs.push_back(faf);
+  approach.transitions.push_back(final_part);
+  REQUIRE(approach_first_fixes_cai(approach).size() == 1);
+  CHECK(approach_first_fixes_cai(approach)[0].ident == "BRAVO");
+  proc_transition from_alpha;
+  from_alpha.route_type = 'A';
+  from_alpha.name       = "ALPHA";
+  proc_leg iaf;
+  iaf.fix.ident = "ALPHA";
+  from_alpha.legs.push_back(iaf);
+  approach.transitions.push_back(from_alpha);
+  REQUIRE(approach_first_fixes_cai(approach).size() == 1);
+  CHECK(approach_first_fixes_cai(approach)[0].ident == "ALPHA");
+  CHECK(approach_rank_cai("I28") < approach_rank_cai("R28"));
+  CHECK(approach_rank_cai("R28") < approach_rank_cai("L28"));
+  CHECK(approach_rank_cai("L28") < approach_rank_cai("V28"));
+  CHECK(approach_rank_cai("V28") < approach_rank_cai("N28"));
+}

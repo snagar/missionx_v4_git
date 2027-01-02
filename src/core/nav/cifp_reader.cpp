@@ -609,6 +609,33 @@ bool is_fly_over_cai(const proc_leg& leg)
   return leg.description.size() >= 2 && (leg.description[1] == 'Y' || leg.description[1] == 'B');
 }
 
+std::vector<fix_ref> approach_first_fixes_cai(const procedure& p)
+{
+  std::vector<fix_ref> out;
+  for (const auto& t : p.transitions)
+    if (t.route_type == 'A' && !t.legs.empty() && !t.legs.front().fix.ident.empty())
+      out.push_back(t.legs.front().fix);
+  if (out.empty())
+    if (const auto* final_part = p.final_cai(); final_part != nullptr && !final_part->legs.empty() && !final_part->legs.front().fix.ident.empty())
+      out.push_back(final_part->legs.front().fix);
+  return out;
+}
+
+int approach_rank_cai(const std::string& ident)
+{
+  if (ident.empty())
+    return 99;
+  switch (ident.front())
+  {
+    case 'I': case 'J': return 0;               // ILS, GLS
+    case 'R': case 'H': case 'P': return 1;     // RNAV, RNP, GPS
+    case 'L': case 'X': case 'U': case 'B': return 2;   // LOC, LDA, SDF, LOC/BC
+    case 'V': case 'D': case 'S': case 'T': return 3;   // VOR, VOR/DME, TACAN
+    case 'N': case 'Q': return 4;               // NDB
+    default: return 5;
+  }
+}
+
 std::optional<int> transition_altitude_cai(const procedure& p)
 {
   for (const auto& t : p.transitions)

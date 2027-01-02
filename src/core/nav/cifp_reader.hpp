@@ -183,6 +183,12 @@ std::string fix_role_text_cai(const proc_leg& leg);
 bool is_fly_over_cai(const proc_leg& leg);
 // build 68: the transition altitude a SID / STAR gives (the first leg with one), else none
 std::optional<int> transition_altitude_cai(const procedure& p);
+// build 117: an approach's first fixes: each approach transition's first fix (an IAF), else the
+// final part's first fix
+std::vector<fix_ref> approach_first_fixes_cai(const procedure& p);
+// build 117: which approach kinds a pilot would ask for first: ILS / GLS, RNAV / RNP / GPS, LOC,
+// VOR, NDB (lower first)
+int approach_rank_cai(const std::string& ident);
 
 
 // "N47362709" -> 47.6075...; std::nullopt when it is not that form.

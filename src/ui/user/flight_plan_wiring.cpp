@@ -265,8 +265,66 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
     {
       request.sid_exits    = lmbda_gates(request.from, request.from_lat, request.from_lon, departure_runway, true, request.departure_has_sids);
       request.star_entries = lmbda_gates(request.to, request.to_lat, request.to_lon, arrival_runway, false, request.arrival_has_stars);
+      // build 117: the arrival runway's approaches (their first fixes): the end when there is no STAR
+      if (const auto airport_procs = procs->get_cai(request.to, request.to_lat, request.to_lon))
+        for (const auto& p : airport_procs->cifp.procedures)
+        {
+          if (p.kind != mx::nav::proc_kind::approach)
+            continue;
+          const auto runways = p.runways_cai();
+          if (!arrival_runway.empty() && std::find(runways.begin(), runways.end(), "RW" + arrival_runway) == runways.end())
+            continue;
+          for (const auto& fix : mx::nav::approach_first_fixes_cai(p))
+            if (const auto at = lmbda_place(fix))
+              request.approach_entries.push_back({ p.ident, fix.ident, at->first, at->second });
+        }
     }
     return [index, request](const std::atomic<bool>* stop) { return mx::flightplan::make_ifr_routes_cai(index->airways_cai(), request, stop); };
+  };
+  // build 117: an airport's SIDs / STARs / approaches in short (their runways, ends, transition
+  // altitude); empty while its procedures are read
+  s.airport_procedures = [w](const std::string& icao) -> std::vector<flight_plan_services::procedure_summary> {
+    std::vector<flight_plan_services::procedure_summary> out;
+    auto* procs = procedures_cai(w);
+    const auto* db = w.database ? w.database() : nullptr;
+    if (procs == nullptr || db == nullptr || db->busy_cai())
+      return out;
+    mx::db::xp_queries_cai queries;
+    if (!queries.open_reader_cai(db->db_file_cai()))
+      return out;
+    const auto row = queries.airport_by_icao_cai(icao);
+    if (!row)
+      return out;
+    const auto airport_procs = procs->get_cai(icao, row->lat, row->lon);
+    if (airport_procs == nullptr)
+      return out;
+    for (const auto& p : airport_procs->cifp.procedures)
+    {
+      flight_plan_services::procedure_summary one;
+      one.ident   = p.ident;
+      one.kind    = p.kind;
+      for (const auto& r : p.runways_cai())
+        one.runways.push_back(r.rfind("RW", 0) == 0 ? r.substr(2) : r);
+      one.transition_ft = mx::nav::transition_altitude_cai(p);
+      if (p.kind == mx::nav::proc_kind::approach)
+        for (const auto& fix : mx::nav::approach_first_fixes_cai(p))
+          one.ends.push_back(fix.ident);
+      else
+      {
+        // the enroute transitions' ends (SID: the last fix; STAR: the first); none: the common part's
+        const bool sid = p.kind == mx::nav::proc_kind::sid;
+        auto lmbda_end = [sid](const mx::nav::proc_transition& t) { return sid ? t.legs.back().fix.ident : t.legs.front().fix.ident; };
+        for (const auto& t : p.transitions)
+          if (!t.legs.empty() && t.name.rfind("RW", 0) != 0 && t.name != "ALL" && !t.name.empty())
+            one.ends.push_back(lmbda_end(t));
+        if (one.ends.empty())
+          for (const auto& t : p.transitions)
+            if (!t.legs.empty() && t.name.rfind("RW", 0) != 0)
+              one.ends.push_back(lmbda_end(t));
+      }
+      out.push_back(std::move(one));
+    }
+    return out;
   };
   s.ifr_plane = [w] {   // 116 fix1: pistons, turboprops, jets (the IFR cruise level)
     const std::string forced   = w.settings != nullptr ? w.settings->forced_plane_type : std::string{};

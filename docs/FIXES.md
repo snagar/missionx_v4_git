@@ -2285,3 +2285,24 @@ tested here (tests only with approval).
 - [x] The Airways row shows "N marked"; its options list them, with "Clear highlights".
   Highlights last while X-Plane runs (not saved).
 - Clean build needed (airway_layer.hpp).
+
+## Build 117 (2027-01-02): finishing IFR
+
+- [x] **No STAR: the IFR route ends at an approach's first fix.** The search ends at the arrival
+  runway's approaches' first fixes (their IAFs) when no STAR joins the airways. The route text
+  ends "... FIX [DCT] IAF" (no VECTORS at the end). The chosen option keeps its approach, and
+  the Auto arrival runway becomes that approach's runway. So the arrival runway now changes
+  the route at airports without STARs (e.g. KTWF).
+- [x] **SID / STAR suggestions for your own route.** Takeoff tab: no SID in the route, and a SID
+  of the runway ends at the route's first fix -> "Suggested SID: X" + Add (it takes the place of
+  VECTORS). Descent tab: the same for a STAR that starts at the route's last fix.
+- [x] **Approach hint (Descent tab).** The arrival runway's approaches, best first: ILS / GLS,
+  RNAV / RNP / GPS, LOC / LDA / SDF, VOR, NDB (3 shown + "N more"). A hint only: never in the
+  route or the FMS file. When the route ends at an approach's first fix, it says so.
+- [x] **Transition altitude / level.** From the navigation data (the SIDs at the departure: the
+  transition altitude; the STARs / approaches at the arrival: the transition level), shown on
+  the Takeoff / Descent tabs. The cruise display (feet or FL) follows the departure's transition
+  altitude (18000 ft when the data has none).
+- Core: `ifr_request::approach_entries`, `ifr_option::approach / approach_fix`;
+  `mx::nav::approach_first_fixes_cai`, `approach_rank_cai`. Services: `airport_procedures`.
+- Tests: 282 core / 52 UI (Debug and Release). Invented data only.

@@ -292,3 +292,21 @@ ZZZZ2 ZZ 11 ZZZZ3 ZZ 11 N 1 50 180 V9
   CHECK(result.outcome == ifr_outcome::only_zigzag);
   CHECK(result.options.empty());
 }
+
+// build 117: no STAR: the route ends at the arrival runway's approach's first fix
+TEST_CASE("ifr: no STAR: on to the approach's first fix (117)")
+{
+  auto request             = request_cai(ifr_level::low, 90);
+  request.approach_entries = { { "I28", "APPFX", 10.0, 21.9 }, { "R10", "FARFX", 10.0, 23.5 } };
+  const auto result        = make_ifr_routes_cai(test_index_cai().airways_cai(), request);
+  REQUIRE(result.outcome == ifr_outcome::found);
+  CHECK(result.options[0].route_text == "VECTORS PAAA1 V1 PAAA5 APPFX");
+  CHECK(result.options[0].approach == "I28");
+  CHECK(result.options[0].approach_fix == "APPFX");
+  // a STAR wins over the approach
+  request.star_entries = { { "ARRIV2", "PAAA4", 10.0, 21.4 } };
+  const auto with_star = make_ifr_routes_cai(test_index_cai().airways_cai(), request);
+  REQUIRE(with_star.outcome == ifr_outcome::found);
+  CHECK(with_star.options[0].star == "ARRIV2");
+  CHECK(with_star.options[0].approach.empty());
+}

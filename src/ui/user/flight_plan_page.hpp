@@ -34,6 +34,7 @@
 #include "core/flightplan/route_parser.hpp"
 #include "core/flightplan/simbrief.hpp"
 #include "core/flightplan/ifr_route.hpp"
+#include "core/nav/cifp_reader.hpp"
 #include "core/flightplan/runway_wind.hpp"
 #include "core/flightplan/vfr_route.hpp"
 
@@ -147,6 +148,17 @@ struct flight_plan_services
     bool        on_ground{ false };
   };
   std::function<std::optional<plane_airport>()>                           airport_here;
+  // build 117: an airport's procedures in short (the suggestions, the approach hint, the
+  // transition altitude); empty while they are read
+  struct procedure_summary
+  {
+    std::string              ident;
+    mx::nav::proc_kind       kind{ mx::nav::proc_kind::approach };
+    std::vector<std::string> runways;   // "28R"; empty = every one
+    std::vector<std::string> ends;      // SID: its exit fixes; STAR: its entry fixes; approach: its first fixes
+    std::optional<int>       transition_ft;
+  };
+  std::function<std::vector<procedure_summary>(const std::string& icao)> airport_procedures;
   std::function<std::optional<int>()>                                     sim_day;         // 116 fix4: the sim's day of the year (the weather check)
   // 116 fix5: the route's airways (the map draws them thicker) and the IFR level while IFR options
   // are shown (1 low, 2 high; 0 none)
@@ -204,6 +216,13 @@ public:
   [[nodiscard]] std::string metar_cai(const std::string& icao);
   void ui_here_button_cai(const char* id, flightplan::plan_airport& end, std::string& text, bool locked);
   void update_here_cai();   // the plane's airport, looked up every k_here_every_sec
+  // build 117: the procedures (kept per airport; asked again while empty)
+  const std::vector<flight_plan_services::procedure_summary>& procedures_of_cai(const std::string& icao);
+  [[nodiscard]] std::optional<int> transition_of_cai(const std::string& icao, bool departure);
+  [[nodiscard]] std::string        cruise_text_cai(int feet);   // feet below the departure's transition altitude, FL above
+  void ui_sid_suggestion_cai();
+  void ui_star_suggestion_cai();
+  void ui_approach_hint_cai();
   [[nodiscard]] int suggested_cruise_ft_cai();   // 106: 0 = no From / To yet
   // 107: SimBrief: the latest plan from simbrief.com (the Pilot ID from the settings)
   bool start_simbrief_cai();
@@ -416,6 +435,12 @@ private:
     double      at{ 0.0 };
   };
   std::unordered_map<std::string, metar_kept>      m_metars;            // 116 fix4
+  struct procedures_kept
+  {
+    std::vector<flight_plan_services::procedure_summary> list;
+    double                                               at{ -100.0 };
+  };
+  std::unordered_map<std::string, procedures_kept> m_procedures;        // build 117
   std::optional<flight_plan_services::plane_airport> m_here;            // 116 fix4: the plane's airport
   double                                           m_here_at{ -100.0 };
   bool                                             m_departure_armed{ true };   // 116 fix4: an empty Departure may be filled from the plane's airport

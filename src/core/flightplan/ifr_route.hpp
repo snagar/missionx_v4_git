@@ -85,6 +85,9 @@ struct ifr_request
   int                   cruise_fl{ 350 };      // flight level (hundreds of feet)
   std::vector<ifr_gate> sid_exits;             // the departure runway's SIDs
   std::vector<ifr_gate> star_entries;          // the arrival runway's STARs
+  // build 117: no STAR onto the airways: the route ends at an approach's first fix (the arrival
+  // runway's approaches: procedure = the approach, fix = its initial fix)
+  std::vector<ifr_gate> approach_entries;
   bool                  departure_has_sids{ false };   // 116 fix2: any SID at all (for the notes)
   bool                  arrival_has_stars{ false };
 };
@@ -105,6 +108,8 @@ struct ifr_option
   std::string          route_text;   // "TRUKN2 ORRCA Q120 GALLI ... STAR"; no SID / STAR: "VECTORS" (ATC) there
   std::string          sid;          // "" = none (a direct leg on)
   std::string          star;
+  std::string          approach;      // build 117: the route ends at this approach's first fix ("" = none)
+  std::string          approach_fix;
   std::vector<ifr_fix> fixes;        // from the first fix on the airways to the last
   double               length_nm{ 0.0 };
   int                  airways{ 0 };   // how many airways it flies

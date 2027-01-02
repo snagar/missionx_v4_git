@@ -50,8 +50,10 @@ hides itself, and the About page. To do, in this order:
 - [x] Build 115: airways read; the route text follows them (IFR part 1).
 - [x] Build 116: "Make it for me: IFR" as a menu (Low IFR / High IFR): the airway search, options,
       the cruise level by plane type when the plan has none.
-- [ ] Build 117: SID / STAR / approach suggestions; transition altitude / level.
-- [ ] Test in X-Plane (Snagar): real weather with a past date: does XPLMGetMETARForAirport give a
+- [x] Build 117: SID / STAR / approach suggestions; transition altitude / level; an IFR route
+      without a STAR ends at the arrival runway's approach's first fix (IFR done).
+- [x] Tested (Snagar, 2027-01-02): real weather with a past date gives a METAR. Still to test: manual weather the same everywhere?
+- [ ] (kept for the record) Test in X-Plane (Snagar): real weather with a past date: does XPLMGetMETARForAirport give a
       METAR (Laminar keeps a year of history; the SDK may serve "real time" only)? Manual weather:
       the same wind everywhere? The log's "weather check" lines show what was read.
 - [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less

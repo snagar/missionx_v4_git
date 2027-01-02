@@ -44,6 +44,7 @@ struct end_point
 {
   double      extra{ 0.0 };   // the nm from it to the arrival
   std::string star;
+  const ifr_gate* approach{ nullptr };   // build 117: on to this approach's first fix, then the approach
 };
 
 double nm_cai(double lat1, double lon1, double lat2, double lon2)
@@ -113,6 +114,7 @@ struct found_path
   std::vector<std::pair<std::uint32_t, std::uint32_t>> steps;   // node, the airway flown to it (k_no_airway: the first)
   std::string                                          sid;
   std::string                                          star;
+  const ifr_gate*                                      approach{ nullptr };   // build 117
   double                                               length_nm{ 0.0 };
 };
 
@@ -189,6 +191,7 @@ std::optional<found_path> search_cai(const airway_network_cai& network, const if
   found_path path;
   auto       at = best_end;
   path.star     = ends.at(static_cast<std::uint32_t>(best_end >> 32)).star;
+  path.approach = ends.at(static_cast<std::uint32_t>(best_end >> 32)).approach;
   while (true)
   {
     path.steps.emplace_back(static_cast<std::uint32_t>(at >> 32), static_cast<std::uint32_t>(at & 0xFFFFFFFFu));
@@ -248,15 +251,34 @@ ifr_option option_of_cai(const airway_network_cai& network, const ifr_request& r
     if (last_of_airway)
       words.push_back(n.ident);
   }
+  // build 117: on to the approach's first fix (no STAR): "... GALLI DCT IAF" (the approach starts there)
+  if (path.approach != nullptr && path.star.empty())
+  {
+    const auto& fix = *path.approach;
+    if (nm_cai(last_lat, last_lon, fix.lat, fix.lon) > k_ifr_join_nm * 2.0)
+      words.push_back(k_via_direct);
+    if (path.steps.empty() || nodes[path.steps.back().first].ident != fix.fix)
+    {
+      words.push_back(fix.fix);
+      length += nm_cai(last_lat, last_lon, fix.lat, fix.lon);
+      last_lat = fix.lat;
+      last_lon = fix.lon;
+    }
+    option.approach     = fix.procedure;
+    option.approach_fix = fix.fix;
+  }
   length += nm_cai(last_lat, last_lon, request.to_lat, request.to_lon);
   // 116 fix2: a long direct leg off the airways is "DCT" (SimBrief's way); a short one, ATC's vectors
   if (!path.star.empty())
     words.push_back(path.star);
+  else if (path.approach != nullptr)
+    words.push_back(std::string{});   // the approach's first fix ends it (ATC clears the approach there)
   else
     words.push_back(nm_cai(last_lat, last_lon, request.to_lat, request.to_lon) > k_ifr_join_nm * 2.0 ? std::string(k_via_direct) : std::string(k_word_vectors));
   option.length_nm = length;
   for (const auto& word : words)
-    option.route_text += (option.route_text.empty() ? "" : " ") + word;
+    if (!word.empty())
+      option.route_text += (option.route_text.empty() ? "" : " ") + word;
   return option;
 }
 
@@ -400,21 +422,36 @@ way_setup setup_way_cai(const airway_network_cai& network, const ifr_request& re
     {
       const double extra = nm_cai(gate.lat, gate.lon, request.to_lat, request.to_lon);
       if (setup.ends.count(*node) == 0 || setup.ends[*node].extra > extra)
-        setup.ends[*node] = { extra, gate.procedure };
+        setup.ends[*node] = { extra, gate.procedure, nullptr };
     }
+  // build 117: no STAR onto these airways: on to an approach's first fix (the arrival runway's)
+  if (setup.ends.empty() && !request.approach_entries.empty())
+  {
+    const double radius = direct ? reach : k_ifr_join_nm * 2.0;
+    for (const auto& gate : request.approach_entries)
+      for (const auto node : nodes_near_cai(network, gate.lat, gate.lon, radius, request, true))
+      {
+        const auto&  n     = network.nodes_cai()[node];
+        const double extra = nm_cai(n.lat, n.lon, gate.lat, gate.lon) * (direct ? k_ifr_direct_factor : 1.0) + nm_cai(gate.lat, gate.lon, request.to_lat, request.to_lon);
+        if (setup.ends.count(node) == 0 || setup.ends[node].extra > extra)
+          setup.ends[node] = { extra, "", &gate };
+      }
+    if (!setup.ends.empty())
+      return setup;
+  }
   if (direct)   // a direct leg off the airways is always there (it may beat a STAR's long way round)
   {
     for (const auto node : nodes_near_cai(network, request.to_lat, request.to_lon, reach, request, true))
     {
       const double extra = nm_cai(network.nodes_cai()[node].lat, network.nodes_cai()[node].lon, request.to_lat, request.to_lon) * k_ifr_direct_factor;
       if (setup.ends.count(node) == 0 || setup.ends[node].extra > extra)
-        setup.ends[node] = { extra, "" };
+        setup.ends[node] = { extra, "", nullptr };
     }
   }
   else
     for (double radius = k_ifr_join_nm; setup.ends.empty() && radius <= k_ifr_join_nm * 2.0; radius *= 2.0)
       for (const auto node : nodes_near_cai(network, request.to_lat, request.to_lon, radius, request, true))
-        setup.ends[node] = { nm_cai(network.nodes_cai()[node].lat, network.nodes_cai()[node].lon, request.to_lat, request.to_lon), "" };
+        setup.ends[node] = { nm_cai(network.nodes_cai()[node].lat, network.nodes_cai()[node].lon, request.to_lat, request.to_lon), "", nullptr };
   return setup;
 }
 
