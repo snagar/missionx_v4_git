@@ -175,6 +175,7 @@ std::vector<read_part> read_as_parts_cai(const parsed_route& route, const std::s
   for (const auto& w : route.words)
     switch (w.reading)
     {
+      case word_reading::vectors: parts.push_back({ "radar vectors (ATC)", false, false }); break;   // 116 fix1
       case word_reading::airport_end:
       case word_reading::direct:
       case word_reading::left_out:
@@ -421,6 +422,13 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
     if (used[static_cast<std::size_t>(i)])
       continue;
     const std::string& word = words[static_cast<std::size_t>(i)].text;
+    if (word == k_word_vectors || word == "RV")   // 116 fix1: ATC's vectors: direct on the map and in the FMS file
+    {
+      via                                        = k_via_direct;
+      airway_word                                = -1;
+      marks[static_cast<std::size_t>(i)].reading = word_reading::vectors;
+      continue;
+    }
     if (word == k_via_direct)
     {
       via                                        = k_via_direct;
@@ -519,6 +527,14 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
   if (to)
     out.points.push_back({ to->ident, point_kind::airport, to->lat, to->lon, k_via_arrival, false, -1 });
   return out;
+}
+
+bool procedure_serves_runway_cai(const procedure_info& procedure, const std::string& runway)
+{
+  if (runway.empty() || procedure.runways.empty())
+    return true;
+  const std::string wanted = "RW" + runway;
+  return std::find(procedure.runways.begin(), procedure.runways.end(), wanted) != procedure.runways.end();
 }
 
 } // namespace mx::flightplan

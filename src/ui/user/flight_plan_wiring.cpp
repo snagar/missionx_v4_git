@@ -127,7 +127,7 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
     const auto* p = airport_procs->cifp.find_cai(departure ? mx::nav::proc_kind::sid : mx::nav::proc_kind::star, name);
     if (p == nullptr)
       return std::nullopt;
-    mx::flightplan::procedure_info info{ p->ident, {} };
+    mx::flightplan::procedure_info info{ p->ident, {}, p->runways_cai() };   // 116 fix1: its runways
     for (const auto& t : p->transitions)
       if (!t.name.empty())
         info.transitions.push_back(t.name);
@@ -210,6 +210,80 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
       return mx::flightplan::vfr_candidates_cai(open ? &queries : nullptr, index.get(), boxes, stop);
     };
   };
+  // 116: IFR: the SIDs' exits and STARs' entries from the airports' procedures (when read), the
+  // airways (the nav data, shared, read only) on the worker
+  s.ifr_finder = [w](const mx::flightplan::ifr_request& asked, const std::string& departure_runway,
+                     const std::string& arrival_runway) -> flight_plan_services::ifr_search_fn {
+    auto* procs = procedures_cai(w);
+    std::shared_ptr<const mx::nav::nav_index_cai> index = procs != nullptr ? procs->index_cai() : nullptr;
+    if (index == nullptr)
+      return nullptr;
+    auto request = asked;
+    auto lmbda_place = [&index](const mx::nav::fix_ref& fix) -> std::optional<std::pair<double, double>> {
+      for (const int type : { mx::nav::k_awy_type_fix, mx::nav::k_awy_type_vhf, mx::nav::k_awy_type_ndb })
+        if (const auto at = index->airway_end_cai(fix.ident, fix.region, type))
+          return at;
+      return std::nullopt;
+    };
+    auto lmbda_gates = [&](const std::string& icao, double lat, double lon, const std::string& runway, bool departure, bool& any) {
+      std::vector<mx::flightplan::ifr_gate> gates;
+      const auto airport_procs = procs->get_cai(icao, lat, lon);   // nullptr while read: the search goes direct on / off
+      if (airport_procs == nullptr)
+        return gates;
+      const auto kind = departure ? mx::nav::proc_kind::sid : mx::nav::proc_kind::star;
+      for (const auto& p : airport_procs->cifp.procedures)
+      {
+        if (p.kind != kind)
+          continue;
+        any = true;   // 116 fix2: the airport has SIDs / STARs (for the notes)
+        const auto runways = p.runways_cai();
+        if (!runway.empty() && !runways.empty() && std::find(runways.begin(), runways.end(), "RW" + runway) == runways.end())
+          continue;   // not for this runway
+        std::vector<const mx::nav::proc_transition*> outer;   // the en-route transitions (not a runway's, not "ALL")
+        for (const auto& t : p.transitions)
+          if (!t.legs.empty() && t.name.rfind("RW", 0) != 0 && t.name != "ALL" && !t.name.empty())
+            outer.push_back(&t);
+        if (outer.empty())   // no en-route transitions: the common part's end (SID) / start (STAR)
+          for (const auto& t : p.transitions)
+            if (!t.legs.empty() && (t.name == "ALL" || t.name.rfind("RW", 0) == 0))
+            {
+              outer.push_back(&t);
+              break;
+            }
+        for (const auto* t : outer)
+        {
+          const auto& leg = departure ? t->legs.back() : t->legs.front();
+          if (leg.fix.ident.empty())
+            continue;
+          if (const auto at = lmbda_place(leg.fix))
+            gates.push_back({ p.ident, leg.fix.ident, at->first, at->second });
+        }
+      }
+      return gates;
+    };
+    if (procs != nullptr)
+    {
+      request.sid_exits    = lmbda_gates(request.from, request.from_lat, request.from_lon, departure_runway, true, request.departure_has_sids);
+      request.star_entries = lmbda_gates(request.to, request.to_lat, request.to_lon, arrival_runway, false, request.arrival_has_stars);
+    }
+    return [index, request](const std::atomic<bool>* stop) { return mx::flightplan::make_ifr_routes_cai(index->airways_cai(), request, stop); };
+  };
+  s.ifr_plane = [w] {   // 116 fix1: pistons, turboprops, jets (the IFR cruise level)
+    const std::string forced   = w.settings != nullptr ? w.settings->forced_plane_type : std::string{};
+    const std::string guess    = w.sim != nullptr ? w.sim->plane_type_guess_cai() : std::string{};
+    const auto        category = mx::map::effective_plane_type_cai("", forced, guess).category;
+    if (category == mx::db::plane_category::jets || category == mx::db::plane_category::airliner || category == mx::db::plane_category::heavy_airliner)
+      return mx::flightplan::ifr_plane::jet;
+    if (category == mx::db::plane_category::turboprops)
+      return mx::flightplan::ifr_plane::turboprop;
+    return mx::flightplan::ifr_plane::piston;
+  };
+  // 116 fix1: the grid MORA along a line (the nav data; nullopt: none read, or no earth_mora.dat)
+  s.highest_mora = [w](double lat1, double lon1, double lat2, double lon2) -> std::optional<int> {
+    auto*      procs = procedures_cai(w);
+    const auto index = procs != nullptr ? procs->index_cai() : nullptr;
+    return index != nullptr ? index->highest_mora_ft_cai(lat1, lon1, lat2, lon2) : std::nullopt;
+  };
   // 108: Build a mission: the database (a reader on the main thread), Generate's airport
   // features, the plane, the missions folder
   s.build_mission = [w](const mx::flightplan::plan_mission_request& asked) {
@@ -265,9 +339,34 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
     const std::string guess  = w.sim != nullptr ? w.sim->plane_type_guess_cai() : std::string{};
     return mx::map::effective_plane_type_cai("", forced, guess).category == mx::db::plane_category::helos;
   };
+  // 116 fix4: the airport the plane is at (the database: inside its boundary, or on / near a runway)
+  s.airport_here = [w]() -> std::optional<flight_plan_services::plane_airport> {
+    const auto* db = w.database ? w.database() : nullptr;
+    if (w.sim == nullptr || !w.sim->is_ready_cai() || db == nullptr || db->busy_cai())
+      return std::nullopt;
+    mx::db::xp_queries_cai queries;
+    if (!queries.open_reader_cai(db->db_file_cai()))
+      return std::nullopt;
+    const auto plane = w.sim->plane_cai();
+    const auto at    = queries.airport_at_cai(plane.lat, plane.lon);
+    if (!at || at->how == 0 || at->row.icao.empty())
+      return std::nullopt;
+    return flight_plan_services::plane_airport{ at->row.icao, plane.on_ground };
+  };
+  s.sim_day = [w]() -> std::optional<int> { return w.sim != nullptr ? w.sim->day_of_year_cai() : std::nullopt; };
+  s.region_wind = [w]() -> std::optional<mx::flightplan::metar_wind> {   // 116 fix3
+    if (w.sim == nullptr)
+      return std::nullopt;
+    const auto wind = w.sim->region_wind_cai();
+    if (!wind)
+      return std::nullopt;
+    return mx::flightplan::metar_wind{ wind->dir_deg, wind->speed_kt };
+  };
   s.magnetic_variation = [w](double lat, double lon) -> std::optional<double> {
     return w.sim != nullptr ? w.sim->magnetic_variation_cai(lat, lon) : std::nullopt;
   };
+  if (w.map != nullptr)   // 116 fix5
+    s.map_airways = [map = w.map](const std::set<std::string>& airways, int ifr_level) { map->set_plan_airways_cai(airways, ifr_level); };
   if (w.map != nullptr)
     s.map_fit = [map = w.map](const std::vector<std::pair<double, double>>& points) { map->fit_points_cai(points); };
   if (w.map != nullptr)

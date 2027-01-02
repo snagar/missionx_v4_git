@@ -981,3 +981,103 @@ TEST_CASE("map: the wheel over a map in a scrolling page zooms the map, not the 
   ui.frames(2);
   CHECK(page_scroll > 0.0f);
 }
+
+// 116 fix5: the airways layer: by zoom, by level, names, one-way arrows, the route's airways
+#include "ui/common/airway_layer.hpp"
+#include "ui_snapshot.hpp"
+
+TEST_CASE("map: the airways by zoom and level (116 fix5)")
+{
+  plate_scene sc;
+  const char* const fixes = R"(I
+1100 Version - made up for the Mission-X tests.
+
+ 10.000000 19.500000 AWYA1 ENRT ZZ 2105431
+ 10.000000 20.500000 AWYA2 ENRT ZZ 2105431
+ 10.300000 19.500000 AWYB1 ENRT ZZ 2105431
+ 10.300000 20.500000 AWYB2 ENRT ZZ 2105431
+ 40.000000 60.000000 FARAW ENRT ZZ 2105431
+ 41.000000 61.000000 FARAX ENRT ZZ 2105431
+99
+)";
+  const char* const airways = R"(I
+1100 Version - made up for the Mission-X tests.
+
+AWYA1 ZZ 11 AWYA2 ZZ 11 N 1 50 180 V1
+AWYB1 ZZ 11 AWYB2 ZZ 11 F 2 180 450 J2
+FARAW ZZ 11 FARAX ZZ 11 N 1 50 180 V9
+99
+)";
+  mx::nav::nav_index_cai index;
+  index.load_text_cai(fixes, "", "", airways);
+  mx::ui::airway_layer_cai layer;
+  int                      levels = mx::nav::k_airway_level_low | mx::nav::k_airway_level_high;
+  std::set<std::string>    route;
+  sc.view.draw_layers = [&](ImDrawList* dl, bool) { layer.draw_cai(sc.view, dl, &index, levels, route); };
+  mx::ui::map_view_state st;
+  st.center_lat = 10.15;
+  st.center_lon = 20.0;
+  st.ppd        = 20.0f;
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(layer.drawn_cai() == 0);   // zoomed out: a blur
+  st.ppd = 40.0f;   // lines (from zoom 5.5), no names yet (from zoom 6)
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(layer.drawn_cai() == 2);   // V1 and J2; V9 is far away
+  CHECK(layer.labelled_cai() == 0);
+  st.ppd = 60.0f;   // 116 fix6: names from zoom 6, once per airway
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  CHECK(layer.labelled_cai() == 2);
+  CHECK(layer.arrows_cai() == 0);
+  st.ppd = 250.0f;
+  sc.view.set_state_cai(st);
+  route = { "J2" };
+  sc.ui->frames(2);
+  CHECK(layer.drawn_cai() == 2);
+  CHECK(layer.labelled_cai() == 2);
+  CHECK(layer.arrows_cai() == 1);   // J2 is one way
+  if (const auto dir = mx::test::snapshot_dir_cai(); !dir.empty())
+    CHECK(mx::test::write_snapshot_cai(std::filesystem::path(dir) / "map_airways.ppm"));
+  // 116 fix6: zoom 11.5: a segment far wider than the map: its name stays inside the view
+  st.ppd        = static_cast<float>(std::exp2(11.5) * mx::ui::k_map_zoom_tile_px / 360.0);
+  st.center_lon = 19.7;   // near V1's west end: its middle (20.0) is off screen
+  sc.view.set_state_cai(st);
+  sc.ui->frames(2);
+  REQUIRE(layer.label_at_cai().count("V1") == 1);
+  {
+    const ImVec2 at     = layer.label_at_cai().at("V1");
+    const ImVec2 origin = sc.view.origin_cai();
+    const ImVec2 size   = sc.view.size_cai();
+    CHECK(at.x > origin.x);
+    CHECK(at.x < origin.x + size.x);
+  }
+  CHECK(mx::ui::airway_layer_cai::details_text_cai(index.airways_cai(), 1).find("J2 \xC2\xB7 High \xC2\xB7 FL180-FL450 \xC2\xB7 one way: AWYB1 to AWYB2") == 0);
+  st.center_lon = 20.0;
+  st.ppd        = 250.0f;
+  sc.view.set_state_cai(st);
+  // 116 fix8: a click on a name highlights the airway; again: off; a click on a line too; several
+  {
+    sc.ui->frames(2);
+    REQUIRE(layer.label_at_cai().count("V1") == 1);
+    CHECK(layer.click_cai(layer.label_at_cai().at("V1")));
+    CHECK(layer.highlighted_cai().count("V1") == 1);
+    sc.ui->frames(2);
+    if (const auto dir = mx::test::snapshot_dir_cai(); !dir.empty())
+      CHECK(mx::test::write_snapshot_cai(std::filesystem::path(dir) / "map_airways_marked.ppm"));
+    const ImVec2 on_j2 = sc.view.to_screen_cai(10.3, 19.7);   // J2's line, away from its name
+    CHECK(layer.click_cai(on_j2));
+    CHECK(layer.highlighted_cai().size() == 2);
+    CHECK(layer.click_cai(layer.label_at_cai().at("V1")));   // off again
+    CHECK(layer.highlighted_cai().count("V1") == 0);
+    CHECK_FALSE(layer.click_cai(sc.view.to_screen_cai(10.15, 20.3)));   // between the lines: not an airway's
+    layer.clear_highlights_cai();
+    CHECK(layer.highlighted_cai().empty());
+  }
+  levels = mx::nav::k_airway_level_high;
+  sc.ui->frames(2);
+  CHECK(layer.drawn_cai() == 1);    // high only
+  CHECK(index.airways_cai().segments_in_box_cai(39.5, 41.5, 59.5, 61.5, mx::nav::k_airway_level_low).size() == 1);
+  CHECK(index.airways_cai().segments_in_box_cai(39.5, 41.5, 59.5, 61.5, mx::nav::k_airway_level_high).empty());
+}

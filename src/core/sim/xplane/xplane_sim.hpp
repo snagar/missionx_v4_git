@@ -95,6 +95,8 @@ public:
   bool set_clock_cai(double sec, bool zulu) override;     // 112 fix5
   bool stop_real_time_cai() override;
   mx::weather::dataref_values read_weather_cai() const override;   // 114
+  std::optional<surface_wind> region_wind_cai() const override;   // 116 fix3
+  std::optional<int>          day_of_year_cai() const override;   // 116 fix4
   bool apply_weather_cai(const mx::weather::dataref_values& values, int change_mode) override;   // 111 fix2: sim/time/use_system_time   // 109: sim/time/local_date_days, local_time_sec
   bool set_weights_cai(std::optional<double> payload_kg, std::optional<double> fuel_kg) override;   // 109: m_fixed, m_fuel[]
 

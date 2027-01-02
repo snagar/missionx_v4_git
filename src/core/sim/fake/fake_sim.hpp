@@ -71,6 +71,8 @@ public:
     return true;
   }
   mx::weather::dataref_values read_weather_cai() const override { return m_weather_now; }   // 114
+  std::optional<surface_wind> region_wind_cai() const override { return m_region_wind; }    // 116 fix3
+  std::optional<surface_wind> m_region_wind;
   bool apply_weather_cai(const mx::weather::dataref_values& values, int change_mode) override
   {
     m_set_weather     = values;

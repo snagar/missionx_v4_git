@@ -48,9 +48,12 @@ hides itself, and the About page. To do, in this order:
 - [ ] Later: the plan's METARs as a weather choice; the weather set names to confirm.
 - [ ] Later (6b): the OpenSAM dataref (the user brings it); Stats: time / distance off the route, a start away from From.
 - [x] Build 115: airways read; the route text follows them (IFR part 1).
-- [ ] Build 116: "Make it for me: IFR" as a menu (Low IFR / High IFR): the airway search, options,
+- [x] Build 116: "Make it for me: IFR" as a menu (Low IFR / High IFR): the airway search, options,
       the cruise level by plane type when the plan has none.
 - [ ] Build 117: SID / STAR / approach suggestions; transition altitude / level.
+- [ ] Test in X-Plane (Snagar): real weather with a past date: does XPLMGetMETARForAirport give a
+      METAR (Laminar keeps a year of history; the SDK may serve "real time" only)? Manual weather:
+      the same wind everywhere? The log's "weather check" lines show what was read.
 - [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less
       controlled airspace, phase 4 airways (walked in the route, IFR search, SID / STAR / approach
       suggestions), phase 6 Build a mission. (Phase 5 SimBrief: build 107.) Phase 1 is build 103.

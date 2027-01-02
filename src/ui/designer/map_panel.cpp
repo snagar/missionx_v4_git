@@ -852,6 +852,70 @@ void map_panel_cai::setup_layers_cai()
                          "When navaids (and the ILS lines) appear as you zoom in: sooner or later. VORs come first, then NDB and DME, then idents, then names and frequencies.");
   };
   m_layer_navaids.options = [] { ImGui::TextWrapped("Blue hexagon: VOR (square: with DME). Plum dots: NDB. Click one: its note. Names need the labels button on."); };
+  // 116 fix5: the airways (the nav data in memory); while IFR routes are shown, their level too
+  m_layer_airways.draw = [this](world_map_view_cai& view, ImDrawList* dl, bool hovered) {
+    auto&      settings = m_session->settings_cai();
+    auto*      service  = m_procs.service_cai();
+    const auto index    = service != nullptr ? service->index_cai() : nullptr;
+    const int  levels   = settings.map_show_airways ? settings.map_airways_levels : 0;
+    m_airways.draw_cai(view, dl, index.get(), levels, m_route_airways, hovered);
+  };
+  // 116 fix8: a click on an airway's name (or line) highlights it; again: off
+  m_layer_airways.click = [this](world_map_view_cai&, ImVec2 at) { return m_airways.click_cai(at); };
+  // 116 fix6: Low / High on the layer's row: the legend and the switches
+  m_layer_airways.row_option = [this] {
+    auto& settings = m_session->settings_cai();
+    auto  lmbda    = [&settings](const char* label, int bit, ImU32 ink, const char* tip) {
+      // 116 fix7: filled in the line's colour (on) or grey (off): the legend and the switch
+      const bool   on   = (settings.map_airways_levels & bit) != 0;
+      const ImVec4 fill = on ? ImGui::ColorConvertU32ToFloat4(ink | IM_COL32(0, 0, 0, 255)) : ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
+      ImGui::PushStyleColor(ImGuiCol_Button, fill);
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(fill.x * 0.85f, fill.y * 0.85f, fill.z * 0.85f, 1.0f));
+      ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(fill.x * 0.7f, fill.y * 0.7f, fill.z * 0.7f, 1.0f));
+      ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.9f, 0.9f, 0.9f, 1.0f));
+      if (ImGui::SmallButton(label))
+      {
+        const int next = settings.map_airways_levels ^ bit;
+        settings.map_airways_levels = next == 0 ? bit : next;   // never none (the layer's own switch hides them)
+      }
+      ImGui::PopStyleColor(4);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai(tip);
+    };
+    lmbda("Low##awy_row_low", mx::nav::k_airway_level_low, airway_layer_cai::low_colour_cai(), "Low airways (V, T ...): green, dashed. Click: show / hide.");
+    ImGui::SameLine();
+    lmbda("High##awy_row_high", mx::nav::k_airway_level_high, airway_layer_cai::high_colour_cai(), "High airways (J, Q ...): amber, solid. Click: show / hide.");
+    if (const auto count = m_airways.highlighted_cai().size(); count > 0)   // 116 fix8
+    {
+      ImGui::SameLine();
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(airway_layer_cai::highlight_colour_cai()), "%zu marked", count);
+    }
+  };
+  m_layer_airways.options = [this] {
+    auto& settings = m_session->settings_cai();
+    ImGui::TextUnformatted("Show:");
+    ImGui::SameLine();
+    ImGui::RadioButton("Both##awy_both", &settings.map_airways_levels, 3);
+    ImGui::SameLine();
+    ImGui::RadioButton("Low##awy_low", &settings.map_airways_levels, 1);
+    ImGui::SameLine();
+    ImGui::RadioButton("High##awy_high", &settings.map_airways_levels, 2);
+    ImGui::Checkbox("Show them while choosing IFR routes##awy_ifr", &settings.map_airways_for_ifr);
+    // 116 fix8: the highlighted airways
+    if (!m_airways.highlighted_cai().empty())
+    {
+      std::string names;
+      for (const auto& name : m_airways.highlighted_cai())
+        names += (names.empty() ? "" : ", ") + name;
+      ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(airway_layer_cai::highlight_colour_cai()), "Highlighted: %s", names.c_str());
+      if (ui_button_cai("Clear highlights##awy_clear"))
+        m_airways.clear_highlights_cai();
+    }
+    else
+      ImGui::TextColored(theme::k_text_dim, "%s", "Click an airway's name (or its line) to highlight it; click again to turn it off.");
+    ImGui::TextWrapped("Green, dashed: low airways. Amber, solid: high airways. Thicker: the airways your route flies. Names from zoom 6, one-way arrows "
+                       "from zoom 8. Point at a line for its details.");
+  };
   // build 73: weather stations (external data: off by default; needs the internet METAR on)
   m_layer_weather.draw = [this](world_map_view_cai& view, ImDrawList* dl, bool hovered) {
     if (!m_session->settings_cai().metar_internet)
@@ -913,6 +977,7 @@ void map_panel_cai::setup_layers_cai()
   m_layers.add_cai(&m_layer_airports, &s.map_show_airports);
   m_layers.add_cai(&m_layer_small, &s.map_show_heliports);   // build 63
   m_layers.add_cai(&m_layer_ils, &s.map_show_ils);           // build 73
+  m_layers.add_cai(&m_layer_airways, &s.map_show_airways);   // 116 fix5: under the navaids
   m_layers.add_cai(&m_layer_navaids, &s.map_show_navaids);   // build 72: under the procedures
   m_layers.add_cai(&m_layer_procs, &s.map_show_procedures);
   m_layers.add_cai(&m_layer_mission, &s.map_show_markers);
@@ -1121,6 +1186,14 @@ void map_panel_cai::draw_plan_line_cai()
   const ImU32  next    = ImGui::GetColorU32(theme::k_saved);
   const float  font    = ImGui::GetFontSize();
   dl->PushClipRect(min, max, true);
+  // 116 fix5: while IFR routes are shown: their level's airways under the line (when the layer
+  // itself is off and its option "while choosing IFR routes" is on)
+  if (const auto& settings = m_session->settings_cai(); m_ifr_airways != 0 && settings.map_airways_for_ifr && !settings.map_show_airways)
+  {
+    auto*      service = m_procs.service_cai();
+    const auto index   = service != nullptr ? service->index_cai() : nullptr;
+    m_airways.draw_cai(m_view, dl, index.get(), m_ifr_airways, m_route_airways);
+  }
   std::vector<ImVec2> at;
   for (const auto& p : m_plan_line)
     at.push_back(m_view.to_screen_cai(p.lat, p.lon));

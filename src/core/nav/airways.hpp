@@ -54,6 +54,21 @@ struct airway_edge
   bool          allowed{ true };  // false: the one-way segment's other way (kept to tell why a walk fails)
 };
 
+// 116 fix5: a segment as drawn on the map (once, not per direction)
+struct airway_segment
+{
+  std::uint32_t a{ 0 };          // nodes
+  std::uint32_t b{ 0 };
+  std::uint32_t airway{ 0 };
+  std::uint8_t  level{ 1 };      // 1 low, 2 high
+  char          direction{ 'N' };   // N both ways, F a->b only, B b->a only
+  std::int16_t  base_fl{ 0 };       // 116 fix6: the hover's text
+  std::int16_t  top_fl{ 999 };
+};
+
+inline constexpr int k_airway_level_low  = 1;   // the level bits for segments_in_box_cai
+inline constexpr int k_airway_level_high = 2;
+
 struct airway_stats
 {
   std::size_t lines{ 0 };
@@ -96,6 +111,12 @@ public:
   [[nodiscard]] const std::string&                           airway_name_cai(std::uint32_t id) const { return m_airway_names[id]; }
   [[nodiscard]] std::optional<std::uint32_t>                 airway_id_cai(const std::string& name) const;
 
+  // 116 fix5: the map: the segments with an end or a part in the box (1 degree squares), of the
+  // levels in "levels" (k_airway_level_low | k_airway_level_high); each once
+  [[nodiscard]] std::vector<std::uint32_t> segments_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int levels) const;
+  [[nodiscard]] const airway_segment&      segment_cai(std::uint32_t id) const { return m_segments[id]; }
+  [[nodiscard]] std::size_t                segment_count_cai() const { return m_segments.size(); }
+
   // follows "airway" from the fix "entry_ident" (the one nearest entry_lat / entry_lon that is on
   // the airway) to the first fix named "exit_ident" along it
   [[nodiscard]] airway_walk walk_cai(const std::string& airway, const std::string& entry_ident, double entry_lat, double entry_lon,
@@ -113,6 +134,9 @@ private:
   std::vector<std::string>                                    m_airway_names;
   std::unordered_map<std::string, std::uint32_t>              m_airway_by_name;
   std::unordered_map<std::string, bool>                       m_missing;        // ends not found (counted once)
+  std::vector<airway_segment>                                 m_segments;       // 116 fix5: for the map
+  std::unordered_map<int, std::vector<std::uint32_t>>         m_cells;          // 116 fix5: 1 degree squares -> segments
+  void index_segment_cai(std::uint32_t id);
   airway_stats                                                m_stats;
 };
 

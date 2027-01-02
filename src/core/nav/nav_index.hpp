@@ -91,7 +91,14 @@ public:
   // Reads earth_fix / earth_nav / earth_msa from "folder" (missing files are skipped).
   bool load_cai(const std::filesystem::path& folder, const std::atomic<bool>* stop = nullptr);
   // Tests: the same from text.
-  void load_text_cai(std::string_view fix_text, std::string_view nav_text, std::string_view msa_text, std::string_view awy_text = {});
+  void load_text_cai(std::string_view fix_text, std::string_view nav_text, std::string_view msa_text, std::string_view awy_text = {},
+                     std::string_view mora_text = {});
+
+  // 116 fix1: the grid MORA (earth_mora.dat: 1 x 1 degree squares, feet); nullopt: no data there
+  [[nodiscard]] std::optional<int> mora_ft_cai(double lat, double lon) const;
+  // the highest grid MORA along the great circle (a look every k_mora_step_nm); nullopt: none known
+  [[nodiscard]] std::optional<int> highest_mora_ft_cai(double lat1, double lon1, double lat2, double lon2) const;
+  [[nodiscard]] std::size_t        mora_squares_cai() const { return m_mora.size(); }
 
   // build 115: the airways (earth_awy.dat), read with the rest; empty when the file is not there
   [[nodiscard]] const airway_network_cai& airways_cai() const { return m_airways; }
@@ -134,6 +141,8 @@ private:
   std::unordered_map<std::string, std::vector<msa_record>>         m_msa;       // by airport
   nav_index_stats                                                  m_stats;
   airway_network_cai                                               m_airways;   // build 115
+  std::unordered_map<int, int>                                     m_mora;      // 116 fix1: (lat + 90) * 360 + (lon + 180) -> feet
+  void add_mora_line_cai(std::string_view line);
 };
 
 // Great-circle distance in nm (small helper, shared with the tests).

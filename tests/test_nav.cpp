@@ -607,3 +607,27 @@ TEST_CASE("nav: a large invented airway network reads quickly (115)")
   CHECK(walk.status == airway_walk_status::ok);
   CHECK(walk.fixes.size() == 200);
 }
+
+// 116 fix1: the grid MORA (invented values), and the highest along a line
+TEST_CASE("nav: the grid MORA (116 fix1)")
+{
+  std::string mora = "I\n1150 Version - made up for the Mission-X tests.\n\n";
+  mora += "+10 +020";
+  for (int each = 0; each < 30; ++each)
+    mora += each == 1 ? " 104" : (each == 5 ? " UNK" : " 035");
+  mora += "\n-01 +170";   // crosses the date line: 170E .. 160W
+  for (int each = 0; each < 30; ++each)
+    mora += " 020";
+  mora += "\n99\n";
+  nav_index_cai index;
+  index.load_text_cai(k_fix, k_nav, k_msa, "", mora);
+  CHECK(index.mora_squares_cai() == 59);   // one "UNK"
+  CHECK(index.mora_ft_cai(10.5, 20.5).value_or(0) == 3500);
+  CHECK(index.mora_ft_cai(10.5, 21.2).value_or(0) == 10400);
+  CHECK_FALSE(index.mora_ft_cai(10.5, 25.5).has_value());   // UNK
+  CHECK_FALSE(index.mora_ft_cai(30.0, 20.5).has_value());   // no row
+  CHECK(index.mora_ft_cai(-0.5, -170.5).value_or(0) == 2000);   // past the date line
+  CHECK(index.highest_mora_ft_cai(10.5, 20.1, 10.5, 23.9).value_or(0) == 10400);
+  CHECK(index.highest_mora_ft_cai(10.5, 22.1, 10.5, 23.9).value_or(0) == 3500);
+  CHECK_FALSE(index.highest_mora_ft_cai(40.0, 20.0, 41.0, 21.0).has_value());
+}

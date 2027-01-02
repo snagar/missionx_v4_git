@@ -2140,3 +2140,148 @@ tested here (tests only with approval).
 - [x] Decided for build 116: the IFR button is a menu: Low IFR / High IFR; the cruise level
   heuristics by plane type (FLIGHT_PLAN_DESIGN.md 4.3).
 - Clean build needed (headers, CMake).
+
+## Build 116 (2027-01-02): "Make it for me: IFR" (Low IFR / High IFR)
+
+- [x] "IFR" is a menu: Low IFR (the low airways, below FL180) and High IFR (the high airways,
+  from FL180), each with the level it will search at (props list Low first, jets High first).
+  Helicopters: greyed out, with a note.
+- [x] The level: the plan's cruise, kept within the chosen airways (Low: up to 17 000 ft; High:
+  FL180 at least); none in the plan: jets FL350 over 300 nm, FL250 shorter; props 9 000 ft.
+  The chosen route fills an empty cruise with that level.
+- [x] On: the departure runway's SIDs whose exit fix is on a usable airway (else a direct leg to
+  airway fixes within 30 nm, then 60 nm); off: the same with the arrival runway's STARs. A
+  segment is usable at the chosen level (low / high), with the cruise between its floor and
+  ceiling, one-way segments in their direction.
+- [x] The search (A*: nm flown + 10 nm a change of airway), up to three options (20% new fixes,
+  at most 30% longer than the first; twice the straight line at most), cards like VFR's
+  ("130 nm · 1 airway"), the route text like SimBrief's ("TRUKN2 ORRCA Q120 GALLI ... STAR").
+  5 s limit with Cancel. An invented network of 115 000 segments, 2 900 nm across: 0.1 s Release.
+- [x] Nothing found says why: no airway near the departure / arrival at that level (try the other
+  IFR or VFR), no route between them, no airway data.
+- Clean build needed (headers, CMake).
+
+## Build 116 fix1 (2027-01-02): IFR levels, the pilot's runway, radar vectors
+
+- [x] The cruise level when the plan has none, in order: the plane type (jets FL350,
+  turboprops FL240, pistons 9 000 ft); no higher than the route's length allows (the climb and
+  the descent in 80% of it: descent 3 nm per 1 000 ft, climb 2 / 3 / 4 nm for jets / turboprops /
+  pistons); the airways' band (Low: up to 17 000 ft; High: FL180 at least, "short for High IFR"
+  in the menu when the length does not allow it); above the highest grid MORA on the way
+  (earth_mora.dat, when the data has it); then the semicircular rule (east odd, west even
+  thousands: a thousand down, or up when down is below the floor).
+- [x] A level typed is never changed: the Cruise tab shows an amber hint when it breaks the rule,
+  is higher than the route's length allows, or is below the grid MORA; else "Suggested IFR".
+- [x] The menu shows feet below FL180 ("Low IFR · 8000"); turboprops list High first on long
+  routes; helicopters: "IFR routes for helicopters are not supported by this planner".
+- [x] The runway: the pilot's pick, else the wind's (Auto), goes to the IFR search (Auto used to
+  search every runway's SIDs / STARs). Never another runway: without a SID from it onto the
+  airways, "No SID from 28R reaches the low airways: radar vectors (ATC) to them."
+- [x] No SID / STAR: the route text says "VECTORS" there (an IFR flight has ATC): "VECTORS
+  PAAA1 V1 PAAA5 VECTORS"; the parser reads VECTORS (and RV) as ATC's vectors: direct on the map
+  and in the .fms file, "radar vectors (ATC)" in "Read as" and on the Takeoff / Descent tabs.
+- [x] A route's SID / STAR that does not serve the runway: an amber hint on the Takeoff /
+  Descent tab ("ALPHA1 does not serve runway 28R: pick IFR again, or change the runway").
+- [x] The grid MORA is read with the nav data (counts in the log only).
+- Clean build needed (headers).
+
+## Build 116 fix2 (2027-01-02): two ways of IFR route, no zig-zags
+
+- [x] Two ways, both offered as cards ("Airways + direct · 470 nm · 1 airway"):
+  "Airways + direct" (SimBrief's way: a direct leg off the airways to the arrival, or onto them
+  when there is no SID, up to 35% of the straight line (60-250 nm), each direct nm costing 15%
+  more) and "Airways only" (on the airways until 30 / 60 nm from the arrival). The best of each
+  first, then the next different one; the shortest first. A route longer than 1.4 x the straight
+  line says "(long)". KSFO-KTWF made NIITE4 ... BVL J154 TCH J12 TWF (685 nm) where SimBrief flies
+  TRUKN2 ORRCA Q120 GALLI DCT TWF (467 nm): the direct leg was missing.
+- [x] A long direct leg is written "DCT" (as SimBrief); a short one "VECTORS" (ATC).
+- [x] No zig-zags: flying away from the arrival costs twice the extra distance in the search;
+  a route that crosses itself, turns more than 120 degrees at a fix in mid-route, or flies away
+  from the arrival for more than 10% of it is dropped. When only such routes exist: "the
+  airways there only make a zig-zag: try the other IFR, VFR or Direct".
+- [x] "KTWF has no STARs: radar vectors (ATC) to the approach" (it said "No STAR for 30" for an
+  airport with none); the same for SIDs. The arrival runway changes the route only through its
+  STARs (build 117: the approach's first fix when there is no STAR).
+- [x] An invented network of 115 000 segments, 2 900 nm: both ways in 0.3 s Release.
+- Clean build needed (headers).
+
+## Build 116 fix3 (2027-01-02): distances, runways for a route, the mission's wind, METAR opt-in
+
+- [x] The Arrival card shows its distance from the departure, the Alternate card its distance
+  from the arrival (the diversion leg), after the runway field; the full-screen boxes in their
+  tooltip. Worked out again at every ICAO change.
+- [x] The wind for a runway, the mission's first: its weather set (Advanced: one set picked;
+  several: picked at Build, so none yet); else X-Plane's real weather METAR (X-Plane's own data,
+  the current time only: a past date needs a test); else X-Plane's wind around the plane
+  (manual weather, XPLMGetWeatherAtLocation: "only within the surrounding region"). Online
+  METARs are never used for it. The Auto tooltip names the source.
+- [x] A VFR / IFR route gives each Auto runway a real one: among the SID's / STAR's runways, the
+  one the wind favours (3 kt or more), else the one most aligned with the route (the runway
+  number as its heading); the status line says why ("Runways: KSFO 28R (TRUKN2), KTWF 08 (most
+  aligned with the arrival)"). A runway the pilot picked is never changed; one the plan picked
+  follows the route when another option is chosen.
+- [x] The log has a "weather check" line for each airport (the wind, its source, the runway), for
+  the tests of X-Plane's real weather with a past date.
+- [x] The internet METAR (aviationweather.gov) is opt-in: off by default, and an older settings
+  file (with the old default, on) turns it off once. Settings: "Read the METAR from the internet".
+- Clean build needed (headers).
+
+## Build 116 fix4 (2027-01-02): the plane's airport, the METAR kept, simpler words
+
+- [x] A small button in the Departure, Arrival and Alternate boxes puts in the airport the plane
+  is at (inside its boundary, or on / near a runway: the database, looked up every 2 s). The
+  full-screen line has it on the Departure box only (the line still fits the smallest window).
+- [x] An empty Departure is filled from the plane's airport once, when the plane is on the
+  ground there: a new plan, or the page opened; a typed departure (even an emptied one) stays.
+- [x] X-Plane's METAR is kept 5 minutes per airport: the log showed the call empty for a moment
+  (the runway pick read "wind 000/0 around the plane" while the page showed 07010KT). A wind of
+  000/0 around the plane counts as not known.
+- [x] The weather check line in the log adds the sim's day of the year and the METAR's time
+  ("sim day 1, X-Plane METAR 011556Z"): the test of real weather with a past date. Snagar's
+  first test: with real weather and a date two days back, X-Plane gave a METAR from the day
+  before (KSFO 011556Z).
+- [x] Simpler words: "Mission start time: ...", "No SID: ATC will guide you to the airways
+  (vectors)", "No STAR in the route", the Auto runway tip, the IFR cruise notes ("Flying east
+  (072°): IFR uses odd thousands, like 9000 or FL350"; "Too high for this distance ...";
+  "Lower than the safe height over the terrain on the way ...").
+- Clean build needed (headers).
+
+## Build 116 fix5 (2027-01-02): the airways on the map
+
+- [x] A map layer "Airways" (Details; off by default): low airways in blue, high in purple,
+  from the navigation data already read for IFR. By zoom: nothing far out (a blur), the lines
+  from zoom 5.5, the names (the labels button) from zoom 7, one-way arrows from zoom 8. Only
+  the segments in view are drawn (1 degree squares, made when the data is read).
+- [x] Options: Both / Low / High; "Show them while choosing IFR routes" (off by default): the
+  chosen IFR level's airways under the route while its cards are shown, even with the layer off.
+- [x] The airways the route flies are drawn thicker.
+- [x] Drawing only: nothing of the data is written anywhere.
+- Clean build needed (headers, CMake, settings).
+
+## Build 116 fix6 (2027-01-02): airways: low / high you can tell apart, names that show
+
+- [x] Low airways thin, dashed, blue; high airways thicker, solid, purple (the route's airways
+  thicker still). "Low" and "High" on the layer's row in Details: the legend and the switches.
+- [x] The names: one per airway in view, at the middle of its longest piece inside the map (cut
+  at the map's edges), so a name stays on screen at any zoom (checked at zoom 11.5); from zoom 6
+  (was 7); the name only has to fit on its piece (was: 60 px segments, which hid nearly all).
+  The name's box has a border in its level's colour.
+- [x] Point at a line: "Q120 · High · FL180-FL450 · one way: A to B" and its two ends.
+- Clean build needed (headers).
+
+## Build 116 fix7 (2027-01-02): airway colours you can see
+
+- [x] Low airways green (dashed), high airways amber (solid): apart from the map's blues, the
+  blue navaid symbols and the route's magenta (blue / purple were lost on the map).
+- [x] "Low" / "High" on the layer's row: filled in their line's colour with white text when on,
+  grey when off (blue text on the teal button could not be read).
+
+## Build 116 fix8 (2027-01-02): highlight an airway with a click
+
+- [x] A click on an airway's name (or within a few pixels of its line) highlights the whole
+  airway in cyan, thicker, with a white edge, on top of the others; its name box filled cyan.
+  Click again: off. Several at once. Navaids and procedures are above the airways: their
+  clicks still go to them. On the Flight plan map a click on an airway only highlights it.
+- [x] The Airways row shows "N marked"; its options list them, with "Clear highlights".
+  Highlights last while X-Plane runs (not saved).
+- Clean build needed (airway_layer.hpp).

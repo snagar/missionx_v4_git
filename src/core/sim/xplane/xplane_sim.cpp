@@ -10,6 +10,7 @@
 #include "core/sim/xplane/xplane_sim.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <vector>
 #include <string>
@@ -575,6 +576,39 @@ std::string xplane_sim_cai::metar_cai(const std::string& icao) const
 #else
   (void)icao;
   return {};
+#endif
+}
+
+// 116 fix4: the sim's date (local_date_days is 0-based)
+std::optional<int> xplane_sim_cai::day_of_year_cai() const
+{
+  static XPLMDataRef date_ref = XPLMFindDataRef("sim/time/local_date_days");
+  if (!m_ready || date_ref == nullptr)
+    return std::nullopt;
+  return XPLMGetDatai(date_ref) + 1;
+}
+
+// 116 fix3: the weather around the plane (XPLMGetWeatherAtLocation: "only within the surrounding
+// region"); the lowest wind layer; meters/sec -> kt
+std::optional<sim_interface_cai::surface_wind> xplane_sim_cai::region_wind_cai() const
+{
+#if defined(XPLM400)
+  if (!m_ready)
+    return std::nullopt;
+  const auto plane = plane_cai();
+  XPLMWeatherInfo_t info{};
+  info.structSize = sizeof(info);
+  XPLMGetWeatherAtLocation(plane.lat, plane.lon, 0.0, &info);
+  constexpr double k_kt_per_ms = 1.943844;
+  const auto&      lowest      = info.wind_layers[0];
+  if (lowest.alt_msl < -1000.0f)   // not defined
+    return std::nullopt;
+  surface_wind wind;
+  wind.dir_deg  = static_cast<int>(std::lround(std::fmod(static_cast<double>(lowest.direction) + 360.0, 360.0)));
+  wind.speed_kt = std::max(0, static_cast<int>(std::lround(static_cast<double>(lowest.speed) * k_kt_per_ms)));
+  return wind;
+#else
+  return std::nullopt;
 #endif
 }
 

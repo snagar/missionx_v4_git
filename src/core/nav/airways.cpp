@@ -161,6 +161,8 @@ void airway_network_cai::add_line_cai(std::string_view line, const resolver_fn& 
       m_edges[*a].push_back({ *b, airway, static_cast<std::uint8_t>(level), base, top, direction != 'B' });
       m_edges[*b].push_back({ *a, airway, static_cast<std::uint8_t>(level), base, top, direction != 'F' });
       ++m_stats.segments;
+      m_segments.push_back({ *a, *b, airway, static_cast<std::uint8_t>(level), direction, base, top });   // 116 fix5
+      index_segment_cai(static_cast<std::uint32_t>(m_segments.size() - 1));
     }
     if (dash == std::string_view::npos)
       break;
@@ -229,6 +231,76 @@ airway_walk airway_network_cai::walk_cai(const std::string& airway, const std::s
   }
   walk.status = lmbda_search(false) ? airway_walk_status::wrong_way : airway_walk_status::exit_not_on;
   return walk;
+}
+
+// 116 fix5: the map's squares
+namespace
+{
+constexpr int k_cell_lon_count = 360;
+int cell_key_cai(int lat, int lon)
+{
+  return (lat + 90) * k_cell_lon_count + (lon + 180);
+}
+constexpr int k_cell_most = 400;   // a segment spread over more squares than this (a long ocean one): its ends' squares only
+} // namespace
+
+void airway_network_cai::index_segment_cai(std::uint32_t id)
+{
+  const auto& seg = m_segments[id];
+  const auto& a   = m_nodes[seg.a];
+  const auto& b   = m_nodes[seg.b];
+  const int   lat_lo = static_cast<int>(std::floor(std::min(a.lat, b.lat)));
+  const int   lat_hi = static_cast<int>(std::floor(std::max(a.lat, b.lat)));
+  double      lon_lo = std::min(a.lon, b.lon);
+  double      lon_hi = std::max(a.lon, b.lon);
+  const bool  wraps  = lon_hi - lon_lo > 180.0;   // across the date line: its ends' squares only
+  const int   count  = (lat_hi - lat_lo + 1) * (static_cast<int>(std::floor(lon_hi)) - static_cast<int>(std::floor(lon_lo)) + 1);
+  if (wraps || count > k_cell_most)
+  {
+    m_cells[cell_key_cai(static_cast<int>(std::floor(a.lat)), static_cast<int>(std::floor(a.lon)))].push_back(id);
+    if (std::floor(a.lat) != std::floor(b.lat) || std::floor(a.lon) != std::floor(b.lon))
+      m_cells[cell_key_cai(static_cast<int>(std::floor(b.lat)), static_cast<int>(std::floor(b.lon)))].push_back(id);
+    return;
+  }
+  for (int lat = lat_lo; lat <= lat_hi; ++lat)
+    for (int lon = static_cast<int>(std::floor(lon_lo)); lon <= static_cast<int>(std::floor(lon_hi)); ++lon)
+      m_cells[cell_key_cai(std::clamp(lat, -90, 89), std::clamp(lon, -180, 179))].push_back(id);
+}
+
+std::vector<std::uint32_t> airway_network_cai::segments_in_box_cai(double min_lat, double max_lat, double min_lon, double max_lon, int levels) const
+{
+  std::vector<std::uint32_t> out;
+  if (m_segments.empty())
+    return out;
+  std::vector<bool> seen(m_segments.size(), false);
+  const int lat_lo = std::clamp(static_cast<int>(std::floor(min_lat)), -90, 89);
+  const int lat_hi = std::clamp(static_cast<int>(std::floor(max_lat)), -90, 89);
+  auto lmbda_lon_range = [&](int lon_lo, int lon_hi) {
+    for (int lat = lat_lo; lat <= lat_hi; ++lat)
+      for (int lon = lon_lo; lon <= lon_hi; ++lon)
+        if (const auto it = m_cells.find(cell_key_cai(lat, lon)); it != m_cells.end())
+          for (const auto id : it->second)
+            if (!seen[id] && ((levels & m_segments[id].level) != 0))
+            {
+              seen[id] = true;
+              out.push_back(id);
+            }
+  };
+  const int lon_lo = static_cast<int>(std::floor(min_lon));
+  const int lon_hi = static_cast<int>(std::floor(max_lon));
+  if (max_lon - min_lon >= 360.0)
+    lmbda_lon_range(-180, 179);
+  else if (lon_lo < -180 || lon_hi > 179)   // the view crosses the date line
+  {
+    lmbda_lon_range(std::max(lon_lo, -180), std::min(lon_hi, 179));
+    if (lon_lo < -180)
+      lmbda_lon_range(lon_lo + 360, 179);
+    if (lon_hi > 179)
+      lmbda_lon_range(-180, lon_hi - 360);
+  }
+  else
+    lmbda_lon_range(lon_lo, lon_hi);
+  return out;
 }
 
 } // namespace mx::nav

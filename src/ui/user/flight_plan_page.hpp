@@ -22,7 +22,9 @@
 #include <memory>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "core/flightplan/flight_plan.hpp"
@@ -31,6 +33,8 @@
 #include "ui/common/advanced_panel.hpp"
 #include "core/flightplan/route_parser.hpp"
 #include "core/flightplan/simbrief.hpp"
+#include "core/flightplan/ifr_route.hpp"
+#include "core/flightplan/runway_wind.hpp"
 #include "core/flightplan/vfr_route.hpp"
 
 namespace mx::settings
@@ -132,6 +136,26 @@ struct flight_plan_services
   using vfr_search_fn = std::function<std::vector<flightplan::vfr_candidate>(const std::vector<flightplan::vfr_box>& boxes, const std::atomic<bool>* stop)>;
   std::function<vfr_search_fn()> vfr_finder;
   std::function<bool()>                                                    helicopter;      // 106: the plane type is a helicopter
+  std::function<flightplan::ifr_plane()>                                   ifr_plane;       // 116 fix1: piston / turboprop / jet (the IFR cruise level)
+  std::function<std::optional<int>(double lat1, double lon1, double lat2, double lon2)> highest_mora;   // 116 fix1: feet; nullopt: not known
+  std::function<std::optional<flightplan::metar_wind>()>                  region_wind;     // 116 fix3: X-Plane's wind around the plane (manual weather)
+  // 116 fix4: the airport the plane is at (inside its boundary, or on / near a runway), and whether
+  // the plane is on the ground; nullopt: not at an airport (or no database yet)
+  struct plane_airport
+  {
+    std::string icao;
+    bool        on_ground{ false };
+  };
+  std::function<std::optional<plane_airport>()>                           airport_here;
+  std::function<std::optional<int>()>                                     sim_day;         // 116 fix4: the sim's day of the year (the weather check)
+  // 116 fix5: the route's airways (the map draws them thicker) and the IFR level while IFR options
+  // are shown (1 low, 2 high; 0 none)
+  std::function<void(const std::set<std::string>& airways, int ifr_level)> map_airways;
+  // 116: IFR. Called on the main thread with the request (airports, level, cruise) and the
+  // runways: adds the SIDs' exits and the STARs' entries (when the airports' procedures are read)
+  // and gives the worker's search (nullptr: no nav data yet)
+  using ifr_search_fn = std::function<flightplan::ifr_result(const std::atomic<bool>* stop)>;
+  std::function<ifr_search_fn(const flightplan::ifr_request& request, const std::string& departure_runway, const std::string& arrival_runway)> ifr_finder;
   // 108: makes and saves the mission (the wiring adds the plane, the database, the missions folder)
   std::function<plan_build_answer(const flightplan::plan_mission_request& request)> build_mission;
   // 107: GET the pilot's latest SimBrief plan (a worker thread; the Pilot ID is never logged)
@@ -155,6 +179,31 @@ public:
   [[nodiscard]] bool vfr_busy_cai() const { return m_vfr_job.valid(); }
   [[nodiscard]] const std::vector<flightplan::vfr_option>& vfr_options_cai() const { return m_vfr_options; }
   void choose_vfr_cai(std::size_t index);
+  // 116: IFR (Low / High)
+  bool start_ifr_cai(flightplan::ifr_level level);
+  void cancel_ifr_cai();
+  [[nodiscard]] bool ifr_busy_cai() const { return m_ifr_job.valid(); }
+  [[nodiscard]] const std::vector<flightplan::ifr_option>& ifr_options_cai() const { return m_ifr_options; }
+  void choose_ifr_cai(std::size_t index);
+  void new_plan_cai();   // 116 fix4: public (the tests)
+  // 116 fix1: "TRUKN2 does not serve runway 28R" ("" when it does, or no SID / STAR)
+  [[nodiscard]] std::string procedure_runway_hint_cai(bool departure);
+  // 116 fix3: the wind for an airport's runway and where it comes from (the mission's weather set,
+  // X-Plane's real weather METAR, X-Plane's weather around the plane); none: calm / not known
+  struct wind_source
+  {
+    std::optional<flightplan::metar_wind> wind;
+    std::string                           source;   // "mission weather: Few clouds", "X-Plane real weather", ...
+  };
+  [[nodiscard]] wind_source wind_for_cai(const std::string& icao);
+  // 116 fix3: after a VFR / IFR route is made: each Auto runway (departure, arrival) gets a real one
+  // (the SID / STAR's, the wind's, else the one most aligned with the route); the pilot's pick stays
+  void fill_runways_cai();
+  [[nodiscard]] std::string end_distance_text_cai(const flightplan::plan_airport& end);   // "838 nm"
+  // 116 fix4: X-Plane's METAR, kept a while per airport (a call can come back empty for a moment)
+  [[nodiscard]] std::string metar_cai(const std::string& icao);
+  void ui_here_button_cai(const char* id, flightplan::plan_airport& end, std::string& text, bool locked);
+  void update_here_cai();   // the plane's airport, looked up every k_here_every_sec
   [[nodiscard]] int suggested_cruise_ft_cai();   // 106: 0 = no From / To yet
   // 107: SimBrief: the latest plan from simbrief.com (the Pilot ID from the settings)
   bool start_simbrief_cai();
@@ -231,6 +280,13 @@ private:
   void ui_icao_input_cai(const char* id, flightplan::plan_airport& end, std::string& text);
   void ui_vfr_cards_cai(float width);
   void poll_vfr_cai();
+  void ui_ifr_cards_cai(float width);   // 116
+  void poll_ifr_cai();
+  void ui_ifr_button_cai(bool locked);
+  [[nodiscard]] bool ifr_cards_shown_cai() const;
+  [[nodiscard]] int  ifr_search_fl_cai(flightplan::ifr_level level);
+  [[nodiscard]] flightplan::ifr_cruise ifr_cruise_for_cai(flightplan::ifr_level level);   // 116 fix1
+  void ui_ifr_cruise_hint_cai();
   void poll_simbrief_cai();
   void ui_simbrief_button_cai(bool locked);
   void ui_simbrief_row_cai();
@@ -270,7 +326,6 @@ private:
   void changed_cai();   // the plan changed: parse again, autosave later
   void parse_cai();
   void update_next_point_cai();
-  void new_plan_cai();
   bool load_cai(const std::string& name);
   [[nodiscard]] std::optional<plan_airport_info>        airport_cai(const std::string& icao);
   [[nodiscard]] std::string                             airport_label_cai(const std::string& icao);   // 114 fix1
@@ -308,7 +363,7 @@ public:
   // 114 fix3: widths worked out from the font (the full-screen line decides its breaks with them)
   static float runway_combo_width_cai();
   static float icao_input_width_cai();
-  static float end_box_width_cai(const char* label);
+  static float end_box_width_cai(const char* label, bool here = false);   // 116 fix4: here: with the plane's-airport button
   [[nodiscard]] float drawn_end_box_width_cai(int box) const { return m_end_box_w[box]; }
   [[nodiscard]] bool  ends_wrapped_cai() const { return m_ends_wrapped; }
   bool                m_ends_wrapped{ false };   // the full-screen line broke (the tests)
@@ -342,6 +397,29 @@ private:
   std::vector<flightplan::vfr_option>              m_vfr_options;
   std::size_t                                      m_vfr_chosen{ 0 };
   std::string                                      m_vfr_for;   // "FROM-TO" the options were made for
+  // 116: IFR
+  std::future<flightplan::ifr_result>              m_ifr_job;
+  std::shared_ptr<std::atomic<bool>>               m_ifr_stop;
+  double                                           m_ifr_started{ 0.0 };
+  std::vector<flightplan::ifr_option>              m_ifr_options;
+  std::size_t                                      m_ifr_chosen{ 0 };
+  std::string                                      m_ifr_for;
+  flightplan::ifr_level                            m_ifr_level{ flightplan::ifr_level::high };
+  int                                              m_ifr_fl{ 0 };   // the level it searched at
+  std::string                                      m_ifr_runway_note;   // 116 fix1: "No SID from 28R reaches ..." (after a search)
+  std::optional<flightplan::procedure_info>        m_sid_info;          // 116 fix1: the route's SID / STAR (their runways), at parse time
+  std::optional<flightplan::procedure_info>        m_star_info;
+  bool                                             m_filled_from{ false };   // 116 fix3: the departure runway was chosen by the plan (not the pilot)
+  struct metar_kept
+  {
+    std::string text;
+    double      at{ 0.0 };
+  };
+  std::unordered_map<std::string, metar_kept>      m_metars;            // 116 fix4
+  std::optional<flight_plan_services::plane_airport> m_here;            // 116 fix4: the plane's airport
+  double                                           m_here_at{ -100.0 };
+  bool                                             m_departure_armed{ true };   // 116 fix4: an empty Departure may be filled from the plane's airport
+  bool                                             m_filled_to{ false };
   // 107: SimBrief
   std::future<flightplan::simbrief_result> m_sb_job;
   std::shared_ptr<std::atomic<bool>>       m_sb_stop;

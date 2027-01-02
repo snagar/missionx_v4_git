@@ -69,7 +69,7 @@ inline constexpr const char* k_default_plate_tags = "limits,courses,briefing,rol
 inline constexpr const char* k_full_plate_tags    = "limits,refs,courses,msa,briefing,roles,descent,ils_plate";
 
 // build 69: read the METAR from the internet (aviationweather.gov) too, beside X-Plane's own.
-inline constexpr bool k_default_metar_internet = true;
+inline constexpr bool k_default_metar_internet = false;   // 116 fix3: off until the pilot turns it on (third-party data: opt-in)
 
 // Open the windows that were open last time when X-Plane starts? Default: no (hide).
 inline constexpr bool k_default_show_windows_on_start = false;
@@ -182,6 +182,9 @@ struct settings_data
   bool                                   map_show_strips{ k_default_map_show_strips };                 // world map: grass / dirt strips
   bool                                   map_show_heliports{ k_default_map_show_heliports };           // world map: heliports, sea bases
   bool                                   map_show_navaids{ k_default_map_show_navaids };               // build 72: world map: radio navaids
+  bool                                   map_show_airways{ false };                                    // 116 fix5: the airways layer
+  int                                    map_airways_levels{ 3 };                                      // 116 fix5: 1 low, 2 high, 3 both
+  bool                                   map_airways_for_ifr{ false };                                 // 116 fix5: show the IFR level's airways while choosing IFR routes
   bool                                   map_show_status_bar{ true };
   bool                                   map_show_ils{ true };   // build 73: ILS / LOC course lines
   bool                                   map_show_weather{ false };   // build 73: METAR stations (external data, opt in)                                  // build 72 fix1: the map's status bar

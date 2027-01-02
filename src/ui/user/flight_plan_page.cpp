@@ -7,6 +7,8 @@
 
 #include "ui/user/flight_plan_page.hpp"
 
+#include "core/nav/airways.hpp"
+
 #include "ui/common/advanced_panel.hpp"
 
 #include <algorithm>
@@ -132,6 +134,7 @@ flight_plan_page_cai::flight_plan_page_cai(mx::settings::settings_data& settings
 flight_plan_page_cai::~flight_plan_page_cai()
 {
   cancel_vfr_cai();
+  cancel_ifr_cai();   // 116
   cancel_simbrief_cai();
 }
 
@@ -427,6 +430,7 @@ void flight_plan_page_cai::choose_vfr_cai(std::size_t index)
     m_cruise_text    = cruise_text_cai(m_plan.cruise_ft);
   }
   changed_cai();
+  fill_runways_cai();   // 116 fix3
 }
 
 bool flight_plan_page_cai::vfr_cards_shown_cai() const
@@ -512,6 +516,302 @@ void flight_plan_page_cai::ui_vfr_cards_cai(float width)
   }
 }
 
+// ---------------------------------------------------------------- IFR (116)
+
+// the level the search flies: the plan's cruise (kept within the level's airways: Low below FL180,
+// High from FL180), or the one for the plane type when the plan has none
+// 116 fix1: the plane type, the route's length, the band, the grid MORA, the semicircular rule
+fp::ifr_cruise flight_plan_page_cai::ifr_cruise_for_cai(fp::ifr_level level)
+{
+  const auto from = airport_cai(m_plan.from.icao);
+  const auto to   = airport_cai(m_plan.to.icao);
+  fp::ifr_cruise_input input;
+  input.plane           = m_services.ifr_plane ? m_services.ifr_plane() : fp::ifr_plane::piston;
+  input.level           = level;
+  input.distance_nm     = from && to ? fp::route_distance_nm_cai(from->lat, from->lon, to->lat, to->lon) : 0.0;
+  input.magnetic_course = magnetic_course_cai();
+  if (from && to && m_services.highest_mora)
+    input.terrain_ft = m_services.highest_mora(from->lat, from->lon, to->lat, to->lon);
+  return fp::ifr_cruise_cai(input);
+}
+
+// the level the search flies: the plan's cruise (kept within the chosen airways' band), or the one
+// worked out for the plane type and the route when the plan has none
+int flight_plan_page_cai::ifr_search_fl_cai(fp::ifr_level level)
+{
+  int feet = m_plan.cruise_ft > 0 ? m_plan.cruise_ft : ifr_cruise_for_cai(level).feet;
+  feet     = level == fp::ifr_level::low ? std::min(feet, fp::k_ifr_low_top_ft) : std::max(feet, fp::k_ifr_high_floor_ft);
+  return feet / 100;
+}
+
+bool flight_plan_page_cai::start_ifr_cai(fp::ifr_level level)
+{
+  if (m_ifr_job.valid() || locked_cai() || !m_services.ifr_finder)
+    return false;
+  const auto from_info = airport_cai(m_plan.from.icao);
+  const auto to_info   = airport_cai(m_plan.to.icao);
+  if (!from_info || !to_info)
+    return false;
+  fp::ifr_request request;
+  request.from      = from_info->icao;
+  request.from_lat  = from_info->lat;
+  request.from_lon  = from_info->lon;
+  request.to        = to_info->icao;
+  request.to_lat    = to_info->lat;
+  request.to_lon    = to_info->lon;
+  request.level     = level;
+  request.cruise_fl = ifr_search_fl_cai(level);
+  // 116 fix1: the runways: the pilot's pick, else the wind's (Auto); never another one
+  const auto runways = plan_with_runways_cai();
+  auto       find    = m_services.ifr_finder(request, runways.from.runway, runways.to.runway);
+  if (!find)
+  {
+    mx::util::status_board_instance_cai().info_cai("IFR: the navigation data is not ready yet.");
+    return false;
+  }
+  m_ifr_stop    = std::make_shared<std::atomic<bool>>(false);
+  m_ifr_started = now_cai();
+  m_ifr_for     = m_plan.from.icao + "-" + m_plan.to.icao;
+  m_ifr_level   = level;
+  m_ifr_fl      = request.cruise_fl;
+  m_ifr_options.clear();
+  m_ifr_runway_note.clear();
+  LOG_INFO("flight plan: {} search {} -> {} at {} (runways {} / {})", level == fp::ifr_level::low ? fp::k_ifr_style_low : fp::k_ifr_style_high, request.from,
+           request.to, cruise_text_cai(request.cruise_fl * 100), runways.from.runway.empty() ? "any" : runways.from.runway,
+           runways.to.runway.empty() ? "any" : runways.to.runway);
+  m_ifr_job = std::async(std::launch::async, [find = std::move(find), stop = m_ifr_stop]() { return find(stop.get()); });
+  return true;
+}
+
+void flight_plan_page_cai::cancel_ifr_cai()
+{
+  if (!m_ifr_job.valid())
+    return;
+  if (m_ifr_stop)
+    m_ifr_stop->store(true);
+  m_ifr_job.wait();
+  m_ifr_job = {};
+}
+
+void flight_plan_page_cai::poll_ifr_cai()
+{
+  if (!m_ifr_job.valid())
+    return;
+  if (now_cai() - m_ifr_started > k_plan_search_limit_sec && m_ifr_stop)
+    m_ifr_stop->store(true);   // the time is up: it ends with what it found
+  if (m_ifr_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return;
+  const auto result = m_ifr_job.get();
+  m_ifr_job         = {};
+  m_ifr_options     = result.options;
+  LOG_INFO("flight plan: IFR search found {} option(s)", m_ifr_options.size());
+  const std::string style = m_ifr_level == fp::ifr_level::low ? fp::k_ifr_style_low : fp::k_ifr_style_high;
+  const auto        fl    = cruise_text_cai(m_ifr_fl * 100);
+  auto&             board = mx::util::status_board_instance_cai();
+  switch (result.outcome)
+  {
+    case fp::ifr_outcome::found: break;
+    case fp::ifr_outcome::no_airways: board.info_cai("IFR: no airway data (earth_awy.dat) in the navigation data."); return;
+    case fp::ifr_outcome::no_way_on:
+      board.info_cai(fmt::format("{}: no airway at {} near {} (or its SIDs). Try {} or VFR.", style, fl, m_plan.from.icao,
+                                 m_ifr_level == fp::ifr_level::low ? "High IFR" : "Low IFR"));
+      return;
+    case fp::ifr_outcome::no_way_off:
+      board.info_cai(fmt::format("{}: no airway at {} near {} (or its STARs). Try {} or VFR.", style, fl, m_plan.to.icao,
+                                 m_ifr_level == fp::ifr_level::low ? "High IFR" : "Low IFR"));
+      return;
+    case fp::ifr_outcome::no_route:
+      board.info_cai(fmt::format("{}: no airway route between {} and {} at {}. VFR or Direct may do.", style, m_plan.from.icao, m_plan.to.icao, fl));
+      return;
+    case fp::ifr_outcome::stopped: board.info_cai(fmt::format("{}: stopped before a route was found.", style)); return;
+    case fp::ifr_outcome::only_zigzag:   // 116 fix2
+      board.info_cai(fmt::format("{}: the airways there only make a zig-zag (crossing, turning back). Try {}, VFR or Direct.", style,
+                                 m_ifr_level == fp::ifr_level::low ? "High IFR" : "Low IFR"));
+      return;
+  }
+  if (m_ifr_for != m_plan.from.icao + "-" + m_plan.to.icao)
+  {
+    m_ifr_options.clear();   // the airports changed while it searched
+    return;
+  }
+  // 116 fix1: the pilot's runway is kept; say when it has no SID / STAR onto these airways
+  const auto runways = plan_with_runways_cai();
+  const auto& first  = m_ifr_options.front();
+  std::string note;
+  // 116 fix2: an airport with no SIDs / STARs at all says so (not "none for the runway")
+  if (first.sid.empty())
+  {
+    if (!result.departure_has_sids)
+      note = fmt::format("{} has no SIDs: radar vectors (ATC) to the airways.", m_plan.from.icao);
+    else if (!runways.from.runway.empty())
+      note = fmt::format("No SID from {} reaches the {} airways: radar vectors (ATC) to them.", runways.from.runway, m_ifr_level == fp::ifr_level::low ? "low" : "high");
+  }
+  if (first.star.empty())
+  {
+    std::string star_note;
+    if (!result.arrival_has_stars)
+      star_note = fmt::format("{} has no STARs: radar vectors (ATC) to the approach.", m_plan.to.icao);
+    else if (!runways.to.runway.empty())
+      star_note = fmt::format("No STAR for {} from these airways: radar vectors (ATC) to the approach.", runways.to.runway);
+    note += (note.empty() || star_note.empty() ? "" : " ") + star_note;
+  }
+  m_ifr_runway_note = note;
+  if (!note.empty())
+    board.info_cai(fmt::format("{}: {}", style, note));
+  choose_ifr_cai(0);
+}
+
+// 116 fix1: the route's SID / STAR does not serve the runway (the pilot's, else the wind's)
+std::string flight_plan_page_cai::procedure_runway_hint_cai(bool departure)
+{
+  const auto& info   = departure ? m_sid_info : m_star_info;
+  const auto  plan   = plan_with_runways_cai();
+  const auto& runway = departure ? plan.from.runway : plan.to.runway;
+  if (!info || runway.empty() || fp::procedure_serves_runway_cai(*info, runway))
+    return {};
+  return fmt::format(ICON_FA_EXCLAMATION_TRIANGLE " {} does not serve runway {}", info->name, runway);
+}
+
+// 116 fix1: an IFR plan's cruise: the semicircular rule, the route's length, the grid MORA
+void flight_plan_page_cai::ui_ifr_cruise_hint_cai()
+{
+  if (m_plan.kind != fp::k_kind_ifr || !m_plan.has_ends_cai())
+    return;
+  const auto   level   = m_plan.cruise_ft > 0 && m_plan.cruise_ft < fp::k_ifr_high_floor_ft ? fp::ifr_level::low : fp::ifr_level::high;
+  const auto   cruise  = ifr_cruise_for_cai(level);
+  const double course  = magnetic_course_cai();
+  const bool   east    = course < 180.0;
+  std::vector<std::string> notes;
+  if (m_plan.cruise_ft > 0 && !fp::ifr_direction_fits_cai(m_plan.cruise_ft, course))
+    notes.push_back(fmt::format("Flying {} ({:03.0f}\xC2\xB0): IFR uses {} thousands, like {}", east ? "east" : "west", course, east ? "odd" : "even",
+                                east ? "9000 or FL350" : "8000 or FL340"));
+  if (m_plan.cruise_ft > cruise.length_top_ft && cruise.length_top_ft > 0)
+    notes.push_back(fmt::format("Too high for this distance: the climb and descent need most of the route. Best: {} or lower", cruise_text_cai(cruise.length_top_ft)));
+  if (cruise.terrain_ft > 0 && m_plan.cruise_ft > 0 && m_plan.cruise_ft < cruise.terrain_ft)
+    notes.push_back(fmt::format("Lower than the safe height over the terrain on the way ({})", cruise_text_cai(cruise.terrain_ft)));
+  if (!notes.empty())
+  {
+    std::string text = ICON_FA_EXCLAMATION_TRIANGLE " ";
+    for (std::size_t each = 0; each < notes.size(); ++each)
+      text += (each == 0 ? "" : ". ") + notes[each];
+    ui_wrapped_text_cai(fmt::format("{}. Suggested: {}.", text, cruise_text_cai(cruise.feet)), &theme::k_warn_text);
+  }
+  else
+  {
+    ImGui::TextColored(theme::k_text_dim, "Suggested IFR: %s", cruise_text_cai(cruise.feet).c_str());
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai("Worked out from: your plane type, the distance (time to climb and descend), the safe height over the terrain "
+                     "(when the navigation data has it), and the IFR rule: flying east, odd thousands; flying west, even thousands.");
+  }
+}
+
+void flight_plan_page_cai::choose_ifr_cai(std::size_t index)
+{
+  if (index >= m_ifr_options.size())
+    return;
+  if (m_plan.kind.empty() && !trim_cai(m_plan.route).empty())
+    m_own_route = m_plan.route;   // "Back to your route"
+  m_ifr_chosen = index;
+  m_plan.route = m_ifr_options[index].route_text;
+  m_plan.kind  = fp::k_kind_ifr;
+  if (m_plan.cruise_ft == 0)   // only an empty cruise altitude: the level it searched at
+  {
+    m_plan.cruise_ft = m_ifr_fl * 100;
+    m_cruise_text    = cruise_text_cai(m_plan.cruise_ft);
+  }
+  changed_cai();
+  fill_runways_cai();   // 116 fix3
+}
+
+bool flight_plan_page_cai::ifr_cards_shown_cai() const
+{
+  return !m_ifr_options.empty() && m_plan.kind == fp::k_kind_ifr && m_ifr_for == m_plan.from.icao + "-" + m_plan.to.icao;
+}
+
+// "IFR" opens a small menu: Low IFR / High IFR (the low or the high airways)
+void flight_plan_page_cai::ui_ifr_button_cai(bool locked)
+{
+  const bool helicopter = m_services.helicopter && m_services.helicopter();
+  const bool ends       = airport_cai(m_plan.from.icao) && airport_cai(m_plan.to.icao);
+  const bool can_ifr    = !locked && !helicopter && !m_ifr_job.valid() && m_services.ifr_finder && ends;
+  if (ui_button_cai("IFR " ICON_FA_CARET_DOWN "##plan_ifr", ImVec2(0, 0), can_ifr))
+    ImGui::OpenPopup("##plan_ifr_menu");
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(locked       ? "Not while flying a mission"
+                   : helicopter ? "IFR routes for helicopters are not supported by this planner: VFR or Direct"
+                   : !ends      ? "Set the departure and the arrival first"
+                   : m_ifr_job.valid() ? "Searching ..."
+                                       : "A route on the airways: Low IFR (low airways, below FL180) or High IFR (high airways)");
+  if (ImGui::BeginPopup("##plan_ifr_menu"))
+  {
+    // 116 fix1: the plane type and the route's length pick the first (jets High; long turboprops High)
+    const auto   plane = m_services.ifr_plane ? m_services.ifr_plane() : fp::ifr_plane::piston;
+    const auto   from  = airport_cai(m_plan.from.icao);
+    const auto   to    = airport_cai(m_plan.to.icao);
+    const double nm    = from && to ? fp::route_distance_nm_cai(from->lat, from->lon, to->lat, to->lon) : 0.0;
+    const auto   first = fp::ifr_first_level_cai(plane, nm);
+    const fp::ifr_level order[2] = { first, first == fp::ifr_level::low ? fp::ifr_level::high : fp::ifr_level::low };
+    for (const auto level : order)
+    {
+      const bool        low    = level == fp::ifr_level::low;
+      const bool        short_ = !low && m_plan.cruise_ft == 0 && ifr_cruise_for_cai(level).short_for_high;
+      const std::string label  = fmt::format("{}  \xC2\xB7  {}{}##plan_ifr_{}", low ? fp::k_ifr_style_low : fp::k_ifr_style_high,
+                                             cruise_text_cai(ifr_search_fl_cai(level) * 100), short_ ? "  (short for High IFR)" : "", low ? "low" : "high");
+      if (ImGui::Selectable(label.c_str()))
+        start_ifr_cai(level);
+      if (ImGui::IsItemHovered())
+        ui_tooltip_cai(low ? "The low airways (V, T ...), below FL180" : "The high airways (J, Q ...), from FL180");
+    }
+    ImGui::EndPopup();
+  }
+}
+
+// the option cards under the route box (as VFR's): the chosen one lit; a click switches the route
+void flight_plan_page_cai::ui_ifr_cards_cai(float width)
+{
+  if (m_ifr_job.valid())
+  {
+    static constexpr const char* k_glass[] = { ICON_FA_HOURGLASS_START, ICON_FA_HOURGLASS_HALF, ICON_FA_HOURGLASS_END };
+    const int frame = static_cast<int>(ImGui::GetTime() * 3.0) % 3;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(theme::k_text_dim, "%s Looking for %s routes at %s ...", k_glass[frame],
+                       m_ifr_level == fp::ifr_level::low ? fp::k_ifr_style_low : fp::k_ifr_style_high, cruise_text_cai(m_ifr_fl * 100).c_str());
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Cancel##plan_ifr_cancel"))
+      cancel_ifr_cai();
+    return;
+  }
+  if (!ifr_cards_shown_cai())
+    return;
+  const ImGuiStyle&        style = ImGui::GetStyle();
+  std::vector<std::string> labels;
+  float                    widest = 0.0f;
+  for (std::size_t i = 0; i < m_ifr_options.size(); ++i)
+  {
+    const auto& o = m_ifr_options[i];
+    // 116 fix2: the way first ("Airways + direct", "Airways only"); a long one says so
+    labels.push_back(fmt::format("{}{}  \xC2\xB7  {:.0f} nm{}  \xC2\xB7  {} airway{}###plan_ifr_{}", i == m_ifr_chosen ? ICON_FA_CHECK " " : "", o.way, o.length_nm,
+                                 o.long_route ? " (long)" : "", o.airways, o.airways == 1 ? "" : "s", i));
+    widest = std::max(widest, ImGui::CalcTextSize(labels.back().c_str(), nullptr, true).x + style.FramePadding.x * 2.0f);
+  }
+  const float count        = static_cast<float>(m_ifr_options.size());
+  const float side         = std::floor((width - style.ItemSpacing.x * (count - 1.0f)) / count);
+  const bool  side_by_side = widest <= side;
+  const float card         = side_by_side ? side : width;
+  for (std::size_t i = 0; i < m_ifr_options.size(); ++i)
+  {
+    if (i > 0 && side_by_side)
+      ImGui::SameLine();
+    const bool chosen = i == m_ifr_chosen;
+    if (ui_color_button_cai(labels[i].c_str(), ImVec2(card, 0.0f), chosen ? theme::k_button : theme::k_button_off) && !chosen)
+      choose_ifr_cai(i);
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(fmt::format("{}, {} at {}: {}{}", m_ifr_options[i].way, m_ifr_options[i].style, cruise_text_cai(m_ifr_fl * 100), m_ifr_options[i].route_text,
+                                 m_ifr_options[i].long_route ? "\nLong: no airway goes the straight way there." : "")
+                       .c_str());
+  }
+}
+
 double flight_plan_page_cai::now_cai() const
 {
   return m_services.now_sec ? m_services.now_sec() : ImGui::GetTime();
@@ -531,6 +831,8 @@ void flight_plan_page_cai::set_plan_cai(const fp::flight_plan& plan)
   m_cruise_text    = cruise_text_cai(plan.cruise_ft);
   m_own_route.clear();
   m_route_editing = false;
+  m_filled_from   = false;   // 116 fix3
+  m_filled_to     = false;
   parse_cai();
 }
 
@@ -633,6 +935,16 @@ void flight_plan_page_cai::parse_cai()
     m_route.notes.erase(std::remove_if(m_route.notes.begin(), m_route.notes.end(), [](const fp::route_note& n) { return n.problem; }),
                         m_route.notes.end());
   m_parsed_with_nav = nav;
+  // 116 fix1: the route's SID / STAR with their runways (the Takeoff / Descent hints), once here
+  m_sid_info.reset();
+  m_star_info.reset();
+  if (m_services.finder.procedure && nav)
+  {
+    if (!m_route.sid.empty() && m_route.sid_checked)
+      m_sid_info = m_services.finder.procedure(m_plan.from.icao, m_route.sid, true);
+    if (!m_route.star.empty() && m_route.star_checked)
+      m_star_info = m_services.finder.procedure(m_plan.to.icao, m_route.star, false);
+  }
   if (m_route.cruise_ft && m_plan.cruise_ft == 0)
   {
     m_plan.cruise_ft = *m_route.cruise_ft;
@@ -662,12 +974,183 @@ fp::flight_plan flight_plan_page_cai::plan_with_runways_cai()
 std::optional<std::string> flight_plan_page_cai::wind_runway_cai(const std::string& icao)
 {
   const auto info = airport_cai(icao);
-  if (!info || !m_services.metar)
+  if (!info)
     return std::nullopt;
-  const auto wind = fp::metar_wind_cai(m_services.metar(icao));
+  const auto wind = wind_for_cai(icao).wind;   // 116 fix3: the mission's wind first
   if (!wind)
     return std::nullopt;
   return fp::wind_runway_cai(info->runways, *wind);
+}
+
+// 116 fix3: the wind the mission will have: its own weather set (Advanced settings) when there is
+// one; else X-Plane's: the real weather's METAR (X-Plane's own data, for the current time), or the
+// wind around the plane (manual weather). Online METARs are never used here.
+flight_plan_page_cai::wind_source flight_plan_page_cai::wind_for_cai(const std::string& icao)
+{
+  wind_source result;
+  const auto& options = advanced_cai();
+  if (options.weather == mx::weather::weather_choice::predefined)
+  {
+    const unsigned sets  = options.weather_sets;
+    int            count = 0;
+    int            only  = -1;
+    for (int each = 0; each < mx::weather::k_weather_set_count; ++each)
+      if (sets == 0u || (sets & (1u << each)) != 0u)
+      {
+        ++count;
+        only = each;
+      }
+    if (count == 1)
+    {
+      const auto& set = mx::weather::weather_sets_cai()[static_cast<std::size_t>(only)];
+      result.wind     = fp::set_surface_wind_cai(set.values);
+      result.source   = fmt::format("mission weather: {}", set.name);
+    }
+    else
+      result.source = "mission weather: a set picked when the mission is built";
+    return result;
+  }
+  if (const auto metar = metar_cai(icao); !metar.empty())   // 116 fix4: kept a while
+  {
+    result.wind   = fp::metar_wind_cai(metar);
+    result.source = "X-Plane real weather";
+    return result;
+  }
+  if (m_services.region_wind)
+    if (const auto wind = m_services.region_wind(); wind && (wind->dir_deg != 0 || wind->speed_kt != 0))   // 116 fix4: 000/0 = not known
+    {
+      result.wind   = wind;
+      result.source = "X-Plane's weather (around the plane)";
+    }
+  return result;
+}
+
+// 116 fix4: X-Plane's METAR for an airport, the last one kept k_metar_keep_sec (the call can come
+// back empty for a moment, e.g. while X-Plane reloads its weather)
+std::string flight_plan_page_cai::metar_cai(const std::string& icao)
+{
+  constexpr double k_metar_keep_sec = 300.0;
+  if (icao.empty() || !m_services.metar)
+    return {};
+  std::string text = m_services.metar(icao);
+  auto&       kept = m_metars[icao];
+  if (!text.empty())
+  {
+    kept = { text, now_cai() };
+    return text;
+  }
+  return now_cai() - kept.at <= k_metar_keep_sec ? kept.text : std::string{};
+}
+
+// 116 fix4: the plane's airport (the database), once every k_here_every_sec; an empty Departure is
+// filled from it once (a new plan, the page opened) when the plane is on the ground there
+void flight_plan_page_cai::update_here_cai()
+{
+  constexpr double k_here_every_sec = 2.0;
+  if (!m_services.airport_here || now_cai() - m_here_at < k_here_every_sec)
+    return;
+  m_here_at = now_cai();
+  m_here    = m_services.airport_here();
+  if (m_departure_armed && m_here && m_here->on_ground && m_plan.from.icao.empty() && !locked_cai() && airport_cai(m_here->icao))
+  {
+    m_departure_armed = false;
+    m_plan.from.icao  = m_here->icao;
+    m_from_text       = m_here->icao;
+    mx::util::status_board_instance_cai().info_cai(fmt::format("Departure: {} (where the plane is)", m_here->icao));
+    changed_cai();
+  }
+}
+
+// 116 fix4: a small button: this box's airport = the plane's airport
+void flight_plan_page_cai::ui_here_button_cai(const char* id, fp::plan_airport& end, std::string& text, bool locked)
+{
+  const bool can = !locked && m_here.has_value();
+  if (ui_button_cai(fmt::format(ICON_FA_MAP_MARKER_ALT "##{}_here", id).c_str(), ImVec2(0, 0), can) && m_here)
+  {
+    end.icao = m_here->icao;
+    end.runway.clear();
+    text = m_here->icao;
+    if (&end == &m_plan.from)
+      m_departure_armed = false;
+    changed_cai();
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ui_tooltip_cai(locked ? "Not while flying a mission"
+                   : m_here ? fmt::format("Use {} (the plane is there)", m_here->icao).c_str()
+                            : "The plane is not at an airport");
+}
+
+// 116 fix3: "838 nm": the arrival from the departure; the alternate from the arrival (its leg)
+std::string flight_plan_page_cai::end_distance_text_cai(const fp::plan_airport& end)
+{
+  const fp::plan_airport* from = &end == &m_plan.to ? &m_plan.from : (&end == &m_plan.alternate ? &m_plan.to : nullptr);
+  if (from == nullptr)
+    return {};
+  const auto a = airport_cai(from->icao);
+  const auto b = airport_cai(end.icao);
+  if (!a || !b)
+    return {};
+  return fmt::format("{:.0f} nm", fp::route_distance_nm_cai(a->lat, a->lon, b->lat, b->lon));
+}
+
+// 116 fix3: each Auto runway (or one the plan chose before) gets a real one for the route
+void flight_plan_page_cai::fill_runways_cai()
+{
+  if (m_route.points.size() < 2)
+    return;
+  const auto variation_at = [this](double lat, double lon) {
+    return m_services.magnetic_variation ? m_services.magnetic_variation(lat, lon).value_or(0.0) : 0.0;
+  };
+  auto lmbda_strip_rw = [](const std::vector<std::string>& runways) {
+    std::vector<std::string> out;
+    for (const auto& r : runways)
+      out.push_back(r.rfind("RW", 0) == 0 ? r.substr(2) : r);
+    return out;
+  };
+  std::vector<std::string> said;
+  bool                     changed = false;
+  auto lmbda_fill = [&](fp::plan_airport& end, bool& filled, bool departure) {
+    if (!end.runway.empty() && !filled)
+      return;   // the pilot's pick stays
+    const auto info = airport_cai(end.icao);
+    if (!info || info->runways.empty())
+      return;
+    // the course: from the departure to the first point, or from the last point to the arrival
+    const auto& a = departure ? m_route.points.front() : m_route.points[m_route.points.size() - 2];
+    const auto& b = departure ? m_route.points[1] : m_route.points.back();
+    const double course = std::fmod(fp::initial_course_deg_cai(a.lat, a.lon, b.lat, b.lon) - variation_at(info->lat, info->lon) + 720.0, 360.0);
+    const auto&  proc   = departure ? m_sid_info : m_star_info;
+    const auto   allowed = proc ? lmbda_strip_rw(proc->runways) : std::vector<std::string>{};
+    const auto   wind    = wind_for_cai(end.icao);
+    const auto   pick    = fp::pick_runway_cai(info->runways, allowed, wind.wind, course);
+    // 116 fix4: the sim's date and the METAR's time (day and hour Zulu): does X-Plane give the
+    // METAR of the sim's date?
+    const std::string metar      = metar_cai(end.icao);
+    const std::string metar_time = metar.size() > 12 ? metar.substr(metar.find(' ') + 1, 7) : std::string("none");
+    const auto        sim_day    = m_services.sim_day ? m_services.sim_day() : std::nullopt;
+    LOG_INFO("flight plan: weather check: {}: wind {} ({}); runway {}{}; sim day {}, X-Plane METAR {}", end.icao,
+             wind.wind ? fmt::format("{:03}/{}", wind.wind->dir_deg, wind.wind->speed_kt) : std::string("none"),
+             wind.source.empty() ? "no source" : wind.source, pick.empty() ? "none" : pick, proc ? " (its " + proc->name + ")" : "",
+             sim_day ? std::to_string(*sim_day) : std::string("?"), metar_time);
+    if (pick.empty() || pick == end.runway)
+      return;
+    end.runway = pick;
+    filled     = true;
+    changed    = true;
+    std::string why = proc && !allowed.empty() ? proc->name
+                      : (wind.wind && wind.wind->speed_kt >= fp::k_wind_min_kt ? "the wind, " + wind.source
+                                                                               : std::string(departure ? "most aligned with the departure" : "most aligned with the arrival"));
+    said.push_back(fmt::format("{} {} ({})", end.icao, pick, why));
+  };
+  lmbda_fill(m_plan.from, m_filled_from, true);
+  lmbda_fill(m_plan.to, m_filled_to, false);
+  if (!changed)
+    return;
+  std::string text = "Runways: ";
+  for (std::size_t each = 0; each < said.size(); ++each)
+    text += (each == 0 ? "" : ", ") + said[each];
+  mx::util::status_board_instance_cai().info_cai(text);
+  changed_cai();
 }
 
 void flight_plan_page_cai::update_next_point_cai()
@@ -706,6 +1189,8 @@ void flight_plan_page_cai::new_plan_cai()
   fp::flight_plan fresh;
   fresh.cruise_ft = 0;
   set_plan_cai(fresh);
+  m_departure_armed = true;   // 116 fix4: a new plan starts where the plane is
+  m_here_at         = -100.0;
   m_saved_name.clear();
   m_dirty      = false;
   m_changed_at = now_cai();
@@ -817,9 +1302,11 @@ void flight_plan_page_cai::tick_cai()
   if (m_tick_frame == ImGui::GetFrameCount())
     return;
   m_tick_frame = ImGui::GetFrameCount();
+  update_here_cai();   // 116 fix4
   if (m_parse_after >= 0.0 && now_cai() >= m_parse_after)
     changed_cai();       // 108 fix1: typing paused
   poll_vfr_cai();        // 106
+  poll_ifr_cai();        // 116
   poll_simbrief_cai();   // 107
   // the nav data or an airport's SIDs / STARs arrived: the words are read again
   const bool busy = m_services.nav_busy && m_services.nav_busy();
@@ -883,6 +1370,16 @@ void flight_plan_page_cai::ui_map_cai(bool compact, bool fit_when_opened)
   {
     m_map_w = size.x;
     m_map_h = size.y;
+  }
+  if (m_services.map_airways)   // 116 fix5: the route's airways; the IFR level while its options are shown
+  {
+    std::set<std::string> airways;
+    for (const auto& p : m_route.points)
+      if (!p.via.empty() && p.via != fp::k_via_direct && p.via != fp::k_via_departure && p.via != fp::k_via_arrival && p.via != m_route.sid &&
+          p.via != m_route.star)
+        airways.insert(p.via);
+    const int level = ifr_cards_shown_cai() ? (m_ifr_level == fp::ifr_level::low ? mx::nav::k_airway_level_low : mx::nav::k_airway_level_high) : 0;
+    m_services.map_airways(airways, level);
   }
   m_services.draw_map(map_line_cai(), compact);
   if (m_fit_route && m_route.points.size() >= 2 && m_services.map_fit)
@@ -1112,6 +1609,11 @@ void flight_plan_page_cai::ui_end_compact_cai(const char* label, const char* id,
   ImGui::TextUnformatted(label);
   ImGui::SameLine();
   ui_icao_input_cai(id, end, text);
+  if (box == 0)   // 116 fix4: the full-screen line has room for the departure's button only
+  {
+    ImGui::SameLine(0.0f, 2.0f);
+    ui_here_button_cai(id, end, text, runway_locked);
+  }
   ImGui::SameLine();
   ui_runway_combo_cai(fmt::format("{}_rwy", id).c_str(), end, runway_locked);
   // the airport's name: the box's tooltip, in the theme's amber
@@ -1121,6 +1623,8 @@ void flight_plan_page_cai::ui_end_compact_cai(const char* label, const char* id,
     if (ImGui::BeginTooltip())
     {
       ImGui::TextColored(info ? theme::k_name_accent : theme::k_error_text, "%s", info ? info->name.c_str() : "No such airport");
+      if (const auto distance = end_distance_text_cai(end); !distance.empty())   // 116 fix3
+        ImGui::TextColored(theme::k_text_dim, "%s from %s", distance.c_str(), (&end == &m_plan.alternate ? m_plan.to.icao : m_plan.from.icao).c_str());
       ImGui::EndTooltip();
     }
   }
@@ -1331,8 +1835,19 @@ void flight_plan_page_cai::ui_end_box_cai(const char* label, const char* id, fp:
   else
     ImGui::TextColored(theme::k_error_text, "%s", "no such airport");
   ui_icao_input_cai(id, end, text);
+  ImGui::SameLine(0.0f, 2.0f);
+  ui_here_button_cai(id, end, text, runway_locked);   // 116 fix4
   ImGui::SameLine();
   ui_runway_combo_cai(fmt::format("{}_rwy", id).c_str(), end, runway_locked);
+  // 116 fix3: the distance (the arrival from the departure; the alternate from the arrival)
+  if (const auto distance = end_distance_text_cai(end); !distance.empty())
+  {
+    ImGui::SameLine();
+    ImGui::TextColored(theme::k_text_dim, "%s", distance.c_str());
+    if (ImGui::IsItemHovered())
+      ui_tooltip_cai(&end == &m_plan.alternate ? fmt::format("From {} (the arrival), the straight line", m_plan.to.icao).c_str()
+                                               : fmt::format("From {}, the straight line", m_plan.from.icao).c_str());
+  }
 }
 
 // 114 fix3: four characters (the widest, "WWWW") and the field's padding
@@ -1352,6 +1867,8 @@ void flight_plan_page_cai::ui_icao_input_cai(const char* id, fp::plan_airport& e
   {
     end.icao = text;
     end.runway.clear();
+    if (&end == &m_plan.from)
+      m_departure_armed = false;   // 116 fix4: the pilot's departure (even an empty one) stays
     changed_cai();
   }
 }
@@ -1364,11 +1881,12 @@ float flight_plan_page_cai::runway_combo_width_cai()
 }
 
 // 114 fix3: a full-screen box's width, worked out this frame (no widths from the last frame)
-float flight_plan_page_cai::end_box_width_cai(const char* label)
+float flight_plan_page_cai::end_box_width_cai(const char* label, bool here)
 {
   const auto& style = ImGui::GetStyle();
   const float font  = ImGui::GetFontSize();
-  return font * k_end_box_pad_em * 2.0f + ImGui::CalcTextSize(label).x + style.ItemSpacing.x + icao_input_width_cai() + style.ItemSpacing.x
+  const float here_w = here ? 2.0f + ImGui::CalcTextSize(ICON_FA_MAP_MARKER_ALT).x + style.FramePadding.x * 2.0f : 0.0f;   // 116 fix4
+  return font * k_end_box_pad_em * 2.0f + ImGui::CalcTextSize(label).x + style.ItemSpacing.x + icao_input_width_cai() + here_w + style.ItemSpacing.x
          + runway_combo_width_cai() + k_end_box_border_px;
 }
 
@@ -1379,6 +1897,13 @@ void flight_plan_page_cai::ui_runway_combo_cai(const char* id, fp::plan_airport&
   const auto  wind = wind_runway_cai(end.icao);
   const std::string preview = runway_text_cai(end);
   (void)font;
+  // 116 fix3: the pilot's pick (or Auto) is the pilot's: the plan no longer changes it
+  auto lmbda_pilot_picked = [this, &end] {
+    if (&end == &m_plan.from)
+      m_filled_from = false;
+    if (&end == &m_plan.to)
+      m_filled_to = false;
+  };
   ImGui::SetNextItemWidth(runway_combo_width_cai());   // 114 fix3: as wide as its longest text ("auto 28L"); the list opens wider
   ImGui::BeginDisabled(locked || !info || info->runways.empty());
   if (ImGui::BeginCombo(id, preview.c_str()))
@@ -1386,6 +1911,7 @@ void flight_plan_page_cai::ui_runway_combo_cai(const char* id, fp::plan_airport&
     if (ImGui::Selectable(wind ? fmt::format("Auto (wind): {}", *wind).c_str() : "Auto (wind)", end.runway.empty()))
     {
       end.runway.clear();
+      lmbda_pilot_picked();
       changed_cai();
     }
     if (info)
@@ -1395,6 +1921,7 @@ void flight_plan_page_cai::ui_runway_combo_cai(const char* id, fp::plan_airport&
         if (ImGui::Selectable(item.c_str(), runway == end.runway))
         {
           end.runway = runway;
+          lmbda_pilot_picked();
           changed_cai();
         }
       }
@@ -1403,8 +1930,10 @@ void flight_plan_page_cai::ui_runway_combo_cai(const char* id, fp::plan_airport&
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     ui_tooltip_cai(locked ? "The departure runway: you are airborne"
-                          : (wind ? fmt::format("Auto: the wind favours {}. Pick one to choose it yourself.", *wind).c_str()
-                                  : "Auto: the METAR's wind picks the runway (none when calm or no METAR). Pick one to choose it yourself."));
+                          : (wind ? fmt::format("Auto: the wind favours runway {} (wind from {}). Pick a runway to choose it yourself.", *wind,
+                                                wind_for_cai(end.icao).source)
+                                        .c_str()
+                                  : "Auto: no wind. When you make a route, the runway that best matches its direction is chosen. Pick a runway to choose it yourself."));
 }
 
 void flight_plan_page_cai::ui_route_cai(float width)
@@ -1436,9 +1965,7 @@ void flight_plan_page_cai::ui_route_cai(float width)
                           : (can_vfr ? "Up to two routes: by navaids (VOR, NDB) and airports, or by airports only"
                                      : (m_vfr_job.valid() ? "Searching ..." : "Set the departure and the arrival first")));
   ImGui::SameLine();
-  ui_button_cai("IFR", ImVec2(0, 0), false);
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ui_tooltip_cai("IFR routes: in a later build");
+  ui_ifr_button_cai(locked);   // 116: Low IFR / High IFR
   if (!m_own_route.empty() && !m_plan.kind.empty() && !locked)
   {
     ImGui::SameLine();
@@ -1547,6 +2074,7 @@ void flight_plan_page_cai::ui_route_cai(float width)
   ImGui::PopFont();
 
   ui_vfr_cards_cai(width);   // 106
+  ui_ifr_cards_cai(width);   // 116
 
   ui_route_reading_cai(width);   // 108 fix4: in a box of its own
   if (m_plan.has_ends_cai() && m_route.points.size() >= 2)
@@ -1919,7 +2447,7 @@ void flight_plan_page_cai::ui_metar_cai(const std::string& icao, std::string& no
 {
   if (icao.empty() || !m_services.metar)
     return;
-  const std::string metar = m_services.metar(icao);
+  const std::string metar = metar_cai(icao);   // 116 fix4: kept a while
   if (metar.empty())
     return;
   // 108 fix1: into this stage's notes (it replaces an older METAR of the airport there)
@@ -1972,11 +2500,19 @@ void flight_plan_page_cai::ui_stage_takeoff_cai()
   ImGui::SameLine();
   ui_runway_combo_cai("##plan_takeoff_rwy", m_plan.from, locked_cai() && airborne);
   ImGui::SameLine();
-  ImGui::TextColored(theme::k_text_dim, "SID: %s%s", m_route.sid.empty() ? "none in the route"
-                                                                          : (m_route.sid + (m_route.sid_transition.empty() ? "" : "." + m_route.sid_transition)).c_str(),
-                     m_route.sid.empty() || m_route.sid_checked ? "" : " (by its name)");   // 108 fix3
+  // 116 fix4: simple words; no SID after VECTORS: ATC guides the plane
+  const bool sid_vectors = m_route.sid.empty() && !m_route.words.empty() && m_route.words.front().reading == fp::word_reading::vectors;
+  if (m_route.sid.empty())
+    ImGui::TextColored(theme::k_text_dim, "%s", sid_vectors ? "No SID: ATC will guide you to the airways (vectors)" : "No SID in the route");
+  else
+    ImGui::TextColored(theme::k_text_dim, "SID: %s%s", (m_route.sid + (m_route.sid_transition.empty() ? "" : "." + m_route.sid_transition)).c_str(),
+                       m_route.sid_checked ? "" : " (by its name)");   // 108 fix3
   if (!m_route.sid.empty() && !m_route.sid_checked && ImGui::IsItemHovered())
     ui_tooltip_cai("Not in your navigation data (another AIRAC, or not read yet): its end point is a waypoint, and the FMS file has no SID line");
+  // 116 fix1: no SID: ATC's vectors; a SID that is not for the runway
+
+  if (const auto hint = procedure_runway_hint_cai(true); !hint.empty())
+    ui_text_ellipsis_cai(hint + ": pick IFR again, or change the runway", ImGui::GetContentRegionAvail().x, &theme::k_warn_text);
   // 114 fix1: where the start time comes from (set in the Advanced settings only)
   if (ui_button_cai(ICON_FA_CLOCK "##plan_takeoff_time"))
   {
@@ -2030,6 +2566,7 @@ void flight_plan_page_cai::ui_stage_cruise_cai()
                        "The ground between the points is not checked: look at the terrain on your chart.");
     }
   }
+  ui_ifr_cruise_hint_cai();   // 116 fix1
   if (m_route.points.size() >= 2)
   {
     ImGui::SameLine();
@@ -2047,11 +2584,17 @@ void flight_plan_page_cai::ui_stage_descent_cai()
   ImGui::SameLine();
   ui_runway_combo_cai("##plan_descent_rwy", m_plan.to, false);
   ImGui::SameLine();
-  ImGui::TextColored(theme::k_text_dim, "STAR: %s%s", m_route.star.empty() ? "none in the route"
-                                                                            : ((m_route.star_transition.empty() ? "" : m_route.star_transition + ".") + m_route.star).c_str(),
-                     m_route.star.empty() || m_route.star_checked ? "" : " (by its name)");   // 108 fix3
+  const bool star_vectors = m_route.star.empty() && !m_route.words.empty() && m_route.words.back().reading == fp::word_reading::vectors;
+  if (m_route.star.empty())
+    ImGui::TextColored(theme::k_text_dim, "%s", star_vectors ? "No STAR: ATC will guide you to the approach (vectors)" : "No STAR in the route");
+  else
+    ImGui::TextColored(theme::k_text_dim, "STAR: %s%s", ((m_route.star_transition.empty() ? "" : m_route.star_transition + ".") + m_route.star).c_str(),
+                       m_route.star_checked ? "" : " (by its name)");   // 108 fix3
   if (!m_route.star.empty() && !m_route.star_checked && ImGui::IsItemHovered())
     ui_tooltip_cai("Not in your navigation data (another AIRAC, or not read yet): its first point is a waypoint, and the FMS file has no STAR line");
+
+  if (const auto hint = procedure_runway_hint_cai(false); !hint.empty())   // 116 fix1
+    ui_text_ellipsis_cai(hint + ": pick IFR again, or change the runway", ImGui::GetContentRegionAvail().x, &theme::k_warn_text);
   ui_metar_cai(m_plan.to.icao, m_plan.descent.notes);
   ui_notes_head_cai("descent", m_plan.descent.notes);   // 108 fix1: Clear
   if (ImGui::InputTextMultiline("##plan_descent_notes", &m_plan.descent.notes, ImVec2(-1.0f, ImGui::GetTextLineHeight() * k_notes_lines), ImGuiInputTextFlags_WordWrap))   // 108 fix6: long lines wrap on screen

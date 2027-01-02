@@ -43,6 +43,11 @@ struct fake_world
   float                 map_h{ 0.0f };          // 108 fix8: the map's height on screen
   std::string           simbrief_asked_id;      // 107
   std::optional<fp::plan_mission_request> build_asked;   // 108
+  bool                  jet{ false };            // 116
+  std::optional<int>    mora_ft;                 // 116 fix1
+  std::optional<mx::ui::flight_plan_services::plane_airport> here;   // 116 fix4
+  std::optional<fp::ifr_request> ifr_asked;      // 116
+  std::string           ifr_runways;             // 116: "departure/arrival"
 };
 
 // 107: SimBrief's JSON shape, invented values
@@ -89,7 +94,7 @@ mx::ui::flight_plan_services fake_services_cai(fake_world& world)
   };
   s.finder.procedure = [](const std::string& airport, const std::string& name, bool departure) -> std::optional<fp::procedure_info> {
     if (departure && airport == "XAAA" && name == "ALPHA1")
-      return fp::procedure_info{ "ALPHA1", { "FIXAA" } };
+      return fp::procedure_info{ "ALPHA1", { "FIXAA" }, { "RW10L", "RW10R" } };   // 116 fix1: its runways
     return std::nullopt;
   };
   s.nav_ready    = [] { return true; };
@@ -117,6 +122,30 @@ mx::ui::flight_plan_services fake_services_cai(fake_world& world)
     };
   };
   s.helicopter         = [] { return false; };
+  // 116: IFR: an invented answer, two options (the request is kept)
+  s.ifr_plane  = [&world] { return world.jet ? fp::ifr_plane::jet : fp::ifr_plane::piston; };
+  s.airport_here = [&world] { return world.here; };   // 116 fix4
+  s.highest_mora = [&world](double, double, double, double) { return world.mora_ft; };
+  s.ifr_finder = [&world](const fp::ifr_request& request, const std::string& departure_runway,
+                          const std::string& arrival_runway) -> mx::ui::flight_plan_services::ifr_search_fn {
+    world.ifr_asked   = request;
+    world.ifr_runways = departure_runway + "/" + arrival_runway;
+    return [](const std::atomic<bool>*) {
+      fp::ifr_result result;
+      result.outcome = fp::ifr_outcome::found;
+      fp::ifr_option first;
+      first.style      = fp::k_ifr_style_low;
+      first.way        = fp::k_ifr_way_direct;
+      first.route_text = "FIXAA Q1 FIXBB";
+      first.length_nm  = 130.0;
+      first.airways    = 1;
+      fp::ifr_option second = first;
+      second.route_text     = "FIXAA DCT VORC";
+      second.length_nm      = 150.0;
+      result.options        = { first, second };
+      return result;
+    };
+  };
   // 108: Build a mission: the request is kept; a file "is written"
   s.build_mission = [&world](const fp::plan_mission_request& request) {
     world.build_asked = request;
@@ -337,7 +366,7 @@ TEST_CASE("ui: the Flight plan page in a small window, Auto runways (103 fix3)")
   // 114 fix3: the three boxes and "Exit full screen" on one line in the smallest window; the
   // widths worked out from the font are the drawn ones
   CHECK_FALSE(page.ends_wrapped_cai());
-  CHECK(page.drawn_end_box_width_cai(0) == doctest::Approx(mx::ui::flight_plan_page_cai::end_box_width_cai("Departure")).epsilon(0.02));
+  CHECK(page.drawn_end_box_width_cai(0) == doctest::Approx(mx::ui::flight_plan_page_cai::end_box_width_cai("Departure", true)).epsilon(0.02));
   CHECK(page.drawn_end_box_width_cai(1) == doctest::Approx(mx::ui::flight_plan_page_cai::end_box_width_cai("Arrival")).epsilon(0.02));
   CHECK(page.drawn_end_box_width_cai(2) == doctest::Approx(mx::ui::flight_plan_page_cai::end_box_width_cai("Alt")).epsilon(0.02));
   {
@@ -439,6 +468,10 @@ TEST_CASE("ui: the Flight plan page: VFR options (106)")
   CHECK(page.plan_cai().kind == std::string(fp::k_kind_vfr));
   CHECK(page.plan_cai().cruise_ft == 4500);   // 180 degrees: west of 180 counts as even; no field above 0 ft
   CHECK_FALSE(page.route_cai().has_problems_cai());
+  // 116 fix3: the Auto runways got real ones: XAAA by its METAR's wind (270), XBBB (no wind
+  // known) the one most aligned with the arrival (south: 21)
+  CHECK(page.plan_cai().from.runway.rfind("28", 0) == 0);
+  CHECK(page.plan_cai().to.runway == "21");
   ui.frames(2);
   CHECK(world.map_points > page.route_cai().points.size());   // the other option's faint line
   snapshot_cai("flight_plan_12_vfr");
@@ -448,9 +481,20 @@ TEST_CASE("ui: the Flight plan page: VFR options (106)")
   page.choose_vfr_cai(1);
   ui.frames(2);
   CHECK(page.plan_cai().route == "XDDD");
+  CHECK(page.plan_cai().to.runway == "21");   // chosen by the plan: it follows the route (still south)
   CHECK(page.plan_cai().cruise_ft == 4500);   // a cruise altitude that is set stays
   CHECK(page.suggested_cruise_ft_cai() == 6500);   // XDDD at 2 000 ft: 5 000 needed, even + 500
 
+  // 116 fix3: the pilot's runway stays when a route is made
+  {
+    auto own        = page.plan_cai();
+    own.from.runway = "10L";
+    own.to.runway   = "";
+    page.set_plan_cai(own);
+    page.choose_vfr_cai(0);
+    CHECK(page.plan_cai().from.runway == "10L");
+    CHECK(page.plan_cai().to.runway == "21");
+  }
   // Cancel at once: nothing changes
   page.set_route_text_cai("FIXAA");
   REQUIRE(page.start_vfr_cai());
@@ -1205,4 +1249,143 @@ TEST_CASE("ui: a tool row shows every tool when they fit, hides the least needed
   row_width = 900.0f;
   ui.frames(2);
   CHECK(row.hidden_count_cai() == 0);
+}
+
+// 116: "IFR" is a menu (Low / High); the options are cards like VFR's; the cruise level from the
+// plane type when the plan has none; the level kept within the chosen airways
+TEST_CASE("ui: the Flight plan page: IFR options (116)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_ifr";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  mx::settings::settings_data settings;
+  settings.plan_map_mode = mx::settings::k_plan_map_beside;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  static constexpr float       k_small_width  = 820.0f;
+  static constexpr float       k_small_height = 500.0f;
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_ifr", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(k_small_width, k_small_height));
+  fp::flight_plan plan;
+  plan.from = { "XAAA", "10L" };
+  plan.to   = { "XBBB", "28R" };
+  page.set_plan_cai(plan);
+  ui.frames(2);
+  // a prop, no cruise in the plan: Low IFR; XAAA to XBBB is southbound (west of 180: even): 8 000 ft;
+  // the pilot's runways go to the finder (its SIDs / STARs)
+  REQUIRE(page.start_ifr_cai(fp::ifr_level::low));
+  REQUIRE(world.ifr_asked);
+  CHECK(world.ifr_asked->cruise_fl == 80);
+  CHECK(world.ifr_asked->level == fp::ifr_level::low);
+  CHECK(world.ifr_runways == "10L/28R");
+  for (int i = 0; i < 500 && page.ifr_busy_cai(); ++i)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    ui.frames(1);
+  }
+  REQUIRE_FALSE(page.ifr_busy_cai());
+  REQUIRE(page.ifr_options_cai().size() == 2);
+  CHECK(page.plan_cai().route == "FIXAA Q1 FIXBB");
+  CHECK(page.plan_cai().kind == std::string(fp::k_kind_ifr));
+  CHECK(page.plan_cai().cruise_ft == 8000);   // the level it searched at (the plan had none)
+  ui.frames(2);
+  snapshot_cai("flight_plan_26_ifr_small");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(k_small_width, k_small_height), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+  page.choose_ifr_cai(1);
+  CHECK(page.plan_cai().route == "FIXAA DCT VORC");
+  // High IFR with the plan's 8 000 ft: searched at FL180 (the high airways' floor); the plan keeps 8 000
+  REQUIRE(page.start_ifr_cai(fp::ifr_level::high));
+  CHECK(world.ifr_asked->cruise_fl == 180);
+  page.cancel_ifr_cai();
+  CHECK(page.plan_cai().cruise_ft == 8000);
+  // a jet, no cruise, 120 nm: the length allows 19 000; westbound even: FL180
+  auto jet_plan      = plan;
+  jet_plan.cruise_ft = 0;
+  page.set_plan_cai(jet_plan);
+  world.jet = true;
+  REQUIRE(page.start_ifr_cai(fp::ifr_level::high));
+  CHECK(world.ifr_asked->cruise_fl == 180);
+  page.cancel_ifr_cai();
+  // high terrain (a grid MORA of 21 400 ft): FL220 (even, above it)
+  world.mora_ft = 21400;
+  REQUIRE(page.start_ifr_cai(fp::ifr_level::high));
+  CHECK(world.ifr_asked->cruise_fl == 220);
+  page.cancel_ifr_cai();
+  world.mora_ft.reset();
+  // 116 fix1: the route's SID does not serve the pilot's runway: a hint, the route stays
+  auto sid_plan        = plan;
+  sid_plan.route       = "ALPHA1 FIXAA";
+  sid_plan.from.runway = "28R";
+  page.set_plan_cai(sid_plan);
+  CHECK(page.procedure_runway_hint_cai(true).find("ALPHA1 does not serve runway 28R") != std::string::npos);
+  sid_plan.from.runway = "10L";
+  page.set_plan_cai(sid_plan);
+  CHECK(page.procedure_runway_hint_cai(true).empty());
+  // Auto runway: the wind's one goes to the finder (not "any")
+  auto auto_plan        = plan;
+  auto_plan.from.runway = "";
+  page.set_plan_cai(auto_plan);
+  REQUIRE(page.start_ifr_cai(fp::ifr_level::high));
+  CHECK_FALSE(world.ifr_runways.empty());
+  CHECK(world.ifr_runways.front() != '/');
+  page.cancel_ifr_cai();
+  CHECK_FALSE(page.ifr_busy_cai());
+  std::filesystem::remove_all(world.folder, error);
+}
+
+// 116 fix4: an empty Departure is filled from the plane's airport (on the ground); a typed one stays
+TEST_CASE("ui: the Flight plan page: the departure where the plane is (116 fix4)")
+{
+  fake_world world;
+  world.folder = std::filesystem::temp_directory_path() / "mx_test_ui_flight_plan_here";
+  std::error_code error;
+  std::filesystem::remove_all(world.folder, error);
+  std::filesystem::create_directories(world.folder);
+  world.here = mx::ui::flight_plan_services::plane_airport{ "XAAA", true };
+  mx::settings::settings_data settings;
+  mx::ui::flight_plan_page_cai page(settings, fake_services_cai(world));
+  mx::test::ui_harness_cai ui(
+      [&page] {
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(view->WorkPos);
+        ImGui::SetNextWindowSize(view->WorkSize);
+        ImGui::Begin("##plan_here", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        page.ui_draw_cai();
+        ImGui::End();
+      },
+      ImVec2(820.0f, 500.0f));
+  ui.frames(2);
+  CHECK(page.plan_cai().from.icao == "XAAA");   // filled once
+  // a plan with its own departure: it stays
+  fp::flight_plan typed;
+  typed.from = { "XBBB", "" };
+  page.set_plan_cai(typed);
+  world.now += 5.0;
+  ui.frames(2);
+  CHECK(page.plan_cai().from.icao == "XBBB");
+  // in the air over the airport: a new plan is not filled (only on the ground)
+  world.here->on_ground = false;
+  page.new_plan_cai();
+  world.now += 5.0;
+  ui.frames(2);
+  CHECK(page.plan_cai().from.icao.empty());
+  // back on the ground: filled
+  world.here->on_ground = true;
+  world.now += 5.0;
+  ui.frames(2);
+  CHECK(page.plan_cai().from.icao == "XAAA");
+  ui.sweep(ImVec2(0.0f, 0.0f), ImVec2(820.0f, 500.0f), 12.0f);
+  CHECK(ui.id_conflicts() == 0);
+  snapshot_cai("flight_plan_27_here_small");
+  std::filesystem::remove_all(world.folder, error);
 }

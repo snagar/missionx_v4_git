@@ -16,6 +16,7 @@
 
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,7 @@
 #include "ui/common/airport_layer.hpp"
 #include "ui/common/clipboard.hpp"
 #include "ui/common/map_layer.hpp"
+#include "ui/common/airway_layer.hpp"
 #include "ui/common/navaid_layer.hpp"
 #include "ui/common/weather_layer.hpp"
 #include "core/engine/plane_move.hpp"
@@ -104,6 +106,13 @@ public:
     waypoint,
   };
   void ui_plan_draw_cai(const std::vector<plan_line_point>& route, bool compact = false);   // 104: compact: a smaller airport card
+  // 116 fix5: the plan's airways (drawn thicker) and, while IFR routes are shown, their level
+  // (1 low, 2 high; 0 none: the layer's own setting)
+  void set_plan_airways_cai(std::set<std::string> names, int ifr_level)
+  {
+    m_route_airways = std::move(names);
+    m_ifr_airways   = ifr_level;
+  }
   std::function<void(plan_role role, const std::string& icao)> plan_pick_airport;
   std::function<void(const std::string& word)>                  plan_add_word;
   map_panel_cai(mx::map::world_data_loader_cai& loader, designer_session_cai* session, const mx::sim::sim_interface_cai* sim)
@@ -248,6 +257,10 @@ private:
   map_layer_fn_cai   m_layer_small{ "small_places", "Heliports & oil rigs", ICON_FA_HELICOPTER, "Heliports, seaplane bases and oil rigs (build 63)" };
   map_layer_fn_cai   m_layer_navaids{ "navaids", "Navaids", ICON_FA_BROADCAST_TOWER, "VOR, NDB and DME: symbols, then idents, then names and frequencies as you zoom in (build 72)" };
   navaid_layer_cai   m_navaids;   // build 72
+  airway_layer_cai   m_airways;   // 116 fix5
+  map_layer_fn_cai   m_layer_airways{ "airways", "Airways", ICON_FA_PROJECT_DIAGRAM, "The airways (low: green, high: amber) from your navigation data; names and one-way arrows as you zoom in (116 fix5)" };
+  std::set<std::string> m_route_airways;   // 116 fix5: the plan's airways (drawn thicker)
+  int                   m_ifr_airways{ 0 };   // 116 fix5: the IFR level shown while choosing IFR routes (0: none)
   map_layer_fn_cai   m_layer_weather{ "weather", "Weather (METAR)", ICON_FA_CLOUD_SUN, "Weather stations from aviationweather.gov: flight category and wind (external data; X-Plane's own weather may differ) (build 73)" };
   weather_layer_cai                   m_weather;        // build 73
   mx::weather::metar_area_service_cai m_weather_area;   // build 73

@@ -218,6 +218,13 @@ bool nav_index_cai::load_cai(const std::filesystem::path& folder, const std::ato
       add_msa_line_cai(line);
       return true;
     }, stop);
+  // 116 fix1: the grid MORA (X-Plane 11.50 and later)
+  const auto mora_file = folder / "earth_mora.dat";
+  if (std::filesystem::is_regular_file(mora_file, ec) && !(stop != nullptr && stop->load()))
+    mx::db::for_each_file_line_cai(mora_file, mx::db::k_apt_read_block, [&](std::string_view line) {
+      add_mora_line_cai(line);
+      return true;
+    }, stop);
   // build 115: the airways (their ends' places come from the fixes and navaids above)
   if (!(stop != nullptr && stop->load()))
     m_airways.load_file_cai(folder / "earth_awy.dat", [this](const std::string& ident, const std::string& region, int type) { return airway_end_cai(ident, region, type); },
@@ -263,7 +270,8 @@ std::optional<std::pair<double, double>> nav_index_cai::airway_end_cai(const std
   return std::make_pair(pick->lat, pick->lon);
 }
 
-void nav_index_cai::load_text_cai(std::string_view fix_text, std::string_view nav_text, std::string_view msa_text, std::string_view awy_text)
+void nav_index_cai::load_text_cai(std::string_view fix_text, std::string_view nav_text, std::string_view msa_text, std::string_view awy_text,
+                                  std::string_view mora_text)
 {
   mx::db::for_each_line_cai(fix_text, [&](std::string_view line) {
     add_fix_line_cai(line);
@@ -276,6 +284,10 @@ void nav_index_cai::load_text_cai(std::string_view fix_text, std::string_view na
   }, ns);
   mx::db::for_each_line_cai(msa_text, [&](std::string_view line) {
     add_msa_line_cai(line);
+    return true;
+  });
+  mx::db::for_each_line_cai(mora_text, [&](std::string_view line) {   // 116 fix1
+    add_mora_line_cai(line);
     return true;
   });
   if (!awy_text.empty())   // build 115
@@ -445,6 +457,96 @@ std::vector<resolved_fix> nav_index_cai::navaids_near_cai(double lat, double lon
     out.push_back(std::move(f));
   }
   return out;
+}
+
+// 116 fix1: "+47 +000 035 035 ..." the south-west corner of the first square, then 30 squares
+// eastwards, in hundreds of feet (ARINC 424 5.143); a value that is not a number: not known
+namespace
+{
+constexpr int    k_mora_row_squares = 30;
+constexpr int    k_mora_unit_ft     = 100;
+constexpr double k_mora_step_nm     = 10.0;
+int mora_key_cai(int lat, int lon)
+{
+  return (lat + 90) * 360 + (lon + 180);
+}
+bool whole_number_cai(std::string_view text, int& out)
+{
+  if (text.empty())
+    return false;
+  bool        negative = text.front() == '-';
+  std::size_t at       = (text.front() == '+' || text.front() == '-') ? 1 : 0;
+  if (at >= text.size())
+    return false;
+  int value = 0;
+  for (; at < text.size(); ++at)
+  {
+    if (text[at] < '0' || text[at] > '9')
+      return false;
+    value = value * 10 + (text[at] - '0');
+  }
+  out = negative ? -value : value;
+  return true;
+}
+} // namespace
+
+void nav_index_cai::add_mora_line_cai(std::string_view line)
+{
+  thread_local std::vector<std::string_view> words;
+  mx::db::split_words_cai(line, words);
+  if (words.size() < 2 + static_cast<std::size_t>(k_mora_row_squares))
+    return;   // the header, "99"
+  int lat = 0;
+  int lon = 0;
+  if (!whole_number_cai(words[0], lat) || !whole_number_cai(words[1], lon) || lat < -90 || lat > 89 || lon < -180 || lon > 179)
+    return;
+  for (int each = 0; each < k_mora_row_squares; ++each)
+  {
+    int hundreds = 0;
+    if (!whole_number_cai(words[static_cast<std::size_t>(2 + each)], hundreds))
+      continue;   // "UNK" and the like
+    int square_lon = lon + each;
+    if (square_lon >= 180)
+      square_lon -= 360;
+    m_mora[mora_key_cai(lat, square_lon)] = hundreds * k_mora_unit_ft;
+  }
+}
+
+std::optional<int> nav_index_cai::mora_ft_cai(double lat, double lon) const
+{
+  const int  south = static_cast<int>(std::floor(lat));
+  const int  west  = static_cast<int>(std::floor(lon));
+  const auto it    = m_mora.find(mora_key_cai(std::clamp(south, -90, 89), std::clamp(west, -180, 179)));
+  if (it == m_mora.end())
+    return std::nullopt;
+  return it->second;
+}
+
+std::optional<int> nav_index_cai::highest_mora_ft_cai(double lat1, double lon1, double lat2, double lon2) const
+{
+  if (m_mora.empty())
+    return std::nullopt;
+  const double distance = distance_nm_cai(lat1, lon1, lat2, lon2);
+  const int    steps    = std::max(1, static_cast<int>(std::ceil(distance / k_mora_step_nm)));
+  std::optional<int> highest;
+  for (int each = 0; each <= steps; ++each)
+  {
+    // a straight line in degrees is close enough at 10 nm steps for a floor (the squares are 60 nm)
+    const double part = static_cast<double>(each) / steps;
+    double       dlon = lon2 - lon1;
+    if (dlon > 180.0)
+      dlon -= 360.0;
+    if (dlon < -180.0)
+      dlon += 360.0;
+    double lon = lon1 + dlon * part;
+    if (lon >= 180.0)
+      lon -= 360.0;
+    if (lon < -180.0)
+      lon += 360.0;
+    if (const auto ft = mora_ft_cai(lat1 + (lat2 - lat1) * part, lon))
+      highest = std::max(highest.value_or(0), *ft);
+  }
+  return highest;
 }
 
 } // namespace mx::nav

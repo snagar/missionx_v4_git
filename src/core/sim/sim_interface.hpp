@@ -103,6 +103,8 @@ public:
     double zulu_sec{ 0.0 };
   };
   virtual std::optional<time_of_day> time_of_day_cai() const { return std::nullopt; }
+  // 116 fix4: the sim's date, day of the year 1..365 (the weather check)
+  virtual std::optional<int> day_of_year_cai() const { return std::nullopt; }
 
   // Moves the user's plane (the mission's start). "elev_m" empty = on the ground there.
   // False when this sim cannot do it.
@@ -162,6 +164,15 @@ public:
 
   // build 42: the METAR X-Plane uses for an airport (live weather). "" = none.
   virtual std::string metar_cai(const std::string& /*icao*/) const { return {}; }
+
+  // 116 fix3: X-Plane's surface wind around the plane (its weather region; manual weather):
+  // direction (true, from) and speed (kt). std::nullopt = not known. X-Plane: main thread only.
+  struct surface_wind
+  {
+    int dir_deg{ 0 };
+    int speed_kt{ 0 };
+  };
+  virtual std::optional<surface_wind> region_wind_cai() const { return std::nullopt; }
 
   // build 50: the magnetic variation at a place, degrees, east positive (true = magnetic +
   // variation). std::nullopt = not known (then the caller uses k_default_mag_var_deg).

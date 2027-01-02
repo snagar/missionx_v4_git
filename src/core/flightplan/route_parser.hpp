@@ -58,7 +58,13 @@ struct procedure_info
 {
   std::string              name;
   std::vector<std::string> transitions;   // the transition names (enroute ends)
+  std::vector<std::string> runways;       // 116 fix1: the runways it serves ("RW28R"); empty = every one
 };
+
+inline constexpr const char* k_word_vectors = "VECTORS";   // 116 fix1: radar vectors (ATC) on / off the airways
+
+// 116 fix1: a SID / STAR serves the runway ("28R"; an empty list or runway: yes)
+bool procedure_serves_runway_cai(const procedure_info& procedure, const std::string& runway);
 
 // build 115: following an airway of the route text (the caller's airway data)
 enum class airway_follow
@@ -119,6 +125,7 @@ enum class word_reading
   star_transition,
   airway,
   direct,          // DCT
+  vectors,         // 116 fix1: VECTORS: ATC's radar vectors (no SID / STAR): the line goes direct
   speed_level,     // N0450F350
   coordinate,
   place,           // a fix, navaid or airport found

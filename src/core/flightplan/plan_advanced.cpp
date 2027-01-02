@@ -464,13 +464,17 @@ std::string start_time_source_cai(const advanced_options& options, const std::st
   const std::string plan_departure = departure ? departure_short_cai(*departure) : std::string("none");
   switch (options.time)
   {
+    // 116 fix4: simple words
     case time_choice::plan_departure:
-      return departure ? fmt::format("Start: {} (the plan's departure)", plan_departure) : "Start: X-Plane's own time (the plan has no departure yet)";
-    case time_choice::xplane:    return fmt::format("Start: X-Plane's own time \xC2\xB7 the plan's departure: {}", plan_departure);
-    case time_choice::computer:  return "Start: the computer's date and time (Advanced settings)";
-    case time_choice::any_time:  return "Start: a random day and time (Advanced settings)";
-    case time_choice::exact:     return "Start: an exact day and time (Advanced settings)";
-    case time_choice::preferred: return "Start: preferred months (Advanced settings)";
+      return departure ? fmt::format("Mission start time: {} (the plan's departure time)", plan_departure)
+                       : "Mission start time: X-Plane's current time (this plan has no departure time yet)";
+    case time_choice::xplane:
+      return departure ? fmt::format("Mission start time: X-Plane's current time (the plan's departure time, {}, is not used)", plan_departure)
+                       : "Mission start time: X-Plane's current time (this plan has no departure time)";
+    case time_choice::computer:  return "Mission start time: your computer's date and time (Advanced settings)";
+    case time_choice::any_time:  return "Mission start time: a random day and time (Advanced settings)";
+    case time_choice::exact:     return "Mission start time: the day and time you set (Advanced settings)";
+    case time_choice::preferred: return "Mission start time: a time in your preferred months (Advanced settings)";
   }
   return {};
 }

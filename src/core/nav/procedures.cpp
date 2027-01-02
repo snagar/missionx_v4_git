@@ -205,8 +205,8 @@ void procedures_service_cai::start_cai(const wanted_airport& w)
         // build 115: counts only (the data itself is licensed: never logged)
         const auto& fixes = index->stats_cai();
         const auto& awy   = index->airways_cai().stats_cai();
-        LOG_INFO("nav data: {}: {} fixes, {} navaids, {} airway segments on {} airways ({} ends not found)", source.label_cai(), fixes.fixes, fixes.navaids,
-                 awy.segments, awy.airways, awy.ends_not_found);
+        LOG_INFO("nav data: {}: {} fixes, {} navaids, {} airway segments on {} airways ({} ends not found), {} grid MORA squares", source.label_cai(), fixes.fixes,
+                 fixes.navaids, awy.segments, awy.airways, awy.ends_not_found, index->mora_squares_cai());
       }
     }
     r.index = index;

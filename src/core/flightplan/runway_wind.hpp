@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace mx::flightplan
@@ -32,5 +33,15 @@ struct metar_wind
 
 std::optional<metar_wind>  metar_wind_cai(std::string_view metar);
 std::optional<std::string> wind_runway_cai(const std::vector<std::string>& runway_ends, const metar_wind& wind);
+
+// 116 fix3: a weather set's surface wind (its lowest layer: wind_direction_degt / wind_speed_msc,
+// m/s); nullopt: the set has no wind values
+std::optional<metar_wind> set_surface_wind_cai(const std::vector<std::pair<std::string, std::string>>& values);
+// 116 fix3: a runway end's heading from its name ("28R" -> 280; magnetic, near enough)
+std::optional<int> runway_heading_cai(const std::string& runway);
+// 116 fix3: the runway for a route: among "allowed" (empty: all ends), the one the wind favours
+// (a wind of k_wind_min_kt or more), else the one most aligned with "course_mag_deg"; "" = none
+std::string pick_runway_cai(const std::vector<std::string>& runway_ends, const std::vector<std::string>& allowed,
+                            const std::optional<metar_wind>& wind, double course_mag_deg);
 
 } // namespace mx::flightplan

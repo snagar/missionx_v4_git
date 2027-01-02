@@ -53,9 +53,9 @@ place_finder test_finder_cai()
   };
   finder.procedure = [](const std::string& airport, const std::string& name, bool departure) -> std::optional<procedure_info> {
     if (departure && airport == "XAAA" && name == "ALPHA1")
-      return procedure_info{ "ALPHA1", { "FIXAA" } };
+      return procedure_info{ "ALPHA1", { "FIXAA" }, {} };
     if (!departure && airport == "XBBB" && name == "BRAVO2")
-      return procedure_info{ "BRAVO2", { "FIXZZ" } };
+      return procedure_info{ "BRAVO2", { "FIXZZ" }, {} };
     return std::nullopt;
   };
   return finder;
@@ -345,7 +345,7 @@ TEST_CASE("flight plan: SID / STAR by their names (108 fix3)")
   place_finder with_data = finder;
   with_data.procedure    = [](const std::string& airport, const std::string& name, bool departure) -> std::optional<procedure_info> {
     if (departure && airport == "XAAA" && name == "MINNE5")
-      return procedure_info{ "MINNE5", { "EASON" } };
+      return procedure_info{ "MINNE5", { "EASON" }, {} };
     return std::nullopt;
   };
   const auto checked = parse_route_cai("MINNE5 EASON ETCHY", k_from, k_to, with_data);
@@ -466,4 +466,51 @@ TEST_CASE("flight plan: airways are followed (115)")
     CHECK(text.find("11 MIDDL Q1 9000.000000 44.400000 -120.150000\n") != std::string::npos);
     CHECK(text.find("11 FIXBB Q1 9000.000000 44.000000 -120.200000\n") != std::string::npos);
   }
+}
+
+// 116 fix1: "VECTORS" (ATC's radar vectors on / off the airways); a SID / STAR for a runway
+TEST_CASE("flight plan: radar vectors, and a procedure for a runway (116 fix1)")
+{
+  const auto route = parse_route_cai("VECTORS FIXAA DCT FIXBB VECTORS", k_from, k_to, test_finder_cai());
+  REQUIRE(route.points.size() == 4);   // From, FIXAA, FIXBB, To: the vectors go direct
+  CHECK_FALSE(route.has_problems_cai());
+  CHECK(route.words[0].reading == word_reading::vectors);
+  CHECK(route.words[4].reading == word_reading::vectors);
+  const auto parts = read_as_parts_cai(route, "XAAA", "XBBB");
+  CHECK(std::count_if(parts.begin(), parts.end(), [](const read_part& p) { return p.text == "radar vectors (ATC)"; }) == 2);
+  flight_plan plan;
+  plan.from = { "XAAA", "10L" };
+  plan.to   = { "XBBB", "28R" };
+  const auto text = fms_text_cai(plan, route, "2406");
+  CHECK(text.find("VECTORS") == std::string::npos);   // not a waypoint
+  procedure_info sid{ "ALPHA1", {}, { "RW10L", "RW10R" } };
+  CHECK(procedure_serves_runway_cai(sid, "10L"));
+  CHECK_FALSE(procedure_serves_runway_cai(sid, "28R"));
+  CHECK(procedure_serves_runway_cai(sid, ""));
+  CHECK(procedure_serves_runway_cai(procedure_info{ "ALL1", {}, {} }, "28R"));   // every runway
+}
+
+// 116 fix3: the runway for a route: the procedure's, the wind's, else the one most aligned
+TEST_CASE("flight plan: picking the runway for a route (116 fix3)")
+{
+  const std::vector<std::string> ends = { "10L", "10R", "28L", "28R", "01" };
+  CHECK(runway_heading_cai("28R").value_or(0) == 280);
+  CHECK(runway_heading_cai("01").value_or(0) == 10);
+  CHECK_FALSE(runway_heading_cai("H1").has_value());
+  // a wind from 270 at 12 kt: a 28
+  CHECK(pick_runway_cai(ends, {}, metar_wind{ 270, 12 }, 90.0).rfind("28", 0) == 0);
+  // the SID serves only 10L / 10R: the best of those (the wind is a tailwind for both: still one of them)
+  const auto sid_pick = pick_runway_cai(ends, { "10L", "10R" }, metar_wind{ 270, 12 }, 90.0);
+  CHECK((sid_pick == "10L" || sid_pick == "10R"));
+  // calm: the one most aligned with the course (020: runway 01)
+  CHECK(pick_runway_cai(ends, {}, metar_wind{ 270, 2 }, 20.0) == "01");
+  CHECK(pick_runway_cai(ends, {}, std::nullopt, 95.0).rfind("10", 0) == 0);
+  CHECK(pick_runway_cai(ends, { "36" }, std::nullopt, 95.0).empty());   // none allowed there
+  // a weather set's surface wind (m/s: 1.028889 = 2 kt), and a calm one (a negative speed)
+  const auto wind = set_surface_wind_cai({ { "sim/weather/region/wind_direction_degt", "180.,225." }, { "sim/weather/region/wind_speed_msc", "1.028889,2.05" } });
+  REQUIRE(wind);
+  CHECK(wind->dir_deg == 180);
+  CHECK(wind->speed_kt == 2);
+  CHECK(set_surface_wind_cai({ { "sim/weather/region/wind_direction_degt", "0." }, { "sim/weather/region/wind_speed_msc", "-0.514444" } })->speed_kt == 0);
+  CHECK_FALSE(set_surface_wind_cai({}).has_value());
 }

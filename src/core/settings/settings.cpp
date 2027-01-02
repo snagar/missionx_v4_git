@@ -25,7 +25,7 @@ using json = nlohmann::ordered_json;
 
 // The keys this version knows (everything else is kept in "extra").
 const char* const k_known_keys[] = { "designer_mode", "units",         "missions_folder", "last_mission",
-                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "map_show_navaids", "map_navaids_detail", "map_show_status_bar", "map_show_ils", "map_show_weather", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "plate_auto_zoom", "plate_tags", "metar_internet", "simbrief_on", "simbrief_pilot_id", "theme", "main_window_size", "deck_auto_hide", "deck_opacity", "deck_folded_opacity", "settle_after_load_sec", "pause_at_mission_end", "generate_route_shape", "generate_route_weights", "generate_last_choices", "generate_step_nm", "plan_route_size", "plan_route_lines", "plan_advanced", "generate_advanced", "plan_map", "plan_map_mode", "plan_on_map_page", "tooltip_style", "tooltip_time", "focus_follows_mouse", "map_flight_targets", "map_targets_visible", "map_move_plane", "move_approach_agl_ft_plane", "move_approach_agl_ft_helo", "overpass_servers", "overpass_only_first", "overpass_tries", "overpass_retry_wait_sec", "overpass_search_limit_sec", "overpass_v3_import_asked", "notes_views", "notes_sync_scroll", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
+                                     "recent_missions", "windows",     "log_to_xplane", "large_text", "text_size", "outline_sections", "designer_suggest_names", "designer_auto_markers", "designer_problems_size", "show_windows_on_start", "map_cues_designer", "map_cues_flight", "map_cue_show", "designer_preview_open", "map_show_plane", "map_follow_plane", "map_show_markers", "map_show_labels", "map_show_airports", "map_show_strips", "map_show_heliports", "map_show_navaids", "map_show_airways", "map_airways_levels", "map_airways_for_ifr", "map_navaids_detail", "map_show_status_bar", "map_show_ils", "map_show_weather", "forced_plane_type", "nav_data_source", "plate_mode", "plate_paper", "plate_opacity", "plate_cards_scale", "plate_auto_zoom", "plate_tags", "metar_internet", "metar_opt_in", "simbrief_on", "simbrief_pilot_id", "theme", "main_window_size", "deck_auto_hide", "deck_opacity", "deck_folded_opacity", "settle_after_load_sec", "pause_at_mission_end", "generate_route_shape", "generate_route_weights", "generate_last_choices", "generate_step_nm", "plan_route_size", "plan_route_lines", "plan_advanced", "generate_advanced", "plan_map", "plan_map_mode", "plan_on_map_page", "tooltip_style", "tooltip_time", "focus_follows_mouse", "map_flight_targets", "map_targets_visible", "map_move_plane", "move_approach_agl_ft_plane", "move_approach_agl_ft_helo", "overpass_servers", "overpass_only_first", "overpass_tries", "overpass_retry_wait_sec", "overpass_search_limit_sec", "overpass_v3_import_asked", "notes_views", "notes_sync_scroll", "map_show_procedures", "map_procedures_single", "map_airports_detail", "map_small_detail", "map_layer_opacity", "map_layer_order", "log_level", "trace_categories",
                                      "sound_backend", "sound_on_com", "sound_volume", "read_messages_aloud", "marker_show_nm", "nav_bar_folded", "nav_arrow_turn", "nav_chip_folded", "header_show_fps", "header_show_pc_time", "header_show_sim_time", "designer_email", "designer_code" };
 
 // True when "key" is one this version reads.
@@ -173,6 +173,10 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "map_show_strips", map_show_strips);
     read_if_cai(root, "map_show_heliports", map_show_heliports);
     read_if_cai(root, "map_show_navaids", map_show_navaids);
+    read_if_cai(root, "map_show_airways", map_show_airways);         // 116 fix5
+    read_if_cai(root, "map_airways_levels", map_airways_levels);
+    map_airways_levels = std::clamp(map_airways_levels, 1, 3);
+    read_if_cai(root, "map_airways_for_ifr", map_airways_for_ifr);
     read_if_cai(root, "map_show_status_bar", map_show_status_bar);
     read_if_cai(root, "map_show_ils", map_show_ils);
     read_if_cai(root, "map_show_weather", map_show_weather);
@@ -186,6 +190,10 @@ bool settings_data::load_cai(const std::filesystem::path& from, std::string& err
     read_if_cai(root, "plate_auto_zoom", plate_auto_zoom);   // 102 fix15
     read_if_cai(root, "plate_tags", plate_tags);
     read_if_cai(root, "metar_internet", metar_internet);
+    // 116 fix3: the internet METAR became opt-in: a setting saved before (the old default, on)
+    // is turned off once; the pilot turns it on again if wanted
+    if (root.find("metar_opt_in") == root.end())
+      metar_internet = false;
     read_if_cai(root, "simbrief_on", simbrief_on);
     read_if_cai(root, "simbrief_pilot_id", simbrief_pilot_id);
     read_if_cai(root, "theme", theme);
@@ -385,6 +393,9 @@ bool settings_data::save_cai(std::string& error) const
     root["map_show_strips"]        = map_show_strips;
     root["map_show_heliports"]     = map_show_heliports;
     root["map_show_navaids"]       = map_show_navaids;
+    root["map_show_airways"]       = map_show_airways;      // 116 fix5
+    root["map_airways_levels"]     = map_airways_levels;
+    root["map_airways_for_ifr"]    = map_airways_for_ifr;
     root["map_show_status_bar"]    = map_show_status_bar;
     root["map_show_ils"]           = map_show_ils;
     root["map_show_weather"]       = map_show_weather;
@@ -398,6 +409,7 @@ bool settings_data::save_cai(std::string& error) const
     root["plate_auto_zoom"]        = plate_auto_zoom;   // 102 fix15
     root["plate_tags"]             = plate_tags;
     root["metar_internet"]         = metar_internet;
+    root["metar_opt_in"]           = true;   // 116 fix3: the opt-in question is settled
     root["simbrief_on"]            = simbrief_on;
     root["simbrief_pilot_id"]      = simbrief_pilot_id;   // the user's own file; never in the log
     root["theme"]                  = theme;

@@ -172,7 +172,7 @@ TEST_CASE("plan advanced: the departure text and the start line (114 fix1)")
 
   fp::advanced_options options;
   options.time = fp::time_choice::plan_departure;
-  CHECK(fp::start_time_source_cai(options, "2026-12-20T20:55Z") == "Start: 20 Dec 20:55Z (the plan's departure)");
+  CHECK(fp::start_time_source_cai(options, "2026-12-20T20:55Z") == "Mission start time: 20 Dec 20:55Z (the plan's departure time)");
   CHECK(fp::start_time_source_cai(options, "").find("no departure") != std::string::npos);
   options.time = fp::time_choice::preferred;
   CHECK(fp::start_time_source_cai(options, "").find("preferred months") != std::string::npos);

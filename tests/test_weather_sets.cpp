@@ -88,3 +88,34 @@ TEST_CASE("weather: the Advanced settings keep the choice (114)")
   CHECK(old.change_modes == wx::k_default_change_modes);
   CHECK(fp::advanced_summary_cai(again).find("Weather: a weather set") != std::string::npos);
 }
+
+// 116 fix3: the internet METAR is opt-in: an older settings file (the old default, on) turns it
+// off once; a pilot's choice after that is kept
+#include <filesystem>
+#include <fstream>
+
+#include "core/settings/settings.hpp"
+
+TEST_CASE("settings: the internet METAR is opt-in (116 fix3)")
+{
+  const auto file = std::filesystem::temp_directory_path() / "mx_test_metar_opt_in.json";
+  {
+    std::ofstream out(file);
+    out << R"({ "metar_internet": true })";
+  }
+  mx::settings::settings_data old_file;
+  std::string                 error;
+  REQUIRE(old_file.load_cai(file, error));
+  CHECK_FALSE(old_file.metar_internet);
+  {
+    std::ofstream out(file);
+    out << R"({ "metar_internet": true, "metar_opt_in": true })";
+  }
+  mx::settings::settings_data chosen;
+  REQUIRE(chosen.load_cai(file, error));
+  CHECK(chosen.metar_internet);
+  mx::settings::settings_data fresh;
+  CHECK_FALSE(fresh.metar_internet);
+  std::error_code ec;
+  std::filesystem::remove(file, ec);
+}
