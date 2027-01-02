@@ -8,6 +8,8 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -387,7 +389,7 @@ TEST_CASE("flight plan: Read as, and the data's revision of a SID / STAR (108 fi
   std::string line;
   for (const auto& part : parts)
     line += (part.bold ? "*" : "") + part.text + (part.problem ? "!" : "") + " | ";
-  CHECK(line == "XAAA | *SID MINNE5 | (by its name, ends at MINNE) | EASON | Q1 (airway, not followed) | ETCHY | ZZZZZ (not found)! | "
+  CHECK(line == "XAAA | *SID MINNE5 | (by its name, ends at MINNE) | EASON | Q1 (airway, not followed yet) | ETCHY | ZZZZZ (not found)! | "
                 "MLBEC | *STAR BDEGA4 | (by its name, begins at BDEGA) | XBBB | ");
   // "Use MINNE6": only that word changes
   CHECK(replace_word_cai(text, route.words[0], "MINNE6") == "MINNE6 EASON Q1 ETCHY DCT ZZZZZ MLBEC BDEGA4");
@@ -401,4 +403,67 @@ TEST_CASE("flight plan: a METAR on one line in the notes (108 fix5)")
   std::string notes = "Expect 28L.";
   mx::flightplan::put_metar_in_notes_cai(notes, "XAAA 301853Z 20012G23KT 10SM SCT027 OVC041 08/04 A2931 RMK\nAO2 PK WND  20028/2123\r\n");
   CHECK(notes == "Expect 28L.\nXAAA 301853Z 20012G23KT 10SM SCT027 OVC041 08/04 A2931 RMK AO2 PK WND 20028/2123");
+}
+
+// build 115: an airway of the route text, followed (the caller's airway data: invented here)
+TEST_CASE("flight plan: airways are followed (115)")
+{
+  auto finder   = test_finder_cai();
+  finder.airway = [](const std::string& airway, const place_candidate& entry, const std::string& exit_ident) {
+    airway_follow_result result;
+    if (airway == "Q1" && entry.ident == "FIXAA" && exit_ident == "FIXBB")
+    {
+      result.status = airway_follow::ok;
+      result.fixes  = { { "MIDDL", point_kind::fix, 44.4, -120.15, "XX", "" }, { "FIXBB", point_kind::fix, 44.0, -120.2, "XX", "" } };
+    }
+    else if (airway == "Q1")
+      result.status = airway_follow::exit_not_on;
+    else if (airway == "J5")
+      result.status = airway_follow::wrong_way;
+    else
+      result.status = airway_follow::unknown_airway;
+    return result;
+  };
+
+  SUBCASE("the fixes in between, with the airway as their way")
+  {
+    const auto route = parse_route_cai("FIXAA Q1 FIXBB DCT VORC", k_from, k_to, finder);
+    REQUIRE(route.points.size() == 6);   // From, FIXAA, MIDDL, FIXBB, VORC, To
+    CHECK(route.points[2].ident == "MIDDL");
+    CHECK(route.points[2].via == "Q1");
+    CHECK(route.points[2].word == 1);    // the airway's word
+    CHECK(route.points[3].ident == "FIXBB");
+    CHECK(route.points[3].via == "Q1");
+    CHECK(route.points[4].via == k_via_direct);
+    CHECK_FALSE(route.has_problems_cai());
+    CHECK(route.notes.empty());
+    const auto parts = read_as_parts_cai(route, "XAAA", "XBBB");
+    CHECK(std::any_of(parts.begin(), parts.end(), [](const read_part& p) { return p.text == "Q1 (airway, 1 fix between)" && !p.problem; }));
+  }
+  SUBCASE("an airway that does not join, one way, not in the data")
+  {
+    auto route = parse_route_cai("FIXAA Q1 VORC", k_from, k_to, finder);
+    CHECK(route.has_problems_cai());
+    REQUIRE(route.notes.size() == 1);
+    CHECK(route.notes[0].text == "Q1: does not join FIXAA and VORC");
+    CHECK(route.points.size() == 4);   // the line goes direct
+    route = parse_route_cai("FIXAA J5 VORC", k_from, k_to, finder);
+    REQUIRE(route.notes.size() == 1);
+    CHECK(route.notes[0].text.find("one way only") != std::string::npos);
+    route = parse_route_cai("FIXAA UX9 VORC", k_from, k_to, finder);
+    REQUIRE(route.notes.size() == 1);
+    CHECK(route.notes[0].text == "UX9: no airway of that name in the navigation data");
+    const auto parts = read_as_parts_cai(route, "XAAA", "XBBB");
+    CHECK(std::any_of(parts.begin(), parts.end(), [](const read_part& p) { return p.text == "UX9 (airway, not in the data)" && p.problem; }));
+  }
+  SUBCASE("the FMS file names the airway for each of its fixes")
+  {
+    flight_plan plan;
+    plan.from      = { "XAAA", "10L" };
+    plan.to        = { "XBBB", "28R" };
+    plan.cruise_ft = 9000;
+    const auto text = fms_text_cai(plan, parse_route_cai("FIXAA Q1 FIXBB", k_from, k_to, finder), "2406");
+    CHECK(text.find("11 MIDDL Q1 9000.000000 44.400000 -120.150000\n") != std::string::npos);
+    CHECK(text.find("11 FIXBB Q1 9000.000000 44.000000 -120.200000\n") != std::string::npos);
+  }
 }

@@ -192,7 +192,9 @@ std::vector<read_part> read_as_parts_cai(const parsed_route& route, const std::s
         break;
       case word_reading::sid_transition:
       case word_reading::star_transition: parts.push_back({ w.text + " (transition)", false, false }); break;
-      case word_reading::airway: parts.push_back({ w.text + " (airway, not followed)", false, false }); break;
+      case word_reading::airway:   // build 115: "(airway, 3 fixes)", or why it was not followed
+        parts.push_back({ fmt::format("{} (airway{})", w.text, w.detail.empty() ? std::string{} : ", " + w.detail), false, w.detail.rfind("not", 0) == 0 && w.detail != "not followed yet" });
+        break;
       case word_reading::coordinate: parts.push_back({ w.text + " (a point)", false, false }); break;
       case word_reading::place: parts.push_back({ w.text, false, false }); break;
       case word_reading::not_found: parts.push_back({ w.text + " (not found)", false, true }); break;
@@ -413,6 +415,7 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
     lmbda_named_point(sid_by_name_point, start);
 
   std::string via = sid_name.empty() ? std::string(k_via_direct) : sid_name;
+  int         airway_word = -1;   // build 115: the airway word waiting for its exit fix
   for (int i = start; i < end; ++i)
   {
     if (used[static_cast<std::size_t>(i)])
@@ -421,31 +424,81 @@ parsed_route parse_route_cai(std::string_view text, const std::optional<place_ca
     if (word == k_via_direct)
     {
       via                                        = k_via_direct;
+      airway_word                                = -1;
       marks[static_cast<std::size_t>(i)].reading = word_reading::direct;
       continue;
     }
     if (const auto at = read_coordinate_cai(word))
     {
       marks[static_cast<std::size_t>(i)].reading = word_reading::coordinate;
+      airway_word                                = -1;
       out.points.push_back({ coordinate_word_cai(at->first, at->second), point_kind::map_point, at->first, at->second, via, false, i });
       last = *at;
       via  = k_via_direct;
       continue;
     }
-    // an airway: a word like "Q1" between two other words of the route
+    // an airway: a word like "Q1" between two other words of the route (build 115: followed from
+    // the point before it to the fix after it)
     if (i > start && i < last_word && is_airway_word_cai(word))
     {
       via                                        = word;
+      airway_word                                = i;
       marks[static_cast<std::size_t>(i)].reading = word_reading::airway;
-      lmbda_note(i, false, fmt::format("{}: the airway is not followed yet: the line goes direct to the next fix", word));
       continue;
     }
     const std::vector<place_candidate> places = finder.places ? finder.places(word) : std::vector<place_candidate>{};
     const place_candidate*             place  = nearest_cai(places, last);
+    // build 115: the airway before this fix: its fixes in between, then this one where the airway has it
+    std::optional<place_candidate> airway_exit;
+    if (airway_word >= 0 && place != nullptr)
+    {
+      auto& airway_mark = marks[static_cast<std::size_t>(airway_word)];
+      const auto result = finder.airway && !out.points.empty()
+                              ? finder.airway(via, place_candidate{ out.points.back().ident, out.points.back().kind, out.points.back().lat, out.points.back().lon, "", "" }, word)
+                              : airway_follow_result{};
+      const std::string entry = out.points.empty() ? std::string("?") : out.points.back().ident;
+      switch (result.status)
+      {
+        case airway_follow::ok:
+          for (std::size_t each = 0; each + 1 < result.fixes.size(); ++each)
+          {
+            const auto& fix = result.fixes[each];
+            out.points.push_back({ fix.ident, fix.kind, fix.lat, fix.lon, via, false, airway_word });
+          }
+          if (!result.fixes.empty())
+            airway_exit = result.fixes.back();
+          airway_mark.detail = result.fixes.size() <= 1 ? std::string("no fix between") : fmt::format("{} fix{} between", result.fixes.size() - 1, result.fixes.size() == 2 ? "" : "es");
+          break;
+        case airway_follow::no_data:
+          airway_mark.detail = "not followed yet";
+          lmbda_note(airway_word, false, fmt::format("{}: the airways are not read (yet): the line goes direct to {}", via, word));
+          break;
+        case airway_follow::unknown_airway:
+          airway_mark.detail = "not in the data";
+          lmbda_note(airway_word, true, fmt::format("{}: no airway of that name in the navigation data", via));
+          break;
+        case airway_follow::entry_not_on:
+          airway_mark.detail = "not joined";
+          lmbda_note(airway_word, true, fmt::format("{}: {} is not on it", via, entry));
+          break;
+        case airway_follow::exit_not_on:
+          airway_mark.detail = "not joined";
+          lmbda_note(airway_word, true, fmt::format("{}: does not join {} and {}", via, entry, word));
+          break;
+        case airway_follow::wrong_way:
+          airway_mark.detail = "not this way";
+          lmbda_note(airway_word, true, fmt::format("{}: one way only: not from {} to {}", via, entry, word));
+          break;
+      }
+      airway_word = -1;
+      if (airway_exit)
+        place = &*airway_exit;
+    }
     if (place == nullptr)
     {
       lmbda_note(i, true, fmt::format("{}: not found", word));
       marks[static_cast<std::size_t>(i)].reading = word_reading::not_found;
+      airway_word                                = -1;
       continue;
     }
     if (marks[static_cast<std::size_t>(i)].reading == word_reading::unread)

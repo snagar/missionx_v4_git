@@ -15,6 +15,8 @@
 #include <string>
 #include <thread>
 
+#include <fmt/format.h>
+
 #include "core/nav/cifp_reader.hpp"
 #include "core/nav/nav_index.hpp"
 #include "core/nav/nav_source.hpp"
@@ -519,4 +521,89 @@ TEST_CASE("nav: fix roles, fly-over, transition altitude, descent table (build 6
   REQUIRE(faf_to_map_nm_cai(prof).has_value());
   CHECK(*faf_to_map_nm_cai(prof) == doctest::Approx(5.0));
   CHECK(!faf_to_map_nm_cai(proc_profile{}).has_value());
+}
+
+// build 115: the airways (invented: they join the invented fixes and navaids above)
+namespace
+{
+const char* const k_awy_test = R"(I
+1100 Version - made up for the Mission-X tests.
+
+ALPHA QQ 11   TSV ZZ  3 N 1  50 180 V1-J9
+  TSV ZZ  3 BRAVO ZZ 11 N 1  50 180 V1
+BRAVO ZZ 11    XQ ZZ  2 F 2 180 450 J5
+   XQ ZZ  2  NOPE ZZ 11 N 1  50 180 V1
+99
+)";
+} // namespace
+
+TEST_CASE("nav: the airways, read and followed (115)")
+{
+  nav_index_cai index;
+  index.load_text_cai(k_fix, k_nav, k_msa, k_awy_test);
+  const auto& airways = index.airways_cai();
+  REQUIRE_FALSE(airways.empty_cai());
+  CHECK(airways.stats_cai().segments == 4);        // V1 and J9 share the first line
+  CHECK(airways.stats_cai().airways == 3);         // V1, J9, J5
+  CHECK(airways.stats_cai().nodes == 4);           // ALPHA, TSV, BRAVO, XQ
+  CHECK(airways.stats_cai().ends_not_found == 1);  // NOPE
+  // the place of an end: the fix of that region (two ALPHAs), the VHF navaid, the NDB
+  REQUIRE(index.airway_end_cai("ALPHA", "QQ", k_awy_type_fix));
+  CHECK(index.airway_end_cai("ALPHA", "QQ", k_awy_type_fix)->first == doctest::Approx(10.05));
+  CHECK(index.airway_end_cai("TSV", "ZZ", k_awy_type_vhf).has_value());
+  CHECK(index.airway_end_cai("XQ", "ZZ", k_awy_type_ndb).has_value());
+  CHECK_FALSE(index.airway_end_cai("TSV", "ZZ", k_awy_type_ndb).has_value());
+
+  // along V1, both ways: the fixes after the entry, up to the exit
+  auto walk = airways.walk_cai("V1", "ALPHA", 10.05, 20.05, "BRAVO");
+  REQUIRE(walk.status == airway_walk_status::ok);
+  REQUIRE(walk.fixes.size() == 2);
+  CHECK(walk.fixes[0].ident == "TSV");
+  CHECK(walk.fixes[0].type == k_awy_type_vhf);
+  CHECK(walk.fixes[1].ident == "BRAVO");
+  walk = airways.walk_cai("V1", "BRAVO", 10.3, 20.3, "ALPHA");
+  REQUIRE(walk.status == airway_walk_status::ok);
+  CHECK(walk.fixes.back().ident == "ALPHA");
+  // J5 is one way (BRAVO to XQ)
+  CHECK(airways.walk_cai("J5", "BRAVO", 10.3, 20.3, "XQ").status == airway_walk_status::ok);
+  CHECK(airways.walk_cai("J5", "XQ", 10.15, 19.7, "BRAVO").status == airway_walk_status::wrong_way);
+  // the problems
+  CHECK(airways.walk_cai("V1", "ALPHA", 10.05, 20.05, "XQ").status == airway_walk_status::exit_not_on);
+  CHECK(airways.walk_cai("Q99", "ALPHA", 10.05, 20.05, "BRAVO").status == airway_walk_status::unknown_airway);
+  CHECK(airways.walk_cai("V1", "CHARL", 10.0, 19.8, "BRAVO").status == airway_walk_status::entry_not_on);
+  CHECK(airways.walk_cai("V1", "ALPHA", 40.0, -70.0, "BRAVO").status == airway_walk_status::entry_not_on);   // not this ALPHA
+  // no airway file: no data
+  nav_index_cai bare;
+  bare.load_text_cai(k_fix, k_nav, k_msa);
+  CHECK(bare.airways_cai().walk_cai("V1", "ALPHA", 10.05, 20.05, "BRAVO").status == airway_walk_status::no_data);
+}
+
+// build 115: an invented network as large as X-Plane's (about 110 000 segments) is read quickly
+TEST_CASE("nav: a large invented airway network reads quickly (115)")
+{
+  constexpr int k_grid = 240;   // 240 x 240 fixes, a segment east and north of each: ~115 000
+  std::string   fixes = "I\n1100 Version - made up\n\n";
+  std::string   awy   = "I\n1100 Version - made up\n\n";
+  auto          lmbda_name = [](int row, int col) { return fmt::format("F{:03}{:03}", row, col); };
+  for (int row = 0; row < k_grid; ++row)
+    for (int col = 0; col < k_grid; ++col)
+    {
+      fixes += fmt::format(" {:.6f} {:.6f} {} ENRT ZZ 2105431\n", 10.0 + row * 0.2, 20.0 + col * 0.2, lmbda_name(row, col));
+      if (col + 1 < k_grid)
+        awy += fmt::format("{} ZZ 11 {} ZZ 11 N 1 50 180 E{}\n", lmbda_name(row, col), lmbda_name(row, col + 1), row);
+      if (row + 1 < k_grid)
+        awy += fmt::format("{} ZZ 11 {} ZZ 11 N 2 180 450 N{}\n", lmbda_name(row, col), lmbda_name(row + 1, col), col);
+    }
+  fixes += "99\n";
+  awy += "99\n";
+  const auto    started = std::chrono::steady_clock::now();
+  nav_index_cai index;
+  index.load_text_cai(fixes, "", "", awy);
+  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+  CHECK(index.airways_cai().stats_cai().segments == static_cast<std::size_t>(2 * k_grid * (k_grid - 1)));
+  CHECK(seconds < 10.0);   // Debug; Release is a few times faster
+  MESSAGE("airways: " << index.airways_cai().stats_cai().segments << " segments read in " << seconds << " s");
+  const auto walk = index.airways_cai().walk_cai("E5", lmbda_name(5, 0), 11.0, 20.0, lmbda_name(5, 200));
+  CHECK(walk.status == airway_walk_status::ok);
+  CHECK(walk.fixes.size() == 200);
 }

@@ -616,6 +616,8 @@ void flight_plan_page_cai::parse_cai()
   fp::place_finder finder;
   finder.procedure         = m_services.finder.procedure;
   finder.procedures_named = m_services.finder.procedures_named;   // 108 fix4
+  if (nav)
+    finder.airway = m_services.finder.airway;   // build 115
   finder.places    = [this, nav](const std::string& ident) {
     std::vector<fp::place_candidate> out;
     if (nav && m_services.finder.places)

@@ -218,11 +218,52 @@ bool nav_index_cai::load_cai(const std::filesystem::path& folder, const std::ato
       add_msa_line_cai(line);
       return true;
     }, stop);
+  // build 115: the airways (their ends' places come from the fixes and navaids above)
+  if (!(stop != nullptr && stop->load()))
+    m_airways.load_file_cai(folder / "earth_awy.dat", [this](const std::string& ident, const std::string& region, int type) { return airway_end_cai(ident, region, type); },
+                            stop);
   m_stats.stopped = stop != nullptr && stop->load();
   return !m_stats.stopped;
 }
 
-void nav_index_cai::load_text_cai(std::string_view fix_text, std::string_view nav_text, std::string_view msa_text)
+std::optional<std::pair<double, double>> nav_index_cai::airway_end_cai(const std::string& ident, const std::string& region, int type) const
+{
+  if (type == k_awy_type_fix)
+  {
+    const auto it = m_fixes.find(ident);
+    if (it == m_fixes.end())
+      return std::nullopt;
+    const fix_entry* pick = nullptr;
+    for (const auto& f : it->second)
+      if (f.region == region && (pick == nullptr || f.area == "ENRT"))
+        pick = &f;
+    if (pick == nullptr)
+      return std::nullopt;
+    return std::make_pair(pick->lat, pick->lon);
+  }
+  const auto it = m_nav_by_ident.find(ident);
+  if (it == m_nav_by_ident.end())
+    return std::nullopt;
+  constexpr int k_code_ndb = 2;
+  constexpr int k_code_vor = 3;
+  constexpr int k_code_dme_a = 12;
+  constexpr int k_code_dme_b = 13;
+  const mx::db::nav_record* pick = nullptr;
+  for (const auto at : it->second)
+  {
+    const auto& r = m_navaids[at];
+    if (r.region != region)
+      continue;
+    const bool fits = type == k_awy_type_ndb ? r.code == k_code_ndb : (r.code == k_code_vor || r.code == k_code_dme_a || r.code == k_code_dme_b);
+    if (fits && (pick == nullptr || r.code == k_code_vor))
+      pick = &r;
+  }
+  if (pick == nullptr)
+    return std::nullopt;
+  return std::make_pair(pick->lat, pick->lon);
+}
+
+void nav_index_cai::load_text_cai(std::string_view fix_text, std::string_view nav_text, std::string_view msa_text, std::string_view awy_text)
 {
   mx::db::for_each_line_cai(fix_text, [&](std::string_view line) {
     add_fix_line_cai(line);
@@ -237,6 +278,8 @@ void nav_index_cai::load_text_cai(std::string_view fix_text, std::string_view na
     add_msa_line_cai(line);
     return true;
   });
+  if (!awy_text.empty())   // build 115
+    m_airways.load_text_cai(awy_text, [this](const std::string& ident, const std::string& region, int type) { return airway_end_cai(ident, region, type); });
 }
 
 std::optional<resolved_fix> nav_index_cai::navaid_cai(const fix_ref& ref, const std::string& airport, double near_lat, double near_lon,

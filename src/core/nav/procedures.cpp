@@ -8,6 +8,8 @@
 
 #include "core/nav/procedures.hpp"
 
+#include "core/log/log.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <system_error>
@@ -198,7 +200,14 @@ void procedures_service_cai::start_cai(const wanted_airport& w)
     {
       index = std::make_shared<nav_index_cai>();
       if (source.available)
+      {
         index->load_cai(source.folder, stop.get());
+        // build 115: counts only (the data itself is licensed: never logged)
+        const auto& fixes = index->stats_cai();
+        const auto& awy   = index->airways_cai().stats_cai();
+        LOG_INFO("nav data: {}: {} fixes, {} navaids, {} airway segments on {} airways ({} ends not found)", source.label_cai(), fixes.fixes, fixes.navaids,
+                 awy.segments, awy.airways, awy.ends_not_found);
+      }
     }
     r.index = index;
     if (!stop->load() && !w.icao.empty())   // 103: "" = the index only

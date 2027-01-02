@@ -60,6 +60,23 @@ struct procedure_info
   std::vector<std::string> transitions;   // the transition names (enroute ends)
 };
 
+// build 115: following an airway of the route text (the caller's airway data)
+enum class airway_follow
+{
+  ok,
+  no_data,          // the airways are not read (yet), or there is no airway file
+  unknown_airway,
+  entry_not_on,     // the fix before it is not on the airway
+  exit_not_on,      // the fix after it is not on the airway
+  wrong_way,        // only against a one-way segment
+};
+
+struct airway_follow_result
+{
+  airway_follow                status{ airway_follow::no_data };
+  std::vector<place_candidate> fixes;   // after the entry, up to and including the exit
+};
+
 struct place_finder
 {
   // every place with this ident (airports, navaids, fixes), any order
@@ -69,6 +86,9 @@ struct place_finder
   // 108 fix4: the airport's SIDs / STARs whose name starts with this basic indicator ("MINNE":
   // MINNE6, MINNE6A); optional
   std::function<std::vector<std::string>(const std::string& airport, const std::string& basic, bool departure)> procedures_named;
+  // build 115: follow "airway" from "entry" (the route's point before it) to the fix "exit_ident";
+  // optional (missing: airways are drawn direct, with a remark)
+  std::function<airway_follow_result(const std::string& airway, const place_candidate& entry, const std::string& exit_ident)> airway;
 };
 
 inline constexpr const char* k_via_departure = "ADEP";

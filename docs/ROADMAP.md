@@ -47,6 +47,10 @@ hides itself, and the About page. To do, in this order:
 - [x] Build 114: weather as v3: X-Plane's own, save X-Plane's, the nine weather sets and change modes.
 - [ ] Later: the plan's METARs as a weather choice; the weather set names to confirm.
 - [ ] Later (6b): the OpenSAM dataref (the user brings it); Stats: time / distance off the route, a start away from From.
+- [x] Build 115: airways read; the route text follows them (IFR part 1).
+- [ ] Build 116: "Make it for me: IFR" as a menu (Low IFR / High IFR): the airway search, options,
+      the cruise level by plane type when the plan has none.
+- [ ] Build 117: SID / STAR / approach suggestions; transition altitude / level.
 - [ ] Flight plan (docs/FLIGHT_PLAN_DESIGN.md): phase 3 VFR less
       controlled airspace, phase 4 airways (walked in the route, IFR search, SID / STAR / approach
       suggestions), phase 6 Build a mission. (Phase 5 SimBrief: build 107.) Phase 1 is build 103.

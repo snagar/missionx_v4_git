@@ -87,6 +87,32 @@ flight_plan_services make_flight_plan_services_cai(const flight_plan_wiring& w)
     }
     return out;
   };
+  // build 115: an airway of the route text, followed in the airway data (read with the fixes)
+  s.finder.airway = [w](const std::string& airway, const mx::flightplan::place_candidate& entry, const std::string& exit_ident) {
+    mx::flightplan::airway_follow_result result;
+    auto*      procs = procedures_cai(w);
+    const auto index = procs != nullptr ? procs->index_cai() : nullptr;
+    if (index == nullptr || index->airways_cai().empty_cai())
+      return result;   // no_data
+    const auto walk = index->airways_cai().walk_cai(airway, entry.ident, entry.lat, entry.lon, exit_ident);
+    switch (walk.status)
+    {
+      case mx::nav::airway_walk_status::ok: result.status = mx::flightplan::airway_follow::ok; break;
+      case mx::nav::airway_walk_status::no_data: result.status = mx::flightplan::airway_follow::no_data; break;
+      case mx::nav::airway_walk_status::unknown_airway: result.status = mx::flightplan::airway_follow::unknown_airway; break;
+      case mx::nav::airway_walk_status::entry_not_on: result.status = mx::flightplan::airway_follow::entry_not_on; break;
+      case mx::nav::airway_walk_status::exit_not_on: result.status = mx::flightplan::airway_follow::exit_not_on; break;
+      case mx::nav::airway_walk_status::wrong_way: result.status = mx::flightplan::airway_follow::wrong_way; break;
+    }
+    for (const auto& node : walk.fixes)
+    {
+      const auto kind = node.type == mx::nav::k_awy_type_ndb   ? mx::flightplan::point_kind::ndb
+                        : node.type == mx::nav::k_awy_type_vhf ? mx::flightplan::point_kind::vor
+                                                               : mx::flightplan::point_kind::fix;
+      result.fixes.push_back({ node.ident, kind, node.lat, node.lon, node.region, "" });
+    }
+    return result;
+  };
   s.finder.procedure = [w](const std::string& airport, const std::string& name, bool departure) -> std::optional<mx::flightplan::procedure_info> {
     auto* procs = procedures_cai(w);
     if (procs == nullptr)

@@ -126,6 +126,19 @@ checked. Of the options, the first fills the route at once; the other card switc
 
 ### 4.3 IFR
 
+- **Build 115** reads the airways (`earth_awy.dat`, with the fixes and navaids, on the same worker
+  thread) and the route text follows them: `ORRCA Q120 GALLI` walks Q120 fix by fix (one-way
+  segments respected); "Q120: does not join ORRCA and GALLI", "one way only", "no airway of that
+  name". "Read as": "Q120 (airway, 3 fixes between)". The map, the route list and the .fms file
+  get the fixes in between (the .fms names the airway for each).
+- **The button (Snagar, 2027-01-02)**: "IFR" opens a small menu: **Low IFR** (low airways: V, T,
+  and the low levels) and **High IFR** (high airways: J, Q, and the high levels). The level in
+  earth_awy.dat (1 low, 2 high) picks the segments; the cruise level must still be between a
+  segment's floor and ceiling.
+- **The cruise level when the plan has none** (the level typed always wins): jets FL350 over
+  300 nm, FL250 shorter (High IFR); props and turboprops 9 000 ft (Low IFR: the menu offers Low
+  first); helicopters: IFR greyed out, with a note. Low IFR for a jet: FL180 at most; High IFR:
+  FL180 at least.
 - **The network**: nodes are the fixes / navaids on airways; edges are segments. An edge is usable
   when the cruise level is between its floor and ceiling (this also picks low or high airways) and in
   its direction when it is one-way.

@@ -2124,3 +2124,19 @@ tested here (tests only with approval).
   there). The map's button, its tool-row entry and its hook (plugin, test app) are removed: the
   header's button is the way back. The map's tool row has one button more room.
 - Clean build needed (map_panel.hpp).
+
+## Build 115 (2027-01-02): airways (IFR, part 1)
+
+- [x] X-Plane's airways (earth_awy.dat, format 1100) are read with the fixes and navaids, from
+  the same source (Custom Data or X-Plane's own), on the worker thread, and kept in memory
+  (about 110 000 segments: an invented network that size reads in 0.15 s Release, 0.9 s Debug).
+  The log has counts only: "nav data: ...: N fixes, N navaids, N airway segments on N airways".
+- [x] The route text follows airways: "ORRCA Q120 GALLI" walks Q120 fix by fix, one-way segments
+  respected. Problems: "Q120: does not join ORRCA and GALLI", "one way only: not from ... to ...",
+  "no airway of that name in the navigation data", "ORRCA is not on it"; before the data is
+  read: "the airways are not read (yet)" (a remark, the line goes direct).
+- [x] "Read as": "Q120 (airway, 3 fixes between)"; the map, the route list and the .fms file get
+  the fixes in between (the .fms names the airway for each of its fixes).
+- [x] Decided for build 116: the IFR button is a menu: Low IFR / High IFR; the cruise level
+  heuristics by plane type (FLIGHT_PLAN_DESIGN.md 4.3).
+- Clean build needed (headers, CMake).

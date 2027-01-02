@@ -386,6 +386,8 @@ add_library(mx_core STATIC
     src/core/nav/cifp_reader.cpp
     src/core/nav/cifp_reader.hpp
     src/core/nav/nav_index.cpp
+    src/core/nav/airways.cpp
+    src/core/nav/airways.hpp
     src/core/nav/nav_index.hpp
     src/core/nav/nav_source.cpp
     src/core/nav/nav_source.hpp
